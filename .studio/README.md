@@ -44,3 +44,7 @@ Python 3.12.13, DawDreamer 0.9.0, Pedalboard 0.9.26, sfizz 1.2.3, Surge XT 1.3.4
 ## Retention and continuity
 
 Project Composition/dependencies.json lists required shared resources. Shared/assets.json owns shared sample provenance. Keep sample/license metadata and software notices together when backing up. The immutable historical reference bundle is under project History/MP-001-reference-r3; it is not an accepted release. See [retention](docs/governance/artifact-retention.md). Technical migration evidence is in reports/migration; audio comparisons belong to project Review/Migration. Historical MP-001 creation scripts are archived under History/Foundation/Scripts.
+
+## Public-checkout validation
+
+The GitHub Actions workflow provisions the locked Python dependencies on Ubuntu and runs the schema and shared instrument reference checks, JavaScript syntax check, synthetic project tests and headless procedural renders. It needs no project scores or sample downloads. The three native playback tests require the sfizz C library and report skips when it is unavailable. With sfizz provisioned through the production environment, run them via `(cd .studio && .venv/bin/python -m pytest -q -s tests/test_sampler_pitch.py)`. Full native production, DAW and hardware audio verification are separate.

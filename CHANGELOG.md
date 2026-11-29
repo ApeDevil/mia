@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1-alpha (under review)
+
+- Reconciled current status with the published source-only baseline.
+- Added explicit sampler root keys, cent correction and native-speed playback.
+- Added CPU-only public-checkout validation with a separate local sfizz gate.
+
 ## 0.1.0-alpha
 
 The first accepted Mia application baseline, published as [v0.1.0-alpha](https://github.com/ApeDevil/mia/tree/v0.1.0-alpha).
