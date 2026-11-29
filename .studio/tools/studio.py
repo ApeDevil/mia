@@ -4,7 +4,7 @@ import argparse, hashlib, html, importlib.metadata, json, os, platform, shutil, 
 from pathlib import Path
 import numpy as np
 import soundfile as sf
-from .model import Project
+from .model import Project, sampler_region
 from . import paths
 from .paths import ROOT, STUDIO, locate, outdir, repdir, midi_dir, audio_path, audio_files, project_dir, registry
 safe_path=paths.resolve
@@ -26,9 +26,11 @@ def validate(p):
         if not path.exists():raise ValueError('Missing instrument '+i.path)
         if path.is_file():checked[i.path]=sha(path)
         if i.engine=='sfizz':
-            import re
+            definition = path.read_text()
+            if i.sample_pitch is not None and definition.strip() != sampler_region(i.sample_pitch):
+                raise ValueError("SFZ does not match the project's sample pitch mapping")
             mapped=[]
-            for line in path.read_text().splitlines():
+            for line in definition.splitlines():
                 if 'sample=' in line:
                     sample=line.split('sample=',1)[1].split(' pitch_keycenter=',1)[0]
                     resolved=(path.parent/sample).resolve()

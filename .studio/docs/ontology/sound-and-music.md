@@ -31,3 +31,18 @@ A stable identifier names an entity. Classification, attributes and roles are se
 | Provenance / Rights | Origin and lineage / permissions and restrictions | Versioned definitions, file hashes, generation details and owner registries. Reuse permission and release approval remain separate. |
 
 The machine-readable contracts are `.studio/schemas/project.schema.json`, `.studio/schemas/sound.schema.json` and `Shared/Primitives/palette.json`. The project JSON remains the composition authority. Commands and ownership rules are in the [Mia architecture](../architecture/mia.md).
+
+
+## Sampler pitch
+
+Authored oscillator frequency is a generator input. Measured or estimated fundamental frequency describes a periodic signal and can be unavailable. Spectral centroid and dominant peaks do not establish an intended pitch. Musical pitch is a role in the arrangement, represented here by a MIDI note number. A sampler root key is the MIDI key that reads source PCM at native speed before fine tuning. The user supplies it when the source tuning is known.
+
+A Mia-owned SFZ instrument can carry `sample_pitch`. The project validates that its generated one-region SFZ agrees with the mapping.
+
+| Mode | Contract | Playback |
+|---|---|---|
+| Chromatic | Explicit integer `root_key` (0–127), optional signed `tune_cents` (−100 to +100, default 0) | Source rate multiplied by 2 to the power of ((MIDI note − root key) / 12 + cents / 1200). Positive cents raise the pitch. A 110 Hz sample with zero correction and root MIDI 45 sounds at 110 Hz on A2, 220 Hz on A3. |
+| Native speed | `{"mode":"native"}` with no root or fine tuning | Key position does not transpose the sample. MIDI events still trigger playback. Use for noise or impacts without known musical pitch. |
+| Legacy | Field absent or null | Existing SFZ remains authoritative. Older Mia assignments used root 60 and chromatic tracking. The CLI preserves that behavior when a new request omits the field. |
+
+Playback rate transposition changes duration as well as frequency. Sample mapping metadata does not edit the shared sound or add an estimated fundamental to its profile. For an audible source known to be off its intended root by a few cents, supply the opposite signed correction.

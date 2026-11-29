@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Small, strict authoritative production schema. Timeline units are quarter notes."""
-from typing import Literal
+from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 class Strict(BaseModel):
     model_config=ConfigDict(extra='forbid',allow_inf_nan=False)
@@ -32,6 +32,31 @@ class Track(Strict):
     effects: Effects=Field(default_factory=Effects)
     expression: list[Point]=Field(default_factory=list)
     notes: list[Note]
+class ChromaticSamplePitch(Strict):
+    mode: Literal["chromatic"]
+    root_key: int = Field(strict=True, ge=0, le=127)
+    tune_cents: float = Field(default=0, strict=True, ge=-100, le=100)
+
+
+class NativeSamplePitch(Strict):
+    mode: Literal["native"]
+
+
+SamplePitch = Annotated[ChromaticSamplePitch | NativeSamplePitch, Field(discriminator="mode")]
+
+
+def sampler_region(mapping: SamplePitch | None) -> str:
+    """Render the one-region SFZ used for a Mia-owned sample."""
+    if mapping is None:
+        return "<region> sample=sound.wav pitch_keycenter=60"
+    if isinstance(mapping, NativeSamplePitch):
+        return "<region> pitch_keytrack=0 sample=sound.wav"
+    return (
+        f"<region> pitch_keycenter={mapping.root_key} pitch_keytrack=100 "
+        f"tune={mapping.tune_cents:.12g} sample=sound.wav"
+    )
+
+
 class Instrument(Strict):
     id: str
     engine: Literal['sfizz','faust','surge']
@@ -39,6 +64,15 @@ class Instrument(Strict):
     voices: int=Field(default=16,ge=1,le=64)
     parameters: dict[str,float]=Field(default_factory=dict)
     assets: list[str]=Field(default_factory=list)
+    sample_pitch: SamplePitch | None = None
+
+    @model_validator(mode="after")
+    def validate_sample_pitch(self):
+        if self.sample_pitch is not None and self.engine != "sfizz":
+            raise ValueError("Sample pitch mapping requires an SFZ instrument")
+        return self
+
+
 class Master(Strict):
     target_lufs: float=Field(default=-16,ge=-30,le=-8)
     max_true_peak: float=Field(default=-1,ge=-6,le=-.1)
