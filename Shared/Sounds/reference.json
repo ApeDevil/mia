@@ -1,0 +1,882 @@
+[
+  {
+    "id": "sub-current",
+    "name": "Sub Current",
+    "primitive": "sine",
+    "morphology": "sustained",
+    "tags": [
+      "sustained",
+      "sine"
+    ],
+    "parameters": {
+      "frequency": 32,
+      "duration": 1.7,
+      "attack": 0.18,
+      "release": 0.4,
+      "cutoff": 400,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "room-tone",
+    "name": "Room Tone",
+    "primitive": "sine",
+    "morphology": "sustained",
+    "tags": [
+      "sustained",
+      "sine"
+    ],
+    "parameters": {
+      "frequency": 82,
+      "duration": 1,
+      "attack": 0.05,
+      "release": 0.3,
+      "cutoff": 400,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "tuning-glass",
+    "name": "Tuning Glass",
+    "primitive": "sine",
+    "morphology": "sustained",
+    "tags": [
+      "sustained",
+      "sine"
+    ],
+    "parameters": {
+      "frequency": 528,
+      "duration": 1,
+      "attack": 0.02,
+      "release": 0.3,
+      "cutoff": 2500,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "high-beacon",
+    "name": "High Beacon",
+    "primitive": "sine",
+    "morphology": "pulsating",
+    "tags": [
+      "pulsating",
+      "sine"
+    ],
+    "parameters": {
+      "frequency": 2100,
+      "duration": 0.8,
+      "attack": 0.02,
+      "release": 0.15,
+      "cutoff": 6000,
+      "endratio": 1,
+      "rate": 9,
+      "depth": 0.8
+    }
+  },
+  {
+    "id": "falling-weight",
+    "name": "Falling Weight",
+    "primitive": "sine",
+    "morphology": "attack-decay",
+    "tags": [
+      "attack-decay",
+      "sine"
+    ],
+    "parameters": {
+      "frequency": 145,
+      "duration": 0.47,
+      "attack": 0.002,
+      "release": 0.46,
+      "cutoff": 1800,
+      "endratio": 0.18,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "soft-thud",
+    "name": "Soft Thud",
+    "primitive": "triangle",
+    "morphology": "attack-decay",
+    "tags": [
+      "attack-decay",
+      "triangle"
+    ],
+    "parameters": {
+      "frequency": 84,
+      "duration": 0.23,
+      "attack": 0.001,
+      "release": 0.22,
+      "cutoff": 490,
+      "endratio": 0.35,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "wire-pluck",
+    "name": "Wire Pluck",
+    "primitive": "triangle",
+    "morphology": "attack-decay",
+    "tags": [
+      "attack-decay",
+      "triangle"
+    ],
+    "parameters": {
+      "frequency": 375,
+      "duration": 0.6,
+      "attack": 0.002,
+      "release": 0.59,
+      "cutoff": 6000,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "wooden-ping",
+    "name": "Wooden Ping",
+    "primitive": "triangle",
+    "morphology": "attack-decay",
+    "tags": [
+      "attack-decay",
+      "triangle"
+    ],
+    "parameters": {
+      "frequency": 630,
+      "duration": 0.21,
+      "attack": 0.003,
+      "release": 0.2,
+      "cutoff": 2000,
+      "endratio": 0.88,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "bow-shadow",
+    "name": "Bow Shadow",
+    "primitive": "triangle",
+    "morphology": "swelling",
+    "tags": [
+      "swelling",
+      "triangle"
+    ],
+    "parameters": {
+      "frequency": 130,
+      "duration": 2,
+      "attack": 0.9,
+      "release": 0.9,
+      "cutoff": 950,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "amber-chord",
+    "name": "Amber Chord",
+    "primitive": "chorus",
+    "morphology": "swelling",
+    "tags": [
+      "swelling",
+      "chorus"
+    ],
+    "parameters": {
+      "frequency": 164,
+      "duration": 2.8,
+      "attack": 1.2,
+      "release": 1.4,
+      "cutoff": 1600,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "glass-canopy",
+    "name": "Glass Canopy",
+    "primitive": "chorus",
+    "morphology": "evolving",
+    "tags": [
+      "evolving",
+      "chorus"
+    ],
+    "parameters": {
+      "frequency": 510,
+      "duration": 3.2,
+      "attack": 0.8,
+      "release": 1.4,
+      "cutoff": 7000,
+      "endratio": 1.31,
+      "rate": 0.8,
+      "depth": 0.35
+    }
+  },
+  {
+    "id": "low-choir",
+    "name": "Low Choir",
+    "primitive": "chorus",
+    "morphology": "sustained",
+    "tags": [
+      "sustained",
+      "chorus"
+    ],
+    "parameters": {
+      "frequency": 64,
+      "duration": 2.6,
+      "attack": 0.21,
+      "release": 0.7,
+      "cutoff": 650,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "split-horizon",
+    "name": "Split Horizon",
+    "primitive": "chorus",
+    "morphology": "evolving",
+    "tags": [
+      "evolving",
+      "chorus"
+    ],
+    "parameters": {
+      "frequency": 240,
+      "duration": 3.7,
+      "attack": 1.1,
+      "release": 1.3,
+      "cutoff": 3800,
+      "endratio": 0.74,
+      "rate": 1.3,
+      "depth": 0.5
+    }
+  },
+  {
+    "id": "reed-bed",
+    "name": "Reed Bed",
+    "primitive": "harmonic",
+    "morphology": "sustained",
+    "tags": [
+      "sustained",
+      "harmonic"
+    ],
+    "parameters": {
+      "frequency": 196,
+      "duration": 1.6,
+      "attack": 0.2,
+      "release": 0.45,
+      "cutoff": 3100,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "hollow-mallet",
+    "name": "Hollow Mallet",
+    "primitive": "harmonic",
+    "morphology": "attack-decay",
+    "tags": [
+      "attack-decay",
+      "harmonic"
+    ],
+    "parameters": {
+      "frequency": 434,
+      "duration": 0.72,
+      "attack": 0.008,
+      "release": 0.71,
+      "cutoff": 1700,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "organ-ember",
+    "name": "Organ Ember",
+    "primitive": "harmonic",
+    "morphology": "pulsating",
+    "tags": [
+      "pulsating",
+      "harmonic"
+    ],
+    "parameters": {
+      "frequency": 114,
+      "duration": 1.9,
+      "attack": 0.15,
+      "release": 0.4,
+      "cutoff": 840,
+      "endratio": 1,
+      "rate": 6,
+      "depth": 0.48
+    }
+  },
+  {
+    "id": "harmonic-lift",
+    "name": "Harmonic Lift",
+    "primitive": "harmonic",
+    "morphology": "swelling",
+    "tags": [
+      "swelling",
+      "harmonic"
+    ],
+    "parameters": {
+      "frequency": 155,
+      "duration": 2.8,
+      "attack": 1.9,
+      "release": 0.7,
+      "cutoff": 5400,
+      "endratio": 3.1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "copper-drop",
+    "name": "Copper Drop",
+    "primitive": "metal",
+    "morphology": "attack-decay",
+    "tags": [
+      "attack-decay",
+      "metal"
+    ],
+    "parameters": {
+      "frequency": 720,
+      "duration": 0.96,
+      "attack": 0.003,
+      "release": 0.94,
+      "cutoff": 8300,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "tin-strike",
+    "name": "Tin Strike",
+    "primitive": "metal",
+    "morphology": "impulse",
+    "tags": [
+      "impulse",
+      "metal"
+    ],
+    "parameters": {
+      "frequency": 2210,
+      "duration": 0.12,
+      "attack": 0.001,
+      "release": 0.118,
+      "cutoff": 13000,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "distant-bell",
+    "name": "Distant Bell",
+    "primitive": "metal",
+    "morphology": "attack-decay",
+    "tags": [
+      "attack-decay",
+      "metal"
+    ],
+    "parameters": {
+      "frequency": 290,
+      "duration": 2.8,
+      "attack": 0.018,
+      "release": 2.78,
+      "cutoff": 4000,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "suspended-alloy",
+    "name": "Suspended Alloy",
+    "primitive": "metal",
+    "morphology": "swelling",
+    "tags": [
+      "swelling",
+      "metal"
+    ],
+    "parameters": {
+      "frequency": 920,
+      "duration": 3.2,
+      "attack": 1.4,
+      "release": 1.7,
+      "cutoff": 9900,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "magnet-ripple",
+    "name": "Magnet Ripple",
+    "primitive": "fm",
+    "morphology": "pulsating",
+    "tags": [
+      "pulsating",
+      "fm"
+    ],
+    "parameters": {
+      "frequency": 144,
+      "duration": 1.5,
+      "attack": 0.05,
+      "release": 0.6,
+      "cutoff": 2700,
+      "endratio": 1,
+      "rate": 12,
+      "depth": 0.5
+    }
+  },
+  {
+    "id": "ion-arc",
+    "name": "Ion Arc",
+    "primitive": "fm",
+    "morphology": "evolving",
+    "tags": [
+      "evolving",
+      "fm"
+    ],
+    "parameters": {
+      "frequency": 430,
+      "duration": 2,
+      "attack": 0.3,
+      "release": 0.85,
+      "cutoff": 8400,
+      "endratio": 2.4,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "folding-chime",
+    "name": "Folding Chime",
+    "primitive": "fm",
+    "morphology": "attack-decay",
+    "tags": [
+      "attack-decay",
+      "fm"
+    ],
+    "parameters": {
+      "frequency": 515,
+      "duration": 0.43,
+      "attack": 0.003,
+      "release": 0.42,
+      "cutoff": 7000,
+      "endratio": 0.66,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "circuit-bass",
+    "name": "Circuit Bass",
+    "primitive": "saw",
+    "morphology": "attack-decay",
+    "tags": [
+      "attack-decay",
+      "saw"
+    ],
+    "parameters": {
+      "frequency": 45,
+      "duration": 0.38,
+      "attack": 0.003,
+      "release": 0.37,
+      "cutoff": 550,
+      "endratio": 0.9,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "frayed-reed",
+    "name": "Frayed Reed",
+    "primitive": "saw",
+    "morphology": "sustained",
+    "tags": [
+      "sustained",
+      "saw"
+    ],
+    "parameters": {
+      "frequency": 285,
+      "duration": 1.35,
+      "attack": 0.12,
+      "release": 0.5,
+      "cutoff": 3900,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "saw-rise",
+    "name": "Saw Rise",
+    "primitive": "saw",
+    "morphology": "swelling",
+    "tags": [
+      "swelling",
+      "saw"
+    ],
+    "parameters": {
+      "frequency": 170,
+      "duration": 2.4,
+      "attack": 1.7,
+      "release": 0.65,
+      "cutoff": 7600,
+      "endratio": 3.9,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "binary-reed",
+    "name": "Binary Reed",
+    "primitive": "square",
+    "morphology": "sustained",
+    "tags": [
+      "sustained",
+      "square"
+    ],
+    "parameters": {
+      "frequency": 205,
+      "duration": 1.3,
+      "attack": 0.035,
+      "release": 0.38,
+      "cutoff": 2100,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "skipping-gate",
+    "name": "Skipping Gate",
+    "primitive": "square",
+    "morphology": "pulsating",
+    "tags": [
+      "pulsating",
+      "square"
+    ],
+    "parameters": {
+      "frequency": 315,
+      "duration": 1.9,
+      "attack": 0.02,
+      "release": 0.28,
+      "cutoff": 5800,
+      "endratio": 1,
+      "rate": 7,
+      "depth": 1
+    }
+  },
+  {
+    "id": "pocket-pulse",
+    "name": "Pocket Pulse",
+    "primitive": "pulse",
+    "morphology": "pulsating",
+    "tags": [
+      "pulsating",
+      "pulse"
+    ],
+    "parameters": {
+      "frequency": 95,
+      "duration": 1.2,
+      "attack": 0.02,
+      "release": 0.33,
+      "cutoff": 2900,
+      "endratio": 1,
+      "rate": 13,
+      "depth": 0.94
+    }
+  },
+  {
+    "id": "needle-sweep",
+    "name": "Needle Sweep",
+    "primitive": "pulse",
+    "morphology": "evolving",
+    "tags": [
+      "evolving",
+      "pulse"
+    ],
+    "parameters": {
+      "frequency": 590,
+      "duration": 2.1,
+      "attack": 0.2,
+      "release": 0.75,
+      "cutoff": 10200,
+      "endratio": 3.7,
+      "rate": 2,
+      "depth": 0.5
+    }
+  },
+  {
+    "id": "short-logic",
+    "name": "Short Logic",
+    "primitive": "pulse",
+    "morphology": "attack-decay",
+    "tags": [
+      "attack-decay",
+      "pulse"
+    ],
+    "parameters": {
+      "frequency": 880,
+      "duration": 0.18,
+      "attack": 0.001,
+      "release": 0.175,
+      "cutoff": 4800,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "air-curtain",
+    "name": "Air Curtain",
+    "primitive": "white",
+    "morphology": "swelling",
+    "tags": [
+      "swelling",
+      "white"
+    ],
+    "parameters": {
+      "frequency": 220,
+      "duration": 2.6,
+      "attack": 1.2,
+      "release": 1.2,
+      "cutoff": 17500,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "bright-hiss",
+    "name": "Bright Hiss",
+    "primitive": "white",
+    "morphology": "sustained",
+    "tags": [
+      "sustained",
+      "white"
+    ],
+    "parameters": {
+      "frequency": 220,
+      "duration": 0.9,
+      "attack": 0.04,
+      "release": 0.22,
+      "cutoff": 19000,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "static-ticks",
+    "name": "Static Ticks",
+    "primitive": "white",
+    "morphology": "pulsating",
+    "tags": [
+      "pulsating",
+      "white"
+    ],
+    "parameters": {
+      "frequency": 220,
+      "duration": 1.1,
+      "attack": 0.02,
+      "release": 0.23,
+      "cutoff": 12000,
+      "endratio": 1,
+      "rate": 26,
+      "depth": 1
+    }
+  },
+  {
+    "id": "tunnel-wind",
+    "name": "Tunnel Wind",
+    "primitive": "colored-noise",
+    "morphology": "evolving",
+    "tags": [
+      "evolving",
+      "colored-noise"
+    ],
+    "parameters": {
+      "frequency": 220,
+      "duration": 4,
+      "attack": 1.4,
+      "release": 1.6,
+      "cutoff": 290,
+      "endratio": 1,
+      "rate": 0.6,
+      "depth": 0.72
+    }
+  },
+  {
+    "id": "dust-breath",
+    "name": "Dust Breath",
+    "primitive": "colored-noise",
+    "morphology": "swelling",
+    "tags": [
+      "swelling",
+      "colored-noise"
+    ],
+    "parameters": {
+      "frequency": 220,
+      "duration": 1.9,
+      "attack": 1.1,
+      "release": 0.75,
+      "cutoff": 3900,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "rain-tremor",
+    "name": "Rain Tremor",
+    "primitive": "colored-noise",
+    "morphology": "pulsating",
+    "tags": [
+      "pulsating",
+      "colored-noise"
+    ],
+    "parameters": {
+      "frequency": 220,
+      "duration": 2.7,
+      "attack": 0.28,
+      "release": 1.1,
+      "cutoff": 8000,
+      "endratio": 1,
+      "rate": 15,
+      "depth": 0.53
+    }
+  },
+  {
+    "id": "snare-cloud",
+    "name": "Snare Cloud",
+    "primitive": "burst",
+    "morphology": "attack-decay",
+    "tags": [
+      "attack-decay",
+      "burst"
+    ],
+    "parameters": {
+      "frequency": 185,
+      "duration": 0.34,
+      "attack": 0.002,
+      "release": 0.333,
+      "cutoff": 5900,
+      "endratio": 0.72,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "brush-scatter",
+    "name": "Brush Scatter",
+    "primitive": "burst",
+    "morphology": "attack-decay",
+    "tags": [
+      "attack-decay",
+      "burst"
+    ],
+    "parameters": {
+      "frequency": 319,
+      "duration": 0.7,
+      "attack": 0.07,
+      "release": 0.62,
+      "cutoff": 3500,
+      "endratio": 1,
+      "rate": 23,
+      "depth": 0.74
+    }
+  },
+  {
+    "id": "cracked-shell",
+    "name": "Cracked Shell",
+    "primitive": "burst",
+    "morphology": "impulse",
+    "tags": [
+      "impulse",
+      "burst"
+    ],
+    "parameters": {
+      "frequency": 1200,
+      "duration": 0.08,
+      "attack": 0.001,
+      "release": 0.077,
+      "cutoff": 9550,
+      "endratio": 0.4,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "focus-click",
+    "name": "Focus Click",
+    "primitive": "click",
+    "morphology": "impulse",
+    "tags": [
+      "impulse",
+      "click"
+    ],
+    "parameters": {
+      "frequency": 220,
+      "duration": 0.035,
+      "attack": 0.001,
+      "release": 0.03,
+      "cutoff": 17500,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "felt-tick",
+    "name": "Felt Tick",
+    "primitive": "click",
+    "morphology": "impulse",
+    "tags": [
+      "impulse",
+      "click"
+    ],
+    "parameters": {
+      "frequency": 220,
+      "duration": 0.045,
+      "attack": 0.002,
+      "release": 0.04,
+      "cutoff": 570,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  },
+  {
+    "id": "glass-switch",
+    "name": "Glass Switch",
+    "primitive": "click",
+    "morphology": "impulse",
+    "tags": [
+      "impulse",
+      "click"
+    ],
+    "parameters": {
+      "frequency": 220,
+      "duration": 0.026,
+      "attack": 0.001,
+      "release": 0.024,
+      "cutoff": 8000,
+      "endratio": 1,
+      "rate": 4,
+      "depth": 0
+    }
+  }
+]

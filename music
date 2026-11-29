@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+studio_root="$(dirname "$(readlink -f "$0")")/.studio"
+cd "$studio_root"
+export UV_CACHE_DIR="$studio_root/.cache/uv" UV_PYTHON_INSTALL_DIR="$studio_root/.python"
+export PATH="$studio_root/.local/root/usr/bin:$PATH"
+export LD_LIBRARY_PATH="$studio_root/.local/root/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
+exec uv run --frozen python -m tools.studio "$@"

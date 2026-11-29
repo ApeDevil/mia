@@ -1,0 +1,46 @@
+# Mia studio operations
+
+Run `./music ui` from the workspace root and open `http://127.0.0.1:8765`. See [Mia Core, UI and CLI operations](docs/architecture/mia.md) and the [sound and music ontology](docs/ontology/sound-and-music.md).
+
+Run the following commands from the workspace root. The project-specific examples use MP-001 from the private workspace. A public checkout starts empty. Create a draft or restore an authorized project first. The absolute path to `music` also works from any directory. Current architecture: [workspace contract](docs/architecture/workspace.md). Agent rules: [AGENTS.md](../AGENTS.md). Historical research is evidence, not current operating instructions.
+
+```bash
+./music doctor
+./music project list
+./music project inspect MP-001
+./music project open MP-001 --launch
+./music project open MP-001 --review --launch
+./music validate MP-001
+./music compile MP-001
+./music render MP-001 --stems --run my-check
+./music analyze MP-001 --run my-check
+./music audit MP-001 --run my-check
+./music report MP-001 --run my-check
+./music session export MP-001 --run my-check
+.studio/tools/open-ardour MP-001
+./music project create --id MP-002 --title "New Soundscape" --kind soundscape
+./music master list
+./music master promote MP-001 --acceptance /absolute/path/to/human-acceptance.json
+```
+
+In the private workspace, the candidate is `Projects/MP-001-Echoes-of-Tomorrow/Renders/Masters/Echoes of Tomorrow.flac`; open it in an OS audio player or use `xdg-open` with that path. MP-001 is not accepted. Read the architecture before supplying human acceptance. The acceptance JSON binds the SHA-256 of Review/render.json (or Review/Runs/NAME/render.json when promoting with --run NAME). A candidate's validation is not artistic approval.
+
+Render without --run updates current derived outputs. Use a new --run name for comparisons; never overwrite retained references or human DAW edits. Session export rejects an existing session. Ardour contains editable audio stems with baked track processing and separate MIDI-reference files, not a native MIDI/instrument round trip.
+
+## Environment
+
+```bash
+bash .studio/environment/common.sh
+bash .studio/environment/local/extract-ubuntu.sh
+bash .studio/environment/build-sfizz.sh
+bash .studio/environment/cloud/setup.sh
+(cd .studio && .venv/bin/python -m pytest -q)
+```
+
+Inspect setup scripts and pinned source manifests before provisioning. Common setup requires uv; network access is needed when caches are empty. `uv sync --frozen` runs inside .studio. Its .python and .cache/uv hold the local interpreter and cache. The root wrapper sets runtime search paths. Cloud setup provisions CPU engines; no display, sound device or GPU is required. Actual hosted cloud has not been tested. GUI tools use project-local extracted libraries through `.studio/tools/ardour-env`; Audacity GUI startup and hardware audio remain unresolved from the original foundation.
+
+Python 3.12.13, DawDreamer 0.9.0, Pedalboard 0.9.26, sfizz 1.2.3, Surge XT 1.3.4, FFmpeg 8.0.1, Faust 2.81.10 and Ardour 9.0 remain the tested versions. Lockfile and source/package manifests pin dependencies. No dependency upgrade is part of migration.
+
+## Retention and continuity
+
+Project Composition/dependencies.json lists required shared resources. Shared/assets.json owns shared sample provenance. Keep sample/license metadata and software notices together when backing up. The immutable historical reference bundle is under project History/MP-001-reference-r3; it is not an accepted release. See [retention](docs/governance/artifact-retention.md). Technical migration evidence is in reports/migration; audio comparisons belong to project Review/Migration. Historical MP-001 creation scripts are archived under History/Foundation/Scripts.

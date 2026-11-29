@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Canonical workspace and project ownership. No dependence on the caller's cwd."""
+import json, os, re
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[2]
+STUDIO=ROOT/'.studio'
+RUN=None
+
+def identifier(value):
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*',value):raise ValueError('Unsafe identifier: '+value)
+    return value
+
+def discover():
+    result={}
+    for f in sorted((ROOT/'Projects').glob('*/Composition/project.json')):
+        id=identifier(json.loads(f.read_text())['id'])
+        if id in result:raise ValueError('Duplicate project identifier: '+id)
+        result[id]=f
+    return result
+
+def locate(name):
+    choices=discover()
+    matches=[f for id,f in choices.items() if id==name or f.parent.parent.name==name]
+    if len(matches)!=1:raise ValueError('Unknown or ambiguous project: '+name)
+    return matches[0]
+
+def project_dir(p):return locate(p if isinstance(p,str) else p.id).parent.parent
+
+def resolve(ref,p=None):
+    if not isinstance(ref,str):ref=str(ref)
+    scheme,sep,rest=ref.partition(':')
+    if sep:
+        bases={'shared':ROOT/'Shared','studio':STUDIO,'runtime':STUDIO/'.local'}
+        if scheme=='project':
+            if p is None:raise ValueError('Project context required')
+            base=project_dir(p)
+        elif scheme in bases:base=bases[scheme]
+        else:raise ValueError('Unsupported reference scheme: '+scheme)
+        value=rest
+    else:base=ROOT;value=ref
+    if Path(value).is_absolute():raise ValueError('Absolute asset references are not portable')
+    path=(base/value).resolve()
+    if not path.is_relative_to(base.resolve()):raise ValueError('Reference escapes owner: '+ref)
+    return path
+
+def reference(path,p=None):
+    path=Path(path).resolve()
+    bases=[('shared',ROOT/'Shared'),('runtime',STUDIO/'.local'),('studio',STUDIO)]
+    if p is not None:bases.insert(0,('project',project_dir(p)))
+    for prefix,base in bases:
+        if path.is_relative_to(base):return prefix+':'+path.relative_to(base).as_posix()
+    return path.relative_to(ROOT).as_posix()
+
+def registry(p=None):
+    sources=[ROOT/'Shared/assets.json']
+    if p is not None:sources.append(project_dir(p)/'Assets/assets.json')
+    records={}
+    for file in sources:
+        if not file.exists():continue
+        for record in json.loads(file.read_text()):
+            if record['id'] in records:raise ValueError('Duplicate asset identifier: '+record['id'])
+            # Each record has a portable, explicitly owned reference.
+            expected='shared:' if file==sources[0] else 'project:Assets/'
+            if not record['path'].startswith(expected):raise ValueError('Asset registry ownership mismatch')
+            records[record['id']]=record
+    return records
+
+def outdir(p):return project_dir(p)/'Renders' if not RUN else project_dir(p)/'Renders/Runs'/identifier(RUN)
+def repdir(p):return project_dir(p)/'Review' if not RUN else project_dir(p)/'Review/Runs'/identifier(RUN)
+def midi_dir(p):return project_dir(p)/'Composition/MIDI' if not RUN else outdir(p)/'MIDI'
+def audio_path(p,name):
+    if name in ['master.wav','master.flac','preview.mp3']:
+        title=re.sub(r'[/\\\x00-\x1f]','_',p.title).strip() or p.id
+        return outdir(p)/'Masters'/(title+Path(name).suffix)
+    return outdir(p)/('Mixes' if name in ['unmastered.wav','premaster.wav'] else 'Stems')/name
+
+def audio_files(p):return sorted(f for folder in ['Stems','Mixes','Masters'] for f in (outdir(p)/folder).glob('*') if f.is_file())
+def session_dir(p):return project_dir(p)/'Sessions/Ardour'/(project_dir(p).name if not RUN else project_dir(p).name+'-'+identifier(RUN))
+def history_dir(p):return project_dir(p)/'History'

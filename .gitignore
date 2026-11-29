@@ -1,0 +1,43 @@
+# Machine-specific infrastructure
+.studio/.venv/
+.studio/.python/
+.studio/.local/
+.studio/.cache/
+.studio/.pytest_cache/
+__pycache__/
+*.pyc
+.env*
+*.log
+*.tmp
+core
+core.*
+# Large creative source files are retained locally with provenance, not silently uploaded.
+Shared/Samples/
+Projects/*/Assets/Samples/
+# Derived/native audio and immutable historical deliveries
+Projects/*/Renders/
+Projects/*/Sessions/
+Projects/*/History/MP-001-reference-r3/
+Projects/*/History/AcceptedMasters/
+Projects/*/Experiments/audio/
+Projects/*/Experiments/sessions/
+Projects/*/Experiments/ardour-template/
+Masters/*
+.studio/reports/environment/audacity-files.txt
+
+# Mia runtime locks and isolated baseline outputs
+.mia-edit.lock
+Projects/*/Review/Runs/mia-baseline/
+
+# Local reference productions and creative evidence pending distribution approval.
+# These rules do not remove paths already in the index or commit history.
+/Projects/MP-001-Echoes-of-Tomorrow/
+/Projects/MP-002-Afterimage-Study/
+/Shared/Sounds/Experiments/
+/Shared/Sounds/variant-*.json
+/.studio/reports/migration/
+/.studio/reports/mia/
+
+/.studio/reports/closeout/
+
+!Masters/.gitkeep

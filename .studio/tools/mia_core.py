@@ -1,0 +1,324 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Shared Mia operations. Projects remain authoritative in Composition/project.json."""
+import fcntl
+import json
+import os
+import tempfile
+import shutil
+import subprocess
+import uuid
+from threading import Thread
+from collections import Counter
+from pathlib import Path
+
+from . import mia_sound as sound, paths, studio, workspace
+
+PROFILES = {
+    "Classical": ["Studio", "Projects", "Library"],
+    "Sample-based": ["Library", "Matrix", "Studio"],
+    "Electronic": ["Lab", "Atlas", "Studio"],
+    "Experimental": ["Atlas", "Lab", "Experiments", "Studio"],
+}
+
+
+def entity(s, measured=False):
+    value = s.model_dump()
+    value.update(revision=sound.digest(value), entity_type="sound-object",
+                 owner="Shared", engine="Faust", parameter_schema=sound.primitives()["parameters"])
+    if measured:
+        value["preview"] = sound.preview(s)
+    return value
+
+
+def library(query="", morphology="", kind="sound-object", sort="name", band=None, owner=""):
+    if band is not None and (type(band) is not int or not 0 <= band < len(sound.BANDS)-1):
+        raise ValueError("Unknown frequency band")
+    def matches(item):
+        return query.casefold() in " ".join(str(item.get(k, "")) for k in
+                                            ("id", "name", "tags", "primitive", "source", "owner", "license", "rights", "engine", "clearance")).casefold()
+
+    if kind == "sound-object":
+        items = [entity(s, True) for s in sound.sounds().values()
+                 if (not morphology or morphology == s.morphology) and matches({**s.model_dump(), "owner": "Shared", "engine": "Faust"})]
+        for item in items:
+            item.pop("parameter_schema")
+            item["preview"].pop("source")
+            item["preview"]["profile"].pop("spectrogram_db", None)
+    elif kind == "sample":
+        items = [{**a, "owner": "Shared" if a["path"].startswith("shared:") else a["owner"],
+                  "entity_type": "sample"} for a in assets() if matches(a)]
+    elif kind == "instrument":
+        catalog = json.loads(paths.resolve("shared:Instruments/registry.json").read_text())
+        items = [{"name": item.get("name", item["id"]), **item, "owner": "Shared",
+                  "entity_type": "instrument"} for item in catalog.values() if matches(item)]
+    elif kind == "primitive":
+        items = [{"id": key, "name": key, "owner": "Shared", **value}
+                 for key, value in sound.primitives()["generators"].items()
+                 if matches({"id": key})]
+    else:
+        raise ValueError("Unknown library type")
+    if owner:
+        items = [item for item in items if item["owner"] == owner]
+    if band is not None and kind == "sound-object":
+        items = [item for item in items if item["preview"]["profile"]["band_energy"][band] >= .2]
+    if sort == "centroid" and kind == "sound-object":
+        return sorted(items, key=lambda i: i["preview"]["profile"]["centroid"])
+    return sorted(items, key=lambda i: i["name"].casefold())
+
+
+def assets():
+    records = [{**a, "owner": "Shared"} for a in paths.registry().values()]
+    for project_id in paths.discover():
+        records.extend({**a, "owner": project_id} for a in paths.registry(project_id).values()
+                       if a["path"].startswith("project:"))
+    return records
+
+
+def coverage():
+    items = library()
+    energy = [sum(p["preview"]["profile"]["band_energy"][i] > .05 for p in items)
+              for i in range(len(sound.BANDS) - 1)]
+    return {"count": len(items), "morphology": Counter(p["morphology"] for p in items),
+            "generators": Counter(p["primitive"] for p in items),
+            "band_edges_hz": sound.BANDS, "sounds_above_five_percent": energy}
+
+
+def experiment(sound_id, parameter, values):
+    s = sound.get_sound(sound_id)
+    if not isinstance(values, list) or not 2 <= len(values) <= 6:
+        raise ValueError("Provide two to six sweep values")
+    variants = [{"changes": {parameter: value}, "preview": sound.preview(s, {parameter: value})}
+                for value in values]
+    source = entity(s)
+    record = {"schema_version": 1, "source": source, "parameter": parameter, "variants": variants}
+    record["id"] = "sweep-" + sound.digest([source["revision"], parameter, values])[:20]
+    file = paths.resolve(f"shared:Sounds/Experiments/{record['id']}.json")
+    retain_experiment_audio(record)
+    try:
+        sound.atomic_json(file, record)
+    except FileExistsError:
+        return json.loads(file.read_text())
+    return record
+
+
+def retain_experiment_audio(record):
+    """Freeze audio by checksum independently of the disposable preview cache."""
+    directory = paths.resolve("shared:Sounds/Experiments/Audio")
+    directory.mkdir(parents=True, exist_ok=True)
+    for index, item in enumerate(record["variants"]):
+        take = item["preview"]
+        target = directory / (take["sha256"] + ".wav")
+        if not target.exists():
+            cached = sound.cache_location(take["key"]) / "audio.wav"
+            if not cached.is_file():
+                source = sound.Sound.model_validate({
+                    key: record["source"][key] for key in sound.Sound.model_fields
+                })
+                newer = sound.preview(source, item["changes"])
+                cached = sound.cache_location(newer["key"]) / "audio.wav"
+            with tempfile.NamedTemporaryFile(dir=directory) as pending:
+                shutil.copyfile(cached, pending.name)
+                if studio.sha(pending.name) != take["sha256"]:
+                    raise ValueError("Experiment audio checksum changed")
+                try:
+                    os.link(pending.name, target)
+                except FileExistsError:
+                    pass
+        if studio.sha(target) != take["sha256"]:
+            raise ValueError("Retained experiment audio checksum mismatch")
+        item["audio"] = {"experiment": record["id"], "index": index}
+    return record
+
+
+def experiment_audio(experiment_id, index):
+    record = next((item for item in experiments() if item["id"] == experiment_id), None)
+    if record is None or not 0 <= index < len(record["variants"]):
+        raise ValueError("Unknown experiment audio")
+    digest = record["variants"][index]["preview"]["sha256"]
+    sound.cache_location(digest)  # Validate hex identity before resolving the retained file.
+    file = paths.resolve(f"shared:Sounds/Experiments/Audio/{digest}.wav")
+    if studio.sha(file) != digest:
+        raise ValueError("Retained experiment audio checksum mismatch")
+    return file
+
+
+def experiments():
+    files = paths.resolve("shared:Sounds/Experiments").glob("sweep-*.json")
+    return [json.loads(f.read_text()) for f in sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)]
+
+
+def project_info(project_id):
+    p = studio.load(project_id)
+    root = paths.project_dir(p)
+    candidate = paths.audio_path(p, "preview.mp3")
+    media = [f for f in paths.audio_files(p) if f.suffix in {".mp3", ".wav", ".flac"}]
+    return {"project": p.model_dump(), "revision": studio.sha(paths.locate(p.id)),
+            "description": (root / "Notes.md").read_text()[:3600] if (root / "Notes.md").is_file() else "",
+            "assets": list(paths.registry(p).values()),
+            "sessions": [str(f.relative_to(root)) for f in sorted((root / "Sessions/Ardour").glob("*/*.ardour"))],
+            "experiments": [f.name for f in sorted((root / "Experiments").iterdir())] if (root / "Experiments").is_dir() else [],
+            "review": str(root / "Review/index.html") if (root / "Review/index.html").is_file() else None,
+            "candidate": candidate.name if candidate.is_file() else None,
+            "audio": [{"name": f.name, "group": f.parent.name} for f in media],
+            "acceptance": [master for master in workspace.list_masters() if master["project"] == p.id]}
+
+
+def projects():
+    return [{"id": p.id, "title": p.title, "type": p.project_type, "revision": p.revision}
+            for p in map(studio.load, paths.discover())]
+
+
+def add_sound(project_id, revision, sound_id, notes):
+    """Add a playable sampler track to a project draft using an exact source revision."""
+    spec = paths.locate(project_id)
+    if studio.load(project_id).id == "MP-001":
+        raise ValueError("MP-001 is the preserved reference. Use a separate project.")
+    if not isinstance(notes, list) or not 1 <= len(notes) <= 128:
+        raise ValueError("Provide one to 128 notes")
+    s = sound.get_sound(sound_id)
+    take = sound.preview(s)
+    root = spec.parent.parent
+    with (spec.parent / ".mia-edit.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if studio.sha(spec) != revision:
+            raise ValueError("Project changed. Reload before saving.")
+        p = studio.load(project_id)
+        key = "mia-" + uuid.uuid4().hex[:16]
+        folder = root / "Assets" / key
+        registry = root / "Assets/assets.json"
+        previous = json.loads(registry.read_text()) if registry.exists() else []
+        instrument = {"id": key + "-instrument", "engine": "sfizz",
+                      "path": f"project:Assets/{key}/sound.sfz", "assets": [key]}
+        track = {"id": key + "-track", "name": s.name, "instrument": instrument["id"],
+                 "bus": "electronic", "gain_db": -4, "pan": 0, "notes": notes}
+        changed = p.model_dump()
+        changed["revision"] += 1
+        changed["instruments"].append(instrument)
+        changed["tracks"].append(track)
+        revised = studio.Project.model_validate(changed)
+        snapshot = root / "History/Mia" / f"r{p.revision}-{revision[:12]}.json"
+        if not snapshot.exists():
+            sound.atomic_json(snapshot, p.model_dump())
+        folder.mkdir(parents=True)
+        registered = False
+        try:
+            wav = folder / "sound.wav"
+            shutil.copyfile(sound.cache_location(take["key"]) / "audio.wav", wav)
+            if studio.sha(wav) != take["sha256"]:
+                raise ValueError("Preview checksum mismatch")
+            (folder / "sound.sfz").write_text("<region> sample=sound.wav pitch_keycenter=60\n")
+            record = {"id": key, "name": s.name, "category": "sample",
+                      "path": f"project:Assets/{key}/sound.wav", "sha256": take["sha256"],
+                      "license": "original-workspace-use", "clearance": "original-procedural",
+                      "source": s.id, "source_revision": sound.digest(s.model_dump()),
+                      "parent": s.parent, "generation": take["source"], "engine": take["engine"]}
+            sound.atomic_json(registry, previous + [record], replace=True)
+            registered = True
+            studio.validate(revised)
+            if studio.sha(spec) != revision:
+                raise ValueError("Project changed during save")
+            sound.atomic_json(spec, revised.model_dump(), replace=True)
+        except Exception:
+            if registered:
+                if previous:
+                    sound.atomic_json(registry, previous, replace=True)
+                else:
+                    registry.unlink()
+            shutil.rmtree(folder)
+            raise
+    return project_info(project_id)
+
+
+def job_root():
+    return paths.resolve("studio:.cache/mia/jobs")
+
+
+def run_job(project_id, wait=False):
+    p = studio.load(project_id)
+    studio.validate(p)
+    job = "mia-" + uuid.uuid4().hex[:16]
+    folder = job_root() / job
+    folder.mkdir(parents=True)
+    sound.atomic_json(folder / "job.json", {"id": job, "project": p.id, "revision": p.revision,
+                                           "source": studio.sha(paths.locate(p.id))})
+    with (folder / "output.log").open("wb") as fd:
+        process = subprocess.Popen([str(paths.ROOT / "music"), "mia-worker", p.id, job],
+                         stdin=subprocess.DEVNULL, stdout=fd, stderr=fd, start_new_session=True)
+    def reap():
+        code = process.wait()
+        outcome = folder / "result.json"
+        if not outcome.exists():
+            sound.atomic_json(outcome, {"state": "failed", "error": f"Worker exited ({code})"})
+
+    if wait:
+        reap()
+    else:
+        Thread(target=reap, daemon=True).start()
+    return job_status(job)
+
+
+def job_status(job):
+    folder = job_root() / paths.identifier(job)
+    result = json.loads((folder / "job.json").read_text())
+    outcome = folder / "result.json"
+    if outcome.exists():
+        result.update(json.loads(outcome.read_text()))
+    else:
+        result["state"] = "running"
+    return result
+
+
+def jobs():
+    return [job_status(f.parent.name) for f in sorted(job_root().glob("*/job.json"),
+            key=lambda f: f.stat().st_mtime, reverse=True)][:25]
+
+
+def worker(project_id, job):
+    record = job_status(job)
+    paths.RUN = job
+    try:
+        with (job_root() / ".render.lock").open("a") as queue, (paths.locate(project_id).parent / ".mia-edit.lock").open("a") as lock:
+            fcntl.flock(queue, fcntl.LOCK_EX)
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            p = studio.load(project_id)
+            if record["source"] != studio.sha(paths.locate(p.id)) or record["project"] != p.id:
+                raise ValueError("Project changed before render")
+            studio.render_project(p)
+            analysis = studio.analyze(p)
+            studio.report(p)
+            result = {"state": "passed" if analysis["passed"] else "review",
+                      "analysis": {"passed": analysis["passed"], "loudness": analysis["loudness"]},
+                      "candidate": studio.audio_path(p, "preview.mp3").name,
+                      "review": str(studio.repdir(p) / "index.html")}
+    except Exception as error:
+        result = {"state": "failed", "error": str(error)}
+    sound.atomic_json(job_root() / job / "result.json", result, replace=True)
+    return result
+
+
+
+def recent_sounds():
+    sounds_by_id = sound.sounds()
+    variants = sorted(paths.resolve("shared:Sounds").glob("variant-*.json"),
+                      key=lambda path: path.stat().st_mtime, reverse=True)
+    return [{"id": file.stem, "name": sounds_by_id[file.stem].name}
+            for file in variants[:5] if file.stem in sounds_by_id]
+
+
+def dispatch(operation, args):
+    def inspect(sound_id):
+        return entity(sound.get_sound(sound_id), True)
+
+    operations = {
+        "library": library, "coverage": coverage, "projects": projects, "project": project_info,
+        "create": workspace.create_project, "assets": assets, "sound": inspect,
+        "preview": lambda sound_id, changes: sound.preview(sound.get_sound(sound_id), changes),
+        "variant": lambda sound_id, name, changes, revision: entity(
+            sound.variant(sound.get_sound(sound_id), name, changes, revision), True),
+        "experiments": experiments, "sweep": experiment, "masters": workspace.list_masters,
+        "add_sound": add_sound, "render": run_job, "jobs": jobs, "job": job_status,
+        "profiles": lambda: PROFILES, "recent_sounds": recent_sounds,
+    }
+    if operation not in operations:
+        raise ValueError(f"Unknown Mia operation {operation}")
+    return operations[operation](**args)

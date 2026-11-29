@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")/.."
+export LD_LIBRARY_PATH="$PWD/.local/root/usr/lib/ardour9:$PWD/.local/root/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
+export ARDOUR_DATA_PATH="$PWD/.local/root/usr/share/ardour9"
+export ARDOUR_CONFIG_PATH="$PWD/.local/root/etc/ardour9"
+export ARDOUR_DLL_PATH="$PWD/.local/root/usr/lib/ardour9"
+export XDG_CONFIG_HOME="$PWD/.local/config" XDG_CACHE_HOME="$PWD/.cache" XDG_DATA_HOME="$PWD/.local/share"
+exec "$@"

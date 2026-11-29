@@ -1,0 +1,407 @@
+{
+  "$defs": {
+    "Effects": {
+      "additionalProperties": false,
+      "properties": {
+        "highpass": {
+          "default": 30,
+          "maximum": 10000,
+          "minimum": 10,
+          "title": "Highpass",
+          "type": "number"
+        },
+        "lowpass": {
+          "default": 18000,
+          "maximum": 20000,
+          "minimum": 50,
+          "title": "Lowpass",
+          "type": "number"
+        },
+        "reverb": {
+          "default": 0.1,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Reverb",
+          "type": "number"
+        },
+        "room": {
+          "default": 0.65,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Room",
+          "type": "number"
+        }
+      },
+      "title": "Effects",
+      "type": "object"
+    },
+    "Instrument": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "engine": {
+          "enum": [
+            "sfizz",
+            "faust",
+            "surge"
+          ],
+          "title": "Engine",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "voices": {
+          "default": 16,
+          "maximum": 64,
+          "minimum": 1,
+          "title": "Voices",
+          "type": "integer"
+        },
+        "parameters": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Parameters",
+          "type": "object"
+        },
+        "assets": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Assets",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "engine",
+        "path"
+      ],
+      "title": "Instrument",
+      "type": "object"
+    },
+    "Master": {
+      "additionalProperties": false,
+      "properties": {
+        "target_lufs": {
+          "default": -16,
+          "maximum": -8,
+          "minimum": -30,
+          "title": "Target Lufs",
+          "type": "number"
+        },
+        "max_true_peak": {
+          "default": -1,
+          "maximum": -0.1,
+          "minimum": -6,
+          "title": "Max True Peak",
+          "type": "number"
+        },
+        "compressor_threshold": {
+          "default": -18,
+          "title": "Compressor Threshold",
+          "type": "number"
+        },
+        "compressor_ratio": {
+          "default": 1.3,
+          "maximum": 4,
+          "minimum": 1,
+          "title": "Compressor Ratio",
+          "type": "number"
+        }
+      },
+      "title": "Master",
+      "type": "object"
+    },
+    "Note": {
+      "additionalProperties": false,
+      "properties": {
+        "beat": {
+          "minimum": 0,
+          "title": "Beat",
+          "type": "number"
+        },
+        "duration": {
+          "exclusiveMinimum": 0,
+          "title": "Duration",
+          "type": "number"
+        },
+        "pitch": {
+          "maximum": 127,
+          "minimum": 0,
+          "title": "Pitch",
+          "type": "integer"
+        },
+        "velocity": {
+          "maximum": 127,
+          "minimum": 1,
+          "title": "Velocity",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "beat",
+        "duration",
+        "pitch",
+        "velocity"
+      ],
+      "title": "Note",
+      "type": "object"
+    },
+    "Point": {
+      "additionalProperties": false,
+      "properties": {
+        "beat": {
+          "minimum": 0,
+          "title": "Beat",
+          "type": "number"
+        },
+        "value": {
+          "maximum": 2,
+          "minimum": 0,
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "beat",
+        "value"
+      ],
+      "title": "Point",
+      "type": "object"
+    },
+    "Section": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        },
+        "end": {
+          "exclusiveMinimum": 0,
+          "title": "End",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "start",
+        "end"
+      ],
+      "title": "Section",
+      "type": "object"
+    },
+    "Track": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "instrument": {
+          "title": "Instrument",
+          "type": "string"
+        },
+        "bus": {
+          "enum": [
+            "classical",
+            "electronic"
+          ],
+          "title": "Bus",
+          "type": "string"
+        },
+        "gain_db": {
+          "maximum": 12,
+          "minimum": -80,
+          "title": "Gain Db",
+          "type": "number"
+        },
+        "pan": {
+          "maximum": 1,
+          "minimum": -1,
+          "title": "Pan",
+          "type": "number"
+        },
+        "effects": {
+          "$ref": "#/$defs/Effects"
+        },
+        "expression": {
+          "items": {
+            "$ref": "#/$defs/Point"
+          },
+          "title": "Expression",
+          "type": "array"
+        },
+        "notes": {
+          "items": {
+            "$ref": "#/$defs/Note"
+          },
+          "title": "Notes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "instrument",
+        "bus",
+        "gain_db",
+        "pan",
+        "notes"
+      ],
+      "title": "Track",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "project_type": {
+      "default": "composition",
+      "title": "Project Type",
+      "type": "string"
+    },
+    "work_id": {
+      "title": "Work Id",
+      "type": "string"
+    },
+    "arrangement_id": {
+      "title": "Arrangement Id",
+      "type": "string"
+    },
+    "production_id": {
+      "title": "Production Id",
+      "type": "string"
+    },
+    "revision": {
+      "minimum": 1,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "tempo": {
+      "exclusiveMaximum": 300,
+      "exclusiveMinimum": 20,
+      "title": "Tempo",
+      "type": "number"
+    },
+    "meter": {
+      "const": "4/4",
+      "default": "4/4",
+      "title": "Meter",
+      "type": "string"
+    },
+    "key": {
+      "title": "Key",
+      "type": "string"
+    },
+    "beats": {
+      "exclusiveMinimum": 0,
+      "title": "Beats",
+      "type": "number"
+    },
+    "tail_seconds": {
+      "default": 8,
+      "maximum": 30,
+      "minimum": 2,
+      "title": "Tail Seconds",
+      "type": "number"
+    },
+    "sample_rate": {
+      "const": 48000,
+      "default": 48000,
+      "title": "Sample Rate",
+      "type": "integer"
+    },
+    "seed": {
+      "title": "Seed",
+      "type": "integer"
+    },
+    "sections": {
+      "items": {
+        "$ref": "#/$defs/Section"
+      },
+      "title": "Sections",
+      "type": "array"
+    },
+    "harmony": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Harmony",
+      "type": "array"
+    },
+    "instruments": {
+      "items": {
+        "$ref": "#/$defs/Instrument"
+      },
+      "title": "Instruments",
+      "type": "array"
+    },
+    "tracks": {
+      "items": {
+        "$ref": "#/$defs/Track"
+      },
+      "title": "Tracks",
+      "type": "array"
+    },
+    "mastering": {
+      "$ref": "#/$defs/Master"
+    },
+    "rights": {
+      "const": "original-reference-pending-human-approval",
+      "title": "Rights",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "work_id",
+    "arrangement_id",
+    "production_id",
+    "revision",
+    "tempo",
+    "key",
+    "beats",
+    "seed",
+    "sections",
+    "harmony",
+    "instruments",
+    "tracks",
+    "rights"
+  ],
+  "title": "Project",
+  "type": "object"
+}

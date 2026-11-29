@@ -1,0 +1,198 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Loopback adapter. Explicit routes serve only indexed project and preview media."""
+import html
+import json
+import mimetypes
+import os
+import re
+import secrets
+import tomllib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
+
+from . import mia_core as core, mia_sound as sound, paths, studio
+
+STATIC = {"/": "index.html", "/app.js": "app.js", "/style.css": "style.css"}
+EVIDENCE = {"overview.png", "piano-roll.png", "analysis.json", "rights.json",
+            "render.json", "reproducibility.json"}
+
+
+def project_review(project):
+    folder = paths.repdir(project)
+    page = paths.resolve("project:Review/index.html", project).read_text()
+    for file in paths.audio_files(project):
+        link = quote(os.path.relpath(file, folder))
+        replacement = "/audio?" + urlencode({"project": project.id, "group": file.parent.name, "name": file.name})
+        page = page.replace('="' + link + '"', '="' + html.escape(replacement, quote=True) + '"')
+    for name in EVIDENCE | {project.id + ".mid"}:
+        current = quote(os.path.relpath(paths.midi_dir(project) / name, folder)) if name.endswith(".mid") else name
+        replacement = "/evidence?" + urlencode({"project": project.id, "name": name})
+        page = page.replace('="' + current + '"', '="' + html.escape(replacement, quote=True) + '"')
+    return page.encode()
+
+
+def media(query):
+    if "master" in query:
+        import pathlib
+        identity = query["master"][0]
+        matches = [m for m in core.workspace.list_masters()
+                   if m["intact"] and pathlib.Path(m["path"]).name == identity]
+        if len(matches) != 1:
+            raise ValueError("Unknown accepted master")
+        directory = pathlib.Path(matches[0]["path"])
+        return directory / (core.workspace.title_filename(matches[0]["title"]) + ".mp3")
+    if "experiment" in query:
+        return core.experiment_audio(query["experiment"][0], int(query["index"][0]))
+    if "preview" in query:
+        return sound.cache_location(query["preview"][0]) / "audio.wav"
+    project = studio.load(query["project"][0])
+    if "run" in query:
+        job = core.job_status(query["run"][0])
+        if job["project"] != project.id or job["state"] not in {"passed", "review"}:
+            raise ValueError("Unknown completed project job")
+        return paths.resolve(f"project:Renders/Runs/{job['id']}/Masters/{job['candidate']}", project)
+    name, group = query["name"][0], query["group"][0]
+    for file in paths.audio_files(project):
+        if file.name == name and file.parent.name == group and file.suffix in {".wav", ".flac", ".mp3"}:
+            if file.resolve().is_relative_to(paths.project_dir(project).resolve()):
+                return file
+    raise ValueError("Unknown project audio")
+
+
+def serve(port):
+    if not 1024 <= port <= 65535:
+        raise ValueError("Use a port between 1024 and 65535")
+    host = f"127.0.0.1:{port}"
+    origin = f"http://{host}"
+    token = secrets.token_urlsafe(32)
+    version = tomllib.loads(paths.resolve("studio:pyproject.toml").read_text())["project"]["version"]
+
+    class Handler(BaseHTTPRequestHandler):
+        def response_headers(self, status, kind, length):
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(length))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+            self.end_headers()
+
+        def response(self, status, value):
+            data = json.dumps(value, allow_nan=False).encode()
+            self.response_headers(status, "application/json", len(data))
+            self.wfile.write(data)
+
+        def valid_host(self):
+            if self.headers.get("Host") != host:
+                self.response(403, {"error": "Use the printed loopback address"})
+                return False
+            return True
+
+        def file(self, file):
+            size = file.stat().st_size
+            start, end = 0, size - 1
+            requested = self.headers.get("Range")
+            kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+            if requested:
+                match = re.fullmatch(r"bytes=(\d*)-(\d*)", requested)
+                if not match or not any(match.groups()):
+                    self.send_error(416)
+                    return
+                lower, upper = match.groups()
+                if lower:
+                    start = int(lower)
+                    end = min(end, int(upper)) if upper else end
+                else:
+                    start = max(0, size - int(upper))
+                if not 0 <= start <= end:
+                    self.send_error(416)
+                    return
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            else:
+                self.send_response(200)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+            self.end_headers()
+            with file.open("rb") as stream:
+                stream.seek(start)
+                remaining = end - start + 1
+                while remaining:
+                    block = stream.read(min(65536, remaining))
+                    if not block:
+                        break
+                    self.wfile.write(block)
+                    remaining -= len(block)
+
+        def do_GET(self):
+            if not self.valid_host():
+                return
+            url = urlsplit(self.path)
+            try:
+                if url.path in STATIC:
+                    self.file(paths.resolve("studio:mia-ui/" + STATIC[url.path]))
+                elif url.path == "/api/session":
+                    self.response(200, {"token": token, "version": version})
+                elif url.path == "/audio":
+                    self.file(media(parse_qs(url.query)))
+                elif url.path in {"/review", "/evidence"}:
+                    query = parse_qs(url.query)
+                    project = studio.load(query["project"][0])
+                    if url.path == "/review":
+                        data = project_review(project)
+                        self.response_headers(200, "text/html; charset=utf-8", len(data))
+                        self.wfile.write(data)
+                    else:
+                        name = query["name"][0]
+                        if name in EVIDENCE:
+                            self.file(paths.resolve(f"project:Review/{name}", project))
+                        elif name == project.id + ".mid":
+                            self.file(paths.resolve(f"project:Composition/MIDI/{name}", project))
+                        else:
+                            self.response(404, {"error": "Unknown review evidence"})
+                else:
+                    self.response(404, {"error": "Unknown route"})
+            except (ValueError, KeyError, FileNotFoundError):
+                self.response(404, {"error": "Artifact unavailable"})
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+        def do_POST(self):
+            if not self.valid_host():
+                return
+            if (self.path != "/api/operation" or self.headers.get("Origin") != origin
+                    or not secrets.compare_digest(self.headers.get("X-Mia-Token", ""), token)):
+                self.response(403, {"error": "Operation requires the local Mia interface"})
+                return
+            try:
+                count = int(self.headers["Content-Length"])
+                if not 0 < count <= 65536 or self.headers.get_content_type() != "application/json":
+                    raise ValueError("Expected a bounded JSON request")
+                value = json.loads(self.rfile.read(count))
+                self.response(200, {"result": core.dispatch(value["operation"], value["arguments"])})
+            except (ValueError, TypeError, KeyError, FileNotFoundError, FileExistsError) as error:
+                self.response(400, {"error": str(error)})
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception as error:
+                self.log_error("%s", error)
+                self.response(500, {"error": "Operation failed. See the Mia terminal."})
+
+    # Audio streaming runs concurrently with UI calls. Serialize Faust compilation and edits.
+    from threading import Lock
+    dispatch_lock = Lock()
+    original = Handler.do_POST
+
+    def serialized(self):
+        with dispatch_lock:
+            original(self)
+
+    Handler.do_POST = serialized
+    with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
+        print(f"Mia · Open {origin}", flush=True)
+        server.serve_forever()

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")/.."
+export LD_LIBRARY_PATH="$PWD/.local/root/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
+export XDG_CONFIG_HOME="$PWD/.local/config" XDG_CACHE_HOME="$PWD/.cache" XDG_DATA_HOME="$PWD/.local/share"
+exec .local/root/usr/bin/audacity "$@"

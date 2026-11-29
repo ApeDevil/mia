@@ -1,0 +1,305 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Shared CPU studio CLI: real validation, compilation, rendering and reporting."""
+import argparse, hashlib, html, importlib.metadata, json, os, platform, shutil, subprocess, sys, time
+from pathlib import Path
+import numpy as np
+import soundfile as sf
+from .model import Project
+from . import paths
+from .paths import ROOT, STUDIO, locate, outdir, repdir, midi_dir, audio_path, audio_files, project_dir, registry
+safe_path=paths.resolve
+def dump(path,data):
+    path.parent.mkdir(parents=True,exist_ok=True);path.write_text(json.dumps(data,indent=2,allow_nan=False)+'\n')
+def sha(path):
+    h=hashlib.sha256()
+    with open(path,'rb') as f:
+        for b in iter(lambda:f.read(1048576),b''):h.update(b)
+    return h.hexdigest()
+def load(name):return Project.model_validate_json(locate(name).read_text())
+
+def validate(p):
+    if not p.tracks:raise ValueError("Draft project has no tracks; add creative material before rendering")
+    assets=registry(p)
+    checked={}
+    for i in p.instruments:
+        path=safe_path(i.path,p)
+        if not path.exists():raise ValueError('Missing instrument '+i.path)
+        if path.is_file():checked[i.path]=sha(path)
+        if i.engine=='sfizz':
+            import re
+            mapped=[]
+            for line in path.read_text().splitlines():
+                if 'sample=' in line:
+                    sample=line.split('sample=',1)[1].split(' pitch_keycenter=',1)[0]
+                    resolved=(path.parent/sample).resolve()
+                    if not resolved.is_relative_to(paths.ROOT) or not resolved.is_file():raise ValueError('Missing SFZ sample '+sample)
+                    mapped.append(resolved)
+            declared={safe_path(assets[a]['path'],p) for a in i.assets if a in assets}
+            if set(mapped)!=declared:raise ValueError('SFZ mapping and declared assets differ')
+            if not mapped:raise ValueError('Empty SFZ mapping')
+        if i.engine=='surge':
+            for f in sorted(path.rglob('*')):
+                if f.is_file():checked[str(f.relative_to(ROOT))]=sha(f)
+        if i.engine=='sfizz':
+            libs=list((STUDIO/'.local/sfizz-build').rglob('libsfizz.so'))
+            if libs:checked[str(libs[0].relative_to(ROOT))]=sha(libs[0])
+        for aid in i.assets:
+            if aid not in assets:raise ValueError('Unresolved asset '+aid)
+            a=assets[aid];file=safe_path(a['path'],p)
+            if not file.exists() or sha(file)!=a['sha256']:raise ValueError('Missing or changed asset '+a['path'])
+            checked[a['path']]=a['sha256']
+    return {'valid':True,'project':p.id,'notes':sum(len(t.notes) for t in p.tracks),'source_checksums':checked}
+
+def compile_project(p):
+    import mido
+    validate(p);dest=midi_dir(p);dest.mkdir(parents=True,exist_ok=True)
+    full=mido.MidiFile(type=1,ticks_per_beat=960)
+    meta=mido.MidiTrack([mido.MetaMessage('set_tempo',tempo=mido.bpm2tempo(p.tempo)),mido.MetaMessage('time_signature',numerator=4,denominator=4)])
+    full.tracks.append(meta)
+    for index,t in enumerate(p.tracks):
+        track=mido.MidiTrack([mido.MetaMessage('track_name',name=t.name.encode('ascii','replace').decode())]);events=[]
+        ch=index if index<9 else index+1
+        for n in t.notes:
+            events.extend([(round(n.beat*960),1,n.pitch,n.velocity),(round((n.beat+n.duration)*960),0,n.pitch,0)])
+        last=0
+        for tick,on,pitch,vel in sorted(events):
+            track.append(mido.Message('note_on' if on else 'note_off',note=pitch,velocity=vel,channel=ch%16,time=tick-last));last=tick
+        full.tracks.append(track)
+        single=mido.MidiFile(type=1,ticks_per_beat=960);single.tracks.extend([meta.copy(),track.copy()]);single.save(dest/(t.id+'.mid'))
+    full.save(dest/(p.id+'.mid'));return {'midi':str(dest),'tracks':len(p.tracks)}
+
+def raw_track(p,t,duration):
+    import dawdreamer as daw
+    i=next(i for i in p.instruments if i.id==t.instrument)
+    engine=daw.RenderEngine(p.sample_rate,512);engine.set_bpm(p.tempo)
+    if i.engine=='sfizz':
+        from .sfizz import render
+        data=render(safe_path(i.path,p),t.notes,p.tempo,p.sample_rate,duration)
+        proc=engine.make_playback_processor(t.id,data)
+    elif i.engine=='faust':
+        proc=engine.make_faust_processor(t.id);proc.set_dsp(str(safe_path(i.path,p)));proc.num_voices=i.voices;proc.release_length=4
+        for n in t.notes:proc.add_midi_note(n.pitch,n.velocity,n.beat*60/p.tempo,n.duration*60/p.tempo)
+        for key,value in i.parameters.items():proc.set_parameter(key,value)
+    else:
+        proc=engine.make_plugin_processor(t.id,str(safe_path(i.path,p)))
+        params={a['name']:a['index'] for a in proc.get_parameters_description()}
+        for key,value in i.parameters.items():
+            if key not in params:raise ValueError('Unknown Surge parameter '+key)
+            proc.set_parameter(params[key],value)
+        for n in t.notes:proc.add_midi_note(n.pitch,n.velocity,n.beat*60/p.tempo,n.duration*60/p.tempo)
+    engine.load_graph([(proc,[])]);engine.render(duration);return engine.get_audio()
+
+def processed_track(p,t,duration):
+    from pedalboard import Pedalboard,HighpassFilter,LowpassFilter,Reverb
+    x=raw_track(p,t,duration)
+    fx=t.effects
+    x=Pedalboard([HighpassFilter(fx.highpass),LowpassFilter(fx.lowpass),Reverb(room_size=fx.room,damping=.55,wet_level=fx.reverb,dry_level=1-fx.reverb,width=.85)])(x,p.sample_rate)
+    # Balance stereo samples (not collapsing to mono); expression is piecewise linear.
+    x*=10**(t.gain_db/20)
+    x[0]*=min(1,1-t.pan);x[1]*=min(1,1+t.pan)
+    if t.expression:
+        env=np.interp(np.arange(x.shape[1])/p.sample_rate*p.tempo/60,[v.beat for v in t.expression],[v.value for v in t.expression]).astype(np.float32);x*=env
+    # Tiny edge guard only, preserving the long natural decay.
+    fade=min(round(.02*p.sample_rate),x.shape[1]);x[:,-fade:]*=np.linspace(1,0,fade)
+    if not np.isfinite(x).all():raise ValueError('Nonfinite render '+t.id)
+    return x
+
+def ffmpeg():
+    if shutil.which('ffmpeg'):return shutil.which('ffmpeg')
+    import imageio_ffmpeg
+    return imageio_ffmpeg.get_ffmpeg_exe()
+def ff(args):
+    return subprocess.run([ffmpeg(),'-hide_banner','-y',*map(str,args)],capture_output=True,text=True,check=True)
+def loudness(path):
+    r=ff(['-i',path,'-af','loudnorm=I=-16:TP=-1:LRA=11:print_format=json','-f','null','-'])
+    text=r.stderr[r.stderr.rfind('{'):];return json.JSONDecoder().raw_decode(text)[0]
+
+def render_project(p,stems=True):
+    from pedalboard import Pedalboard,Compressor
+    import dawdreamer as daw
+    validation=validate(p);compile_project(p);dest=outdir(p);dest.mkdir(parents=True,exist_ok=True)
+    for part in ['Stems','Mixes','Masters']:(dest/part).mkdir(exist_ok=True)
+    source_paths=[locate(p.id),STUDIO/'uv.lock',*sorted((STUDIO/'tools').glob('*.py')),*sorted((ROOT/'Shared/Synthesis').glob('*.dsp'))]
+    source_snapshot={**validation['source_checksums'],**{str(f.relative_to(ROOT)):sha(f) for f in source_paths}}
+
+    duration=p.beats*60/p.tempo+p.tail_seconds;start=time.monotonic();mix=np.zeros((2,round(duration*p.sample_rate)),np.float32)
+    groups={g:np.zeros_like(mix) for g in ['classical','electronic']}
+    for t in p.tracks:
+        print('Rendering',t.name,flush=True);x=processed_track(p,t,duration)
+        mix+=x;groups[t.bus]+=x
+        if stems:sf.write(audio_path(p,t.id+'.wav'),x.T,p.sample_rate,subtype='FLOAT')
+    # DawDreamer is also the explicit final bus graph; sums are memory-bounded above.
+    e=daw.RenderEngine(p.sample_rate,512);a=e.make_playback_processor('classical',groups['classical']);b=e.make_playback_processor('electronic',groups['electronic']);bus=e.make_add_processor('master',[1.,1.])
+    e.load_graph([(a,[]),(b,[]),(bus,['classical','electronic'])]);e.render(duration);mix=e.get_audio()
+    peak=float(np.max(np.abs(mix)));headroom=min(1.,10**(-6/20)/max(peak,1e-9));mix*=headroom
+    sf.write(audio_path(p,'unmastered.wav'),mix.T,p.sample_rate,subtype='PCM_24')
+    if stems:
+        for g,x in groups.items():sf.write(audio_path(p,'bus-'+g+'.wav'),(x*headroom).T,p.sample_rate,subtype='FLOAT')
+    compressed=Pedalboard([Compressor(threshold_db=p.mastering.compressor_threshold,ratio=p.mastering.compressor_ratio,attack_ms=30,release_ms=250)])(mix,p.sample_rate)
+    sf.write(audio_path(p,'premaster.wav'),compressed.T,p.sample_rate,subtype='FLOAT')
+    # FFmpeg two-pass loudness/true-peak control after the Pedalboard mastering stage.
+    target=p.mastering;settings=f'loudnorm=I={target.target_lufs}:TP={target.max_true_peak}:LRA=14'
+    r=ff(['-i',audio_path(p,'premaster.wav'),'-af',settings+':print_format=json','-f','null','-']);m=json.JSONDecoder().raw_decode(r.stderr[r.stderr.rfind('{'):])[0]
+    opts=settings+':linear=true:'+':'.join(f'{a}={m[b]}' for a,b in [('measured_I','input_i'),('measured_TP','input_tp'),('measured_LRA','input_lra'),('measured_thresh','input_thresh'),('offset','target_offset')])
+    ff(['-i',audio_path(p,'premaster.wav'),'-af',opts,'-ar',p.sample_rate,'-c:a','pcm_s24le',audio_path(p,'master.wav')])
+    ff(['-i',audio_path(p,'master.wav'),'-c:a','flac',audio_path(p,'master.flac')]);ff(['-i',audio_path(p,'master.wav'),'-c:a','libmp3lame','-b:a','256k',audio_path(p,'preview.mp3')])
+    versions={d.metadata['Name']:d.version for d in importlib.metadata.distributions()}
+    source_paths=[locate(p.id),STUDIO/'uv.lock',*sorted((STUDIO/'tools').glob('*.py')),*sorted((ROOT/'Shared/Synthesis').glob('*.dsp'))]
+    revision=subprocess.run(['git','rev-parse','HEAD'],cwd=ROOT,capture_output=True,text=True).stdout.strip() or 'uncommitted'
+    manifest={'project':p.id,'project_revision':p.revision,'git_revision':revision,'git_dirty':bool(subprocess.run(['git','status','--porcelain'],cwd=ROOT,capture_output=True,text=True).stdout),'source_checksums':source_snapshot,'versions':versions,'platform':platform.platform(),'seed':p.seed,'sample_rate':p.sample_rate,'block_size':512,'native_engines':{'sfizz':'1.2.3','surge_xt':'1.3.4','faust_cli':'2.81.10','ardour':'9.0.0+ds-1ubuntu2'},'duration':duration,'render_seconds':time.monotonic()-start,'mix_gain':headroom,'stems':'post-track-effects, post-pan/expression; pre-global-headroom and pre-master; bus stems include headroom','outputs':{str(f.relative_to(dest)):sha(f) for f in audio_files(p)}}
+    dump(repdir(p)/'render.json',manifest);return manifest
+
+def check_render(p):
+    manifest=json.loads((repdir(p)/'render.json').read_text())
+    if manifest['project_revision']!=p.revision:raise ValueError('Render revision is stale')
+    for path,expected in manifest.get('relocated_source_checksums',manifest['source_checksums']).items():
+        if path.startswith(('Projects/','Shared/','shared:','project:')) and sha(safe_path(path,p))!=expected:
+            raise ValueError('Render source changed: '+path)
+    return manifest
+
+def analyze(p):
+    from scipy.signal import resample_poly,welch
+    check_render(p)
+    dest=outdir(p);results={};expected=round((p.beats*60/p.tempo+p.tail_seconds)*p.sample_rate)
+    for f in [f for f in audio_files(p) if f.suffix=='.wav']:
+        x,sr=sf.read(f,dtype='float32',always_2d=True)
+        peak=float(np.max(np.abs(x)));rms=float(np.sqrt(np.mean(x.astype(np.float64)**2)))
+        tp=0.
+        for start in range(0,len(x),sr*10):tp=max(tp,float(np.max(np.abs(resample_poly(x[max(0,start-128):start+sr*10+128],4,1,axis=0)))))
+        results[f.name]={'sample_rate':sr,'channels':x.shape[1],'frames':len(x),'seconds':len(x)/sr,'finite':bool(np.isfinite(x).all()),'aligned':len(x)==expected,'peak_dbfs':float(20*np.log10(max(peak,1e-12))),'true_peak_4x_dbtp':float(20*np.log10(max(tp,1e-12))),'rms_dbfs':float(20*np.log10(max(rms,1e-12))),'non_silent':rms>1e-7,'clipped_samples':int(np.count_nonzero(np.abs(x)>=1)),'first_20ms_peak':float(np.max(np.abs(x[:960]))),'last_1s_rms_dbfs':float(20*np.log10(max(float(np.sqrt(np.mean(x[-sr:]**2))),1e-12)))}
+    master,sr=sf.read(audio_path(p,'master.wav'),dtype='float32',always_2d=True)
+    measured=loudness(audio_path(p,'master.wav'));sections=[]
+    for s in p.sections:
+        x=master[round(s.start*60/p.tempo*sr):round(s.end*60/p.tempo*sr)]
+        sections.append({'section':s.name,'rms_dbfs':float(20*np.log10(max(float(np.sqrt(np.mean(x**2))),1e-12)))})
+    musical={t.id:{'notes':len(t.notes),'pitch_range':[min(n.pitch for n in t.notes),max(n.pitch for n in t.notes)],'velocity_range':[min(n.velocity for n in t.notes),max(n.velocity for n in t.notes)],'unique_velocities':len({n.velocity for n in t.notes}),'active_sections':[s.name for s in p.sections if any(s.start<=n.beat<s.end for n in t.notes)]} for t in p.tracks}
+    for t in p.tracks:
+        ordered=sorted(t.notes,key=lambda n:n.beat)
+        overlap=0;active=[];maximum=0
+        for n in ordered:
+            active=[a for a in active if a.beat+a.duration>n.beat]
+            overlap+=sum(a.pitch==n.pitch for a in active)
+            active.append(n);maximum=max(maximum,len(active))
+        musical[t.id]['same_pitch_overlaps']=overlap
+        musical[t.id]['max_notated_polyphony']=maximum
+        musical[t.id]['duration_range_beats']=[min(n.duration for n in ordered),max(n.duration for n in ordered)]
+    passed=all(r['finite'] and r['aligned'] and r['non_silent'] and r['sample_rate']==48000 and r['channels']==2 and r['clipped_samples']==0 and r['last_1s_rms_dbfs'] < -65 for r in results.values()) and float(measured['input_tp'])<=p.mastering.max_true_peak+.1 and abs(float(measured['input_i'])-p.mastering.target_lufs)<1
+    report={'passed':passed,'output_checksums':{str(f.relative_to(outdir(p))):sha(f) for f in audio_files(p)},'files':results,'loudness':measured,'sections':sections,'musical':musical,'stereo_correlation':float(np.corrcoef(master.T)[0,1]),'human_listening':'pending; agent has not listened','limitations':['Initial-sample peak is a diagnostic, not a universal corruption detector.','Musical metrics do not establish aesthetic quality.']}
+    dump(repdir(p)/'analysis.json',report);plots(p,master);return report
+
+def plots(p,x):
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    from scipy.signal import welch
+    folder=repdir(p);folder.mkdir(parents=True,exist_ok=True);sr=p.sample_rate
+    plt.style.use('dark_background');fig,axs=plt.subplots(4,1,figsize=(14,14),layout='constrained')
+    tt=np.arange(len(x))/sr;axs[0].plot(tt[::128],x[::128,0],lw=.4,color='#69d6c5');axs[0].set(title=p.title+' — master waveform',ylabel='Amplitude')
+    axs[1].specgram(x.mean(axis=1),NFFT=2048,Fs=sr,noverlap=1024,cmap='magma',vmin=-110,vmax=-25);axs[1].set(ylim=(0,10000),ylabel='Frequency / Hz',title='Spectrogram')
+    for idx,t in enumerate(p.tracks):
+        for s in p.sections:
+            count=sum(s.start<=n.beat<s.end for n in t.notes)
+            if count:axs[2].broken_barh([(s.start*60/p.tempo,(s.end-s.start)*60/p.tempo)],(idx-.4,.8),facecolors=plt.cm.viridis(.25+.7*min(1,count/100)))
+    axs[2].set(yticks=range(len(p.tracks)),yticklabels=[t.name for t in p.tracks],title='Arrangement — active tracks',xlabel='Seconds')
+    f,power=welch(x.mean(axis=1),sr,nperseg=8192);axs[3].semilogx(f[1:],10*np.log10(power[1:]+1e-14),color='#d5b56c');axs[3].set(xlim=(20,20000),ylabel='PSD / dB',xlabel='Frequency / Hz',title='Average frequency distribution')
+    fig.savefig(folder/'overview.png',dpi=130);plt.close(fig)
+    fig,axs=plt.subplots(len(p.tracks),1,figsize=(15,2*len(p.tracks)),layout='constrained')
+    for ax,t in zip(np.atleast_1d(axs),p.tracks):
+        ax.broken_barh([(n.beat,n.duration) for n in []],(0,1))
+        for n in t.notes:ax.broken_barh([(n.beat,n.duration)],(n.pitch-.4,.8),facecolors=plt.cm.viridis(n.velocity/127))
+        for s in p.sections:ax.axvline(s.start,lw=.5,alpha=.3)
+        ax.set(ylabel=t.name,xlim=(0,p.beats))
+    np.atleast_1d(axs)[-1].set_xlabel('Quarter-note beats');fig.savefig(folder/'piano-roll.png',dpi=110);plt.close(fig)
+
+def audit(p):
+    validation=validate(p);assets=list(registry(p).values());used={a for i in p.instruments for a in i.assets};selected=[a for a in assets if a['id'] in used]
+    def cleared(asset):
+        if asset['clearance'] == 'verified-license':
+            return asset['license'] in ['CC0-1.0', 'CC-BY-4.0']
+        if asset['clearance'] == 'original-procedural' and asset['license'] == 'original-workspace-use':
+            from .mia_sound import digest, get_sound, parameters, preview, source
+            try:
+                authored = get_sound(asset['source'])
+                return (asset['source_revision'] == digest(authored.model_dump())
+                        and asset['generation'] == source(authored, parameters(authored, {}))
+                        and asset['sha256'] == preview(authored)['sha256'])
+            except (KeyError, ValueError):
+                return False
+        return False
+    unknown=[a['id'] for a in selected if not cleared(a)]
+    r={'project':p.id,'source_material_cleared':not unknown,'blocked_assets':unknown,'assets':selected,'original_material':'Composition and Faust instruments authored for this project; no artist imitation, voice clone or commercial recording samples.','creative_license':'Not assigned; rights reserved where applicable, human authorship/ownership and release terms require review.','software_license':'GPL-3.0-or-later; upstream notices retained separately','release_approved':False,'release_blockers':['Human listening and release approval pending','Creative rights holder and distribution license not yet designated']+unknown}
+    dump(repdir(p)/'rights.json',r);return r
+
+def reproduce(p):
+    # Representative independently constructed engines, no display and no audio device.
+    from copy import deepcopy
+    results=[];duration=12.
+    for t in p.tracks:
+        short=deepcopy(t);short.notes=[n for n in t.notes if n.beat*60/p.tempo<10]
+        if not short.notes:
+            origin=min(n.beat for n in t.notes)
+            short.notes=[n.model_copy(update={'beat':n.beat-origin}) for n in t.notes if n.beat<origin+12]
+        a=processed_track(p,short,duration);b=processed_track(p,short,duration)
+        diff=a.astype(np.float64)-b
+        results.append({'track':t.id,'sample_identical':bool(np.array_equal(a,b)),'sha256_a':hashlib.sha256(a.tobytes()).hexdigest(),'sha256_b':hashlib.sha256(b.tobytes()).hexdigest(),'max_abs_difference':float(np.max(np.abs(diff))),'rms_difference':float(np.sqrt(np.mean(diff**2)))})
+    r={'duration_per_trial':duration,'environment':'local headless; no display/audio device requested; not a hosted cloud test','results':results,'categories':['byte-identical container','sample-identical decoded PCM','numerically equivalent with declared tolerance','intentional stochastic variation (must be declared)'],'all_sample_identical':all(x['sample_identical'] for x in results),'numerical_tolerance_max_abs':0.0001,'all_within_tolerance':all(x['max_abs_difference']<=0.0001 for x in results),'investigation':'sfizz freewheeling removed observed streaming variation. Surge retrigger reduced phase variation; earlier trials retained up to 2.6e-5 residual, while later trials can match exactly. See individual results; do not generalize to cross-platform bit identity.'}
+    dump(repdir(p)/'reproducibility.json',r);return r
+
+def report(p):
+    check_render(p)
+    dest=repdir(p);dest.mkdir(parents=True,exist_ok=True);audit(p)
+    analysis=json.loads((dest/'analysis.json').read_text());render=json.loads((dest/'render.json').read_text())
+    from urllib.parse import quote
+    def link(file):return quote(os.path.relpath(file,dest))
+    cards=''.join(f'<article><h3>{html.escape(t.name)}</h3><audio controls preload="none" src="{link(audio_path(p,t.id+'.wav'))}"></audio><p>{len(t.notes)} notes · {t.bus} · {t.gain_db} dB</p></article>' for t in p.tracks)
+    sections=''.join(f'<tr><td>{html.escape(s.name)}</td><td>{int(s.start/4)+1}–{int(s.end/4)}</td><td>{s.start*60/p.tempo:.0f}–{s.end*60/p.tempo:.0f}s</td></tr>' for s in p.sections)
+    description = ('A chamber motif becomes an electronic landscape, then returns home.'
+                   if p.id == 'MP-001' else 'Listen to the current production and explore its individual tracks.')
+    page=f'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{html.escape(p.title)}</title><style>body{{background:#10191f;color:#e9eee9;font:17px system-ui;max-width:1120px;margin:48px auto;padding:24px}}h1{{font-size:58px;font-weight:400}}h2{{color:#81d9c4}}audio{{width:100%}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:18px}}article{{background:#1b2a32;padding:20px;border-radius:12px}}a{{color:#e8c986}}img{{width:100%}}td{{padding:8px 32px 8px 0}}small{{color:#acc0c6}}</style><small>MUSIC PRODUCTION / {html.escape(p.id)} / REVISION {p.revision}</small><h1>{html.escape(p.title)}</h1><p>{description}</p><p>{p.tempo:g} BPM · {html.escape(p.key)} · {p.beats/4:g} bars · {render['duration']:g}s including decay</p><h2>Reference master</h2><audio controls preload="metadata" src="{link(audio_path(p,'preview.mp3'))}"></audio><p><a href="{link(audio_path(p,'master.wav'))}">24-bit WAV</a> · <a href="{link(audio_path(p,'master.flac'))}">FLAC</a> · <a href="{link(audio_path(p,'unmastered.wav'))}">Unmastered</a> · <a href="{link(midi_dir(p)/(p.id+'.mid'))}">Multitrack MIDI</a></p><p>{analysis['loudness']['input_i']} LUFS integrated · {analysis['loudness']['input_tp']} dBTP · technical checks: {'PASS' if analysis['passed'] else 'REVIEW'}</p><p>Reference only. Human listening and release approval pending. No claim of agent listening.</p><h2>Musical arc</h2><table>{sections}</table><h2>Explore the stems</h2><p>Post-track effects and expression; pre-master. Independent players are for audition, not synchronized mixing.</p><div class="grid">{cards}</div><h2>Production views</h2><img src="overview.png" alt="Waveform, spectrogram, arrangement and frequency distribution"><img src="piano-roll.png" alt="Piano rolls for all tracks"><h2>Evidence</h2><p><a href="analysis.json">Technical and musical analysis</a> · <a href="rights.json">Provenance</a> · <a href="render.json">Render manifest</a>{(' · <a href="reproducibility.json">Reproducibility</a>' if (dest/'reproducibility.json').exists() else '')}</p></html>'''
+    (dest/'index.html').write_text(page);return {'review':str(dest/'index.html')}
+
+def doctor():
+    names=['dawdreamer','pedalboard','numpy','scipy','soundfile','librosa','mido','pretty-midi','pydantic','pytest']
+    return {'platform':platform.platform(),'python':sys.version,'cpu_count':os.cpu_count(),'disk_free_gib':shutil.disk_usage(ROOT).free/2**30,'versions':{n:importlib.metadata.version(n) for n in names},'executables':{n:shutil.which(n) for n in ['ffmpeg','faust','rubberband','ardour','audacity','git','git-lfs']},'sfizz':bool(list((STUDIO/'.local/sfizz-build').rglob('libsfizz.so'))),'surge':(STUDIO/'.local/plugins/Surge XT.vst3').exists(),'audio_device_required':False}
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] in {'ui','mia','library','sound','experiment','mia-worker'}:
+        from .mia_cli import run
+        run(sys.argv[1:])
+        return
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=['doctor','environment','project','validate','compile','render','analyze','audit','report','reproduce','session','master']);parser.add_argument('args',nargs='*');parser.add_argument('--stems',action='store_true');parser.add_argument('--run');parser.add_argument('--acceptance');parser.add_argument('--id');parser.add_argument('--title');parser.add_argument('--kind',default='composition');parser.add_argument('--review',action='store_true');parser.add_argument('--launch',action='store_true');ns=parser.parse_args()
+    paths.RUN=ns.run
+    if ns.command in ['doctor','environment']:
+        if ns.command=='environment' and ns.args!=['check']:parser.error('Use environment check')
+        result=doctor();dump(STUDIO/'reports/environment/doctor.json',result)
+    elif ns.command=='project' and ns.args==['list']:result=[{'id':id,'path':str(f)} for id,f in paths.discover().items()]
+    elif ns.command=='project' and ns.args==['create']:
+        from .workspace import create_project
+        result=create_project(ns.id,ns.title,ns.kind)
+    elif ns.command=='project' and len(ns.args)==2 and ns.args[0]=='open':
+        folder=project_dir(ns.args[1]);target=folder/'Review/index.html' if ns.review else folder
+        if not target.exists():raise ValueError('Project review does not exist yet')
+        if ns.launch:subprocess.run(['xdg-open',str(target)],check=True)
+        result={'path':str(target)}
+    elif ns.command=='master':
+        from .workspace import promote_master,list_masters
+        if ns.args==['list']:result=list_masters()
+        elif len(ns.args)==2 and ns.args[0]=='promote':result=promote_master(load(ns.args[1]),ns.acceptance)
+        else:parser.error('Use master list or master promote PROJECT --acceptance FILE')
+    else:
+        if ns.command in ['project','session']:
+            action='inspect' if ns.command=='project' else 'export'
+            if len(ns.args)!=2 or ns.args[0]!=action:parser.error(f'Use {ns.command} {action} PROJECT')
+            name=ns.args[1]
+        else:
+            if len(ns.args)!=1:parser.error('Specify one project ID')
+            name=ns.args[0]
+        p=load(name)
+        if ns.command=='project':result=p.model_dump()
+        elif ns.command=='session':
+            from .session import export
+            result=export(p)
+        else:result={'validate':validate,'compile':compile_project,'render':render_project,'analyze':analyze,'audit':audit,'report':report,'reproduce':reproduce}[ns.command](p)
+    print(json.dumps(result,indent=2))
+    if ns.command=='analyze' and not result['passed']:sys.exit(1)
+if __name__=='__main__':main()

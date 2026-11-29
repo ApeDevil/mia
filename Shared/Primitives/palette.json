@@ -1,0 +1,168 @@
+{
+  "schema_version": 1,
+  "parameters": {
+    "frequency": {
+      "type": "float",
+      "unit": "Hz",
+      "min": 20,
+      "max": 12000,
+      "default": 220,
+      "scale": "log",
+      "description": "Initial oscillator frequency",
+      "engine_mapping": "frequency"
+    },
+    "duration": {
+      "type": "float",
+      "unit": "s",
+      "min": 0.02,
+      "max": 8,
+      "default": 1,
+      "scale": "log",
+      "description": "Preview duration",
+      "engine_mapping": "duration"
+    },
+    "gain": {
+      "type": "float",
+      "unit": "dB",
+      "min": -48,
+      "max": -12,
+      "default": -19,
+      "scale": "linear",
+      "description": "Gain before analysis",
+      "engine_mapping": "gain"
+    },
+    "attack": {
+      "type": "float",
+      "unit": "s",
+      "min": 0.001,
+      "max": 5,
+      "default": 0.02,
+      "scale": "log",
+      "description": "Linear fade in",
+      "engine_mapping": "attack"
+    },
+    "release": {
+      "type": "float",
+      "unit": "s",
+      "min": 0.001,
+      "max": 7,
+      "default": 0.3,
+      "scale": "log",
+      "description": "Linear fade out",
+      "engine_mapping": "release"
+    },
+    "cutoff": {
+      "type": "float",
+      "unit": "Hz",
+      "min": 30,
+      "max": 20000,
+      "default": 12000,
+      "scale": "log",
+      "description": "Two-pole low-pass cutoff",
+      "engine_mapping": "cutoff"
+    },
+    "rate": {
+      "type": "float",
+      "unit": "Hz",
+      "min": 0.1,
+      "max": 50,
+      "default": 4,
+      "scale": "log",
+      "description": "Amplitude modulation rate",
+      "engine_mapping": "rate"
+    },
+    "depth": {
+      "type": "float",
+      "unit": "ratio",
+      "min": 0,
+      "max": 1,
+      "default": 0,
+      "scale": "linear",
+      "description": "Amplitude modulation depth",
+      "engine_mapping": "depth"
+    },
+    "endratio": {
+      "type": "float",
+      "unit": "ratio",
+      "min": 0.05,
+      "max": 8,
+      "default": 1,
+      "scale": "log",
+      "description": "Final to initial frequency ratio",
+      "engine_mapping": "endratio"
+    },
+    "seed": {
+      "type": "integer",
+      "unit": "integer",
+      "min": 0,
+      "max": 65536,
+      "default": 73,
+      "scale": "linear",
+      "description": "Deterministic Faust noise generator seed",
+      "engine_mapping": "seed"
+    }
+  },
+  "generators": {
+    "sine": {
+      "kind": "generator",
+      "expression": "os.osc(freq)"
+    },
+    "triangle": {
+      "kind": "generator",
+      "expression": "os.triangle(freq)"
+    },
+    "saw": {
+      "kind": "generator",
+      "expression": "os.sawtooth(freq)"
+    },
+    "square": {
+      "kind": "generator",
+      "expression": "os.square(freq)"
+    },
+    "pulse": {
+      "kind": "generator",
+      "expression": "os.pulsetrain(freq,0.17)"
+    },
+    "harmonic": {
+      "kind": "generator",
+      "expression": "0.6*os.osc(freq)+0.26*os.osc(2.0*freq)+0.14*os.osc(3.0*freq)"
+    },
+    "metal": {
+      "kind": "generator",
+      "expression": "0.42*os.osc(freq)+0.29*os.osc(1.414*freq)+0.21*os.osc(2.73*freq)+0.08*os.osc(5.12*freq)"
+    },
+    "white": {
+      "kind": "generator",
+      "expression": "random"
+    },
+    "burst": {
+      "kind": "generator",
+      "expression": "(0.7*random+0.3*os.osc(freq))"
+    },
+    "fm": {
+      "kind": "generator",
+      "expression": "os.osc(freq*(1.0+0.45*os.osc(freq*1.5)))"
+    },
+    "chorus": {
+      "kind": "generator",
+      "expression": "0.35*os.osc(freq)+0.35*os.osc(freq*1.006)+0.3*os.osc(freq*1.498)"
+    },
+    "click": {
+      "kind": "generator",
+      "expression": "random * exp(-t*450.0)"
+    },
+    "colored-noise": {
+      "kind": "generator",
+      "expression": "random : fi.lowpass(1,900)"
+    }
+  },
+  "processors": [
+    "gain",
+    "low-pass",
+    "linear envelope"
+  ],
+  "modulators": [
+    "sine amplitude modulation",
+    "frequency sweep"
+  ]
+}

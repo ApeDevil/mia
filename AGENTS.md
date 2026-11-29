@@ -1,0 +1,31 @@
+# Mia studio agent instructions
+
+Read .studio/README.md, .studio/docs/architecture/workspace.md, .studio/docs/roadmap/STATUS.md and the active project's Notes.md. These instructions are canonical for Codex and Claude Code. Original briefs in .studio/docs/research are historical context; current architecture supersedes their paths.
+
+## Ownership and operation
+
+Projects owns creative work and history; Shared owns intentionally reusable resources; Masters is only the managed view of explicitly human-accepted audio; .studio owns technical source and runtime. Discover stable IDs from Projects/*/Composition/project.json using tools/paths.py. Use its owner-scoped references and merged registries, never duplicate path logic or provenance. Composition/project.json and original assets are authoritative; MIDI/audio/reports are derived. Preserve human DAW edits. Session export must refuse overwrite; unsupported edits must be preserved and reported. No unrestricted two-way synchronization.
+
+Use root ./music; it works from other directories via its absolute path. Commands and setup are in .studio/README.md. Create empty projects with project create --id --title --kind; do not invent music merely to fill a draft. Validate, compile, render --run NAME, analyze, audit, report and session export as documented. Run tests from .studio with .venv/bin/python -m pytest -q after substantive engine/schema changes. Use uv sync --frozen inside .studio, never silently update locks. Generated schema follows tools/model.py.
+
+## Creative and approval boundaries
+
+Before musical changes, preserve a revision snapshot in project Experiments or History, increment revision and explain the change in Notes. Do not rerun historical composition generators over edited work. Preserve retained artifacts. Do not claim to hear audio without perception. New project assets remain local unless deliberately reusable; follow the architecture's asset-promotion procedure, keeping stable IDs, provenance and references.
+
+Master promotion requires an explicit human acceptance record bound to exact revision and render checksum, passing technical analysis and cleared sources. Never manufacture acceptance or equate tests with artistic approval. Release/distribution is a separate decision. MP-001 remains pending human listening. No push, upload, publication or distribution without separate authorization. Retain the original private history separately from the public checkout. Verify scope and creative distribution rights before publication.
+
+## Rights, validation and runtime
+
+GPL-3.0-or-later applies to our software, not music or recordings. Preserve separate third-party notices and sample licenses. Every external asset needs source, hash, license evidence, clearance and lineage in its owner registry. Unknown rights block release; transformations do not erase rights. No commercial-recording sampling, voice cloning or artist imitation for MP-001.
+
+Validate IDs, schema, references, hashes, SFZ mappings and routes. Verify finite samples, clipping, silence, alignment, rate, tails, LUFS and true peak. Report controlled synthesis variation honestly. Keep exact dependency and input/output hashes. Ignored audio is not backed up by Git; retain canonical accepted audio and reference bundles according to .studio/docs/governance/artifact-retention.md.
+
+CPU production must work without DISPLAY, audio hardware, Docker or GPU. Preserve tested versions and avoid broad system changes or neural model installs. Rebuild relocated virtual environments; setup scripts resolve paths from their own location. A local headless simulation is not hosted-cloud verification. Record actual checks, limitations and next work in STATUS; never claim unexecuted checks passed.
+
+## Branch naming
+
+Every created branch is codex/local/<short-kebab-feature> on this machine (codex/cloud/<feature> in cloud). Rename auto-named branches before first push. Repository rules determine whether a branch may be created. No remote push is currently authorized.
+
+## Mia Alpha
+
+Use .studio/docs/ontology/sound-and-music.md for canonical terms and .studio/docs/architecture/mia.md for operation contracts. Shared/Primitives owns generator and parameter definitions. Shared/Sounds owns sound objects, immutable variants and retained sweep evidence. Use music library search, music sound inspect/render/variant, music experiment run and music mia OP JSON. The loopback UI uses the same operations. For project edits use an exact project revision hash and validate the resulting project. The original reference MP-001 is protected from the Alpha sampler mutation. Source assets and procedural rights belong to their owner registry. Keep acceptance and release decisions separate and use the existing CPU production CLI independently of the browser. Public software approval does not convey permission to publish a composition or recording.

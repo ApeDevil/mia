@@ -1,0 +1,10 @@
+[project]
+name = "music-production-studio"
+version = "0.1.0-alpha"
+description = "Mia local-first sound exploration and music production"
+requires-python = ">=3.12,<3.13"
+license = "GPL-3.0-or-later"
+dependencies = ["dawdreamer>=0.8", "pedalboard", "numpy", "scipy", "soundfile", "librosa", "mido", "pretty-midi", "pydantic>=2", "matplotlib", "pytest", "imageio-ffmpeg", "pyloudnorm"]
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

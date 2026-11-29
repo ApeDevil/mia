@@ -1,0 +1,13 @@
+# Changelog
+
+## 0.1.0-alpha
+
+The first accepted Mia application baseline.
+
+- Organized the workspace into Projects, Shared, Masters and .studio.
+- Added the sound ontology, primitive definitions, acoustic characterization and procedural reference library.
+- Added the loopback browser UI, shared CLI operations, Library, Sound Atlas, Matrix, Sound Lab and sweep comparisons.
+- Added a project timeline, sampler-track assignment and isolated production jobs.
+- Verified the preserved MP-001 production and created a separate 30-second MP-002 reference study.
+
+The application version comes from .studio/pyproject.toml. Project, sound and production revisions identify creative state independently. Master acceptance and engine dependency versions use their own records.

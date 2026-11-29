@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")/.."
+project_id="${1:-MP-001}"
+session_path="$(.venv/bin/python -c 'import sys; from tools.paths import session_dir; print(session_dir(sys.argv[1]))' "$project_id")"
+exec tools/ardour-env .local/root/usr/lib/ardour9/ardour-9.0.0~ds "$session_path"

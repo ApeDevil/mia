@@ -1,0 +1,24 @@
+// Original mapping; source samples CC0, see library/assets.json
+<global> ampeg_attack=0.18 ampeg_release=1.1 amp_veltrack=70 loop_mode=no_loop
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_G2_v1.wav pitch_keycenter=55 lokey=53 hikey=56 lovel=1 hivel=85
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_A2_v1.wav pitch_keycenter=57 lokey=57 hikey=58 lovel=1 hivel=85
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_B2_v1.wav pitch_keycenter=59 lokey=59 hikey=60 lovel=1 hivel=85
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_D3_v1.wav pitch_keycenter=62 lokey=61 hikey=64 lovel=1 hivel=85
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_F#3_v1.wav pitch_keycenter=66 lokey=65 hikey=67 lovel=1 hivel=85
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_A3_v1.wav pitch_keycenter=69 lokey=68 hikey=70 lovel=1 hivel=85
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_C4_v1.wav pitch_keycenter=72 lokey=71 hikey=74 lovel=1 hivel=85
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_E4_v1.wav pitch_keycenter=76 lokey=75 hikey=77 lovel=1 hivel=85
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_G4_v1.wav pitch_keycenter=79 lokey=78 hikey=81 lovel=1 hivel=85
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_B4_v1.wav pitch_keycenter=83 lokey=82 hikey=84 lovel=1 hivel=85
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_D5_v1.wav pitch_keycenter=86 lokey=85 hikey=88 lovel=1 hivel=85
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_G2_v2.wav pitch_keycenter=55 lokey=53 hikey=56 lovel=86 hivel=127
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_A2_v2.wav pitch_keycenter=57 lokey=57 hikey=58 lovel=86 hivel=127
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_B2_v2.wav pitch_keycenter=59 lokey=59 hikey=60 lovel=86 hivel=127
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_D3_v2.wav pitch_keycenter=62 lokey=61 hikey=64 lovel=86 hivel=127
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_F#3_v2.wav pitch_keycenter=66 lokey=65 hikey=67 lovel=86 hivel=127
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_A3_v2.wav pitch_keycenter=69 lokey=68 hikey=70 lovel=86 hivel=127
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_C4_v2.wav pitch_keycenter=72 lokey=71 hikey=74 lovel=86 hivel=127
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_E4_v2.wav pitch_keycenter=76 lokey=75 hikey=77 lovel=86 hivel=127
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_G4_v2.wav pitch_keycenter=79 lokey=78 hikey=81 lovel=86 hivel=127
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_B4_v2.wav pitch_keycenter=83 lokey=82 hikey=84 lovel=86 hivel=127
+<region> sample=../Samples/VSCO/Strings/Violin Section/susVib/VlnEns_susVib_D5_v2.wav pitch_keycenter=86 lokey=85 hikey=88 lovel=86 hivel=127
