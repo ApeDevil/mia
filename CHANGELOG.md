@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.1.2-alpha (under review)
+## 0.1.2-alpha
 
-- Added an original 11-second procedural CPU reference fixture with MIDI, timing, pitch, integrity and repeatability checks.
+- Added an original 11-second procedural CPU reference fixture with MIDI, timing, pitch, integrity and repeatability checks. The three original fixture inputs are dedicated under CC0-1.0 and the fixture is required in CPU CI.
 - Documented the current composition model and proposed a Pattern-to-Clip projection for Mia 0.2.0.
 
 ## 0.1.1-alpha

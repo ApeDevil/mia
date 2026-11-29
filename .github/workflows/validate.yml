@@ -39,6 +39,23 @@ jobs:
           assert not paths.discover(), "The current public baseline must not include project scores"
           assert not list_masters(), "The public checkout must not include accepted recordings"
           PY
+      - name: Require procedural fixture to render and pass
+        working-directory: .studio
+        env:
+          OMP_NUM_THREADS: '2'
+          OPENBLAS_NUM_THREADS: '2'
+        run: |
+          unset DISPLAY WAYLAND_DISPLAY JACK_DEFAULT_SERVER PULSE_SERVER
+          .venv/bin/python -m pytest -ra -s tests/test_procedural_fixture.py::test_procedural_reference_pipeline --junitxml="$RUNNER_TEMP/mia-fixture.xml"
+          .venv/bin/python - "$RUNNER_TEMP/mia-fixture.xml" <<'PY'
+          import sys
+          from xml.etree import ElementTree
+
+          tests = list(ElementTree.parse(sys.argv[1]).iter("testcase"))
+          if (len(tests) != 1 or tests[0].get("name") != "test_procedural_reference_pipeline"
+                  or any(tests[0].find(tag) is not None for tag in ("skipped", "failure", "error"))):
+              sys.exit("The procedural reference fixture must execute and pass.")
+          PY
       - name: Run CPU tests and report native-only skips
         working-directory: .studio
         env:
@@ -46,4 +63,4 @@ jobs:
           OPENBLAS_NUM_THREADS: '2'
         run: |
           unset DISPLAY WAYLAND_DISPLAY JACK_DEFAULT_SERVER PULSE_SERVER
-          .venv/bin/python -m pytest -ra
+          .venv/bin/python -m pytest -ra --ignore=tests/test_procedural_fixture.py

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: CC0-1.0
 import("stdfaust.lib");
 
 freq = hslider("freq", 440, 20, 20000, 1);

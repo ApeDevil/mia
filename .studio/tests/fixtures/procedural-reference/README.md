@@ -4,8 +4,8 @@ This 11-second engineering fixture contains eight seconds of scheduled events an
 
 ## Provenance and fixture rights
 
-The score and two DSP definitions in this directory were authored for the Mia 0.1.2 engineering test. They use upstream Faust standard-library functions, whose notices remain separate. The proposed distribution terms for these fixture inputs are CC0-1.0, subject to the owner's explicit approval before publication. The test code remains covered by the repository's software license. The project rights value is the existing pending-review value and does not authorize release. Render outputs are temporary verification material and are outside the proposed publication scope.
+The workspace owner approved [CC0-1.0 for the original fixture score and DSP definitions](LICENSE.md). Those definitions call upstream Faust standard-library functions at render time. The library and the GPL-3.0-or-later test harness retain their own terms. The project rights value remains the existing schema value for pending artistic approval and does not broaden this dedication. Render output is temporary test evidence.
 
 ## Reproduce
 
-From the repository root, run `(cd .studio && .venv/bin/python -m pytest -q -s tests/test_procedural_fixture.py)`. Use `--basetemp` with an unused scratch directory to inspect retained test output. The test copies the fixture to a temporary studio and runs the standard MIDI compiler, Faust/DawDreamer renderer, Pedalboard and FFmpeg delivery chain. GitHub's existing CPU workflow discovers this test without requiring SFZ, Ardour or recordings.
+From the repository root, run `(cd .studio && .venv/bin/python -m pytest -q -s tests/test_procedural_fixture.py)`. Use `--basetemp` with an unused scratch directory to inspect retained test output. The test copies the fixture to a temporary studio and runs the standard MIDI compiler, Faust/DawDreamer renderer, Pedalboard and FFmpeg delivery chain. The CPU workflow has a required fixture step and requires the named test to pass without a skip. It runs without SFZ, Ardour or recordings.
