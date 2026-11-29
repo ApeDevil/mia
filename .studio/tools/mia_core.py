@@ -159,9 +159,11 @@ def project_info(project_id):
     candidate = paths.audio_path(p, "preview.mp3")
     media = [f for f in paths.audio_files(p) if f.suffix in {".mp3", ".wav", ".flac"}]
     render_manifest = paths.repdir(p) / "render.json"
-    rendered = json.loads(render_manifest.read_text()).get("project_revision") if render_manifest.is_file() else None
+    manifest = json.loads(render_manifest.read_text()) if render_manifest.is_file() else {}
+    rendered = manifest.get("project_revision")
+    render_hash = manifest.get("source_checksums", {}).get(str(paths.locate(p.id).relative_to(paths.ROOT)))
     return {**status, "execution_tracks": [track.model_dump() for track in execution(p).tracks],
-            "rendered_revision": rendered,
+            "rendered_revision": rendered, "render_stale": rendered is not None and (rendered != p.revision or bool(render_hash and render_hash != status["revision"])),
             "description": (root / "Notes.md").read_text()[:3600] if (root / "Notes.md").is_file() else "",
             "assets": list(paths.registry(p).values()),
             "sessions": [str(f.relative_to(root)) for f in sorted((root / "Sessions/Ardour").glob("*/*.ardour"))],

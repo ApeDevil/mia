@@ -1,3 +1,4 @@
+import {createCompositionEditor} from "/composition.js";
 // SPDX-License-Identifier: GPL-3.0-or-later
 const $ = id => document.getElementById(id);
 const view = $('view'), inspector = $('inspector'), player = $('player');
@@ -166,19 +167,22 @@ function timeline(p) {
   return `<div class="timeline"><div class="row"><strong>Sections</strong><div class="lane">${p.sections.map(section).join('')}</div></div>
   ${p.tracks.map(t=>`<div class="row"><strong title="${escape(t.instrument)}">${escape(t.name)}</strong><div class="lane">${t.notes.map(n=>`<span class="note" title="MIDI ${n.pitch} · beat ${n.beat}" style="left:${100*n.beat/p.beats}%;width:${100*n.duration/p.beats}%;top:${28-(n.pitch%24)}px"></span>`).join('')}</div></div>`).join('')}</div>`;
 }
+const composition = createCompositionEditor({escape,op,notice,redraw:()=>navigate('Studio')});
 function projectBody(detail, studioView) {
   const p=detail.project;
   return `<p class="label">${escape(p.id)} · Revision ${p.revision} · ${escape(p.project_type)}</p><h2>${escape(p.title)}</h2>
   <p>${p.tempo} BPM · ${escape(p.key)} · ${p.beats} quarter-note beats · ${p.tracks.length} tracks</p>
-  ${studioView?timeline(p):`<p>${escape(detail.description.split('\n').filter(Boolean).slice(0,3).join(' ').slice(0,700))}</p>`}
-  <div class="tools">${detail.candidate?button('Play master candidate','project-play','Masters|'+detail.candidate):''}
-  ${studioView?button('Render isolated job','render-project'):button('Open Studio','nav','Studio')}</div>
+  ${studioView?(p.schema_version===2?"":timeline(p)):`<p>${escape(detail.description.split('\n').filter(Boolean).slice(0,3).join(' ').slice(0,700))}</p>`}
+  <div class="tools">${detail.candidate?button(detail.render_stale?'Play stale candidate':'Play master candidate','project-play','Masters|'+detail.candidate):''}
+  ${detail.rendered_revision?`<span>Rendered revision ${detail.rendered_revision}${detail.render_stale?' · stale':''}</span>`:''}
+  ${studioView?(detail.renderable?button('Render isolated job','render-project'):'<button disabled>Render isolated job</button>'):button('Open Studio','nav','Studio')}</div>
   <details><summary>Audio, sessions and review</summary><div class="tools">${detail.audio.map(f=>button(escape(f.name),'project-play',f.group+'|'+f.name)).join('')}</div>
   <p>${detail.sessions.length?'Native sessions: '+detail.sessions.map(escape).join(', '):'No exported native session.'}</p>
   ${detail.sessions.length?`<pre>.studio/tools/open-ardour ${escape(p.id)}</pre>`:''}
   <p>${detail.review?`<a href="/review?project=${encodeURIComponent(p.id)}" target="_blank" rel="noopener">Open technical listening report</a>`:'No review yet.'}</p><p>Human acceptance: ${detail.acceptance.length?'recorded':'pending'}</p></details>
-  <details><summary>Musical sources, tracks and used assets</summary>${json({sections:p.sections,instruments:p.instruments,tracks:p.tracks.map(t=>({name:t.name,notes:t.notes.length,instrument:t.instrument})),assets:detail.assets.filter(a=>p.instruments.some(i=>i.assets.includes(a.id))),experiments:detail.experiments})}</details>
-  ${studioView&&p.id!=='MP-001'?`<form id="add-sound" class="surface"><h3>Add sampler track</h3>
+  <details><summary>Musical sources, tracks and used assets</summary>${json({sections:p.sections,instruments:p.instruments,tracks:p.tracks.map(t=>({name:t.name,notes:detail.execution_tracks.find(track=>track.id===t.id)?.notes.length||0,instrument:t.instrument})),assets:detail.assets.filter(a=>p.instruments.some(i=>i.assets.includes(a.id))),experiments:detail.experiments})}</details>
+  ${studioView?composition.render(detail):''}
+  ${studioView&&p.schema_version===1&&!detail.protected?`<form id="add-sound" class="surface"><h3>Add sampler track</h3>
     <p class="muted">Select a sound in the Library or Atlas. Supply MIDI note events in quarter-note beats.</p>
     <p>${escape(state.selected?.name||'No sound selected')}</p><label>Note events<textarea name="notes">[{"beat":0,"duration":1,"pitch":60,"velocity":75}]</textarea></label>
     <p><label>Playback <select id="sampler-mode" name="sampler_mode">
@@ -193,7 +197,7 @@ function projectBody(detail, studioView) {
     <button ${state.selected?.preview?'':'disabled'}>Add selected sound</button></form>`:''}`;
 }
 function jobCards(jobs) {
- return jobs.length?jobs.map(j=>`<article class="card"><small>${escape(j.state)}</small><h3>${escape(j.project)} · r${j.revision}</h3>
+ return jobs.length?jobs.map(j=>`<article class="card"><small>${escape(j.state)}${state.detail?.project.id===j.project && state.detail.revision!==j.source?' · stale revision':''}</small><h3>${escape(j.project)} · r${j.revision}</h3>
    <p>${escape(j.error||j.id)}</p>${j.analysis?`<p>${escape(j.analysis.loudness.input_i)} LUFS · ${escape(j.analysis.loudness.input_tp)} dBTP</p>`:''}
    ${j.candidate?button('Audition job','play-job',j.id):''}</article>`).join(''):'<p class="muted">No Mia production jobs yet.</p>';
 }
@@ -252,6 +256,7 @@ async function updateJobs() {
 const formValues = form => Object.fromEntries(new FormData(form));
 function changes(){return Object.fromEntries(Object.entries(formValues($('parameters'))).map(([k,v])=>[k,Number(v)]));}
 const actions = {
+  composition:(_,button)=>composition.command(button,state.detail),
   nav:navigate, select:async id=>{await select(id);if(state.tab==='Atlas')fillLibrary();},
   play:async id=>{await select(id);actions['audition-selected']();},
   'audition-selected':()=>audition(state.selected.name,previewURL(state.selected.preview),state.selected.preview),
@@ -268,10 +273,11 @@ const actions = {
 };
 document.addEventListener('click',async e=>{
   const el=e.target.closest('[data-action]');if(!el)return;
-  try{await actions[el.dataset.action](el.dataset.value);}catch(err){notice(err.message,true);}
+  try{await actions[el.dataset.action](el.dataset.value,el);}catch(err){notice(err.message,true);}
 });
 document.addEventListener('keydown',e=>{if(e.target.matches('.point')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
 document.addEventListener('change',async e=>{
+  if(['compose-snap','compose-pattern-revision'].includes(e.target.id)){await composition.change(e.target);return;}
   if(e.target.id==='sampler-mode'){
     const tuning=$('sampler-tuning');
     tuning.hidden=tuning.disabled=e.target.value!=='chromatic';
@@ -292,6 +298,7 @@ document.addEventListener('submit',async e=>{
   e.preventDefault();const form=e.target, formId=form.getAttribute('id'), values=formValues(form), s=state.selected;
   const submit=form.querySelector('button');if(submit)submit.disabled=true;
   try{
+    if(form.dataset.composeForm) await composition.submit(form,state.detail);
     if(formId==='parameters'){const preview=await op('preview',{sound_id:s.id,changes:changes()});state.last={id:s.id,preview};await navigate('Lab');}
     if(formId==='variant'){state.selected=await op('variant',{sound_id:s.id,name:values.name,changes:changes(),revision:s.revision});showInspector();await navigate('Lab');notice('Variant saved.');}
     if(formId==='sweep'){await op('sweep',{sound_id:s.id,parameter:values.parameter,values:values.values.split(',').map(Number)});await navigate('Experiments');}

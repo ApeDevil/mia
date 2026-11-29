@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from . import mia_core as core, mia_sound as sound, paths, studio
 
-STATIC = {"/": "index.html", "/app.js": "app.js", "/style.css": "style.css"}
+STATIC = {"/": "index.html", "/app.js": "app.js", "/composition.js": "composition.js", "/style.css": "style.css"}
 EVIDENCE = {"overview.png", "piano-roll.png", "analysis.json", "rights.json",
             "render.json", "reproducibility.json"}
 

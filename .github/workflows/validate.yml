@@ -28,7 +28,9 @@ jobs:
           python -m pip install uv==0.10.12
           uv sync --locked --python "$(command -v python)"
       - name: Check browser source
-        run: node --check .studio/mia-ui/app.js
+        run: |
+          node --input-type=module --check < .studio/mia-ui/app.js
+          node --input-type=module --check < .studio/mia-ui/composition.js
       - name: Verify source-only checkout
         working-directory: .studio
         run: |
