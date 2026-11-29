@@ -22,7 +22,7 @@ class Effects(Strict):
     lowpass: float=Field(default=18000,ge=50,le=20000)
     reverb: float=Field(default=.1,ge=0,le=1)
     room: float=Field(default=.65,ge=0,le=1)
-class Track(Strict):
+class TrackContext(Strict):
     id: str
     name: str
     instrument: str
@@ -31,7 +31,12 @@ class Track(Strict):
     pan: float=Field(ge=-1,le=1)
     effects: Effects=Field(default_factory=Effects)
     expression: list[Point]=Field(default_factory=list)
+
+
+class Track(TrackContext):
     notes: list[Note]
+
+
 class ChromaticSamplePitch(Strict):
     mode: Literal["chromatic"]
     root_key: int = Field(strict=True, ge=0, le=127)
@@ -100,8 +105,7 @@ class Project(Strict):
     tracks: list[Track]
     mastering: Master=Field(default_factory=Master)
     rights: Literal['original-reference-pending-human-approval']
-    @model_validator(mode='after')
-    def relationships(self):
+    def validate_context(self):
         ids=[self.work_id,self.arrangement_id,self.production_id]+[s.id for s in self.sections]+[t.id for t in self.tracks]+[i.id for i in self.instruments]
         if len(ids)!=len(set(ids)):raise ValueError('Duplicate stable identifier')
         instruments={i.id for i in self.instruments}
@@ -112,8 +116,17 @@ class Project(Strict):
         if end!=self.beats:raise ValueError('Sections do not cover project duration')
         for t in self.tracks:
             if t.instrument not in instruments:raise ValueError('Unresolved instrument '+t.instrument)
-            if not t.notes:raise ValueError('Empty musical track')
-            if any(n.beat+n.duration>self.beats+1e-6 for n in t.notes):raise ValueError('Note exceeds timeline')
             times=[p.beat for p in t.expression]
             if times!=sorted(set(times)) or any(b>self.beats for b in times):raise ValueError('Invalid automation timeline')
+        return self
+
+
+    @model_validator(mode="after")
+    def relationships(self):
+        self.validate_context()
+        for track in self.tracks:
+            if not track.notes:
+                raise ValueError("Empty musical track")
+            if any(note.beat + note.duration > self.beats + 1e-6 for note in track.notes):
+                raise ValueError("Note exceeds timeline")
         return self

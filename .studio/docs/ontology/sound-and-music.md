@@ -47,4 +47,4 @@ A Mia-owned SFZ instrument can carry `sample_pitch`. The project validates that 
 
 Playback rate transposition changes duration as well as frequency. Sample mapping metadata does not edit the shared sound or add an estimated fundamental to its profile. For an audible source known to be off its intended root by a few cents, supply the opposite signed correction.
 
-For the composition-layer distinctions among events, patterns, clips, performance and production, see the [composition foundations review and 0.2.0 proposal](composition-foundations.md). The current project schema continues to store direct track notes.
+For the composition-layer distinctions among events, patterns, clips, performance and production, see the [composition foundations review and 0.2.0 proposal](composition-foundations.md). Schema v1 continues to store direct track notes. The [current composition contract](composition-contract.md) defines v2 Patterns, Clips and Event identities.

@@ -1,0 +1,50 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "note",
+        "trigger"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "beat": {
+      "minimum": 0,
+      "title": "Beat",
+      "type": "number"
+    },
+    "duration": {
+      "exclusiveMinimum": 0,
+      "title": "Duration",
+      "type": "number"
+    },
+    "key": {
+      "maximum": 127,
+      "minimum": 0,
+      "title": "Key",
+      "type": "integer"
+    },
+    "velocity": {
+      "maximum": 127,
+      "minimum": 1,
+      "title": "Velocity",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "kind",
+    "beat",
+    "duration",
+    "key",
+    "velocity"
+  ],
+  "title": "Event",
+  "type": "object"
+}

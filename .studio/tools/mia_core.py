@@ -151,11 +151,19 @@ def experiments():
 
 
 def project_info(project_id):
-    p = studio.load(project_id)
+    from .composition_ops import inspect
+    from .composition import execution
+    status = inspect(project_id)
+    p = studio.read_project(json.dumps(status["project"]))
     root = paths.project_dir(p)
     candidate = paths.audio_path(p, "preview.mp3")
     media = [f for f in paths.audio_files(p) if f.suffix in {".mp3", ".wav", ".flac"}]
-    return {"project": p.model_dump(), "revision": studio.sha(paths.locate(p.id)),
+    render_manifest = paths.repdir(p) / "render.json"
+    manifest = json.loads(render_manifest.read_text()) if render_manifest.is_file() else {}
+    rendered = manifest.get("project_revision")
+    render_hash = manifest.get("source_checksums", {}).get(str(paths.locate(p.id).relative_to(paths.ROOT)))
+    return {**status, "execution_tracks": [track.model_dump() for track in execution(p).tracks],
+            "rendered_revision": rendered, "render_stale": rendered is not None and (rendered != p.revision or bool(render_hash and render_hash != status["revision"])),
             "description": (root / "Notes.md").read_text()[:3600] if (root / "Notes.md").is_file() else "",
             "assets": list(paths.registry(p).values()),
             "sessions": [str(f.relative_to(root)) for f in sorted((root / "Sessions/Ardour").glob("*/*.ardour"))],
@@ -174,8 +182,10 @@ def projects():
 def add_sound(project_id, revision, sound_id, notes, sample_pitch=None):
     """Add a playable sampler track to a project draft using an exact source revision."""
     spec = paths.locate(project_id)
-    if studio.load(project_id).id == "MP-001":
-        raise ValueError("MP-001 is the preserved reference. Use a separate project.")
+    if studio.load_source(project_id).schema_version == 2:
+        raise ValueError("Add sampler tracks before migrating; v2 asset changes are outside composition history")
+    if studio.load(project_id).id in {"MP-001", "MP-002"}:
+        raise ValueError("MP-001 and MP-002 are preserved references. Use a separate project.")
     if not isinstance(notes, list) or not 1 <= len(notes) <= 128:
         raise ValueError("Provide one to 128 notes")
     mapping = TypeAdapter(SamplePitch).validate_python(sample_pitch) if sample_pitch is not None else None
@@ -325,6 +335,8 @@ def dispatch(operation, args):
         "add_sound": add_sound, "render": run_job, "jobs": jobs, "job": job_status,
         "profiles": lambda: PROFILES, "recent_sounds": recent_sounds,
     }
+    from .composition_ops import OPERATIONS
+    operations.update(OPERATIONS)
     if operation not in operations:
         raise ValueError(f"Unknown Mia operation {operation}")
     return operations[operation](**args)

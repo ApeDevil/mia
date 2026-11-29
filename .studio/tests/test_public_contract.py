@@ -6,10 +6,12 @@ import pytest
 
 from tools import mia_sound, paths
 from tools.model import Instrument, Project
+from tools.composition import Clip, Event, Pattern, ProjectV2
 
 
 @pytest.mark.parametrize(("name", "model"), [
-    ("project", Project), ("sound", mia_sound.Sound),
+    ("project", Project), ("sound", mia_sound.Sound), ("project-v2", ProjectV2),
+    ("pattern", Pattern), ("event", Event), ("clip", Clip),
 ])
 def test_checked_in_schema_matches_model(name, model):
     schema = paths.resolve(f"studio:schemas/{name}.schema.json")

@@ -52,3 +52,5 @@ The preliminary stack was reviewed against [Svelte's package registry](https://w
 ```
 
 For a sample known to sound at 110 Hz, use `"sample_pitch":{"mode":"chromatic","root_key":45,"tune_cents":0}`. Omitting the field preserves the Alpha 0.1.0 assignment convention. Use project inspect and the standard production CLI for synchronous headless work. The UI opens at `http://127.0.0.1:8765`.
+
+[Composition architecture](composition.md) describes v2 source ownership, the shared resolver, explicit migration, editing operations and revision history.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0-alpha
+
+- Added versioned Pattern and Clip authority, stable Event identities, and a pure projection into the existing production path.
+- Added explicit migration, locked editing operations, semantic differences, and persistent bounded undo and redo.
+- Added Studio arrangement controls, project-local Pattern Library, event editor and revision-aware rendering.
+- Required the CC0 fixture and persisted v2 MIDI and decoded-audio equivalence checks in CPU CI.
+
 ## 0.1.2-alpha
 
 - Added an original 11-second procedural CPU reference fixture with MIDI, timing, pitch, integrity and repeatability checks. The three original fixture inputs are dedicated under CC0-1.0 and the fixture is required in CPU CI.

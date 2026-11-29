@@ -28,7 +28,9 @@ jobs:
           python -m pip install uv==0.10.12
           uv sync --locked --python "$(command -v python)"
       - name: Check browser source
-        run: node --check .studio/mia-ui/app.js
+        run: |
+          node --input-type=module --check < .studio/mia-ui/app.js
+          node --input-type=module --check < .studio/mia-ui/composition.js
       - name: Verify source-only checkout
         working-directory: .studio
         run: |
@@ -46,15 +48,16 @@ jobs:
           OPENBLAS_NUM_THREADS: '2'
         run: |
           unset DISPLAY WAYLAND_DISPLAY JACK_DEFAULT_SERVER PULSE_SERVER
-          .venv/bin/python -m pytest -ra -s tests/test_procedural_fixture.py::test_procedural_reference_pipeline --junitxml="$RUNNER_TEMP/mia-fixture.xml"
+          .venv/bin/python -m pytest -ra -s tests/test_procedural_fixture.py::test_procedural_reference_pipeline tests/test_composition.py::test_fixture_projection_matches_real_pipeline --junitxml="$RUNNER_TEMP/mia-fixture.xml"
           .venv/bin/python - "$RUNNER_TEMP/mia-fixture.xml" <<'PY'
           import sys
           from xml.etree import ElementTree
 
           tests = list(ElementTree.parse(sys.argv[1]).iter("testcase"))
-          if (len(tests) != 1 or tests[0].get("name") != "test_procedural_reference_pipeline"
-                  or any(tests[0].find(tag) is not None for tag in ("skipped", "failure", "error"))):
-              sys.exit("The procedural reference fixture must execute and pass.")
+          required = {"test_procedural_reference_pipeline", "test_fixture_projection_matches_real_pipeline"}
+          if (len(tests) != len(required) or {test.get("name") for test in tests} != required
+                  or any(test.find(tag) is not None for test in tests for tag in ("skipped", "failure", "error"))):
+              sys.exit("The procedural reference and persisted v2 equivalence tests must execute and pass.")
           PY
       - name: Run CPU tests and report native-only skips
         working-directory: .studio
@@ -63,4 +66,4 @@ jobs:
           OPENBLAS_NUM_THREADS: '2'
         run: |
           unset DISPLAY WAYLAND_DISPLAY JACK_DEFAULT_SERVER PULSE_SERVER
-          .venv/bin/python -m pytest -ra --ignore=tests/test_procedural_fixture.py
+          .venv/bin/python -m pytest -ra --ignore=tests/test_procedural_fixture.py -k "not test_fixture_projection_matches_real_pipeline"
