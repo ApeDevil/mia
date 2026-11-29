@@ -151,7 +151,7 @@ def experiments():
 
 
 def project_info(project_id):
-    p = studio.load(project_id)
+    p = studio.load_source(project_id)
     root = paths.project_dir(p)
     candidate = paths.audio_path(p, "preview.mp3")
     media = [f for f in paths.audio_files(p) if f.suffix in {".mp3", ".wav", ".flac"}]
@@ -174,7 +174,9 @@ def projects():
 def add_sound(project_id, revision, sound_id, notes, sample_pitch=None):
     """Add a playable sampler track to a project draft using an exact source revision."""
     spec = paths.locate(project_id)
-    if studio.load(project_id).id == "MP-001":
+    if studio.load_source(project_id).schema_version == 2:
+        raise ValueError("Add sampler tracks before migrating; v2 asset changes are outside composition history")
+    if studio.load(project_id).id in {"MP-001", "MP-002"}:
         raise ValueError("MP-001 is the preserved reference. Use a separate project.")
     if not isinstance(notes, list) or not 1 <= len(notes) <= 128:
         raise ValueError("Provide one to 128 notes")

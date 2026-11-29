@@ -1,0 +1,51 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "pattern": {
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+      "title": "Pattern",
+      "type": "string"
+    },
+    "pattern_revision": {
+      "minimum": 1,
+      "title": "Pattern Revision",
+      "type": "integer"
+    },
+    "track": {
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+      "title": "Track",
+      "type": "string"
+    },
+    "start": {
+      "minimum": 0,
+      "title": "Start",
+      "type": "number"
+    },
+    "source_start": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Source Start",
+      "type": "number"
+    },
+    "duration": {
+      "exclusiveMinimum": 0,
+      "title": "Duration",
+      "type": "number"
+    }
+  },
+  "required": [
+    "id",
+    "pattern",
+    "pattern_revision",
+    "track",
+    "start",
+    "duration"
+  ],
+  "title": "Clip",
+  "type": "object"
+}

@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 from .model import Project, sampler_region
+from .composition import execution, read_project
 from . import paths
 from .paths import ROOT, STUDIO, locate, outdir, repdir, midi_dir, audio_path, audio_files, project_dir, registry
 safe_path=paths.resolve
@@ -15,7 +16,11 @@ def sha(path):
     with open(path,'rb') as f:
         for b in iter(lambda:f.read(1048576),b''):h.update(b)
     return h.hexdigest()
-def load(name):return Project.model_validate_json(locate(name).read_text())
+def load_source(name):
+    return read_project(locate(name).read_bytes())
+
+def load(name):
+    return execution(load_source(name))
 
 def validate(p):
     if not p.tracks:raise ValueError("Draft project has no tracks; add creative material before rendering")
@@ -297,7 +302,7 @@ def main():
             if len(ns.args)!=1:parser.error('Specify one project ID')
             name=ns.args[0]
         p=load(name)
-        if ns.command=='project':result=p.model_dump()
+        if ns.command=='project':result=load_source(name).model_dump()
         elif ns.command=='session':
             from .session import export
             result=export(p)

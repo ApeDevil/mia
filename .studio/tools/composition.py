@@ -104,3 +104,75 @@ def project_events(patterns, clips, tracks, duration, instruments=()):
                 raise ValueError(f"Overlapping equal-key events on track {track}, key {note.pitch}")
             ends[note.pitch] = beat(note.beat) + beat(note.duration)
     return occurrences
+
+
+class Journal(Strict):
+    undo: list[Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]] = Field(default_factory=list, max_length=32)
+    redo: list[Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]] = Field(default_factory=list, max_length=32)
+    recent: list[str] = Field(default_factory=list, max_length=32)
+    anchor: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+
+class ProjectV2(Project):
+    schema_version: Literal[2]
+    tracks: list[TrackContext]
+    patterns: list[Pattern] = Field(default_factory=list)
+    clips: list[Clip] = Field(default_factory=list)
+    journal: Journal = Field(default_factory=Journal)
+
+    @model_validator(mode="after")
+    def relationships(self):
+        self.validate_context()
+        project_events(self.patterns, self.clips, self.tracks, self.beats, self.instruments)
+        return self
+
+
+def read_project(data):
+    import json
+
+    value = json.loads(data)
+    if not isinstance(value, dict):
+        raise ValueError("Project manifest must be an object")
+    return (ProjectV2 if value.get("schema_version") == 2 else Project).model_validate(value)
+
+
+def execution(project):
+    """Adapt authoritative v2 to the legacy engine contract, ignoring empty lanes."""
+    if not isinstance(project, ProjectV2):
+        return project
+    notes = project_events(project.patterns, project.clips, project.tracks, project.beats, project.instruments)
+    payload = project.model_dump(exclude={"patterns", "clips", "journal"})
+    payload["schema_version"] = 1
+    payload["tracks"] = [
+        {**track.model_dump(), "notes": [item[3] for item in notes[track.id]]}
+        for track in project.tracks if notes[track.id]
+    ]
+    return Project.model_validate(payload)
+
+
+def migrate_projection(legacy, revision):
+    """Propose deterministic IDs and prove event parity without writing."""
+    from uuid import NAMESPACE_URL, uuid5
+
+    def identity(*parts):
+        return uuid5(NAMESPACE_URL, "/".join(["mia-composition-v2", revision, *map(str, parts)])).hex
+
+    value = legacy.model_dump()
+    value.update(schema_version=2, patterns=[], clips=[])
+    instruments = {i.id: i for i in legacy.instruments}
+    for track in value["tracks"]:
+        notes = track.pop("notes")
+        mapping = instruments[track["instrument"]].sample_pitch
+        kind = "trigger" if mapping and mapping.mode == "native" else "note"
+        pattern_id = identity(track["id"], "pattern")
+        value["patterns"].append(dict(id=pattern_id, name=track["name"], duration=legacy.beats, events=[
+            dict(id=identity(track["id"], idx), kind=kind, beat=n["beat"],
+                 duration=n["duration"], key=n["pitch"], velocity=n["velocity"])
+            for idx, n in enumerate(notes)
+        ]))
+        value["clips"].append(dict(id=identity(track["id"], "clip"), pattern=pattern_id,
+                                   pattern_revision=1, track=track["id"], start=0, duration=legacy.beats))
+    result = ProjectV2.model_validate(value)
+    if execution(result) != legacy:
+        raise ValueError("Legacy event ordering differs from projection; migration refused")
+    return result
