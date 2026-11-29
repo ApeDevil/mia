@@ -1,8 +1,15 @@
 # Changelog
 
+## 0.1.1-alpha (under review)
+
+- Reconciled current status with the published source-only baseline.
+- Added explicit sampler root keys, cent correction and native-speed playback.
+- Added CPU-only public-checkout validation with a separate local sfizz gate.
+- Fixed draft creation when the project ID input shadowed the browser form identifier.
+
 ## 0.1.0-alpha
 
-The first accepted Mia application baseline.
+The first accepted Mia application baseline, published as [v0.1.0-alpha](https://github.com/ApeDevil/mia/tree/v0.1.0-alpha).
 
 - Organized the workspace into Projects, Shared, Masters and .studio.
 - Added the sound ontology, primitive definitions, acoustic characterization and procedural reference library.

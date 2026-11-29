@@ -1,0 +1,49 @@
+name: Validate public checkout
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12.13'
+      - name: Install locked dependencies
+        working-directory: .studio
+        run: |
+          python -m pip install uv==0.10.12
+          uv sync --locked --python "$(command -v python)"
+      - name: Check browser source
+        run: node --check .studio/mia-ui/app.js
+      - name: Verify source-only checkout
+        working-directory: .studio
+        run: |
+          .venv/bin/python - <<'PY'
+          from tools import paths
+          from tools.workspace import list_masters
+
+          assert not paths.discover(), "The current public baseline must not include project scores"
+          assert not list_masters(), "The public checkout must not include accepted recordings"
+          PY
+      - name: Run CPU tests and report native-only skips
+        working-directory: .studio
+        env:
+          OMP_NUM_THREADS: '2'
+          OPENBLAS_NUM_THREADS: '2'
+        run: |
+          unset DISPLAY WAYLAND_DISPLAY JACK_DEFAULT_SERVER PULSE_SERVER
+          .venv/bin/python -m pytest -ra

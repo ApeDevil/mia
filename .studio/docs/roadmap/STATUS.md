@@ -1,45 +1,11 @@
-# Mia Alpha — 29 November 2026
+# Mia development status
 
-Mia adds a measured procedural library, Atlas, Matrix, Lab, Experiments, project timeline and local listening monitor. MP-002 Afterimage Study demonstrates a saved variant carried into a 30-second project through the existing sampler and production engines. The public source checkout omits both private reference projects and workstation reports. See [architecture](../architecture/mia.md).
+The accepted **0.1.0-alpha** application baseline is public on [ApeDevil/mia](https://github.com/ApeDevil/mia), at `e673830b398671d527b4970e56c999c3efac7a53` and the annotated tag [v0.1.0-alpha](https://github.com/ApeDevil/mia/tree/v0.1.0-alpha). A new GitHub clone passed all 33 baseline tests with a frozen Python environment provisioned from local caches. The clone launched the loopback UI, characterized 44 procedural sounds and generated a Faust preview. It starts with no musical projects and no accepted masters.
 
-Next development phase: improve sampler root-key mapping and validate editable clip placement, then extend perceptual evaluation with human listening studies. Hosted-cloud execution and artistic acceptance are pending. Review the workspace migration and Mia Alpha before committing.
+The public history contains tooling, original procedural definitions and asset acquisition metadata. The private workspace retains both reference productions, recordings, sessions and migration evidence. The earlier 29-test migration, exact decoded MP-001 comparisons and Ardour session check were private workstation validations. See the [historical foundation record](FOUNDATION-HISTORY.md) and [architecture](../architecture/mia.md). Hosted-cloud execution and hardware audio in a clean checkout remain unverified.
 
-# Workspace migration — 28 November 2026
+The **0.1.1-alpha** hardening branch is ready for local review. Studio and the CLI support explicit chromatic root keys and fine tuning or native-speed playback. Existing sampler definitions continue to render through their original SFZ mappings. A CPU-only GitHub Actions workflow is defined. Its public-checkout steps passed locally with cached dependencies, while GitHub-hosted execution remains pending.
 
-Final verification 29 November 2026: four-domain layout is implemented and pending human review before commit/push. All 29 tests pass. Migration-check decoded PCM matches all 14 original WAVs exactly; measured master remains −16.06 LUFS / −1.00 dBTP. Original Ardour session opened graphically and passed read-only nine-track verification. MP-001 revision 3 and acceptance status are unchanged. See ../../reports/migration/REPORT.md for current tests and evidence, and ../architecture/workspace.md for current paths. The following foundation history retains its original measurement context.
+Local evidence: **52 tests passed** with the native sfizz library. A source-only checkout independently passed **49 tests**, with the three sfizz playback tests explicitly skipped. The browser created a temporary draft and saved both sampler modes. Read-only checks validated MP-001 and MP-002 against the updated schema and render sources, confirmed the protected release bundle and original media hashes, and confirmed that Masters is empty.
 
-# Current status — 28 November 2026
-
-Phase 1: functioning CPU reference studio and first composition delivered locally; desktop hardware playback and human release approval remain open. Read README.md for commands and Projects/MP-001-Echoes-of-Tomorrow/Review for evidence.
-
-## Completed
-
-- Empty workspace inspected, original brief preserved, Git initialized on codex/local/studio-foundation. No remote or push.
-- Locked Python 3.12.13 environment; DawDreamer 0.9.0, Pedalboard 0.9.26, NumPy/SciPy/SoundFile/librosa/Mido/pretty_midi/Pydantic/pytest installed locally.
-- Official Ubuntu Ardour 9.0, Audacity 3.7.7 (GUI startup unresolved), FFmpeg 8.0.1, Faust 2.81.10, Rubber Band 4.0.0 and supporting libraries extracted project-locally. sfizz 1.2.3 built from pinned source; Surge XT 1.3.4 loads and renders.
-- Strict source schema; MIDI compiler; three real instrument backends; track effects/expression, buses, mastering, analysis, rights audit, representative repetition and local HTML report.
-- MP-001 revision 3: 72 bars at 96 BPM, nine tracks, 188 seconds including tail, original notes and DSP, 141 individually hashed CC0 sample files. WAV/FLAC/MP3, float stems, editable JSON/MIDI and an Ardour audio-stem session.
-- Twelve meaningful tests pass. Headless local simulation with DISPLAY unset passes; all nine representative tracks match sample-for-sample in the latest paired trial. Earlier Surge trials showed residual differences up to about 2.6e-5 even with retrigger, so cross-run/platform bit identity is not guaranteed.
-- Native Ardour engine reopened/resaved nine tracks and verified all region positions and lengths. The native graphical editor also opened the complete session and displayed waveforms/markers at 96 BPM (.studio/reports/environment/ardour-session-open.png). A real human editing/recording/playback round trip is unverified.
-- Shared AGENTS/CLAUDE instructions, ontology, nine ADRs, research register, rights governance, setup scripts and local artifact-retention policy.
-
-## Limitations and deviations
-
-1. Sudo cannot gain privileges in this execution environment. Desktop applications are project-local extractions, not system-installed launcher entries. Wrapper scripts configure their library paths. Normal system setup script is provided but was not executed successfully here.
-2. Ardour packaged version is 9.0; upstream 9.10 was identified. Source/region insertion requires a bounded XML adapter on 9.0. Native editable MIDI/plugin projection, volume automation retesting, repeated DAW exports and bidirectional reconciliation remain future work. Headless load emitted a dummy-backend port-connection warning; this is preserved in the log.
-3. Real desktop audio backend setup is pending. Initial Ardour GUI startup logged a busy ALSA device. No system audio configuration was changed. GUI smoke evidence is in .studio/reports/environment.
-4. GPU hardware is RTX 3070, but nvidia-smi cannot communicate with its driver. No compute backend or neural execution is validated. No neural models, Basic Pitch, music21, Csound or SuperCollider installed; unnecessary for this first production.
-5. No actual Claude Cloud, Codex Cloud or external CI execution occurred. The local no-display/no-soundcard renderer is verified. Fresh network-free setup needs prepared archives and caches.
-6. sfizz is a C-library adapter, not an installed graphical SFZ plugin. Surge is locally extracted. Upstream sample downloads and archives are pinned with hashes; OS package hashes are recorded but future apt availability is not guaranteed.
-7. No aesthetic listening claim. Human review, rights-holder/distribution-license choice and release approval are pending. Local reference retention is not an off-machine backup.
-8. German BGH primary document fetch was blocked (403); docket/date are corroborated, but its reasoning is not marked primary-source verified. No legal exception is used by MP-001.
-
-## Next phase
-
-First listen to the master and stems, record musical feedback, then revise the composition from that feedback. Configure Ardour's actual desktop audio backend and test a real edit/save/reopen round trip while preserving source authority. Evaluate 9.10 native source/MIDI bindings, implement a narrow semantic change proposal (not unrestricted sync), and validate a clean hosted CPU environment. Choose artifact backup/LFS storage and creative distribution terms only with the user's approval. Neural generation remains optional later work.
-
-## Final measured evidence
-
-Final master: -16.06 LUFS integrated, -1.00 dBTP, 11.90 LU loudness range, 188.0 seconds, final-second RMS approximately -107 dBFS. Full production took 44.13 seconds with 798,940 KiB peak resident memory on this workstation. All nine full-duration stems matched the previous revision-3 render sample-for-sample; FLOAT WAV containers differed in metadata. The latest representative headless pair also matched all nine tracks. See full-stem-comparison.json and reproducibility.json.
-
-Audacity follow-up: packages and libraries are present, but the isolated GUI did not reach a confirmed usable window. File-access tracing initialized a temporary project; the exact startup blocker remains unresolved. Do not call its GUI verified. Ardour is the verified graphical audio-editing path. Full delivery report: reports/FINAL-REPORT.md.
+Next: run the first hosted CI check after branch-publication approval. The optional 8–15 second procedural engineering fixture was deferred. Clip editing and undo remain outside this milestone.

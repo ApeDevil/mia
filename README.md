@@ -6,7 +6,7 @@ Music · Intelligence · Art
 
 Mia is a local-first, open-source, programmable studio for exploring sound, shaping it with parameters, arranging musical material, and producing audio. Its ontology connects signals, sound objects, instruments, arrangements, productions and accepted masters. The browser, CLI, Codex and Claude Code use the same file-based project model and Python operations.
 
-## Alpha 0.1.0
+## Published Alpha 0.1.0
 
 - **Core and Library** expose versioned procedural definitions, physical parameter units, provenance, measured descriptors, and source assets.
 - **Atlas and Matrix** explore recorded measurements on switchable axes and compare authored sound shapes across frequency bands.
@@ -44,4 +44,4 @@ Open [Mia on loopback](http://127.0.0.1:8765). The browser uses the bundled HTML
 
 Mia software is licensed under [GPL-3.0-or-later](LICENSE). Creative sources, audio recordings, and third-party material have separate [rights and provenance](.studio/docs/governance/licensing.md). This public checkout starts with no musical projects or accepted masters. It includes the original procedural definitions and VSCO acquisition manifests, without recorded samples. The two private reference productions and their recordings stay in the owner’s workspace. See [restoring authorized local work](.studio/docs/workflows/local-projects.md).
 
-Alpha supports a fixed Lab signal chain and a limited sampler-track edit. General clip editing, editable routing graphs, perceptual ratings, and hosted-cloud verification remain future work. The next priorities are explicit sampler root keys and clip editing with undo. See the [roadmap](.studio/docs/roadmap/STATUS.md) and [changelog](CHANGELOG.md).
+See the [published baseline](https://github.com/ApeDevil/mia/tree/v0.1.0-alpha). Alpha supports a fixed Lab signal chain and a limited sampler-track edit. General clip editing, editable routing graphs, perceptual ratings, and hosted-cloud verification remain future work. The next priorities are explicit sampler root keys and clip editing with undo. See the [roadmap](.studio/docs/roadmap/STATUS.md) and [changelog](CHANGELOG.md).

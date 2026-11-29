@@ -181,6 +181,15 @@ function projectBody(detail, studioView) {
   ${studioView&&p.id!=='MP-001'?`<form id="add-sound" class="surface"><h3>Add sampler track</h3>
     <p class="muted">Select a sound in the Library or Atlas. Supply MIDI note events in quarter-note beats.</p>
     <p>${escape(state.selected?.name||'No sound selected')}</p><label>Note events<textarea name="notes">[{"beat":0,"duration":1,"pitch":60,"velocity":75}]</textarea></label>
+    <p><label>Playback <select id="sampler-mode" name="sampler_mode">
+      <option value="native">Native speed</option><option value="chromatic">Chromatic</option>
+    </select></label></p>
+    <fieldset id="sampler-tuning" hidden disabled>
+      <legend>Chromatic reference</legend>
+      <label>Root MIDI key <input type="number" name="root_key" min="0" max="127" step="1" required></label>
+      <label>Tune (cents) <input type="number" name="tune_cents" min="-100" max="100" step="any" value="0" required></label>
+      <p class="muted">Enter a known root key. Positive cents raise playback pitch.</p>
+    </fieldset>
     <button ${state.selected?.preview?'':'disabled'}>Add selected sound</button></form>`:''}`;
 }
 function jobCards(jobs) {
@@ -263,6 +272,11 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('keydown',e=>{if(e.target.matches('.point')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
 document.addEventListener('change',async e=>{
+  if(e.target.id==='sampler-mode'){
+    const tuning=$('sampler-tuning');
+    tuning.hidden=tuning.disabled=e.target.value!=='chromatic';
+    return;
+  }
   const keys={morphology:'morphology',kind:'kind',sort:'sort',band:'band','axis-x':'x','axis-y':'y',project:'project',profile:'profile'};
   const key=keys[e.target.id];if(!key)return;state[key]=e.target.value;
   try{if(['x','y'].includes(key))fillLibrary();else if(['project','profile'].includes(key))await navigate(state.tab);else await loadLibrary();}
@@ -275,14 +289,21 @@ document.addEventListener('input',e=>{
     const target=$('parameter-'+el.dataset.param);target.value=target.step==='1'?Math.round(v):Number(v.toPrecision(5));}
 });
 document.addEventListener('submit',async e=>{
-  e.preventDefault();const form=e.target, values=formValues(form), s=state.selected;
+  e.preventDefault();const form=e.target, formId=form.getAttribute('id'), values=formValues(form), s=state.selected;
   const submit=form.querySelector('button');if(submit)submit.disabled=true;
   try{
-    if(form.id==='parameters'){const preview=await op('preview',{sound_id:s.id,changes:changes()});state.last={id:s.id,preview};await navigate('Lab');}
-    if(form.id==='variant'){state.selected=await op('variant',{sound_id:s.id,name:values.name,changes:changes(),revision:s.revision});showInspector();await navigate('Lab');notice('Variant saved.');}
-    if(form.id==='sweep'){await op('sweep',{sound_id:s.id,parameter:values.parameter,values:values.values.split(',').map(Number)});await navigate('Experiments');}
-    if(form.id==='create'){const result=await op('create',values);state.project=result.project;await navigate('Projects');}
-    if(form.id==='add-sound'){await op('add_sound',{project_id:state.project,revision:state.detail.revision,sound_id:s.id,notes:JSON.parse(values.notes)});await navigate('Studio');}
+    if(formId==='parameters'){const preview=await op('preview',{sound_id:s.id,changes:changes()});state.last={id:s.id,preview};await navigate('Lab');}
+    if(formId==='variant'){state.selected=await op('variant',{sound_id:s.id,name:values.name,changes:changes(),revision:s.revision});showInspector();await navigate('Lab');notice('Variant saved.');}
+    if(formId==='sweep'){await op('sweep',{sound_id:s.id,parameter:values.parameter,values:values.values.split(',').map(Number)});await navigate('Experiments');}
+    if(formId==='create'){const result=await op('create',values);state.project=result.project;await navigate('Projects');}
+    if(formId==='add-sound'){
+      const samplePitch=values.sampler_mode==='chromatic'
+        ? {mode:'chromatic',root_key:Number(values.root_key),tune_cents:Number(values.tune_cents)}
+        : {mode:'native'};
+      await op('add_sound',{project_id:state.project,revision:state.detail.revision,sound_id:s.id,
+        notes:JSON.parse(values.notes),sample_pitch:samplePitch});
+      await navigate('Studio');
+    }
   }catch(err){notice(err.message,true);}finally{if(submit)submit.disabled=false;}
 });
 setInterval(()=>{if(state.tab==='Studio'&&state.jobs?.some(j=>j.state==='running'))updateJobs().catch(()=>{});},2500);

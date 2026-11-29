@@ -11,7 +11,10 @@ from threading import Thread
 from collections import Counter
 from pathlib import Path
 
+from pydantic import TypeAdapter
+
 from . import mia_sound as sound, paths, studio, workspace
+from .model import SamplePitch, sampler_region
 
 PROFILES = {
     "Classical": ["Studio", "Projects", "Library"],
@@ -168,13 +171,14 @@ def projects():
             for p in map(studio.load, paths.discover())]
 
 
-def add_sound(project_id, revision, sound_id, notes):
+def add_sound(project_id, revision, sound_id, notes, sample_pitch=None):
     """Add a playable sampler track to a project draft using an exact source revision."""
     spec = paths.locate(project_id)
     if studio.load(project_id).id == "MP-001":
         raise ValueError("MP-001 is the preserved reference. Use a separate project.")
     if not isinstance(notes, list) or not 1 <= len(notes) <= 128:
         raise ValueError("Provide one to 128 notes")
+    mapping = TypeAdapter(SamplePitch).validate_python(sample_pitch) if sample_pitch is not None else None
     s = sound.get_sound(sound_id)
     take = sound.preview(s)
     root = spec.parent.parent
@@ -189,6 +193,8 @@ def add_sound(project_id, revision, sound_id, notes):
         previous = json.loads(registry.read_text()) if registry.exists() else []
         instrument = {"id": key + "-instrument", "engine": "sfizz",
                       "path": f"project:Assets/{key}/sound.sfz", "assets": [key]}
+        if mapping is not None:
+            instrument["sample_pitch"] = mapping.model_dump()
         track = {"id": key + "-track", "name": s.name, "instrument": instrument["id"],
                  "bus": "electronic", "gain_db": -4, "pan": 0, "notes": notes}
         changed = p.model_dump()
@@ -206,7 +212,7 @@ def add_sound(project_id, revision, sound_id, notes):
             shutil.copyfile(sound.cache_location(take["key"]) / "audio.wav", wav)
             if studio.sha(wav) != take["sha256"]:
                 raise ValueError("Preview checksum mismatch")
-            (folder / "sound.sfz").write_text("<region> sample=sound.wav pitch_keycenter=60\n")
+            (folder / "sound.sfz").write_text(sampler_region(mapping) + "\n")
             record = {"id": key, "name": s.name, "category": "sample",
                       "path": f"project:Assets/{key}/sound.wav", "sha256": take["sha256"],
                       "license": "original-workspace-use", "clearance": "original-procedural",
