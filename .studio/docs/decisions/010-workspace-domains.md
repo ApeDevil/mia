@@ -1,6 +1,6 @@
 # ADR 010 — Four workspace ownership domains
 
-Status: implemented, pending human migration review before commit. Date: 2026-11-28.
+Status: accepted and published as part of 0.1.0-alpha. Original decision date: 2026-11-28.
 
 The original root mixed orchestration with creative production. Adopt Projects, Shared, Masters and hidden .studio so humans see creative work first while agents retain source and runtime access. Keep root music, agent instructions, LICENSE and a minimal README.
 

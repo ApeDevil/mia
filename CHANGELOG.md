@@ -2,7 +2,7 @@
 
 ## 0.1.0-alpha
 
-The first accepted Mia application baseline.
+The first accepted Mia application baseline, published as [v0.1.0-alpha](https://github.com/ApeDevil/mia/tree/v0.1.0-alpha).
 
 - Organized the workspace into Projects, Shared, Masters and .studio.
 - Added the sound ontology, primitive definitions, acoustic characterization and procedural reference library.
