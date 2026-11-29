@@ -22,7 +22,7 @@ class Effects(Strict):
     lowpass: float=Field(default=18000,ge=50,le=20000)
     reverb: float=Field(default=.1,ge=0,le=1)
     room: float=Field(default=.65,ge=0,le=1)
-class Track(Strict):
+class TrackContext(Strict):
     id: str
     name: str
     instrument: str
@@ -31,7 +31,12 @@ class Track(Strict):
     pan: float=Field(ge=-1,le=1)
     effects: Effects=Field(default_factory=Effects)
     expression: list[Point]=Field(default_factory=list)
+
+
+class Track(TrackContext):
     notes: list[Note]
+
+
 class ChromaticSamplePitch(Strict):
     mode: Literal["chromatic"]
     root_key: int = Field(strict=True, ge=0, le=127)
