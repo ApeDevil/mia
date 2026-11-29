@@ -123,6 +123,8 @@ class ProjectV2(Project):
     @model_validator(mode="after")
     def relationships(self):
         self.validate_context()
+        if any(pattern.revision > self.revision for pattern in self.patterns):
+            raise ValueError("Pattern revision exceeds project revision")
         project_events(self.patterns, self.clips, self.tracks, self.beats, self.instruments)
         return self
 

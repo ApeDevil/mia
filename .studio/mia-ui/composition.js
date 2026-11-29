@@ -30,6 +30,16 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
     return `<label>Track <select name="track">${p.tracks.map(t=>option(t.id,t.name,t.id===active?t.id:null)).join('')}</select></label>`;
   }
 
+  function lanes(clips) {
+    const ends=[];
+    return [...clips].sort((a,b)=>a.start-b.start).map(clip=>{
+      let row=ends.findIndex(end=>end<=clip.start);
+      if(row===-1)row=ends.length;
+      ends[row]=clip.start+clip.duration;
+      return {clip,row};
+    });
+  }
+
   function arrange(p,clip) {
     const marks=Array.from({length:Math.min(256,Math.ceil(p.beats/4))},(_,i)=>
       `<span style="left:${100*i*4/p.beats}%">${i+1}</span>`).join('');
@@ -37,10 +47,10 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
       <div class="row"><strong>Bars</strong><div class="composition-ruler" aria-label="Bar markers">${marks}</div></div>
       <div class="row"><strong>Sections</strong><div class="lane">${p.sections.map(s=>`<span class="section" style="left:${100*s.start/p.beats}%;width:${100*(s.end-s.start)/p.beats}%">${escape(s.name)}</span>`).join('')}</div></div>
       ${p.tracks.map(t=>`<div class="row">${btn(escape(t.name),"track",t.id)}<div class="composition-lane" style="--grid:${100*(Number(selection.snap)||1)/p.beats}%">
-       ${p.clips.filter(c=>c.track===t.id).sort((a,b)=>a.start-b.start).map((c,i)=>{
+       ${lanes(p.clips.filter(c=>c.track===t.id)).map(({clip:c,row})=>{
           const source=p.patterns.find(p=>p.id===c.pattern&&p.revision===c.pattern_revision);
           const text=`${title(source)} · r${c.pattern_revision} · beat ${c.start}`;
-          return `<button type="button" class="composition-clip" aria-pressed="${c.id===clip?.id}" title="${escape(text)}" data-action="composition" data-command="clip" data-value="${escape(c.id)}" style="left:${100*c.start/p.beats}%;width:${100*c.duration/p.beats}%;grid-row:${i+1}">${escape(text)}</button>`;
+          return `<button type="button" class="composition-clip" aria-pressed="${c.id===clip?.id}" title="${escape(text)}" data-action="composition" data-command="clip" data-value="${escape(c.id)}" style="left:${100*c.start/p.beats}%;width:${100*c.duration/p.beats}%;grid-row:${row+1}">${escape(text)}</button>`;
        }).join('')}</div></div>`).join('')}</div>`;
   }
 
