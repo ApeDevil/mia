@@ -4,4 +4,8 @@ The accepted **0.1.0-alpha** application baseline is public on [ApeDevil/mia](ht
 
 The public history contains tooling, original procedural definitions and asset acquisition metadata. The private workspace retains both reference productions, recordings, sessions and migration evidence. The earlier 29-test migration, exact decoded MP-001 comparisons and Ardour session check were private workstation validations. See the [historical foundation record](FOUNDATION-HISTORY.md) and [architecture](../architecture/mia.md). Hosted-cloud execution and hardware audio in a clean checkout remain unverified.
 
-The 0.1.1 hardening branch is under local review. Its scope is sampler pitch semantics and CPU-only public-checkout validation. Clip editing and undo remain deferred.
+The **0.1.1-alpha** hardening branch is ready for local review. Studio and the CLI support explicit chromatic root keys and fine tuning or native-speed playback. Existing sampler definitions continue to render through their original SFZ mappings. A CPU-only GitHub Actions workflow is defined. Its public-checkout steps passed locally with cached dependencies, while GitHub-hosted execution remains pending.
+
+Local evidence: **52 tests passed** with the native sfizz library. A source-only checkout independently passed **49 tests**, with the three sfizz playback tests explicitly skipped. The browser created a temporary draft and saved both sampler modes. Read-only checks validated MP-001 and MP-002 against the updated schema and render sources, confirmed the protected release bundle and original media hashes, and confirmed that Masters is empty.
+
+Next: run the first hosted CI check after branch-publication approval. The optional 8–15 second procedural engineering fixture was deferred. Clip editing and undo remain outside this milestone.

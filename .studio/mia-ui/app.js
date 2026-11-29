@@ -289,14 +289,14 @@ document.addEventListener('input',e=>{
     const target=$('parameter-'+el.dataset.param);target.value=target.step==='1'?Math.round(v):Number(v.toPrecision(5));}
 });
 document.addEventListener('submit',async e=>{
-  e.preventDefault();const form=e.target, values=formValues(form), s=state.selected;
+  e.preventDefault();const form=e.target, formId=form.getAttribute('id'), values=formValues(form), s=state.selected;
   const submit=form.querySelector('button');if(submit)submit.disabled=true;
   try{
-    if(form.id==='parameters'){const preview=await op('preview',{sound_id:s.id,changes:changes()});state.last={id:s.id,preview};await navigate('Lab');}
-    if(form.id==='variant'){state.selected=await op('variant',{sound_id:s.id,name:values.name,changes:changes(),revision:s.revision});showInspector();await navigate('Lab');notice('Variant saved.');}
-    if(form.id==='sweep'){await op('sweep',{sound_id:s.id,parameter:values.parameter,values:values.values.split(',').map(Number)});await navigate('Experiments');}
-    if(form.id==='create'){const result=await op('create',values);state.project=result.project;await navigate('Projects');}
-    if(form.id==='add-sound'){
+    if(formId==='parameters'){const preview=await op('preview',{sound_id:s.id,changes:changes()});state.last={id:s.id,preview};await navigate('Lab');}
+    if(formId==='variant'){state.selected=await op('variant',{sound_id:s.id,name:values.name,changes:changes(),revision:s.revision});showInspector();await navigate('Lab');notice('Variant saved.');}
+    if(formId==='sweep'){await op('sweep',{sound_id:s.id,parameter:values.parameter,values:values.values.split(',').map(Number)});await navigate('Experiments');}
+    if(formId==='create'){const result=await op('create',values);state.project=result.project;await navigate('Projects');}
+    if(formId==='add-sound'){
       const samplePitch=values.sampler_mode==='chromatic'
         ? {mode:'chromatic',root_key:Number(values.root_key),tune_cents:Number(values.tune_cents)}
         : {mode:'native'};

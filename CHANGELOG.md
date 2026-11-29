@@ -5,6 +5,7 @@
 - Reconciled current status with the published source-only baseline.
 - Added explicit sampler root keys, cent correction and native-speed playback.
 - Added CPU-only public-checkout validation with a separate local sfizz gate.
+- Fixed draft creation when the project ID input shadowed the browser form identifier.
 
 ## 0.1.0-alpha
 
