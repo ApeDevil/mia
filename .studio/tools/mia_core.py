@@ -151,11 +151,17 @@ def experiments():
 
 
 def project_info(project_id):
-    p = studio.load_source(project_id)
+    from .composition_ops import inspect
+    from .composition import execution
+    status = inspect(project_id)
+    p = studio.read_project(json.dumps(status["project"]))
     root = paths.project_dir(p)
     candidate = paths.audio_path(p, "preview.mp3")
     media = [f for f in paths.audio_files(p) if f.suffix in {".mp3", ".wav", ".flac"}]
-    return {"project": p.model_dump(), "revision": studio.sha(paths.locate(p.id)),
+    render_manifest = paths.repdir(p) / "render.json"
+    rendered = json.loads(render_manifest.read_text()).get("project_revision") if render_manifest.is_file() else None
+    return {**status, "execution_tracks": [track.model_dump() for track in execution(p).tracks],
+            "rendered_revision": rendered,
             "description": (root / "Notes.md").read_text()[:3600] if (root / "Notes.md").is_file() else "",
             "assets": list(paths.registry(p).values()),
             "sessions": [str(f.relative_to(root)) for f in sorted((root / "Sessions/Ardour").glob("*/*.ardour"))],
@@ -327,6 +333,8 @@ def dispatch(operation, args):
         "add_sound": add_sound, "render": run_job, "jobs": jobs, "job": job_status,
         "profiles": lambda: PROFILES, "recent_sounds": recent_sounds,
     }
+    from .composition_ops import OPERATIONS
+    operations.update(OPERATIONS)
     if operation not in operations:
         raise ValueError(f"Unknown Mia operation {operation}")
     return operations[operation](**args)

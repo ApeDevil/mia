@@ -1,0 +1,345 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Shared composition edits. The manifest is the only mutable authority."""
+import fcntl
+import hashlib
+import json
+import os
+import re
+import tempfile
+from uuid import uuid4
+
+from . import mia_sound, paths, studio
+from .composition import ProjectV2, execution, migrate_projection, read_project
+
+MAX_HISTORY = 32
+
+
+def checksum(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def entity_id():
+    return uuid4().hex
+
+
+def history_path(project, digest):
+    if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+        raise ValueError("Invalid snapshot hash")
+    return paths.resolve(f"project:History/Composition/{digest}.json", project)
+
+
+def snapshot(project, raw):
+    destination = history_path(project, checksum(raw))
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=destination.parent) as stream:
+        stream.write(raw)
+        stream.flush()
+        os.fsync(stream.fileno())
+        try:
+            os.link(stream.name, destination)
+        except FileExistsError:
+            if destination.read_bytes() != raw:
+                raise ValueError("Existing history snapshot has changed")
+    return destination.stem
+
+
+def load_snapshot(project, digest):
+    raw = history_path(project, digest).read_bytes()
+    if checksum(raw) != digest:
+        raise ValueError("Composition snapshot checksum mismatch")
+    source = read_project(raw)
+    if source.id != project.id:
+        raise ValueError("Composition snapshot belongs to another project")
+    return source
+
+
+def authored(value):
+    return {k: v for k, v in value.items() if k not in {"journal", "revision"}}
+
+
+def anchor(value):
+    return mia_sound.digest(authored(value))
+
+
+def inspect(project_id):
+    raw = paths.locate(project_id).read_bytes()
+    project = read_project(raw)
+    data = project.model_dump()
+    valid_history = isinstance(project, ProjectV2) and project.journal.anchor == anchor(data)
+    return {"project": data, "revision": checksum(raw), "renderable": bool(execution(project).tracks),
+            "can_undo": bool(valid_history and project.journal.undo),
+            "can_redo": bool(valid_history and project.journal.redo),
+            "protected": project.id in {"MP-001", "MP-002"}}
+
+
+def assert_editable(project):
+    if project.id in {"MP-001", "MP-002"}:
+        raise ValueError("Private reference productions are read-only for composition editing")
+
+
+def check_render_inputs(project):
+    projected = execution(project)
+    if projected.tracks:
+        studio.validate(projected)
+    # Empty declared lanes remain drafts, but their instrument references and
+    # source files must already be usable.
+    for instrument in project.instruments:
+        source = paths.resolve(instrument.path, project)
+        if not source.exists():
+            raise ValueError(f"Missing instrument {instrument.path}")
+
+
+def migration(project_id, revision, preview_token=None, apply=False):
+    if type(apply) is not bool:
+        raise ValueError("apply must be a boolean")
+    spec = paths.locate(project_id)
+
+    def propose(raw):
+        source = read_project(raw)
+        if checksum(raw) != revision:
+            raise ValueError("Project changed; reload before migrating")
+        if isinstance(source, ProjectV2):
+            raise ValueError("Project already uses composition schema v2")
+        if not source.tracks:
+            raise ValueError("Add an instrument track to the draft before migrating")
+        proposed = migrate_projection(source, revision)
+        check_render_inputs(proposed)
+        # Migration increments the production revision after parity was proven.
+        value = proposed.model_dump()
+        value["revision"] = source.revision + 1
+        value["journal"].update(anchor=anchor(value), recent=["Migrated legacy score"])
+        token = mia_sound.digest(value)
+        return source, value, token
+
+    if not apply:
+        source, value, token = propose(spec.read_bytes())
+        return {"project": source.id, "revision": revision, "preview_token": token,
+                "proposed": value, "validation": "valid", "execution_equal": True,
+                "equivalence": "Exact timed engine inputs match v1; no audio rendered in this operation."}
+    with (spec.parent / ".mia-edit.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        raw = spec.read_bytes()
+        source, value, token = propose(raw)
+        assert_editable(source)
+        if preview_token != token:
+            raise ValueError("Apply requires a matching migration preview token")
+        snapshot(source, raw)
+        if spec.read_bytes() != raw:
+            raise ValueError("Project changed during migration")
+        mia_sound.atomic_json(spec, value, replace=True)
+    return inspect(project_id)
+
+
+def one(rows, identity, label):
+    for value in rows:
+        if value["id"] == identity:
+            return value
+    raise ValueError(f"Unknown {label}: {identity}")
+
+
+def pattern_version(value, identity, revision=None):
+    versions = [p for p in value["patterns"] if p["id"] == identity]
+    if revision is not None:
+        versions = [p for p in versions if p["revision"] == revision]
+    if not versions:
+        raise ValueError("Unknown pattern revision")
+    return max(versions, key=lambda p: p["revision"])
+
+
+def pattern_inspect(project_id, pattern_id, pattern_revision=None):
+    result = inspect(project_id)
+    if result["project"]["schema_version"] != 2:
+        raise ValueError("Project has no authored patterns")
+    return {"revision": result["revision"],
+            "pattern": pattern_version(result["project"], pattern_id, pattern_revision)}
+
+
+def choose_fields(values, allowed):
+    if not isinstance(values, dict) or set(values) - set(allowed):
+        raise ValueError("Unexpected editing fields")
+    return values
+
+
+def edit(value, action, args):
+    """Apply a single semantic command to a detached manifest value."""
+    import copy
+
+    patterns, clips = value["patterns"], value["clips"]
+    if action == "pattern_create":
+        args = choose_fields(args, ["name","duration","description"])
+        pattern = {"id":entity_id(), "revision":1, "events":[], **args}
+        patterns.append(pattern)
+        return pattern
+    if action == "clip_place":
+        args = choose_fields(args, ["pattern","pattern_revision","track","start","source_start","duration"])
+        pattern = pattern_version(value, args["pattern"], args.get("pattern_revision"))
+        clip = {"id":entity_id(), "pattern_revision":pattern["revision"], "source_start":0,
+                "duration":pattern["duration"], **args}
+        clips.append(clip)
+        return clip
+    if action.startswith("clip_"):
+        clip = one(clips, args["clip_id"], "clip")
+        if action == "clip_remove":
+            clips.remove(clip)
+        elif action == "clip_duplicate":
+            clip = {**clip, **choose_fields(args.get("changes", {}), ["start","track"]), "id":entity_id()}
+            clips.append(clip)
+        elif action == "clip_move":
+            clip.update(choose_fields(args["changes"], ["start","track"]))
+        elif action == "clip_update":
+            target = pattern_version(value, clip["pattern"], args["pattern_revision"])
+            clip["pattern_revision"] = target["revision"]
+        elif action == "clip_unique":
+            original = pattern_version(value, clip["pattern"], clip["pattern_revision"])
+            pattern = duplicate_pattern(original, args.get("name"))
+            patterns.append(pattern)
+            clip.update(pattern=pattern["id"], pattern_revision=1)
+        return clip
+
+    original = pattern_version(value, args["pattern_id"], args.get("pattern_revision"))
+    if action == "pattern_duplicate":
+        pattern = duplicate_pattern(original, args.get("name"))
+    else:
+        pattern = copy.deepcopy(original)
+        # Production revisions advance on undo as well, avoiding reuse after branching.
+        pattern["revision"] = value["revision"] + 1
+        if action == "pattern_edit":
+            pattern.update(choose_fields(args["changes"], ["name","duration","description"]))
+        elif action == "event_add":
+            pattern["events"].append({"id":entity_id(), **choose_fields(args["event"], ["beat","duration","kind","key","velocity"])})
+        else:
+            event = one(pattern["events"], args["event_id"], "event")
+            if action == "event_remove":
+                pattern["events"].remove(event)
+            else:
+                change = choose_fields(args.get("changes", {}), ["beat","duration","kind","key","velocity"])
+                if action == "event_duplicate":
+                    pattern["events"].append({**event, **change, "id":entity_id()})
+                else:
+                    event.update(change)
+    patterns.append(pattern)
+    return pattern
+
+
+def duplicate_pattern(original, name=None):
+    return {**original, "id":entity_id(), "revision":1, "name":name or original["name"],
+            "events":[{**event, "id":entity_id()} for event in original["events"]]}
+
+
+def semantic_changes(old, new):
+    """Identity-based differences with before and after values."""
+    result = []
+
+    def compare(label, before, after, changes=None):
+        left = {item["id"]: item for item in before}
+        right = {item["id"]: item for item in after}
+        for identity in sorted(left.keys() | right.keys()):
+            a, b = left.get(identity), right.get(identity)
+            if a == b:
+                continue
+            if a is None or b is None:
+                result.append({"type":f"{label}_{'created' if a is None else 'removed'}",
+                               "id":identity, "before":a, "after":b})
+            elif changes:
+                changes(a,b)
+            else:
+                for field in sorted(a.keys() | b.keys()):
+                    if a.get(field) != b.get(field):
+                        result.append({"type":f"{label}_{field}_changed", "id":identity,
+                                       "before":a.get(field), "after":b.get(field)})
+
+    def pattern_changes(a,b):
+        compare("pattern", [{k:v for k,v in a.items() if k!="events"}],
+                [{k:v for k,v in b.items() if k!="events"}])
+        compare("event",a["events"],b["events"])
+
+    def latest(value):
+        return {item["id"]:pattern_version(value,item["id"]) for item in value.get("patterns",[])}
+
+    compare("pattern",latest(old).values(),latest(new).values(),pattern_changes)
+    compare("clip",old.get("clips",[]),new.get("clips",[]))
+    return result
+
+
+def difference(project_id, before=None, after=None):
+    current = studio.load_source(project_id)
+    if not isinstance(current, ProjectV2):
+        raise ValueError("Project has no composition history")
+    if before is None:
+        before = current.journal.undo[-1] if current.journal.undo else None
+    if before is None:
+        return []
+    a = load_snapshot(current,before)
+    b = load_snapshot(current,after) if after else current
+    return semantic_changes(a.model_dump(), b.model_dump())
+
+
+def mutate(project_id, revision, action, **args):
+    spec = paths.locate(project_id)
+    with (spec.parent / ".mia-edit.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        raw = spec.read_bytes()
+        if checksum(raw) != revision:
+            raise ValueError("Project changed; reload before saving")
+        project = read_project(raw)
+        assert_editable(project)
+        if not isinstance(project, ProjectV2):
+            raise ValueError("Preview and apply explicit composition migration first")
+        old = project.model_dump()
+        value = project.model_dump()
+        journal = value["journal"]
+        maintained = journal["anchor"] == anchor(old)
+        if not maintained:
+            journal = {"undo":[],"redo":[],"recent":[],"anchor":None}
+        digest = checksum(raw)
+        if action in {"composition_undo","composition_redo"}:
+            direction = action.removeprefix("composition_")
+            if not journal[direction]:
+                raise ValueError(f"No {direction} for this revision; reload after external edits")
+            target = load_snapshot(project, journal[direction].pop())
+            if not isinstance(target, ProjectV2):
+                raise ValueError("Undo cannot cross migration")
+            value = target.model_dump()
+            inverse = "redo" if direction == "undo" else "undo"
+            journal[inverse].append(digest)
+            changed = None
+        else:
+            changed = edit(value, action, args)
+            journal["undo"].append(digest)
+            journal["redo"].clear()
+        value["revision"] = project.revision + 1
+        changes = semantic_changes(old, value)
+        if not changes:
+            raise ValueError("Composition edit made no change")
+        summary = action.replace("_", " ") + ": " + ", ".join(dict.fromkeys(change["type"].replace("_"," ") for change in changes))
+        journal["recent"] = [*journal["recent"], summary][-MAX_HISTORY:]
+        for key in ("undo","redo"):
+            journal[key] = journal[key][-MAX_HISTORY:]
+        journal["anchor"] = anchor(value)
+        value["journal"] = journal
+        updated = ProjectV2.model_validate(value)
+        check_render_inputs(updated)
+        snapshot(project, raw)
+        if spec.read_bytes() != raw:
+            raise ValueError("Project changed during edit")
+        mia_sound.atomic_json(spec, updated.model_dump(), replace=True)
+    return {**inspect(project_id), "changed":changed, "diff":changes}
+
+
+EDIT_ACTIONS = {
+    "pattern_create", "pattern_edit", "pattern_duplicate", "clip_place", "clip_move",
+    "clip_duplicate", "clip_remove", "clip_update", "clip_unique", "event_add",
+    "event_edit", "event_remove", "event_duplicate", "composition_undo", "composition_redo",
+}
+
+def operation_for(action):
+    def operate(**args):
+        return mutate(action=action, **args)
+    return operate
+
+
+OPERATIONS = {
+    "composition_inspect":inspect, "composition_migrate":migration, "composition_diff":difference,
+    "pattern_inspect":pattern_inspect,
+    **{action: operation_for(action) for action in EDIT_ACTIONS},
+}
