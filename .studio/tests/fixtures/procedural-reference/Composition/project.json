@@ -1,0 +1,132 @@
+{
+  "id": "MIA-FIXTURE",
+  "title": "Procedural timing fixture",
+  "project_type": "test-fixture",
+  "work_id": "fixture-work",
+  "arrangement_id": "fixture-arrangement",
+  "production_id": "fixture-production",
+  "revision": 1,
+  "tempo": 120,
+  "key": "test",
+  "beats": 16,
+  "tail_seconds": 3,
+  "seed": 0,
+  "sections": [
+    {
+      "id": "fixture-first",
+      "name": "First half",
+      "start": 0,
+      "end": 8
+    },
+    {
+      "id": "fixture-second",
+      "name": "Second half",
+      "start": 8,
+      "end": 16
+    }
+  ],
+  "harmony": [],
+  "instruments": [
+    {
+      "id": "fixture-sine",
+      "engine": "faust",
+      "path": "project:Assets/sine.dsp",
+      "voices": 1
+    },
+    {
+      "id": "fixture-noise",
+      "engine": "faust",
+      "path": "project:Assets/noise.dsp",
+      "voices": 1
+    }
+  ],
+  "tracks": [
+    {
+      "id": "tone",
+      "name": "Sine pitch reference",
+      "instrument": "fixture-sine",
+      "bus": "classical",
+      "gain_db": -3,
+      "pan": 0,
+      "effects": {
+        "reverb": 0
+      },
+      "notes": [
+        {
+          "beat": 2,
+          "duration": 0.6,
+          "pitch": 57,
+          "velocity": 91
+        },
+        {
+          "beat": 5,
+          "duration": 0.6,
+          "pitch": 64,
+          "velocity": 91
+        },
+        {
+          "beat": 8,
+          "duration": 0.6,
+          "pitch": 69,
+          "velocity": 91
+        },
+        {
+          "beat": 12,
+          "duration": 0.6,
+          "pitch": 60,
+          "velocity": 91
+        },
+        {
+          "beat": 15,
+          "duration": 0.6,
+          "pitch": 67,
+          "velocity": 91
+        }
+      ]
+    },
+    {
+      "id": "pulse",
+      "name": "Unpitched noise gate",
+      "instrument": "fixture-noise",
+      "bus": "electronic",
+      "gain_db": -3,
+      "pan": 0,
+      "effects": {
+        "reverb": 0
+      },
+      "notes": [
+        {
+          "beat": 1,
+          "duration": 0.16,
+          "pitch": 60,
+          "velocity": 91
+        },
+        {
+          "beat": 4,
+          "duration": 0.16,
+          "pitch": 48,
+          "velocity": 91
+        },
+        {
+          "beat": 7,
+          "duration": 0.16,
+          "pitch": 67,
+          "velocity": 91
+        },
+        {
+          "beat": 11,
+          "duration": 0.16,
+          "pitch": 72,
+          "velocity": 91
+        },
+        {
+          "beat": 14,
+          "duration": 0.16,
+          "pitch": 53,
+          "velocity": 91
+        }
+      ]
+    }
+  ],
+  "rights": "original-reference-pending-human-approval"
+}

@@ -46,3 +46,5 @@ A Mia-owned SFZ instrument can carry `sample_pitch`. The project validates that 
 | Legacy | Field absent or null | Existing SFZ remains authoritative. Older Mia assignments used root 60 and chromatic tracking. The CLI preserves that behavior when a new request omits the field. |
 
 Playback rate transposition changes duration as well as frequency. Sample mapping metadata does not edit the shared sound or add an estimated fundamental to its profile. For an audible source known to be off its intended root by a few cents, supply the opposite signed correction.
+
+For the composition-layer distinctions among events, patterns, clips, performance and production, see the [composition foundations review and 0.2.0 proposal](composition-foundations.md). The current project schema continues to store direct track notes.
