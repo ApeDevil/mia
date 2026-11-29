@@ -33,3 +33,5 @@ Use .studio/docs/ontology/sound-and-music.md for canonical terms and .studio/doc
 Base public development on the published source history. Tests use synthetic fixtures so a public checkout never needs private projects. Keep historical workstation results distinct from checks run on the current branch. See the roadmap for current validation and release status.
 
 For v2 composition edits, use the [operation contracts](.studio/docs/architecture/composition.md) and shared Core commands, always carrying the exact source hash returned by the previous operation. Read the [composition contract](.studio/docs/ontology/composition-contract.md). Preserve pinned Pattern revisions and treat undo as a new validated project revision. Preview legacy migrations without writing. MP-001 and MP-002 must remain read-only.
+
+The published 0.2.0-alpha baseline uses the v2 contract documented above. Keep all workstation reference projects and generated artifacts out of public commits. The CPU workflow requires both the CC0 reference render and persisted v2 equivalence checks. Report hosted CI separately from native and browser verification.

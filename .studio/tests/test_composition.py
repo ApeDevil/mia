@@ -7,8 +7,8 @@ import pytest
 import soundfile as sf
 
 from tools import paths, studio
-from tools.composition import Clip, Event, Pattern, project_events
-from tools.model import Project, Track
+from tools.composition import Clip, Event, Pattern, ProjectV2, project_events
+from tools.model import Track
 
 
 def test_window_projection_is_pure_and_preserves_silence():
@@ -52,18 +52,22 @@ def test_fixture_projection_matches_real_pipeline(fixture_workspace, monkeypatch
             for i, note in enumerate(track.notes)]))
         clips.append(Clip(id=f"clip-{track.id}", pattern=f"pat-{track.id}", pattern_revision=1,
                           track=track.id, start=0, duration=p.beats))
-    resolved = project_events(patterns, clips, p.tracks, p.beats, p.instruments)
-    data = p.model_dump()
-    for track in data["tracks"]:
-        track["notes"] = [item[3].model_dump() for item in resolved[track["id"]]]
-    projected = Project.model_validate(data)
-    assert projected == p
+    manifest = p.model_dump()
+    manifest.update(schema_version=2, patterns=patterns, clips=clips)
+    for track in manifest["tracks"]:
+        track.pop("notes")
+    v2 = ProjectV2.model_validate(manifest)
     outputs = []
-    for label, source in (("legacy",p),("projected",projected)):
-        monkeypatch.setattr(paths,"RUN",label)
+    for label in ("legacy", "projected"):
+        if label == "projected":
+            studio.dump(fixture_workspace / "Composition/project.json", v2.model_dump())
+            assert isinstance(studio.load_source(p.id), ProjectV2)
+        source = studio.load(p.id)
+        assert source == p
+        monkeypatch.setattr(paths, "RUN", label)
         studio.render_project(source)
         outputs.append(((paths.midi_dir(source)/(source.id+".mid")).read_bytes(),
-                        [sf.read(paths.audio_path(source, name))[0] for name in ["tone.wav","pulse.wav","master.wav"]]))
+                        [sf.read(paths.audio_path(source, name))[0] for name in ["tone.wav", "pulse.wav", "master.wav"]]))
     assert outputs[0][0] == outputs[1][0]
     for left,right in zip(outputs[0][1],outputs[1][1]):
         np.testing.assert_array_equal(left,right)
