@@ -202,7 +202,7 @@ function jobCards(jobs) {
    ${j.candidate?button('Audition job','play-job',j.id):''}</article>`).join(''):'<p class="muted">No Mia production jobs yet.</p>';
 }
 async function navigate(tab) {
-  state.tab=tab; const turn=state.turn=(state.turn||0)+1;
+  state.tab=tab; if(tab!=='Studio')showInspector(); const turn=state.turn=(state.turn||0)+1;
   $('nav').innerHTML=tabs.map(t=>`<button type="button" data-action="nav" data-value="${t}" aria-current="${tab===t}">${t}</button>`).join('');
   const subtitles={Overview:'Where sound becomes music.',Projects:'The authoritative projects and their production history.',
     Library:'Browse reusable sound, synthesis definitions and recorded material.',Atlas:'Explore sound by measured spectral and temporal coordinates.',
@@ -233,7 +233,12 @@ async function navigate(tab) {
       ${studioView?`<div class="tools">${profiles[state.profile].map(t=>button(t,'nav',t)).join('')}</div>`:''}
       ${state.detail?projectBody(state.detail,studioView):'<p>No projects yet. Create a draft in Projects to begin.</p>'}${studioView?'<div id="jobs" class="grid"></div>':
       '<form id="create" class="tools"><label>ID <input name="id" required placeholder="MP-003"></label><label>Title <input name="title" required></label><label>Kind <select name="kind"><option>composition</option><option>soundscape</option><option>experimental</option><option>sound-design</option><option>soundtrack</option></select></label><button>Create draft</button></form>'}`;
-      if(studioView)await updateJobs();
+      if(studioView) {
+        const panel=composition.inspector(state.detail);
+        if(panel)inspector.innerHTML=panel;
+        else showInspector();
+        await updateJobs();
+      }
     } else if(tab==='Masters'){
       const masters=await op('masters');if(turn!==state.turn)return;
       area.innerHTML=masters.length?masters.map(m=>`<article class="card"><h2>${escape(m.title)}</h2><p>${escape(m.project)} · r${m.revision} · ${m.intact?'Verified copy':'Integrity check required'}</p><pre>${escape(m.path)}</pre>${m.intact?button('Play accepted master','play-master',m.path.split('/').at(-1)):''}</article>`).join(''):

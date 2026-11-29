@@ -127,7 +127,7 @@ def migration(project_id, revision, preview_token=None, apply=False):
         if spec.read_bytes() != raw:
             raise ValueError("Project changed during migration")
         mia_sound.atomic_json(spec, value, replace=True)
-    return inspect(project_id)
+        return inspect(project_id)
 
 
 def one(rows, identity, label):
@@ -323,7 +323,7 @@ def mutate(project_id, revision, action, **args):
         if spec.read_bytes() != raw:
             raise ValueError("Project changed during edit")
         mia_sound.atomic_json(spec, updated.model_dump(), replace=True)
-    return {**inspect(project_id), "changed":changed, "diff":changes}
+        return {**inspect(project_id), "changed":changed, "diff":changes}
 
 
 EDIT_ACTIONS = {

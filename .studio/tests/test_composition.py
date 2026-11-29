@@ -169,3 +169,14 @@ def test_v2_enters_existing_report_and_analysis_pipeline(migrated, monkeypatch):
     assert manifest["project_revision"] == migrated["project"]["revision"]
     assert studio.analyze(source)["passed"]
     assert Path(studio.report(source)["review"]).is_file()
+
+
+def test_single_bus_composition_can_pass_analysis(migrated, monkeypatch):
+    monkeypatch.setattr(paths,"RUN","single-bus")
+    source = studio.load("MIA-FIXTURE")
+    source.tracks = [source.tracks[0]]
+    studio.render_project(source)
+    result = studio.analyze(source)
+    assert result["passed"]
+    assert result["files"]["bus-electronic.wav"]["expected_silence"]
+    assert not result["files"]["bus-electronic.wav"]["non_silent"]

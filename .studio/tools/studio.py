@@ -190,7 +190,19 @@ def analyze(p):
         musical[t.id]['same_pitch_overlaps']=overlap
         musical[t.id]['max_notated_polyphony']=maximum
         musical[t.id]['duration_range_beats']=[min(n.duration for n in ordered),max(n.duration for n in ordered)]
-    passed=all(r['finite'] and r['aligned'] and r['non_silent'] and r['sample_rate']==48000 and r['channels']==2 and r['clipped_samples']==0 and r['last_1s_rms_dbfs'] < -65 for r in results.values()) and float(measured['input_tp'])<=p.mastering.max_true_peak+.1 and abs(float(measured['input_i'])-p.mastering.target_lufs)<1
+    active_buses = {track.bus for track in p.tracks}
+    empty_buses = {f"bus-{name}.wav" for name in {"classical", "electronic"} - active_buses}
+    for filename, result in results.items():
+        result["expected_silence"] = filename in empty_buses
+    passed = all(
+        result["finite"] and result["aligned"] and result["sample_rate"] == 48000
+        and result["channels"] == 2 and result["clipped_samples"] == 0
+        and result["last_1s_rms_dbfs"] < -65
+        and result["non_silent"] != result["expected_silence"]
+        for result in results.values()
+    ) and float(measured["input_tp"]) <= p.mastering.max_true_peak + .1 and abs(
+        float(measured["input_i"]) - p.mastering.target_lufs
+    ) < 1
     report={'passed':passed,'output_checksums':{str(f.relative_to(outdir(p))):sha(f) for f in audio_files(p)},'files':results,'loudness':measured,'sections':sections,'musical':musical,'stereo_correlation':float(np.corrcoef(master.T)[0,1]),'human_listening':'pending; agent has not listened','limitations':['Initial-sample peak is a diagnostic, not a universal corruption detector.','Musical metrics do not establish aesthetic quality.']}
     dump(repdir(p)/'analysis.json',report);plots(p,master);return report
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // UI selection is ephemeral. Every edit is sent to the shared Core.
 export function createCompositionEditor({escape, op, redraw, notice}) {
-  const selection = {project:null, clip:null, pattern:null, revision:null, event:null, track:null, snap:"0"};
+  const selection = {project:null, clip:null, pattern:null, revision:null, event:null, track:null, context:"track", snap:"0"};
   let preview;
 
   function btn(label, action, value="") {
@@ -11,7 +11,7 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
   function state(detail) {
     const p=detail.project;
     if(selection.project!==p.id){
-      Object.assign(selection,{project:p.id,clip:null,pattern:null,revision:null,event:null,track:null});
+      Object.assign(selection,{project:p.id,clip:null,pattern:null,revision:null,event:null,track:null,context:"track"});
       preview=null;
     }
     const clip=p.clips?.find(c=>c.id===selection.clip);
@@ -107,9 +107,24 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
       ${patternLibrary(p,pattern)}${patternEditor(p,pattern,event,versions)}</div>`;
   }
 
+  function inspector(detail) {
+    if(detail?.project.schema_version!==2)return null;
+    const {p,clip,pattern,event}=state(detail);
+    const track=p.tracks.find(t=>t.id===selection.track);
+    const selected={track,clip,pattern,event}[selection.context];
+    if(!selected)return '<p class="label">Composition</p><p>Select a Track, Clip, Pattern or Event.</p>';
+    const {events, ...fields}=selected;
+    if(events)fields.event_count=events.length;
+    return `<p class="label">${escape(selection.context)} · project r${p.revision}</p>
+      <h2>${escape(selected.name||selected.id)}</h2>
+      <dl class="metrics">${Object.entries(fields).map(([key,value])=>
+        `<dt>${escape(key)}</dt><dd>${escape(typeof value==='object'?JSON.stringify(value):value)}</dd>`).join('')}</dl>`;
+  }
+
   async function command(button,detail) {
     const action=button.dataset.command,value=button.dataset.value;
     const {p,pattern,clip,event}=state(detail);
+    if(["pattern","clip","event","track"].includes(action))selection.context=action;
     if(action==="pattern"){
       Object.assign(selection,{pattern:value,revision:null,event:null});
     } else if(action==="clip"){
@@ -136,10 +151,10 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
   async function mutation(action,args,detail) {
     const result=await op(action,{project_id:detail.project.id,revision:detail.revision,...args});
     const changed=result.changed;
-    if(changed?.events)Object.assign(selection,{pattern:changed.id,revision:changed.revision});
+    if(changed?.events)Object.assign(selection,{pattern:changed.id,revision:changed.revision,context:action.startsWith("event_")?"event":"pattern"});
     if(changed?.pattern){
       if(action==="clip_remove")selection.clip=null;
-      else Object.assign(selection,{clip:changed.id,track:changed.track,pattern:changed.pattern,revision:changed.pattern_revision});
+      else Object.assign(selection,{clip:changed.id,track:changed.track,pattern:changed.pattern,revision:changed.pattern_revision,context:"clip"});
     }
     return result;
   }
@@ -172,5 +187,5 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
     await redraw();
   }
 
-  return {render,command,submit,change};
+  return {render,inspector,command,submit,change};
 }

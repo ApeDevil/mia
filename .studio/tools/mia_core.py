@@ -185,7 +185,7 @@ def add_sound(project_id, revision, sound_id, notes, sample_pitch=None):
     if studio.load_source(project_id).schema_version == 2:
         raise ValueError("Add sampler tracks before migrating; v2 asset changes are outside composition history")
     if studio.load(project_id).id in {"MP-001", "MP-002"}:
-        raise ValueError("MP-001 is the preserved reference. Use a separate project.")
+        raise ValueError("MP-001 and MP-002 are preserved references. Use a separate project.")
     if not isinstance(notes, list) or not 1 <= len(notes) <= 128:
         raise ValueError("Provide one to 128 notes")
     mapping = TypeAdapter(SamplePitch).validate_python(sample_pitch) if sample_pitch is not None else None
