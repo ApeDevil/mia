@@ -48,3 +48,5 @@ Project Composition/dependencies.json lists required shared resources. Shared/as
 ## Public-checkout validation
 
 The GitHub Actions workflow provisions the locked Python dependencies on Ubuntu and runs the schema and shared instrument reference checks, JavaScript syntax check, synthetic project tests and headless procedural renders. It needs no project scores or sample downloads. The three native playback tests require the sfizz C library and report skips when it is unavailable. With sfizz provisioned through the production environment, run them via `(cd .studio && .venv/bin/python -m pytest -q -s tests/test_sampler_pitch.py)`. Full native production, DAW and hardware audio verification are separate.
+
+The [procedural reference fixture](tests/fixtures/procedural-reference/README.md) runs the full 11-second delivery pipeline from isolated test inputs. The [composition foundations proposal](docs/ontology/composition-foundations.md) documents the current score model and the proposed definition-to-placement projection.

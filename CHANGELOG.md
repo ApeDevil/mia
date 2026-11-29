@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.1.1-alpha (under review)
+## 0.1.2-alpha (under review)
+
+- Added an original 11-second procedural CPU reference fixture with MIDI, timing, pitch, integrity and repeatability checks.
+- Documented the current composition model and proposed a Pattern-to-Clip projection for Mia 0.2.0.
+
+## 0.1.1-alpha
 
 - Reconciled current status with the published source-only baseline.
 - Added explicit sampler root keys, cent correction and native-speed playback.
