@@ -54,7 +54,9 @@ def load_snapshot(project, digest):
 
 
 def authored(value):
-    return {k: v for k, v in value.items() if k not in {"journal", "revision"}}
+    # An instrumental v2 document must retain its pre-vocal history anchor.
+    return {k: v for k, v in value.items()
+            if k not in {"journal", "revision"} and (k not in {"voices", "vocal_tracks"} or v)}
 
 
 def anchor(value):
@@ -165,6 +167,38 @@ def edit(value, action, args):
     import copy
 
     patterns, clips = value["patterns"], value["clips"]
+    if action == "voice_add":
+        voice = {"id":entity_id(), **choose_fields(args, ["name","renderer","profile"])}
+        value["voices"].append(voice)
+        return voice
+    if action == "vocal_track_add":
+        track = {"id":entity_id(), "bus":"electronic", "gain_db":-4, "pan":0,
+                 **choose_fields(args, ["name","voice","bus","gain_db","pan","phrases","effects","expression"])}
+        value["vocal_tracks"].append(track)
+        return track
+    if action in {"vocal_track_edit","vocal_track_remove"}:
+        track = one(value["vocal_tracks"], args["track_id"], "vocal track")
+        if action == "vocal_track_remove":
+            value["vocal_tracks"].remove(track)
+        else:
+            track.update(choose_fields(args["changes"], ["name","voice","bus","gain_db","pan","phrases","effects","expression"]))
+        return track
+    for kind, collection, fields in (
+        ("vocal_lyrics", "vocal_lyrics", ["language", "text", "syllables"]),
+        ("vocal_ensemble", "vocal_ensembles", ["name", "parts", "bus", "gain_db"]),
+    ):
+        if action == kind + "_add":
+            item = {"id": entity_id(), **choose_fields(args, fields)}
+            value.setdefault(collection, []).append(item)
+            return item
+        if action in {kind + "_edit", kind + "_remove"}:
+            records = value.get(collection, [])
+            item = one(records, args["id"], kind.replace("_", " "))
+            if action.endswith("_remove"):
+                records.remove(item)
+            else:
+                item.update(choose_fields(args["changes"], fields))
+            return item
     if action == "pattern_create":
         args = choose_fields(args, ["name","duration","description"])
         pattern = {"id":entity_id(), "revision":1, "events":[], **args}
@@ -258,6 +292,10 @@ def semantic_changes(old, new):
 
     compare("pattern",latest(old).values(),latest(new).values(),pattern_changes)
     compare("clip",old.get("clips",[]),new.get("clips",[]))
+    compare("voice",old.get("voices",[]),new.get("voices",[]))
+    compare("vocal_track",old.get("vocal_tracks",[]),new.get("vocal_tracks",[]))
+    compare("vocal_lyrics",old.get("vocal_lyrics",[]),new.get("vocal_lyrics",[]))
+    compare("vocal_ensemble",old.get("vocal_ensembles",[]),new.get("vocal_ensembles",[]))
     return result
 
 
@@ -308,6 +346,8 @@ def mutate(project_id, revision, action, **args):
             journal["undo"].append(digest)
             journal["redo"].clear()
         value["revision"] = project.revision + 1
+        # Anchor and compare the canonical shape that will be persisted.
+        value = ProjectV2.model_validate(value).model_dump()
         changes = semantic_changes(old, value)
         if not changes:
             raise ValueError("Composition edit made no change")
@@ -315,9 +355,9 @@ def mutate(project_id, revision, action, **args):
         journal["recent"] = [*journal["recent"], summary][-MAX_HISTORY:]
         for key in ("undo","redo"):
             journal[key] = journal[key][-MAX_HISTORY:]
-        journal["anchor"] = anchor(value)
         value["journal"] = journal
         updated = ProjectV2.model_validate(value)
+        updated.journal.anchor = anchor(updated.model_dump())
         check_render_inputs(updated)
         snapshot(project, raw)
         if spec.read_bytes() != raw:
@@ -327,6 +367,9 @@ def mutate(project_id, revision, action, **args):
 
 
 EDIT_ACTIONS = {
+    "voice_add", "vocal_track_add", "vocal_track_edit", "vocal_track_remove",
+    "vocal_lyrics_add", "vocal_lyrics_edit", "vocal_lyrics_remove",
+    "vocal_ensemble_add", "vocal_ensemble_edit", "vocal_ensemble_remove",
     "pattern_create", "pattern_edit", "pattern_duplicate", "clip_place", "clip_move",
     "clip_duplicate", "clip_remove", "clip_update", "clip_unique", "event_add",
     "event_edit", "event_remove", "event_duplicate", "composition_undo", "composition_redo",
@@ -338,8 +381,30 @@ def operation_for(action):
     return operate
 
 
+def retain_vocal_take(project_id, revision, phrase_id, wav_sha256, run=None):
+    from . import vocal_takes
+
+    spec = paths.locate(project_id)
+    raw = spec.read_bytes()
+    if checksum(raw) != revision:
+        raise ValueError("Project changed; reload before retaining a vocal take")
+    project = read_project(raw)
+    assert_editable(project)
+    review = paths.project_dir(project) / "Review"
+    if run is not None:
+        review = review / "Runs" / paths.identifier(run)
+    manifest = json.loads((review / "render.json").read_text())
+    if manifest["source_checksums"].get(spec.relative_to(paths.ROOT).as_posix()) != revision:
+        raise ValueError("Render belongs to a different project revision")
+    record = next((item for rows in manifest.get("vocals", {}).values() for item in rows
+                   if item["phrase"] == phrase_id), None)
+    if record is None or record.get("retained_take"):
+        raise ValueError("Choose a newly rendered vocal phrase with an available cached take")
+    return vocal_takes.retain(project, record, wav_sha256)
+
+
 OPERATIONS = {
     "composition_inspect":inspect, "composition_migrate":migration, "composition_diff":difference,
-    "pattern_inspect":pattern_inspect,
+    "pattern_inspect":pattern_inspect, "vocal_take_retain":retain_vocal_take,
     **{action: operation_for(action) for action in EDIT_ACTIONS},
 }

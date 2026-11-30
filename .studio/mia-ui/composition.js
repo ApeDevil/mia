@@ -43,6 +43,7 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
   function arrange(p,clip) {
     const marks=Array.from({length:Math.min(256,Math.ceil(p.beats/4))},(_,i)=>
       `<span style="left:${100*i*4/p.beats}%">${i+1}</span>`).join('');
+    const vocalLyrics=new Map((p.vocal_lyrics||[]).map(lyric=>[lyric.id,lyric.text]));
     return `<div class="timeline composition-timeline">
       <div class="row"><strong>Bars</strong><div class="composition-ruler" aria-label="Bar markers">${marks}</div></div>
       <div class="row"><strong>Sections</strong><div class="lane">${p.sections.map(s=>`<span class="section" style="left:${100*s.start/p.beats}%;width:${100*(s.end-s.start)/p.beats}%">${escape(s.name)}</span>`).join('')}</div></div>
@@ -51,7 +52,12 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
           const source=p.patterns.find(p=>p.id===c.pattern&&p.revision===c.pattern_revision);
           const text=`${title(source)} · r${c.pattern_revision} · beat ${c.start}`;
           return `<button type="button" class="composition-clip" aria-pressed="${c.id===clip?.id}" title="${escape(text)}" data-action="composition" data-command="clip" data-value="${escape(c.id)}" style="left:${100*c.start/p.beats}%;width:${100*c.duration/p.beats}%;grid-row:${row+1}">${escape(text)}</button>`;
-       }).join('')}</div></div>`).join('')}</div>`;
+       }).join('')}</div></div>`).join('')}
+      ${(p.vocal_tracks||[]).map(t=>`<div class="row"><strong>${escape(t.name)}</strong><div class="composition-lane" style="--grid:${100/p.beats}%">
+        ${t.phrases.map(phrase=>{
+          const text=phrase.text??vocalLyrics.get(phrase.lyrics)??"";
+          return `<span class="composition-clip" title="${escape(text)}" style="left:${100*phrase.start/p.beats}%;width:${100*phrase.duration/p.beats}%;grid-row:1">${escape(phrase.language)} · ${escape(text)}</span>`;
+        }).join('')}</div></div>`).join('')}</div>`;
   }
 
   function patternLibrary(p,pattern) {

@@ -85,11 +85,21 @@ async function loadLibrary() {
 function libraryControls() {
   return `<div class="tools"><label>Search <input id="query" type="search" value="${escape(state.query)}" placeholder="Name, tag, source"></label>
   <label>Morphology <select id="morphology">${options([['','All'],...['impulse','attack-decay','sustained','pulsating','swelling','evolving'].map(x=>[x,x])],state.morphology)}</select></label>
-  ${state.tab==='Library'?`<label>Type <select id="kind">${options([['sound-object','Sound objects'],['primitive','Primitives'],['sample','Samples'],['instrument','Instruments']],state.kind)}</select></label>`:''}
+  ${state.tab==='Library'?`<label>Type <select id="kind">${options([['sound-object','Sound objects'],['primitive','Primitives'],['sample','Samples'],['instrument','Instruments'],['voice','Voices']],state.kind)}</select></label>`:''}
   <label>Energy band <select id="band">${options([['','All'],...['20–60','60–250','250–500','500–2k','2–4k','4–8k','8–20k'].map((x,i)=>[String(i),x+' Hz'])],state.band)}</select></label>
   <label>Sort <select id="sort">${options([['name','Name'],['centroid','Spectral centroid']],state.sort)}</select></label></div>`;
 }
 function soundCard(s) {
+  if(s.entity_type==='voice'){
+    const range=s.validated_pitch_midi?.join('–');
+    return `<article class="card"><small>${escape(s.engine)} · ${escape(s.delivery.join(', '))} · ${escape(s.languages.join(', '))}</small>
+      <h3>${escape(s.name)}</h3><p>${s.available?'Available':escape(s.availability_note)}</p>
+      ${s.model_revision?`<p>Model ${escape(s.model_revision)}${range?` · tested MIDI bounds ${escape(range)}`:''}</p>`:''}
+      <p>${escape(s.installation)}</p><p><a href="${escape(s.source)}" rel="noopener noreferrer">${escape(s.license)}</a>
+      ${s.attribution?`<br>${escape(s.attribution)}`:''}</p>
+      ${s.rights?`<p>${escape(s.rights.commercial_use)}</p>`:''}
+      ${s.available?button('Audition','voice-audition',s.id):''}</article>`;
+  }
   return `<article class="card ${s.id===state.selected?.id?'selected':''}" data-sound="${escape(s.id)}"><small>${escape(s.morphology||s.category||s.engine||s.kind||'Resource')}</small>
   <h3>${escape(s.name)}</h3>${s.preview?chart(s.preview)+`<small>${hz(s.preview.profile.centroid)} Hz centroid</small><br>`:''}
   ${button('Inspect','select',s.id)}${s.preview?button('Play','play',s.id):''}</article>`;
@@ -180,7 +190,7 @@ function projectBody(detail, studioView) {
   <p>${detail.sessions.length?'Native sessions: '+detail.sessions.map(escape).join(', '):'No exported native session.'}</p>
   ${detail.sessions.length?`<pre>.studio/tools/open-ardour ${escape(p.id)}</pre>`:''}
   <p>${detail.review?`<a href="/review?project=${encodeURIComponent(p.id)}" target="_blank" rel="noopener">Open technical listening report</a>`:'No review yet.'}</p><p>Human acceptance: ${detail.acceptance.length?'recorded':'pending'}</p></details>
-  <details><summary>Musical sources, tracks and used assets</summary>${json({sections:p.sections,instruments:p.instruments,tracks:p.tracks.map(t=>({name:t.name,notes:detail.execution_tracks.find(track=>track.id===t.id)?.notes.length||0,instrument:t.instrument})),assets:detail.assets.filter(a=>p.instruments.some(i=>i.assets.includes(a.id))),experiments:detail.experiments})}</details>
+  <details><summary>Musical sources, tracks and used assets</summary>${json({sections:p.sections,instruments:p.instruments,tracks:p.tracks.map(t=>({name:t.name,notes:detail.execution_tracks.find(track=>track.id===t.id)?.notes?.length||0,instrument:t.instrument})),assets:detail.assets.filter(a=>p.instruments.some(i=>i.assets.includes(a.id))),experiments:detail.experiments})}</details>
   ${studioView?composition.render(detail):''}
   ${studioView&&p.schema_version===1&&!detail.protected?`<form id="add-sound" class="surface"><h3>Add sampler track</h3>
     <p class="muted">Select a sound in the Library or Atlas. Supply MIDI note events in quarter-note beats.</p>
@@ -264,6 +274,7 @@ const actions = {
   composition:(_,button)=>composition.command(button,state.detail),
   nav:navigate, select:async id=>{await select(id);if(state.tab==='Atlas')fillLibrary();},
   play:async id=>{await select(id);actions['audition-selected']();},
+  'voice-audition':async id=>{const result=await op('voice_audition',{voice_id:id});audition(result.name,audioURL(result.audio));},
   'audition-selected':()=>audition(state.selected.name,previewURL(state.selected.preview),state.selected.preview),
   'play-lab':()=>{const s=state.selected;const take=state.last?.id===s.id?state.last.preview:s.preview;audition(s.name+' · preview',previewURL(take),take);},
   zoom:value=>{state.zoom=Math.max(.6,Math.min(8,state.zoom*Number(value)));fillLibrary();},

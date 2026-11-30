@@ -112,3 +112,24 @@ def test_unpitched_native_speed_pcm_is_note_invariant(draft, native_sfizz, monke
     difference = float(np.max(np.abs(low-high)))
     print(f"Native-speed noise: maximum PCM difference {difference:g}")
     np.testing.assert_allclose(low, high, atol=1e-7, rtol=0)
+
+
+def test_offline_sfizz_preserves_relative_includes(tmp_path, native_sfizz):
+    import soundfile as sf
+
+    rate = 48000
+    samples = np.arange(3 * rate)
+    audio = (0.2 * np.sin(2 * np.pi * 110 * samples / rate)).astype("float32")
+    source = tmp_path / "tone.wav"
+    sf.write(source, audio, rate, subtype="FLOAT")
+    definition = tmp_path / "regions.sfz"
+    definition.write_text("<control> hint_ram_based=0\n<region> sample=tone.wav pitch_keycenter=45\n")
+    instrument = tmp_path / "instrument.sfz"
+    score = '#include "regions.sfz"\n'
+    instrument.write_text(score)
+
+    played = rendered_note(instrument, 57)
+    assert estimate_pitch(played) == pytest.approx(220, abs=0.2)
+    assert np.max(np.abs(played[45000:48000])) > 0.01
+    assert instrument.read_text() == score
+    assert definition.read_text().startswith("<control> hint_ram_based=0")

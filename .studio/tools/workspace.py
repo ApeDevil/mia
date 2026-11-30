@@ -11,15 +11,17 @@ def title_filename(title):
     if not value or value in ['.','..']:raise ValueError('A readable title is required')
     return value
 
-def create_project(id,title,kind='composition'):
+def create_project(id,title,kind='composition',schema_version=1):
     paths.identifier(id or '')
+    if type(schema_version) is not int or schema_version not in (1, 2):
+        raise ValueError('Project schema version must be 1 or 2')
     if not title or not kind:raise ValueError('Supply --id, --title and a project kind')
     if id in paths.discover():raise ValueError('Duplicate project identifier: '+id)
     name=id+'-'+re.sub(r'[^\w-]+','-',title_filename(title)).strip('-')
     folder=paths.ROOT/'Projects'/name
     if folder.exists():raise ValueError('Project directory already exists')
     # A draft is genuinely editable but not falsely reported as a renderable production.
-    spec={'schema_version':1,'id':id,'title':title,'project_type':kind,'work_id':id+'-work','arrangement_id':id+'-arrangement','production_id':id+'-production','revision':1,'tempo':96,'meter':'4/4','key':'unspecified','beats':4,'tail_seconds':8,'sample_rate':48000,'seed':0,'sections':[{'id':id+'-section-1','name':'Draft','start':0,'end':4}],'harmony':[],'instruments':[],'tracks':[],'rights':'original-reference-pending-human-approval'}
+    spec={'schema_version':schema_version,'id':id,'title':title,'project_type':kind,'work_id':id+'-work','arrangement_id':id+'-arrangement','production_id':id+'-production','revision':1,'tempo':96,'meter':'4/4','key':'unspecified','beats':4,'tail_seconds':8,'sample_rate':48000,'seed':0,'sections':[{'id':id+'-section-1','name':'Draft','start':0,'end':4}],'harmony':[],'instruments':[],'tracks':[],'rights':'original-reference-pending-human-approval'}
     folder.mkdir(parents=True)
     dump(folder/'Composition/project.json',spec)
     (folder/'Notes.md').write_text(f'# {title}\n\nProject type: {kind}. Draft: add creative sources and cleared instruments before rendering.\nLocal assets belong in Assets/ with Assets/assets.json. See .studio/docs/architecture/workspace.md.\n')

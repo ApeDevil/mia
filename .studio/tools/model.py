@@ -18,19 +18,22 @@ class Point(Strict):
     beat: float=Field(ge=0)
     value: float=Field(ge=0,le=2)
 class Effects(Strict):
-    highpass: float=Field(default=30,ge=10,le=10000)
-    lowpass: float=Field(default=18000,ge=50,le=20000)
+    highpass: float=Field(default=30.0,ge=10,le=10000)
+    lowpass: float=Field(default=18000.0,ge=50,le=20000)
     reverb: float=Field(default=.1,ge=0,le=1)
     room: float=Field(default=.65,ge=0,le=1)
-class TrackContext(Strict):
+class MixTrack(Strict):
     id: str
     name: str
-    instrument: str
     bus: Literal['classical','electronic']
     gain_db: float=Field(ge=-80,le=12)
     pan: float=Field(ge=-1,le=1)
     effects: Effects=Field(default_factory=Effects)
     expression: list[Point]=Field(default_factory=list)
+
+
+class TrackContext(MixTrack):
+    instrument: str
 
 
 class Track(TrackContext):

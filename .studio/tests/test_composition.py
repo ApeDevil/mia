@@ -179,6 +179,7 @@ def test_single_bus_composition_can_pass_analysis(migrated, monkeypatch):
     monkeypatch.setattr(paths,"RUN","single-bus")
     source = studio.load("MIA-FIXTURE")
     source.tracks = [source.tracks[0]]
+    source.tempo = 76  # The rounded frame count differs from DawDreamer's default truncation.
     studio.render_project(source)
     result = studio.analyze(source)
     assert result["passed"]

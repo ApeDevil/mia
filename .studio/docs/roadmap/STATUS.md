@@ -1,5 +1,13 @@
 # Mia development status
 
+**0.3.0-alpha release review.** The software candidate adds optional German melodic singing, same-model ensembles, German and English speech, and offline retained take replay. Voice rights and installation are documented separately. Local sfizz probes identified a loader scheduling race addressed by native RAM loading. The public baseline is 0.2.0-alpha until publication approval and hosted CPU validation. Independent male singing, traditional UTAU, a mixed male/female choir, the full song and human artistic review remain pending.
+
+**Vocal ensembles under local review.** Shared lyrics, independent vocal lines, controlled note vibrato, ensemble routing and checksum-pinned vocal takes extend the 0.3 checkpoint. The primary studio and prior spoken and solo studies remain on their existing versions. See [ensemble architecture](../architecture/vocal-ensembles.md).
+
+**0.3.0-alpha vocal development.** Optional Piper and German DiffSinger adapters have local qualification paths. Sung phrases add stable syllable and note alignment and produce isolated CPU-rendered stems. Human listening and a contrasting singer remain pending. See the [qualification](../architecture/vocal-qualification.md).
+
+**0.3.0-alpha spoken foundation** is a local review checkpoint. Native v2 vocal tracks render German and English narration through optional eSpeak NG without models or network access. A private spoken prologue passed technical analysis. The full song and choir remain pending. See [vocal architecture and measured benchmarks](../architecture/vocals.md). Hosted CI has not run for this checkpoint.
+
 **0.2.0-alpha release.** Studio and the CLI now share an authoritative Pattern and Clip model with stable Event identities, explicit legacy migration, semantic history and bounded undo/redo. The [composition architecture](../architecture/composition.md) documents the operation contracts and verified runtime paths. The [release tag](https://github.com/ApeDevil/mia/tree/v0.2.0-alpha) identifies the hosted-validated release. CPU CI requires the original fixture and persisted v2 equivalence tests. Native sfizz, browser and Ardour checks are separate. Private production evidence stays in the workstation.
 
 The accepted **0.1.0-alpha** application baseline is public on [ApeDevil/mia](https://github.com/ApeDevil/mia), at `e673830b398671d527b4970e56c999c3efac7a53` and the annotated tag [v0.1.0-alpha](https://github.com/ApeDevil/mia/tree/v0.1.0-alpha). A new GitHub clone passed all 33 baseline tests with a frozen Python environment provisioned from local caches. The clone launched the loopback UI, characterized 44 procedural sounds and generated a Faust preview. It starts with no musical projects and no accepted masters.

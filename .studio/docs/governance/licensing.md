@@ -9,3 +9,7 @@ Adopted third-party source samples: VSCO 2 Community Edition, CC0-1.0, pinned up
 Asset records contain ID, category, creator, URL, acquisition date, SHA-256, license, commercial/modification permissions, attribution, parent lineage and review status. For derivatives, retain parent IDs and transformation records. Original source definitions are hashed in the render manifest. Unknown provenance blocks release. CC BY requires credit; share-alike or other conditions require compatibility review. Permission to run a plugin does not automatically grant rights to every bundled patch/sample. Model code and model weights require separate reviews, as do personality and voice rights.
 
 No automatic distribution. Audit explicitly leaves release_approved=false. Human listening, creative ownership/license selection and final release approval remain required.
+
+## Optional voice resources
+
+Review the [qualified voice profiles and output terms](voice-licensing.md). Record the exact installed revision, model and runtime checksums, upstream notices and required credits. A retained take carries its original renderer provenance. Optional weights and third-party voicebanks are acquired separately and stay outside the public source checkout.
