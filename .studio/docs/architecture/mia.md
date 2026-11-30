@@ -54,3 +54,9 @@ The preliminary stack was reviewed against [Svelte's package registry](https://w
 For a sample known to sound at 110 Hz, use `"sample_pitch":{"mode":"chromatic","root_key":45,"tune_cents":0}`. Omitting the field preserves the Alpha 0.1.0 assignment convention. Use project inspect and the standard production CLI for synchronous headless work. The UI opens at `http://127.0.0.1:8765`.
 
 [Composition architecture](composition.md) describes v2 source ownership, the shared resolver, explicit migration, editing operations and revision history.
+
+## Voice Library
+
+The Library's **Voices** filter, `music library list --kind voice` and Core `library` with `kind: "voice"` use one catalog. Availability is computed from installed runtimes and pinned artifacts. Model and output rights appear as separate metadata. Auditions use `voice_audition` and return a checksum-addressed WAV served by the loopback audio endpoint. These previews use a fixed engineering phrase and are disposable.
+
+Use [vocal ensembles](vocal-ensembles.md) for authoring and retaining parts. Consult the [voice rights matrix](../governance/voice-licensing.md) before attempting to publish a recording.

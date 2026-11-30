@@ -50,3 +50,17 @@ Project Composition/dependencies.json lists required shared resources. Shared/as
 The GitHub Actions workflow provisions the locked Python dependencies on Ubuntu and runs the schema and shared instrument reference checks, JavaScript syntax check, synthetic project tests and headless procedural renders. It needs no project scores or sample downloads. The three native playback tests require the sfizz C library and report skips when it is unavailable. With sfizz provisioned through the production environment, run them via `(cd .studio && .venv/bin/python -m pytest -q -s tests/test_sampler_pitch.py)`. Full native production, DAW and hardware audio verification are separate.
 
 The [procedural reference fixture](tests/fixtures/procedural-reference/README.md) runs the full 11-second delivery pipeline from isolated test inputs. The [composition foundations proposal](docs/ontology/composition-foundations.md) documents the current score model and the proposed definition-to-placement projection.
+
+The optional [vocal architecture](docs/architecture/vocals.md) documents local eSpeak NG setup, v2 vocal operations and timing policy. See [vocal engine qualification](docs/architecture/vocal-qualification.md) for optional Piper speech and German DiffSinger singing. Instrumental rendering uses the existing frozen environment.
+
+## Local voices
+
+Choose **Library → Voices** to view the six qualified profiles and audition the installed ones. The same registry and fixed preview are available through the CLI. Audition is a technical check. It does not grant output rights or artistic acceptance.
+
+```bash
+./music library list --kind voice
+./music mia vocal_capabilities
+./music mia voice_audition '{"voice_id":"espeak-ng-neutral"}'
+```
+
+The base environment renders instrumental projects and replays retained takes without optional voice engines. See the [installation recipe](environment/optional-vocals/README.md), [license matrix](docs/governance/voice-licensing.md) and [retention operations](docs/architecture/vocal-ensembles.md).

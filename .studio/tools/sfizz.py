@@ -8,12 +8,20 @@ def render(path,notes,tempo,sr,duration):
     candidates=list((STUDIO/'.local/sfizz-build').rglob('libsfizz.so'))
     lib=c.CDLL(str(candidates[0]) if candidates else 'libsfizz.so')
     ptr=c.c_void_p
-    for name,args,result in [('sfizz_create_synth',[],ptr),('sfizz_free',[ptr],None),('sfizz_enable_freewheeling',[ptr],None),('sfizz_set_sample_rate',[ptr,c.c_float],None),('sfizz_set_samples_per_block',[ptr,c.c_int],None),('sfizz_load_file',[ptr,c.c_char_p],c.c_bool),('sfizz_send_note_on',[ptr,c.c_int,c.c_int,c.c_int],None),('sfizz_send_note_off',[ptr,c.c_int,c.c_int,c.c_int],None),('sfizz_render_block',[ptr,c.POINTER(c.POINTER(c.c_float)),c.c_int,c.c_int],None)]:
+    for name,args,result in [('sfizz_create_synth',[],ptr),('sfizz_free',[ptr],None),('sfizz_enable_freewheeling',[ptr],None),('sfizz_set_sample_rate',[ptr,c.c_float],None),('sfizz_set_samples_per_block',[ptr,c.c_int],None),('sfizz_load_string',[ptr,c.c_char_p,c.c_char_p],c.c_bool),('sfizz_send_note_on',[ptr,c.c_int,c.c_int,c.c_int],None),('sfizz_send_note_off',[ptr,c.c_int,c.c_int,c.c_int],None),('sfizz_render_block',[ptr,c.POINTER(c.POINTER(c.c_float)),c.c_int,c.c_int],None)]:
         fn=getattr(lib,name);fn.argtypes=args;fn.restype=result
     synth=lib.sfizz_create_synth()
     try:
         lib.sfizz_enable_freewheeling(synth);lib.sfizz_set_sample_rate(synth,sr);lib.sfizz_set_samples_per_block(synth,512)
-        if not lib.sfizz_load_file(synth,str(path).encode()):raise RuntimeError('sfizz could not load '+str(path))
+        source = Path(path).resolve()
+        # Freewheeling cannot wait for requests still queued outside the loader pool.
+        # Apply the offline RAM policy after any authored control blocks or includes.
+        text = source.read_bytes()
+        if b"\0" in text:
+            raise ValueError(f"Invalid NUL in SFZ {source}")
+        offline = text + b"\n<control> hint_ram_based=1\n"
+        if not lib.sfizz_load_string(synth, str(source).encode(), offline):
+            raise RuntimeError(f"sfizz could not load {source}")
         events=[]
         for n in notes:
             start=round(n.beat*60/tempo*sr);end=round((n.beat+n.duration)*60/tempo*sr)

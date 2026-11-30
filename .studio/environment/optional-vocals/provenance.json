@@ -1,0 +1,14 @@
+{
+  "archive_sha256": "6b01a2d7cd6ec8efcea2051813153d603d97ed6d009b884db68f5bced1005522",
+  "archive_bytes": 451335914,
+  "voicebank_version": "1.6",
+  "voicebank_revision": "e45b10558b811d898cd7a2ba38b793ddfd5a382f",
+  "voicebank_source": "https://huggingface.co/chiakic/chiaki-diffsinger",
+  "openutau_revision": "2005b9670ac312aaf0bbf2b42767fb70fe9185dd",
+  "runner_source": "https://github.com/r3coder/openutau-mcp",
+  "runner_revision": "22a1d66ef6102b19f56fb6e190584f72f1341ac1",
+  "runtime": "Microsoft.NETCore.App 10.0.15",
+  "onnxruntime": "1.24.4 CPU",
+  "vocoder": "Chiaki NSF-HiFiGAN 2026.11.1, Apache-2.0 with LICENSE and NOTICE",
+  "installed_voicebank_bytes": 514912205
+}

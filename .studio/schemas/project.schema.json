@@ -287,10 +287,6 @@
           "title": "Name",
           "type": "string"
         },
-        "instrument": {
-          "title": "Instrument",
-          "type": "string"
-        },
         "bus": {
           "enum": [
             "classical",
@@ -321,6 +317,10 @@
           "title": "Expression",
           "type": "array"
         },
+        "instrument": {
+          "title": "Instrument",
+          "type": "string"
+        },
         "notes": {
           "items": {
             "$ref": "#/$defs/Note"
@@ -332,10 +332,10 @@
       "required": [
         "id",
         "name",
-        "instrument",
         "bus",
         "gain_db",
         "pan",
+        "instrument",
         "notes"
       ],
       "title": "Track",

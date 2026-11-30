@@ -43,6 +43,10 @@ def media(query):
         return directory / (core.workspace.title_filename(matches[0]["title"]) + ".mp3")
     if "experiment" in query:
         return core.experiment_audio(query["experiment"][0], int(query["index"][0]))
+    if "voice_preview" in query:
+        from .voice_library import preview_path
+
+        return preview_path(query["voice_preview"][0])
     if "preview" in query:
         return sound.cache_location(query["preview"][0]) / "audio.wav"
     project = studio.load(query["project"][0])

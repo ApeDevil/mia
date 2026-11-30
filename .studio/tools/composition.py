@@ -6,7 +6,8 @@ from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints, model_validator
 
-from .model import Note, Project, Strict, TrackContext
+from .model import Note, Project, Strict, Track, TrackContext
+from .vocal import VocalEnsemble, VocalLyrics, VocalTrack, Voice, resolve_phrase, validate_request
 
 EntityId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")]
 Beat = Annotated[float, Field(ge=0, strict=True)]
@@ -119,6 +120,10 @@ class ProjectV2(Project):
     patterns: list[Pattern] = Field(default_factory=list)
     clips: list[Clip] = Field(default_factory=list)
     journal: Journal = Field(default_factory=Journal)
+    voices: list[Voice] = Field(default_factory=list, max_length=32)
+    vocal_tracks: list[VocalTrack] = Field(default_factory=list, max_length=32)
+    vocal_lyrics: list[VocalLyrics] = Field(default_factory=list, max_length=128, exclude_if=lambda value: not value)
+    vocal_ensembles: list[VocalEnsemble] = Field(default_factory=list, max_length=32, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def relationships(self):
@@ -126,6 +131,37 @@ class ProjectV2(Project):
         if any(pattern.revision > self.revision for pattern in self.patterns):
             raise ValueError("Pattern revision exceeds project revision")
         project_events(self.patterns, self.clips, self.tracks, self.beats, self.instruments)
+        ids = [self.id, self.work_id, self.arrangement_id, self.production_id]
+        ids += [item.id for item in (*self.tracks, *self.instruments, *self.sections)]
+        if any(t.id in ids or t.id.startswith("bus-") or t.id in {"master", "preview", "unmastered", "premaster"} for t in self.vocal_tracks):
+            raise ValueError("Vocal track identity collides with another entity or render output")
+        unique([t.id for t in self.vocal_tracks], "vocal track")
+        unique([v.id for v in self.voices], "voice")
+        unique([phrase.id for t in self.vocal_tracks for phrase in t.phrases], "vocal phrase")
+        unique([item.id for item in self.vocal_lyrics], "vocal lyric")
+        unique([item.id for item in self.vocal_ensembles], "vocal ensemble")
+        membership = [part.track for ensemble in self.vocal_ensembles for part in ensemble.parts]
+        unique(membership, "vocal ensemble track assignment")
+        if set(membership) - {track.id for track in self.vocal_tracks}:
+            raise ValueError("Vocal ensemble references an unknown track")
+        lyrics = {item.id: item for item in self.vocal_lyrics}
+        voices = {v.id: v for v in self.voices}
+        for track in self.vocal_tracks:
+            voice = voices.get(track.voice)
+            if voice is None:
+                raise ValueError(f"Unknown voice: {track.voice}")
+            times = [point.beat for point in track.expression]
+            if times != sorted(set(times)) or any(t > self.beats for t in times):
+                raise ValueError("Invalid vocal expression timeline")
+            for phrase in track.phrases:
+                if beat(phrase.start) + beat(phrase.duration) > beat(self.beats):
+                    raise ValueError("Vocal phrase exceeds the arrangement")
+                if phrase.lyrics is not None:
+                    lyric = lyrics.get(phrase.lyrics)
+                    if lyric is None:
+                        raise ValueError(f"Unknown vocal lyric: {phrase.lyrics}")
+                    phrase = resolve_phrase(phrase, lyric)
+                validate_request(voice, phrase)
         return self
 
 
@@ -138,18 +174,45 @@ def read_project(data):
     return (ProjectV2 if value.get("schema_version") == 2 else Project).model_validate(value)
 
 
+class VocalExecution(Project):
+    """Derived engine input and never an on-disk manifest schema."""
+    tracks: list[Track | VocalTrack]
+    voices: list[Voice]
+    vocal_ensembles: list[VocalEnsemble]
+
+    @model_validator(mode="after")
+    def relationships(self):
+        # Construction follows v2 validation and normal instrumental projection.
+        return self
+
+
 def execution(project):
     """Adapt authoritative v2 to the legacy engine contract, ignoring empty lanes."""
     if not isinstance(project, ProjectV2):
         return project
     notes = project_events(project.patterns, project.clips, project.tracks, project.beats, project.instruments)
-    payload = project.model_dump(exclude={"patterns", "clips", "journal"})
+    payload = project.model_dump(exclude={"patterns", "clips", "journal", "voices", "vocal_tracks", "vocal_lyrics", "vocal_ensembles"})
     payload["schema_version"] = 1
     payload["tracks"] = [
         {**track.model_dump(), "notes": [item[3] for item in notes[track.id]]}
         for track in project.tracks if notes[track.id]
     ]
-    return Project.model_validate(payload)
+    instrumental = Project.model_validate(payload)
+    if not project.vocal_tracks:
+        return instrumental
+    lyrics = {item.id: item for item in project.vocal_lyrics}
+    groups = {part.track: ensemble for ensemble in project.vocal_ensembles for part in ensemble.parts}
+    vocals = []
+    for track in project.vocal_tracks:
+        phrases = [resolve_phrase(phrase, lyrics[phrase.lyrics]) if phrase.lyrics else phrase
+                   for phrase in track.phrases]
+        group = groups.get(track.id)
+        mix = {"bus": group.bus, "gain_db": track.gain_db + group.gain_db} if group else {}
+        vocals.append(track.model_copy(update={"phrases": phrases, **mix}))
+    return VocalExecution.model_construct(
+        **{**instrumental.__dict__, "tracks": [*instrumental.tracks, *vocals],
+           "voices": project.voices, "vocal_ensembles": project.vocal_ensembles}
+    )
 
 
 def migrate_projection(legacy, revision):

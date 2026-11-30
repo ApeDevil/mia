@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0-alpha (release candidate)
+
+- Added native vocal tracks, voices and phrase windows in the v2 manifest.
+- Integrated optional headless German and English formant speech into the stem pipeline with cache and provenance.
+- Added optional pinned German Piper voices and a headless Chiaki DiffSinger profile.
+- Added syllable-to-note alignment, IPA overrides, rests and melismas through the existing vocal stem pipeline.
+- Added shared vocal lyrics, multi-part ensembles, group routing, per-note vibrato and checksum-pinned retained takes.
+- Added a shared Voice Library with local auditions and independent availability and rights evidence.
+- Made CPU sfizz renders preload offline samples in RAM to prevent note dropout under loader contention.
+
 ## 0.2.0-alpha
 
 - Added versioned Pattern and Clip authority, stable Event identities, and a pure projection into the existing production path.

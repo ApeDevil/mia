@@ -1,0 +1,139 @@
+--- a/src/Program.cs
++++ b/src/Program.cs
+@@ -1,52 +1,19 @@
+-// ou-render: OpenUtau without its GUI.
+-//   ou-render [--tune] <project.ustx> <out.wav>
+-//                              renders every track to <out>_<track name>.wav (what the desktop
+-//                              app's "Export Wav Files" writes); --tune: natural pitch first (Tuner)
+-//   ou-render tune <in.ustx> <out.ustx>   saves the project with natural pitch
+-//   ou-render mcp              an MCP server on stdio: list_singers, render_ustx, tune_ustx, sing
+-// Singers, resamplers and the render cache come from Documents\OpenUtau, shared with the desktop app.
+-using Microsoft.Extensions.DependencyInjection;
+-using Microsoft.Extensions.Hosting;
+-using Microsoft.Extensions.Logging;
++using Serilog;
++using Serilog.Core;
++using Serilog.Events;
++Log.Logger = new LoggerConfiguration().MinimumLevel.Debug().WriteTo.Sink(new TextSink()).CreateLogger();
+
+-if (args is ["mcp"]) {
+-    // stdout carries the protocol: anything else printed goes to stderr
+-    var stdout = Console.Out;
+-    Console.SetOut(Console.Error);
+-    var engine = Engine.Start();
+-    var builder = Host.CreateApplicationBuilder();
+-    builder.Logging.ClearProviders();
+-    builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
+-    builder.Services.AddSingleton(engine);
+-    builder.Services.AddMcpServer(o => o.ServerInfo = new() { Name = "openutau", Version = "0.1.0" })
+-        .WithStdioServerTransport()
+-        .WithTools<Tools>();
+-    await builder.Build().RunAsync();
+-    return 0;
+-}
+-
+-if (args is ["tune", var tin, var tout]) {
+-    try {
+-        Console.WriteLine($"tuned: {await Engine.Start().Tune(Path.GetFullPath(tin), Path.GetFullPath(tout))}");
+-        return 0;
+-    } catch (Exception e) {
+-        Console.Error.WriteLine($"error: {e.Message}");
+-        return 1;
+-    }
+-}
+-
+-bool tune = args.Length > 0 && args[0] == "--tune";
+-if (tune) args = args[1..];
+-if (args.Length != 2) {
+-    Console.Error.WriteLine("usage: ou-render [--tune] <project.ustx> <out.wav>\n       ou-render tune <in.ustx> <out.ustx>\n       ou-render mcp");
+-    return 2;
+-}
+ try {
+-    var r = await Engine.Start().Render(Path.GetFullPath(args[0]), Path.GetFullPath(args[1]), tune ? new Tuner.Options() : null);
+-    foreach (var t in r.Tracks) Console.WriteLine($"track {t}");
+-    foreach (var f in r.Files) Console.WriteLine($"wrote {f}");
++    if (args.Length != 2) throw new ArgumentException("Usage: ou-render input.ustx output.wav");
++    var result = await Engine.Start().Render(Path.GetFullPath(args[0]), Path.GetFullPath(args[1]));
++    if (result.Files.Count != 1) throw new InvalidOperationException("Expected one rendered vocal track");
++    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(result));
+     return 0;
+-} catch (Exception e) {
+-    Console.Error.WriteLine($"error: {e.Message}");
++} catch (Exception error) {
++    Console.Error.WriteLine(error);
+     return 1;
+ }
++
++sealed class TextSink : ILogEventSink {
++ public void Emit(LogEvent e) => Console.Error.WriteLine(e.RenderMessage() + (e.Exception is null ? "" : "\n" + e.Exception));
++}
+--- a/src/Engine.cs
++++ b/src/Engine.cs
+@@ -33,6 +33,7 @@
+             ToolsManager.Inst.Initialize();
+             DocManager.Inst.Initialize(Thread.CurrentThread, TaskScheduler.FromCurrentSynchronizationContext());
+             DocManager.Inst.PostOnUIThread = queue.Add;
++            OpenUtau.Core.Pipeline.PhraseSourceBuilder.Current?.Dispose();
+             DocManager.Inst.AddSubscriber(errors);
+             SingerManager.Inst.Initialize();
+             // built here, so a failure in its constructor shows up as itself (it subscribes before building)
+@@ -86,6 +87,7 @@
+     // Renders every unmuted track of a project to <outWav without .wav>_<track name>.wav.
+     // tune: give it natural pitch first (Tuner), without changing the file.
+     public Task<RenderResult> Render(string ustxPath, string outWav, Tuner.Options? tune = null) => Run(async () => {
++        using var hold = PlaybackManager.Inst.HoldPreRender();
+         errors.Clear();
+         var project = OpenUtau.Core.Format.Ustx.Load(ustxPath);
+         if (tune != null) Tuner.Apply(project, tune);
+@@ -99,11 +101,22 @@
+         // loading starts the phonemizers on worker threads; their results come back through the
+         // queue. A part renders only the phonemes it has, so wait until every part is up to date.
+         var parts = project.parts.OfType<UVoicePart>().ToList();
+-        var deadline = DateTime.Now.AddSeconds(120);
++        var deadline = DateTime.Now.AddSeconds(8);
+         while (!parts.All(p => p.PhonemesUpToDate)) {
+-            if (DateTime.Now > deadline) throw new TimeoutException("phonemizers did not finish within 120 s");
++            if (DateTime.Now > deadline) {
++                foreach (var part in parts) {
++                    Console.Error.WriteLine($"ready={part.PhonemesUpToDate} notes={part.notes.Count} phonemes={part.phonemes.Count} phrases={part.renderPhrases.Count}");
++                    foreach (var phone in part.phonemes) Console.Error.WriteLine($"phone {phone.phoneme} error={phone.ErrorException}");
++                }
++                throw new TimeoutException("OpenUtau did not prepare a render phrase");
++            }
+             await Task.Delay(50);
+         }
++        project.Validate(new ValidateOptions { SkipPhonemizer = true });
++        foreach (var part in parts) {
++            if (part.renderPhrases.Count == 0) throw new InvalidOperationException(
++                $"No render phrases, {part.phonemes.Count} phonemes, {part.phonemes.Count(p => p.Error)} errors");
++        }
+         var t0 = DateTime.Now;
+         await PlaybackManager.Inst.RenderToFiles(project, outWav);
+         if (errors.Messages.Count > 0) throw new InvalidOperationException(string.Join("\n", errors.Messages));
+--- a/src/OuRender.csproj
++++ b/src/OuRender.csproj
+@@ -8,7 +8,7 @@
+     <ImplicitUsings>enable</ImplicitUsings>
+     <AssemblyName>ou-render</AssemblyName>
+     <SatelliteResourceLanguages>none</SatelliteResourceLanguages>
+-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
++    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
+     <SelfContained>false</SelfContained>
+   </PropertyGroup>
+   <ItemGroup>
+@@ -17,13 +17,12 @@
+   </ItemGroup>
+   <ItemGroup>
+     <!-- worldline.dll and friends (the WORLDLINE-R resampler) -->
+-    <None Include="..\external\OpenUtau\runtimes\win-x64\native\**" CopyToOutputDirectory="PreserveNewest" LinkBase="." />
++    <None Include="..\external\OpenUtau\runtimes\linux-x64\native\**" CopyToOutputDirectory="PreserveNewest" LinkBase="." />
+     <!-- installed.txt makes OpenUtau use Documents\OpenUtau for its data (singers, cache, prefs),
+          the same folder as the desktop app, so voicebanks installed there are found -->
+     <None Include="installed.txt" CopyToOutputDirectory="PreserveNewest" />
+   </ItemGroup>
+   <ItemGroup>
+-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.0" />
+-    <PackageReference Include="ModelContextProtocol" Version="2.4.0" />
++    <Compile Remove="Tools.cs;Sing.cs" />
+   </ItemGroup>
+ </Project>

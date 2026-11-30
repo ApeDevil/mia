@@ -54,6 +54,10 @@ def library(query="", morphology="", kind="sound-object", sort="name", band=None
         catalog = json.loads(paths.resolve("shared:Instruments/registry.json").read_text())
         items = [{"name": item.get("name", item["id"]), **item, "owner": "Shared",
                   "entity_type": "instrument"} for item in catalog.values() if matches(item)]
+    elif kind == "voice":
+        from .voice_library import entries
+
+        items = [item for item in entries() if matches(item)]
     elif kind == "primitive":
         items = [{"id": key, "name": key, "owner": "Shared", **value}
                  for key, value in sound.primitives()["generators"].items()
@@ -337,6 +341,10 @@ def dispatch(operation, args):
     }
     from .composition_ops import OPERATIONS
     operations.update(OPERATIONS)
+    from .vocal import capabilities
+    from .voice_library import audition
+    operations["vocal_capabilities"] = capabilities
+    operations["voice_audition"] = audition
     if operation not in operations:
         raise ValueError(f"Unknown Mia operation {operation}")
     return operations[operation](**args)

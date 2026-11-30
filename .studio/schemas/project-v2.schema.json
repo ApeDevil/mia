@@ -84,14 +84,14 @@
       "additionalProperties": false,
       "properties": {
         "highpass": {
-          "default": 30,
+          "default": 30.0,
           "maximum": 10000,
           "minimum": 10,
           "title": "Highpass",
           "type": "number"
         },
         "lowpass": {
-          "default": 18000,
+          "default": 18000.0,
           "maximum": 20000,
           "minimum": 50,
           "title": "Lowpass",
@@ -113,6 +113,39 @@
         }
       },
       "title": "Effects",
+      "type": "object"
+    },
+    "EnsemblePart": {
+      "additionalProperties": false,
+      "properties": {
+        "track": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Track",
+          "type": "string"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "enum": [
+                "soprano",
+                "alto",
+                "tenor",
+                "bass"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role"
+        }
+      },
+      "required": [
+        "track"
+      ],
+      "title": "EnsemblePart",
       "type": "object"
     },
     "Event": {
@@ -320,6 +353,33 @@
       "title": "Master",
       "type": "object"
     },
+    "Melody": {
+      "additionalProperties": false,
+      "properties": {
+        "syllables": {
+          "items": {
+            "$ref": "#/$defs/Syllable"
+          },
+          "maxItems": 128,
+          "title": "Syllables",
+          "type": "array"
+        },
+        "notes": {
+          "items": {
+            "$ref": "#/$defs/VocalNote"
+          },
+          "maxItems": 128,
+          "minItems": 1,
+          "title": "Notes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "notes"
+      ],
+      "title": "Melody",
+      "type": "object"
+    },
     "NativeSamplePitch": {
       "additionalProperties": false,
       "properties": {
@@ -396,6 +456,118 @@
       "title": "Pattern",
       "type": "object"
     },
+    "Phrase": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        },
+        "duration": {
+          "exclusiveMinimum": 0,
+          "title": "Duration",
+          "type": "number"
+        },
+        "language": {
+          "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$",
+          "title": "Language",
+          "type": "string"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "delivery": {
+          "default": "spoken",
+          "enum": [
+            "spoken",
+            "sung",
+            "whispered"
+          ],
+          "title": "Delivery",
+          "type": "string"
+        },
+        "words_per_minute": {
+          "default": 155,
+          "maximum": 300,
+          "minimum": 80,
+          "title": "Words Per Minute",
+          "type": "integer"
+        },
+        "melody": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Melody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "lyrics": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lyrics"
+        },
+        "pronunciation": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "maxProperties": 128,
+          "title": "Pronunciation",
+          "type": "object"
+        },
+        "retained_take": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Retained Take"
+        }
+      },
+      "required": [
+        "id",
+        "start",
+        "duration",
+        "language"
+      ],
+      "title": "Phrase",
+      "type": "object"
+    },
     "Point": {
       "additionalProperties": false,
       "properties": {
@@ -449,6 +621,37 @@
       "title": "Section",
       "type": "object"
     },
+    "Syllable": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 60,
+          "minLength": 1,
+          "pattern": "^[^\\[\\]\\r\\n\\x00-\\x1F+]+$",
+          "title": "Text",
+          "type": "string"
+        },
+        "ipa": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 16,
+          "title": "Ipa",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "title": "Syllable",
+      "type": "object"
+    },
     "TrackContext": {
       "additionalProperties": false,
       "properties": {
@@ -458,10 +661,6 @@
         },
         "name": {
           "title": "Name",
-          "type": "string"
-        },
-        "instrument": {
-          "title": "Instrument",
           "type": "string"
         },
         "bus": {
@@ -493,17 +692,290 @@
           },
           "title": "Expression",
           "type": "array"
+        },
+        "instrument": {
+          "title": "Instrument",
+          "type": "string"
         }
       },
       "required": [
         "id",
         "name",
-        "instrument",
         "bus",
         "gain_db",
-        "pan"
+        "pan",
+        "instrument"
       ],
       "title": "TrackContext",
+      "type": "object"
+    },
+    "Vibrato": {
+      "additionalProperties": false,
+      "properties": {
+        "length_percent": {
+          "exclusiveMinimum": 0,
+          "maximum": 100,
+          "title": "Length Percent",
+          "type": "number"
+        },
+        "period_ms": {
+          "maximum": 500,
+          "minimum": 5,
+          "title": "Period Ms",
+          "type": "number"
+        },
+        "depth_cents": {
+          "maximum": 200,
+          "minimum": 5,
+          "title": "Depth Cents",
+          "type": "number"
+        }
+      },
+      "required": [
+        "length_percent",
+        "period_ms",
+        "depth_cents"
+      ],
+      "title": "Vibrato",
+      "type": "object"
+    },
+    "VocalEnsemble": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/$defs/EnsemblePart"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "title": "Parts",
+          "type": "array"
+        },
+        "bus": {
+          "enum": [
+            "classical",
+            "electronic"
+          ],
+          "title": "Bus",
+          "type": "string"
+        },
+        "gain_db": {
+          "default": 0.0,
+          "maximum": 12,
+          "minimum": -80,
+          "title": "Gain Db",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "parts",
+        "bus"
+      ],
+      "title": "VocalEnsemble",
+      "type": "object"
+    },
+    "VocalLyrics": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "language": {
+          "pattern": "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?$",
+          "title": "Language",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "syllables": {
+          "items": {
+            "$ref": "#/$defs/Syllable"
+          },
+          "maxItems": 128,
+          "minItems": 1,
+          "title": "Syllables",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "language",
+        "text",
+        "syllables"
+      ],
+      "title": "VocalLyrics",
+      "type": "object"
+    },
+    "VocalNote": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "syllable": {
+          "title": "Syllable",
+          "type": "string"
+        },
+        "beat": {
+          "minimum": 0,
+          "title": "Beat",
+          "type": "number"
+        },
+        "duration": {
+          "exclusiveMinimum": 0,
+          "title": "Duration",
+          "type": "number"
+        },
+        "pitch": {
+          "maximum": 127,
+          "minimum": 0,
+          "title": "Pitch",
+          "type": "integer"
+        },
+        "vibrato": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Vibrato"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "syllable",
+        "beat",
+        "duration",
+        "pitch"
+      ],
+      "title": "VocalNote",
+      "type": "object"
+    },
+    "VocalTrack": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "bus": {
+          "enum": [
+            "classical",
+            "electronic"
+          ],
+          "title": "Bus",
+          "type": "string"
+        },
+        "gain_db": {
+          "maximum": 12,
+          "minimum": -80,
+          "title": "Gain Db",
+          "type": "number"
+        },
+        "pan": {
+          "maximum": 1,
+          "minimum": -1,
+          "title": "Pan",
+          "type": "number"
+        },
+        "effects": {
+          "$ref": "#/$defs/Effects"
+        },
+        "expression": {
+          "items": {
+            "$ref": "#/$defs/Point"
+          },
+          "title": "Expression",
+          "type": "array"
+        },
+        "voice": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Voice",
+          "type": "string"
+        },
+        "phrases": {
+          "items": {
+            "$ref": "#/$defs/Phrase"
+          },
+          "maxItems": 128,
+          "minItems": 1,
+          "title": "Phrases",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "bus",
+        "gain_db",
+        "pan",
+        "voice",
+        "phrases"
+      ],
+      "title": "VocalTrack",
+      "type": "object"
+    },
+    "Voice": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "renderer": {
+          "default": "espeak-ng",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Renderer",
+          "type": "string"
+        },
+        "profile": {
+          "default": "neutral",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Profile",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "Voice",
       "type": "object"
     }
   },
@@ -634,6 +1106,38 @@
     },
     "journal": {
       "$ref": "#/$defs/Journal"
+    },
+    "voices": {
+      "items": {
+        "$ref": "#/$defs/Voice"
+      },
+      "maxItems": 32,
+      "title": "Voices",
+      "type": "array"
+    },
+    "vocal_tracks": {
+      "items": {
+        "$ref": "#/$defs/VocalTrack"
+      },
+      "maxItems": 32,
+      "title": "Vocal Tracks",
+      "type": "array"
+    },
+    "vocal_lyrics": {
+      "items": {
+        "$ref": "#/$defs/VocalLyrics"
+      },
+      "maxItems": 128,
+      "title": "Vocal Lyrics",
+      "type": "array"
+    },
+    "vocal_ensembles": {
+      "items": {
+        "$ref": "#/$defs/VocalEnsemble"
+      },
+      "maxItems": 32,
+      "title": "Vocal Ensembles",
+      "type": "array"
     }
   },
   "required": [

@@ -6,6 +6,7 @@ import numpy as np
 import soundfile as sf
 from .model import Project, sampler_region
 from .composition import execution, read_project
+from .vocal import VocalTrack
 from . import paths
 from .paths import ROOT, STUDIO, locate, outdir, repdir, midi_dir, audio_path, audio_files, project_dir, registry
 safe_path=paths.resolve
@@ -55,7 +56,7 @@ def validate(p):
             a=assets[aid];file=safe_path(a['path'],p)
             if not file.exists() or sha(file)!=a['sha256']:raise ValueError('Missing or changed asset '+a['path'])
             checked[a['path']]=a['sha256']
-    return {'valid':True,'project':p.id,'notes':sum(len(t.notes) for t in p.tracks),'source_checksums':checked}
+    return {'valid':True,'project':p.id,'notes':sum(len(t.notes) for t in p.tracks if not isinstance(t, VocalTrack)),'source_checksums':checked}
 
 def compile_project(p):
     import mido
@@ -63,7 +64,8 @@ def compile_project(p):
     full=mido.MidiFile(type=1,ticks_per_beat=960)
     meta=mido.MidiTrack([mido.MetaMessage('set_tempo',tempo=mido.bpm2tempo(p.tempo)),mido.MetaMessage('time_signature',numerator=4,denominator=4)])
     full.tracks.append(meta)
-    for index,t in enumerate(p.tracks):
+    instrument_tracks = [t for t in p.tracks if not isinstance(t, VocalTrack)]
+    for index,t in enumerate(instrument_tracks):
         track=mido.MidiTrack([mido.MetaMessage('track_name',name=t.name.encode('ascii','replace').decode())]);events=[]
         ch=index if index<9 else index+1
         for n in t.notes:
@@ -73,9 +75,27 @@ def compile_project(p):
             track.append(mido.Message('note_on' if on else 'note_off',note=pitch,velocity=vel,channel=ch%16,time=tick-last));last=tick
         full.tracks.append(track)
         single=mido.MidiFile(type=1,ticks_per_beat=960);single.tracks.extend([meta.copy(),track.copy()]);single.save(dest/(t.id+'.mid'))
-    full.save(dest/(p.id+'.mid'));return {'midi':str(dest),'tracks':len(p.tracks)}
+    full.save(dest/(p.id+'.mid'));return {'midi':str(dest),'tracks':len(instrument_tracks)}
 
-def raw_track(p,t,duration):
+def render_frames(engine, duration, sample_rate):
+    frames = round(duration * sample_rate)
+    # DawDreamer truncates seconds to frames. Request inside the target frame's interval.
+    engine.render((frames + 0.25) / sample_rate)
+    audio = engine.get_audio()
+    if audio.shape[-1] != frames:
+        raise ValueError(f"DawDreamer returned {audio.shape[-1]} frames, expected {frames}")
+    return audio
+
+
+def raw_track(p,t,duration, *, vocal_evidence=None, use_vocal_cache=True):
+    if isinstance(t, VocalTrack):
+        from .vocal import render_track
+
+        voice = next(v for v in p.voices if v.id == t.voice)
+        pcm, records = render_track(t, voice, p.tempo, duration, use_cache=use_vocal_cache, project=p)
+        if vocal_evidence is not None:
+            vocal_evidence[t.id] = records
+        return pcm
     import dawdreamer as daw
     i=next(i for i in p.instruments if i.id==t.instrument)
     engine=daw.RenderEngine(p.sample_rate,512);engine.set_bpm(p.tempo)
@@ -94,11 +114,12 @@ def raw_track(p,t,duration):
             if key not in params:raise ValueError('Unknown Surge parameter '+key)
             proc.set_parameter(params[key],value)
         for n in t.notes:proc.add_midi_note(n.pitch,n.velocity,n.beat*60/p.tempo,n.duration*60/p.tempo)
-    engine.load_graph([(proc,[])]);engine.render(duration);return engine.get_audio()
+    engine.load_graph([(proc,[])])
+    return render_frames(engine, duration, p.sample_rate)
 
-def processed_track(p,t,duration):
+def processed_track(p,t,duration, **kwargs):
     from pedalboard import Pedalboard,HighpassFilter,LowpassFilter,Reverb
-    x=raw_track(p,t,duration)
+    x=raw_track(p,t,duration, **kwargs)
     fx=t.effects
     x=Pedalboard([HighpassFilter(fx.highpass),LowpassFilter(fx.lowpass),Reverb(room_size=fx.room,damping=.55,wet_level=fx.reverb,dry_level=1-fx.reverb,width=.85)])(x,p.sample_rate)
     # Balance stereo samples (not collapsing to mono); expression is piecewise linear.
@@ -131,13 +152,15 @@ def render_project(p,stems=True):
 
     duration=p.beats*60/p.tempo+p.tail_seconds;start=time.monotonic();mix=np.zeros((2,round(duration*p.sample_rate)),np.float32)
     groups={g:np.zeros_like(mix) for g in ['classical','electronic']}
+    vocal_evidence = {}
     for t in p.tracks:
-        print('Rendering',t.name,flush=True);x=processed_track(p,t,duration)
+        print('Rendering',t.name,flush=True);x=processed_track(p,t,duration,vocal_evidence=vocal_evidence)
         mix+=x;groups[t.bus]+=x
         if stems:sf.write(audio_path(p,t.id+'.wav'),x.T,p.sample_rate,subtype='FLOAT')
     # DawDreamer is also the explicit final bus graph; sums are memory-bounded above.
     e=daw.RenderEngine(p.sample_rate,512);a=e.make_playback_processor('classical',groups['classical']);b=e.make_playback_processor('electronic',groups['electronic']);bus=e.make_add_processor('master',[1.,1.])
-    e.load_graph([(a,[]),(b,[]),(bus,['classical','electronic'])]);e.render(duration);mix=e.get_audio()
+    e.load_graph([(a,[]),(b,[]),(bus,['classical','electronic'])])
+    mix=render_frames(e, duration, p.sample_rate)
     peak=float(np.max(np.abs(mix)));headroom=min(1.,10**(-6/20)/max(peak,1e-9));mix*=headroom
     sf.write(audio_path(p,'unmastered.wav'),mix.T,p.sample_rate,subtype='PCM_24')
     if stems:
@@ -154,6 +177,13 @@ def render_project(p,stems=True):
     source_paths=[locate(p.id),STUDIO/'uv.lock',*sorted((STUDIO/'tools').glob('*.py')),*sorted((ROOT/'Shared/Synthesis').glob('*.dsp'))]
     revision=subprocess.run(['git','rev-parse','HEAD'],cwd=ROOT,capture_output=True,text=True).stdout.strip() or 'uncommitted'
     manifest={'project':p.id,'project_revision':p.revision,'git_revision':revision,'git_dirty':bool(subprocess.run(['git','status','--porcelain'],cwd=ROOT,capture_output=True,text=True).stdout),'source_checksums':source_snapshot,'versions':versions,'platform':platform.platform(),'seed':p.seed,'sample_rate':p.sample_rate,'block_size':512,'native_engines':{'sfizz':'1.2.3','surge_xt':'1.3.4','faust_cli':'2.81.10','ardour':'9.0.0+ds-1ubuntu2'},'duration':duration,'render_seconds':time.monotonic()-start,'mix_gain':headroom,'stems':'post-track-effects, post-pan/expression; pre-global-headroom and pre-master; bus stems include headroom','outputs':{str(f.relative_to(dest)):sha(f) for f in audio_files(p)}}
+    if vocal_evidence:
+        manifest['vocals'] = vocal_evidence
+        for records in vocal_evidence.values():
+            for record in records:
+                source_snapshot.update(record.get('retained_sources', {}))
+        if p.vocal_ensembles:
+            manifest['vocal_ensembles'] = [group.model_dump() for group in p.vocal_ensembles]
     dump(repdir(p)/'render.json',manifest);return manifest
 
 def check_render(p):
@@ -179,8 +209,11 @@ def analyze(p):
     for s in p.sections:
         x=master[round(s.start*60/p.tempo*sr):round(s.end*60/p.tempo*sr)]
         sections.append({'section':s.name,'rms_dbfs':float(20*np.log10(max(float(np.sqrt(np.mean(x**2))),1e-12)))})
-    musical={t.id:{'notes':len(t.notes),'pitch_range':[min(n.pitch for n in t.notes),max(n.pitch for n in t.notes)],'velocity_range':[min(n.velocity for n in t.notes),max(n.velocity for n in t.notes)],'unique_velocities':len({n.velocity for n in t.notes}),'active_sections':[s.name for s in p.sections if any(s.start<=n.beat<s.end for n in t.notes)]} for t in p.tracks}
+    musical={t.id:{'notes':len(t.notes),'pitch_range':[min(n.pitch for n in t.notes),max(n.pitch for n in t.notes)],'velocity_range':[min(n.velocity for n in t.notes),max(n.velocity for n in t.notes)],'unique_velocities':len({n.velocity for n in t.notes}),'active_sections':[s.name for s in p.sections if any(s.start<=n.beat<s.end for n in t.notes)]} for t in p.tracks if not isinstance(t, VocalTrack)}
     for t in p.tracks:
+        if isinstance(t, VocalTrack):
+            musical[t.id] = {'phrases': len(t.phrases), 'voice': t.voice, 'languages': sorted({phrase.language for phrase in t.phrases})}
+            continue
         ordered=sorted(t.notes,key=lambda n:n.beat)
         overlap=0;active=[];maximum=0
         for n in ordered:
@@ -217,7 +250,8 @@ def plots(p,x):
     axs[1].specgram(x.mean(axis=1),NFFT=2048,Fs=sr,noverlap=1024,cmap='magma',vmin=-110,vmax=-25);axs[1].set(ylim=(0,10000),ylabel='Frequency / Hz',title='Spectrogram')
     for idx,t in enumerate(p.tracks):
         for s in p.sections:
-            count=sum(s.start<=n.beat<s.end for n in t.notes)
+            starts = (phrase.start for phrase in t.phrases) if isinstance(t, VocalTrack) else (n.beat for n in t.notes)
+            count=sum(s.start<=start<s.end for start in starts)
             if count:axs[2].broken_barh([(s.start*60/p.tempo,(s.end-s.start)*60/p.tempo)],(idx-.4,.8),facecolors=plt.cm.viridis(.25+.7*min(1,count/100)))
     axs[2].set(yticks=range(len(p.tracks)),yticklabels=[t.name for t in p.tracks],title='Arrangement — active tracks',xlabel='Seconds')
     f,power=welch(x.mean(axis=1),sr,nperseg=8192);axs[3].semilogx(f[1:],10*np.log10(power[1:]+1e-14),color='#d5b56c');axs[3].set(xlim=(20,20000),ylabel='PSD / dB',xlabel='Frequency / Hz',title='Average frequency distribution')
@@ -225,7 +259,12 @@ def plots(p,x):
     fig,axs=plt.subplots(len(p.tracks),1,figsize=(15,2*len(p.tracks)),layout='constrained')
     for ax,t in zip(np.atleast_1d(axs),p.tracks):
         ax.broken_barh([(n.beat,n.duration) for n in []],(0,1))
-        for n in t.notes:ax.broken_barh([(n.beat,n.duration)],(n.pitch-.4,.8),facecolors=plt.cm.viridis(n.velocity/127))
+        if isinstance(t, VocalTrack):
+            for phrase in t.phrases:
+                ax.broken_barh([(phrase.start,phrase.duration)], (0,1), facecolors='#69d6c5')
+            ax.set_yticks([])
+        else:
+            for n in t.notes:ax.broken_barh([(n.beat,n.duration)],(n.pitch-.4,.8),facecolors=plt.cm.viridis(n.velocity/127))
         for s in p.sections:ax.axvline(s.start,lw=.5,alpha=.3)
         ax.set(ylabel=t.name,xlim=(0,p.beats))
     np.atleast_1d(axs)[-1].set_xlabel('Quarter-note beats');fig.savefig(folder/'piano-roll.png',dpi=110);plt.close(fig)
@@ -247,6 +286,18 @@ def audit(p):
         return False
     unknown=[a['id'] for a in selected if not cleared(a)]
     r={'project':p.id,'source_material_cleared':not unknown,'blocked_assets':unknown,'assets':selected,'original_material':'Composition and Faust instruments authored for this project; no artist imitation, voice clone or commercial recording samples.','creative_license':'Not assigned; rights reserved where applicable, human authorship/ownership and release terms require review.','software_license':'GPL-3.0-or-later; upstream notices retained separately','release_approved':False,'release_blockers':['Human listening and release approval pending','Creative rights holder and distribution license not yet designated']+unknown}
+    if any(isinstance(track, VocalTrack) for track in p.tracks):
+        voices = {voice.id: voice for voice in p.voices}
+        used_renderers = {voices[t.voice].renderer for t in p.tracks if isinstance(t, VocalTrack)}
+        rights = {
+            'espeak-ng': 'Local formant speech without voicebank recordings.',
+            'piper': 'German neural speech from pinned models. Preserve the training-lineage attribution for Kerstin.',
+            'diffsinger': 'Vocal: Chiaki. Voicebank terms permit use of generated works with credit and restrict standalone bank redistribution.',
+        }
+        r['vocal_rights'] = ' '.join(rights[engine] for engine in sorted(used_renderers))
+        if used_renderers & {'piper', 'diffsinger'}:
+            r['original_material'] = 'Original score and text with synthetic voices under their respective model terms.'
+        r['release_blockers'].append('Vocal text and output distribution review pending')
     dump(repdir(p)/'rights.json',r);return r
 
 def reproduce(p):
@@ -254,11 +305,19 @@ def reproduce(p):
     from copy import deepcopy
     results=[];duration=12.
     for t in p.tracks:
-        short=deepcopy(t);short.notes=[n for n in t.notes if n.beat*60/p.tempo<10]
-        if not short.notes:
-            origin=min(n.beat for n in t.notes)
-            short.notes=[n.model_copy(update={'beat':n.beat-origin}) for n in t.notes if n.beat<origin+12]
-        a=processed_track(p,short,duration);b=processed_track(p,short,duration)
+        short=deepcopy(t)
+        if isinstance(t, VocalTrack):
+            first = min(t.phrases, key=lambda phrase:phrase.start)
+            short.phrases = [first.model_copy(update={"start":0})]
+            trial_duration = max(duration, first.duration*60/p.tempo)
+            a=processed_track(p,short,trial_duration,use_vocal_cache=False)
+            b=processed_track(p,short,trial_duration,use_vocal_cache=False)
+        else:
+            short.notes=[n for n in t.notes if n.beat*60/p.tempo<10]
+            if not short.notes:
+                origin=min(n.beat for n in t.notes)
+                short.notes=[n.model_copy(update={'beat':n.beat-origin}) for n in t.notes if n.beat<origin+12]
+            a=processed_track(p,short,duration);b=processed_track(p,short,duration)
         diff=a.astype(np.float64)-b
         results.append({'track':t.id,'sample_identical':bool(np.array_equal(a,b)),'sha256_a':hashlib.sha256(a.tobytes()).hexdigest(),'sha256_b':hashlib.sha256(b.tobytes()).hexdigest(),'max_abs_difference':float(np.max(np.abs(diff))),'rms_difference':float(np.sqrt(np.mean(diff**2)))})
     r={'duration_per_trial':duration,'environment':'local headless; no display/audio device requested; not a hosted cloud test','results':results,'categories':['byte-identical container','sample-identical decoded PCM','numerically equivalent with declared tolerance','intentional stochastic variation (must be declared)'],'all_sample_identical':all(x['sample_identical'] for x in results),'numerical_tolerance_max_abs':0.0001,'all_within_tolerance':all(x['max_abs_difference']<=0.0001 for x in results),'investigation':'sfizz freewheeling removed observed streaming variation. Surge retrigger reduced phase variation; earlier trials retained up to 2.6e-5 residual, while later trials can match exactly. See individual results; do not generalize to cross-platform bit identity.'}
@@ -270,7 +329,9 @@ def report(p):
     analysis=json.loads((dest/'analysis.json').read_text());render=json.loads((dest/'render.json').read_text())
     from urllib.parse import quote
     def link(file):return quote(os.path.relpath(file,dest))
-    cards=''.join(f'<article><h3>{html.escape(t.name)}</h3><audio controls preload="none" src="{link(audio_path(p,t.id+'.wav'))}"></audio><p>{len(t.notes)} notes · {t.bus} · {t.gain_db} dB</p></article>' for t in p.tracks)
+    def material(track):
+        return f"{len(track.phrases)} phrases" if isinstance(track,VocalTrack) else f"{len(track.notes)} notes"
+    cards=''.join(f'<article><h3>{html.escape(t.name)}</h3><audio controls preload="none" src="{link(audio_path(p,t.id+'.wav'))}"></audio><p>{material(t)} · {t.bus} · {t.gain_db} dB</p></article>' for t in p.tracks)
     sections=''.join(f'<tr><td>{html.escape(s.name)}</td><td>{int(s.start/4)+1}–{int(s.end/4)}</td><td>{s.start*60/p.tempo:.0f}–{s.end*60/p.tempo:.0f}s</td></tr>' for s in p.sections)
     description = ('A chamber motif becomes an electronic landscape, then returns home.'
                    if p.id == 'MP-001' else 'Listen to the current production and explore its individual tracks.')
@@ -286,7 +347,7 @@ def main():
         from .mia_cli import run
         run(sys.argv[1:])
         return
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=['doctor','environment','project','validate','compile','render','analyze','audit','report','reproduce','session','master']);parser.add_argument('args',nargs='*');parser.add_argument('--stems',action='store_true');parser.add_argument('--run');parser.add_argument('--acceptance');parser.add_argument('--id');parser.add_argument('--title');parser.add_argument('--kind',default='composition');parser.add_argument('--review',action='store_true');parser.add_argument('--launch',action='store_true');ns=parser.parse_args()
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=['doctor','environment','project','validate','compile','render','analyze','audit','report','reproduce','session','master']);parser.add_argument('args',nargs='*');parser.add_argument('--stems',action='store_true');parser.add_argument('--run');parser.add_argument('--acceptance');parser.add_argument('--id');parser.add_argument('--title');parser.add_argument('--kind',default='composition');parser.add_argument('--schema-version',type=int,choices=(1,2),default=1);parser.add_argument('--review',action='store_true');parser.add_argument('--launch',action='store_true');ns=parser.parse_args()
     paths.RUN=ns.run
     if ns.command in ['doctor','environment']:
         if ns.command=='environment' and ns.args!=['check']:parser.error('Use environment check')
@@ -294,7 +355,7 @@ def main():
     elif ns.command=='project' and ns.args==['list']:result=[{'id':id,'path':str(f)} for id,f in paths.discover().items()]
     elif ns.command=='project' and ns.args==['create']:
         from .workspace import create_project
-        result=create_project(ns.id,ns.title,ns.kind)
+        result=create_project(ns.id,ns.title,ns.kind,schema_version=ns.schema_version)
     elif ns.command=='project' and len(ns.args)==2 and ns.args[0]=='open':
         folder=project_dir(ns.args[1]);target=folder/'Review/index.html' if ns.review else folder
         if not target.exists():raise ValueError('Project review does not exist yet')

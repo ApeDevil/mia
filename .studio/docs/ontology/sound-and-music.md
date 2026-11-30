@@ -48,3 +48,9 @@ A Mia-owned SFZ instrument can carry `sample_pitch`. The project validates that 
 Playback rate transposition changes duration as well as frequency. Sample mapping metadata does not edit the shared sound or add an estimated fundamental to its profile. For an audible source known to be off its intended root by a few cents, supply the opposite signed correction.
 
 For the composition-layer distinctions among events, patterns, clips, performance and production, see the [composition foundations review and 0.2.0 proposal](composition-foundations.md). Schema v1 continues to store direct track notes. The [current composition contract](composition-contract.md) defines v2 Patterns, Clips and Event identities.
+
+[Vocal architecture](../architecture/vocals.md) defines Voice, Vocal Track, Phrase and Vocal Stem ownership. Syllable-to-event alignment is a future singing extension.
+
+Vocal ensemble roles describe independent musical parts assigned to Voices. Shared Vocal Lyrics own text and stable syllable identities, while part notes own the alignment and pitch. A retained take preserves the exact generated performance and its provenance. See [vocal ensembles](../architecture/vocal-ensembles.md).
+
+A **Voice** identifies a configurable performer. Soprano, alto, tenor and bass describe roles of tracks in an arrangement. A **Vocal Performance** is a placed phrase with a voice, shared or inline words, note timing and expression. A **Vocal Renderer** derives audio through an engine implementation. A **Retained Vocal Take** is an exact generated recording with checksummed provenance. Pinning one preserves playback without changing the authored phrase or authorizing publication.
