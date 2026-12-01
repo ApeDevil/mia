@@ -381,7 +381,9 @@ def dispatch(operation, args):
     }
     from .composition_ops import OPERATIONS
     from .mia_review import production_review, project_catalog
-    operations.update(production_review=production_review, project_catalog=project_catalog)
+    from .stem_monitor import manifest as stem_monitor_manifest
+    operations.update(production_review=production_review, project_catalog=project_catalog,
+                      stem_monitor_manifest=stem_monitor_manifest)
     operations.update(OPERATIONS)
     from .vocal import capabilities
     from .voice_library import audition

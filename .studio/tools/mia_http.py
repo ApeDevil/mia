@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from . import mia_core as core, mia_sound as sound, mia_review, paths, studio
 
 STATIC = {"/": "index.html", "/app.js": "app.js", "/composition.js": "composition.js", "/style.css": "style.css",
-          "/ui.js": "ui.js", "/transport.js": "transport.js", "/workspace.js": "workspace.js", "/musical-edit.js": "musical-edit.js", "/studio-gestures.js": "studio-gestures.js", "/vocal-editor.js": "vocal-editor.js"}
+          "/ui.js": "ui.js", "/transport.js": "transport.js", "/workspace.js": "workspace.js", "/musical-edit.js": "musical-edit.js", "/studio-gestures.js": "studio-gestures.js", "/vocal-editor.js": "vocal-editor.js", "/stem-monitor.js": "stem-monitor.js"}
 EVIDENCE = {"overview.png", "piano-roll.png", "analysis.json", "rights.json",
             "render.json", "reproducibility.json"}
 
@@ -65,6 +65,9 @@ def media(query):
     if "preview" in query:
         return sound.cache_location(query["preview"][0]) / "audio.wav"
     project = studio.load(query["project"][0])
+    if "monitor_stem" in query:
+        from .stem_monitor import audio_file
+        return audio_file(project, query.get("archive", [None])[0], query["monitor_stem"][0])
     if "take" in query:
         return mia_review.retained_audio(project, query["take"][0], query.get("performance", [None])[0])
     if "archive" in query:

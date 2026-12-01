@@ -81,7 +81,7 @@ export function mixer(detail, review) {
         <details><summary>Production effects</summary>${json(track.effects)}</details>`}
       ${file?button(icon('play')+' Audition stem','render-media',JSON.stringify({run:render.run,file,revision:render.revision})):''}</article>`;
   };
-  return `<section class="workspace-section"><h2>Mixer</h2><p class="quiet">Authored mix settings and individually auditioned stems.</p>
+  return `<section class="workspace-section"><h2>Production mix</h2><p class="quiet">Saved settings. Render again to hear production changes.</p>
     <div class="channels">${tracks.map(t=>channel(t)).join('')}
     ${[...new Set([...tracks.map(t=>t.bus),...(p.vocal_ensembles||[]).map(group=>group.bus)])].map(bus=>channel({id:'bus-'+bus,name:bus},true)).join('')}</div>
     ${!tracks.length?'<p class="empty">Add musical tracks to see their mix settings.</p>':''}</section>`;
@@ -97,6 +97,7 @@ export function reviewMarkup(detail, production, jobs, jobRows) {
       <span class="badge ${r.current?'good':''}">${stateLabel(r)}</span></div>
       <p class="quiet">${revisionLabel(r)} · ${duration(r.duration)} · ${r.validation||'Validation evidence unavailable'}</p>
       <div class="tools">${candidate?button(icon('play')+' Audition candidate','render-media',JSON.stringify({run:r.run,file:candidate,revision:r.revision,source:r.source_revision}),'primary'):''}
+      ${r.audio.some(file=>file.group==='Stems'&&!file.name.startsWith('bus-'))?button('Monitor stems','run-monitor',r.run||'base'):''}
       ${r.report?`<a href="/review?${reportQuery}" target="_blank" rel="noopener">Production report ${icon('export')}</a>`:''}</div>
       <details><summary>Stems and audio files</summary><div class="record-list">${r.audio.map(media).join('')||'<p>No indexed audio files.</p>'}</div></details>
       ${r.loudness?`<details><summary>Technical loudness analysis</summary>${json(r.loudness)}</details>`:''}</article>`;

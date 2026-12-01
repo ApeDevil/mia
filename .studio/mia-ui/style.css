@@ -296,3 +296,9 @@ th { color:var(--quiet); font-weight:600 }
 .detail-stack { min-width:0; display:grid; gap:12px; }
 .vocal-form fieldset { margin:0; border:1px solid var(--line); display:flex; flex-wrap:wrap; gap:6px; }
 .vocal-form textarea { width:min(340px,100%); }
+
+.stem-monitor { margin-bottom:13px }
+.stem-choice { white-space:nowrap; padding:3px 6px; border:1px solid var(--line); border-radius:4px; }
+.stem-knob { display:grid; grid-template-columns:1fr auto; align-items:center; gap:4px; padding:4px 0; font-size:12px; }
+.stem-knob input { grid-column:1/-1; width:100%; }
+.stem-monitor .channel meter { display:block; width:100%; margin-top:5px; }

@@ -1,3 +1,4 @@
+import {loadStemSet, monitorMarkup} from "/stem-monitor.js";
 import {vocalPayload, vocalPhrase, vocalWorkbench} from "/vocal-editor.js";
 import {setupStudioGestures} from "/studio-gestures.js";
 import {createCompositionEditor} from "/composition.js";
@@ -50,12 +51,12 @@ function notice(text,error=false) {
 function followPlayback(context, seconds){
   const line=$('arrangement-playhead'), detail=state.detail;
   if(!line)return;
-  const same=context?.kind==='Arrangement'&&detail&&context.project===detail.project.id&&context.source===detail.revision;
+  const same=['Arrangement','Stem monitor'].includes(context?.kind)&&detail&&context.project===detail.project.id&&context.source===detail.revision;
   const beats=same?seconds*detail.project.tempo/60:0;
   line.hidden=!same||beats>detail.project.beats;
   if(!line.hidden)line.style.left=(100*beats/detail.project.beats)+'%';
 }
-const transport=createTransport(notice,followPlayback);
+const transport=createTransport(notice,followPlayback,updateMonitorMeters,releaseMonitor);
 const audition=(name,url,take=null)=>transport.load(name,url,take);
 const repaintInspector=parent=>['Library','Lab'].includes(parent);
 function showInspector() {
@@ -194,7 +195,7 @@ const refreshStudio=kind=>{
 };
 const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,playbackBeat:detail=>{
   const context=transport.context();
-  if(context?.kind==='Arrangement'&&context.project===detail.project.id&&context.source===detail.revision)
+  if(['Arrangement','Stem monitor'].includes(context?.kind)&&context.project===detail.project.id&&context.source===detail.revision)
     return transport.time()*detail.project.tempo/60;
 }});
 setupStudioGestures({composition,currentDetail:()=>state.tab==='Studio'?state.detail:null,notice});
@@ -241,6 +242,7 @@ function togglePanel(key) {
 }
 function chooseProject(id){
   if(!id)return;
+  if(state.project!==id)releaseMonitor(true);
   state.project=id;
   state.recent=[id,...state.recent.filter(item=>item!==id)].slice(0,8);
   remember('recent-projects',state.recent);
@@ -331,7 +333,8 @@ function studioFrame(projects, detail, production){
     <div class="studio-switcher">${tabs}<div class="tools studio-panel-actions">${state.mode==='Arrangement'?
       `<button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}">${icon('library')} Resources</button><button type="button" id="editor-toggle" data-action="panel" data-value="editor" aria-expanded="${panels.editor}">${icon('pattern')} Detail editor</button>`:''}</div></div>`;
   if(state.mode==='Review')return heading+`<div class="studio-page">${reviewMarkup(detail,production,(state.jobs||[]).filter(job=>job.project===state.project),jobRows)}</div>`;
-  if(state.mode==='Mixer')return heading+`<div class="studio-page">${mixer(detail,production)}</div>`;
+  if(state.mode==='Mixer')return heading+`<div class="studio-page"><div id="stem-controls">${monitorMarkup(stemState,detail,production)}</div>
+    ${mixer(detail,production)}</div>`;
   if(state.mode==='Editor')return heading+`<div class="studio-page editor-page">
     ${project.schema_version===2?composition.patterns(detail):''}<div class="detail-stack"><div id="detail-content">${composition.editor(detail)+samplerForm(detail)}</div>
       ${vocalWorkbench(detail,state.vocalVoices,composition.selection)}</div></div>`;
@@ -439,6 +442,75 @@ async function updateJobs(){
   contextBar();
 }
 
+const stemState={manifest:null,selected:[],settings:{},deck:null,controller:null,loop:null};
+function drawMonitorControls(){
+  const panel=$('stem-controls');
+  if(panel&&state.detail&&state.production)panel.innerHTML=monitorMarkup(stemState,state.detail,state.production);
+}
+function releaseMonitor(full=false){
+  stemState.controller?.abort();
+  stemState.controller=null;
+  stemState.deck=null;
+  stemState.loop=null;
+  stemState.settings={};
+  if(full===true){stemState.manifest=null;stemState.selected=[];}
+  transport.release();
+  drawMonitorControls();
+}
+function updateMonitorMeters(meters){
+  const panel=$('stem-controls');
+  if(!panel)return;
+  const master=panel.querySelector('[data-master-meter]');
+  if(master)master.value=meters.master;
+  for(const [id,value] of meters.tracks){
+    const meter=panel.querySelector(`[data-stem-meter="${CSS.escape(id)}"]`);
+    if(meter)meter.value=value;
+  }
+}
+function monitorChange(input){
+  const id=input.dataset.stem, control=input.dataset.monitor;
+  const value=input.type==='checkbox'?input.checked:Number(input.value);
+  const settings=stemState.settings[id]??={};
+  settings[control]=value;
+  stemState.deck?.controls(id,{[control]:value});
+  const output=input.parentElement.querySelector('output');
+  if(output)output.value=value;
+  for(const label of document.querySelectorAll('[data-audible]'))
+    label.textContent=stemState.deck?.audible(label.dataset.audible)?'Audible':'Muted';
+}
+async function prepareMonitor(detail,run){
+  releaseMonitor(true);
+  const result=await op('stem_monitor_manifest',{project_id:detail.project.id,run});
+  if(state.project!==detail.project.id)return;
+  stemState.manifest=result;
+  let bytes=0;
+  stemState.selected=result.stems.filter(stem=>{
+    if(bytes+stem.decoded_bytes>result.pcm_budget)return false;
+    bytes+=stem.decoded_bytes;return true;
+  }).map(stem=>stem.id);
+  drawMonitorControls();
+  const chooser=$('monitor-prepare')?.elements.run;
+  if(chooser)chooser.value=run||'base';
+}
+async function loadMonitor(selected){
+  const manifest=stemState.manifest;
+  if(!manifest)throw Error('Inspect a render before loading its stems.');
+  releaseMonitor();
+  stemState.selected=selected;
+  const controller=stemState.controller=new AbortController();
+  const started=performance.now();
+  notice('Verifying and decoding the selected stems…');
+  try{
+    const deck=await loadStemSet(manifest,selected,controller.signal);
+    if(stemState.controller!==controller){deck.close();return;}
+    stemState.deck=deck;
+    transport.loadDeck(deck,{kind:'Stem monitor',project:manifest.project,revision:manifest.revision,
+      source:manifest.source,name:manifest.title});
+    drawMonitorControls();
+    notice(`Loaded ${deck.stems.length} stems in ${Math.round(performance.now()-started)} ms. Press Play to monitor.`);
+  }catch(error){if(!controller.signal.aborted)throw error;}
+  finally{if(stemState.controller===controller)stemState.controller=null;}
+}
 const formValues = form => Object.fromEntries(new FormData(form));
 function changes(){return Object.fromEntries(Object.entries(formValues($('parameters'))).map(([k,v])=>[k,Number(v)]));}
 const actions = {
@@ -462,6 +534,23 @@ const actions = {
   'open-project':id=>{chooseProject(id);state.scrollToProject=true;return navigate('Projects');},
   'open-studio':id=>{chooseProject(id);return navigate('Studio','Arrangement');},
   'open-detail':()=>{if(state.mode==='Arrangement'&&!panels.editor)togglePanel('editor');else if(state.mode!=='Arrangement')return navigate('Studio','Editor');},
+  'run-monitor':async run=>{
+    await navigate('Studio','Mixer');
+    await prepareMonitor(state.detail,run==='base'?null:run);
+  },
+  'monitor-release':()=>releaseMonitor(),
+  'monitor-unloop':()=>{stemState.deck?.setLoop(null);stemState.loop=null;drawMonitorControls();},
+  'monitor-apply':async id=>{
+    const detail=state.detail;
+    if(stemState.manifest?.source!==detail.revision)throw Error('Apply monitor gain only from a render of the current composition.');
+    const track=[...detail.project.tracks,...(detail.project.vocal_tracks||[])].find(track=>track.id===id);
+    const delta=stemState.settings[id]?.db||0;
+    if(!delta){notice('Monitor gain is already at 0 dB.');return;}
+    await op('track_mix_edit',{project_id:state.project,revision:detail.revision,track_id:id,
+      changes:{gain_db:track.gain_db+delta}});
+    await refreshStudio();
+    notice('Production gain updated. Rerender to hear it in the production mix.');
+  },
   'open-vocal-editor':()=>navigate('Studio','Editor'),
   'load-vocal-voices':async()=>{state.vocalVoices=await op('library',{kind:'voice'});await refreshStudio();},
   'use-voice':async id=>{
@@ -547,6 +636,7 @@ document.addEventListener('change',async e=>{
 });
 let search;
 document.addEventListener('input',e=>{
+  if(e.target.dataset.monitor)monitorChange(e.target);
   if(e.target.id==='project-search'){state.projectQuery=e.target.value;projectFilter();}
   if(e.target.id==='query'){state.query=e.target.value;clearTimeout(search);search=setTimeout(()=>loadLibrary().catch(err=>notice(err.message,true)),170);}
   if(e.target.dataset.param){const el=e.target,v=el.dataset.log==='true'?Math.exp(Number(el.value)):Number(el.value);
@@ -556,6 +646,14 @@ document.addEventListener('submit',async e=>{
   e.preventDefault();const form=e.target, formId=form.getAttribute('id'), values=formValues(form), s=state.selected;
   const submit=form.querySelector('button');if(submit)submit.disabled=true;
   try{
+    if(formId==='monitor-prepare')await prepareMonitor(state.detail,values.run==='base'?null:values.run);
+    if(formId==='monitor-load')await loadMonitor(new FormData(form).getAll('stem'));
+    if(formId==='monitor-loop'){
+      const range={start:Number(values.start),end:Number(values.end)};
+      stemState.deck?.setLoop(range);
+      stemState.loop=range;
+      drawMonitorControls();
+    }
     if(form.dataset.composeForm) await composition.submit(form,state.detail);
     if(form.dataset.vocalForm){
       const [action,args]=vocalPayload(form,state.detail,composition.selection);
@@ -623,7 +721,7 @@ document.addEventListener('dblclick',event=>{
 });
 document.addEventListener('click',event=>{
   const ruler=event.target.closest('#arrangement-ruler'), context=transport.context();
-  if(ruler&&context?.kind==='Arrangement'&&context.project===state.project&&context.source===state.detail.revision){
+  if(ruler&&['Arrangement','Stem monitor'].includes(context?.kind)&&context.project===state.project&&context.source===state.detail.revision){
     const bounds=ruler.getBoundingClientRect();
     const beat=(event.clientX-bounds.left)/bounds.width*state.detail.project.beats;
     transport.jump(beat*60/state.detail.project.tempo);

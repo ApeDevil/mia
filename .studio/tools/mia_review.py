@@ -82,16 +82,17 @@ def project_catalog():
     return projects
 
 
-def archived_audio(project, run, group, name):
+def archived_audio(project, run, group, name, *, record=None, folder=None):
     """Serve only owner-contained audio indexed by the named render manifest."""
     if group not in AUDIO_GROUPS or PurePosixPath(name).name != name or PurePosixPath(name).suffix not in AUDIO_SUFFIXES:
         raise ValueError("Invalid production audio")
     relative = f"{group}/{name}"
-    record = manifest(project, run)
+    record = manifest(project, run) if record is None else record
     if relative not in (record.get("outputs") or {}):
         raise ValueError("Audio is not indexed in this render")
-    candidate = (render_path(project, run) / relative).resolve()
-    if not candidate.is_relative_to(render_path(project, run)) or not candidate.is_file():
+    folder = render_path(project, run) if folder is None else folder
+    candidate = (folder / relative).resolve()
+    if not candidate.is_relative_to(folder) or not candidate.is_file():
         raise FileNotFoundError(relative)
     return candidate
 
@@ -154,13 +155,14 @@ def production_review(project_id):
             continue
         analysis = read_record(review_file(project, "analysis.json", run))
         entries = []
+        folder = render_path(project, run)
         for relative in (record.get("outputs") or {}):
             parts = PurePosixPath(relative).parts
             if len(parts) != 2:
                 continue
             group, name = parts
             try:
-                archived_audio(project, run, group, name)
+                archived_audio(project, run, group, name, record=record, folder=folder)
             except (ValueError, FileNotFoundError):
                 continue
             entries.append({"group": group, "name": name})
