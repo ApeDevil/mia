@@ -22,6 +22,9 @@ session.then(({version})=>{ $('app-version').textContent=version; }).catch(()=>{
 const hz = n=>Number(n).toLocaleString('en',{maximumFractionDigits:1});
 const audioURL = args => '/audio?'+new URLSearchParams(args);
 const previewURL = take => audioURL(take.audio||{preview:take.key});
+const previewRevision = sound => sound.applied_graph_revision||sound.revision;
+const shapePreview = sound => state.last?.id===sound.id&&state.last.revision===previewRevision(sound)
+  ?state.last.preview:sound.preview;
 const metrics = p => p?`<div class="metrics"><span>Centroid</span><strong>${hz(p.centroid)} Hz</strong><span>Attack</span><strong>${Math.round(p.attack*1000)} ms</strong><span>Duration</span><strong>${p.duration.toFixed(2)} s</strong><span>RMS</span><strong>${(20*Math.log10(p.rms)).toFixed(1)} dBFS</strong><span>Persistence</span><strong>${Math.round(100*p.persistence)}%</strong></div>`:'<p class="quiet">Silent output has no measured profile.</p>';
 const title = name=>`<div class="workspace-heading"><h1>${name}</h1></div>`;
 const chart = (take, kind='waveform') => {
@@ -182,7 +185,7 @@ function fillLibrary() {
 function lab() {
   const s=state.selected;
   if(!s?.preview)return `<p class="empty">Select a sound to edit its synthesis parameters. ${button('Browse sounds','browse-sounds','','primary')}</p>`;
-  const take=state.last?.id===s.id?state.last.preview:s.preview;
+  const take=shapePreview(s);
   const rows=Object.entries(s.parameter_schema).map(([key,r])=>{
     const value=take.parameters[key], log=r.scale==='log';
     const range=log?Math.log(value):value;
@@ -190,7 +193,7 @@ function lab() {
     <input type="range" aria-label="${key} slider" data-param="${key}" data-log="${log}" min="${log?Math.log(r.min):r.min}" max="${log?Math.log(r.max):r.max}" step="any" value="${range}">
     <input id="parameter-${key}" name="${key}" type="number" min="${r.min}" max="${r.max}" step="${r.type==='integer'?1:'any'}" value="${value}"></div>`;
   }).join('');
-  return `<p class="label">${s.primitive==='graph'?'Sound Graph · '+escape(s.graph_revision.slice(0,12)):escape(s.primitive)+' → low-pass → envelope and gain → audio'}</p><h2>${escape(s.name)}</h2>
+  return `<p class="label">${s.primitive==='graph'?'Sound Graph · '+escape(previewRevision(s).slice(0,12)):escape(s.primitive)+' → low-pass → envelope and gain → audio'}</p><h2>${escape(s.name)}</h2>
   <div class="grid"><article class="surface"><h3>Source</h3>${chart(s.preview)}${metrics(s.preview.profile)}${button('Play A','audition-selected')}</article>
   <article class="surface"><h3>Current preview</h3>${chart(take)}${chart(take,'spectrum')}${metrics(take.profile)}${button('Play B','play-lab')}</article></div>
   <form id="parameters">${rows}<button>Render preview</button></form>
@@ -569,7 +572,7 @@ const actions = {
   play:async id=>{await select(id);actions['audition-selected']();},
   'voice-audition':async id=>{const result=await op('voice_audition',{voice_id:id});audition(result.name,audioURL(result.audio));},
   'audition-selected':()=>audition(state.selected.name,previewURL(state.selected.preview),state.selected.preview),
-  'play-lab':()=>{const s=state.selected;const take=state.last?.id===s.id?state.last.preview:s.preview;audition(s.name+' · preview',previewURL(take),take);},
+  'play-lab':()=>{const s=state.selected;const take=shapePreview(s);audition(s.name+' · preview',previewURL(take),take);},
   zoom:value=>{state.zoom=Math.max(.6,Math.min(8,state.zoom*Number(value)));fillLibrary();},
   pan:value=>{state.dx+=Number(value);fillLibrary();},'pan-y':value=>{state.dy+=Number(value);fillLibrary();},
   reset:()=>{state.zoom=1;state.dx=state.dy=0;fillLibrary();},
@@ -774,9 +777,10 @@ document.addEventListener('submit',async e=>{
     }
     if(formId==='parameters'){
       const preview=s.primitive==='graph'
-        ?await op('graph_sound_preview',{sound_id:s.resource_id,project_id:s.project_id,assignments:changes()})
+        ?await op('graph_sound_preview',{sound_id:s.resource_id,project_id:s.project_id,assignments:changes(),graph_revision:s.applied_graph_revision})
         :await op('preview',{sound_id:s.id,changes:changes()});
-      state.last={id:s.id,preview};await navigate('Lab');
+      if(state.selected!==s||state.tab!=='Lab')return;
+      state.last={id:s.id,revision:previewRevision(s),preview};await navigate('Lab');
     }
     if(formId==='variant'){state.selected=await op('variant',{sound_id:s.id,name:values.name,changes:changes(),revision:s.revision});libraryCache.clear();showInspector();await navigate('Lab');notice('Variant saved.');}
     if(formId==='sweep'){await op('sweep',{sound_id:s.id,parameter:values.parameter,values:values.values.split(',').map(Number)});await navigate('Experiments');}

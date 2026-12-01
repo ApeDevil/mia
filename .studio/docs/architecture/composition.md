@@ -10,7 +10,7 @@ A declared empty v2 Track may remain editable. It is omitted from the execution 
 
 ## Migration
 
-Use this procedure for an existing v1 score or the legacy draft sampler workflow. Direct v2 graph sample Instrument creation, assignment and replacement use the normal composition history boundary. [Sampler operation contracts](sound-graphs.md#sample-instrument-handoff) Get the current source hash through `composition_inspect`, then invoke:
+Use this procedure for an existing v1 score or the legacy draft sampler workflow. Direct v2 graph sample Instrument creation, assignment and replacement use the normal composition history boundary. Get the current source hash through `composition_inspect` before using the migration commands below. [Sampler operation contracts](sound-graphs.md#sample-instrument-handoff)
 
 ```bash
 ./music mia composition_inspect '{"project_id":"MY-DRAFT"}'

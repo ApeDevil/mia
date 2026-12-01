@@ -32,6 +32,7 @@ jobs:
           node --input-type=module --check < .studio/mia-ui/app.js
           node --input-type=module --check < .studio/mia-ui/composition.js
           node --input-type=module --check < .studio/mia-ui/graph-instrument-ui.js
+          node --input-type=module --check < .studio/mia-ui/sound-lab.js
       - name: Verify source-only checkout
         working-directory: .studio
         run: |
@@ -59,7 +60,7 @@ jobs:
                       "test_graph_fixture_renders_and_repeats", "test_graph_fixture_registers_exact_sampler_and_migrates", "test_graph_fixture_registers_in_existing_v2"}
           if (len(tests) != len(required) or {test.get("name") for test in tests} != required
                   or any(test.find(tag) is not None for test in tests for tag in ("skipped", "failure", "error"))):
-              sys.exit("The procedural reference, persisted v2 equivalence and sound graph render and both sampler registrations must execute and pass.")
+              sys.exit("All five mandatory audio and composition fixture tests must execute and pass.")
           PY
       - name: Run CPU tests and report native-only skips
         working-directory: .studio

@@ -259,6 +259,16 @@ def test_project_sound_preset_and_retained_sweep(graph, tmp_path, monkeypatch, i
     }) == [preset]
     take = mia_core.dispatch("graph_sound_preview", {"project_id":"TEST","sound_id":record["id"],"assignments":preset["assignments"]})
     assert take["profile"]["dominant_hz"][0] == 330
+    changed = deepcopy(entry["graph"])
+    next(node for node in changed["nodes"] if node["id"]=="movement")["parameters"]["rate"] = 19
+    newer = graph_save("TEST","pulse","Pulse",changed,entry["edit_token"])
+    adjusted = mia_core.dispatch("graph_sound_preview", {
+        "project_id":"TEST","sound_id":record["id"],"assignments":preset["assignments"],
+        "graph_revision":newer["revision"],
+    })
+    assert {311,330,349} <= set(adjusted["profile"]["dominant_hz"])
+    assert adjusted["pcm_sha256"] != take["pcm_sha256"]
+    assert adjusted["graph"]["nodes"] != take["graph"]["nodes"]
     siblings = mia_core.dispatch("graph_sounds", {"project_id":"TEST"})
     assert siblings == [record]
     args={"project_id":"TEST","graph_id":"pulse","revision":entry["revision"],"parameter":"pitch",
