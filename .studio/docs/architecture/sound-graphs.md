@@ -17,3 +17,17 @@ The ownership destination for project designs is `project:Assets/SoundGraphs/`. 
 ## Execution boundaries
 
 The initial contract represents fixed-duration, mono, 48 kHz feed-forward previews. The compiler resolves only registered primitives. Audio and bounded control have different port domains. A modulated destination must be explicitly supported by the registry. Musical events, feedback and native polyphonic instrument execution require separate contracts.
+
+## Compiler and modulation
+
+`graph_registry` returns the versioned contracts for the executable nodes. They include generators (sine, triangle, sawtooth, square, variable pulse, seeded white noise and impulse), processors (amplitude, decibel gain, explicit two-input mixing, low-pass, high-pass and soft clip) and normalized control sources (constant, sine LFO, linear ramp and attack-decay). Filtered noise, frequency sweep and filtered transients are combinations of these nodes. The current filters are one-pole filters. All signals evaluate at the audio sample rate, and the control domain prevents connecting audio directly to a parameter. A one-channel audio output is required. Audio fan-out is explicit by reuse of the source port.
+
+A parameter with one modulation link evaluates `base + offset + depth × source`. Depth and offset are in the destination unit. LFO and constant are bipolar, ramp and attack-decay are unipolar. Range validation evaluates the extrema before execution and rejects invalid destinations or out-of-domain modulation. There is no implicit clamping or summation. The registry restricts oscillator frequencies to 20–8,000 Hz and filter cutoff to 20–18,000 Hz at the only supported sample rate of 48 kHz. These limits do not guarantee that intentional high-rate modulation has no sidebands or aliasing. Musical event input, gated ADSR and feedback are outside the current execution contract.
+
+`graph_compile` accepts a `graph` and returns the canonical value, SHA-256 revision, processing order and derived Faust source. The compiler emits internal names and numeric constants from allowlisted definitions. Authored IDs and labels never become Faust code. `graph_render` takes the same argument and returns a verified preview, waveform, spectrum and the existing versioned power descriptors when the PCM is audible. Silence is explicitly classified and has no fabricated acoustic descriptors. The result records peak, RMS, DC, registry/source revision, DSP SHA-256, frame count, versions, WAV hash and decoded PCM hash. Repeatability is established in the supported reference environment. The browser only resolves preview keys through a dedicated cache route.
+
+## Execution limits
+
+A graph accepts 32 nodes, 64 combined audio and modulation connections, 24 exposed assignments and an expanded size of at most 256 node occurrences. There is no nesting. A preview renders one channel for 0.125–8 seconds, with a peak below 0.8 full scale. Excessive DC and non-finite values are errors. Audio is never automatically normalized. One worker per workspace can compile and render graph previews at a time. Linux caps the child at 2 GiB virtual address space, 12 CPU seconds and 4 MiB per output file. The caller terminates a worker that exceeds 18 wall-clock seconds.
+
+The cache uses the canonical revision, DSP SHA-256, parameters in the graph and measured execution dependency versions. The graph source and PCM checksum are verified before the cached artifact is reused. Legacy render caches and measured profiles keep their original format.

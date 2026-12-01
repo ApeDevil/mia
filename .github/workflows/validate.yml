@@ -48,16 +48,17 @@ jobs:
           OPENBLAS_NUM_THREADS: '2'
         run: |
           unset DISPLAY WAYLAND_DISPLAY JACK_DEFAULT_SERVER PULSE_SERVER
-          .venv/bin/python -m pytest -ra -s tests/test_procedural_fixture.py::test_procedural_reference_pipeline tests/test_composition.py::test_fixture_projection_matches_real_pipeline --junitxml="$RUNNER_TEMP/mia-fixture.xml"
+          .venv/bin/python -m pytest -ra -s tests/test_procedural_fixture.py::test_procedural_reference_pipeline tests/test_composition.py::test_fixture_projection_matches_real_pipeline tests/test_sound_graph.py::test_graph_fixture_renders_and_repeats --junitxml="$RUNNER_TEMP/mia-fixture.xml"
           .venv/bin/python - "$RUNNER_TEMP/mia-fixture.xml" <<'PY'
           import sys
           from xml.etree import ElementTree
 
           tests = list(ElementTree.parse(sys.argv[1]).iter("testcase"))
-          required = {"test_procedural_reference_pipeline", "test_fixture_projection_matches_real_pipeline"}
+          required = {"test_procedural_reference_pipeline", "test_fixture_projection_matches_real_pipeline",
+                      "test_graph_fixture_renders_and_repeats"}
           if (len(tests) != len(required) or {test.get("name") for test in tests} != required
                   or any(test.find(tag) is not None for test in tests for tag in ("skipped", "failure", "error"))):
-              sys.exit("The procedural reference and persisted v2 equivalence tests must execute and pass.")
+              sys.exit("The procedural reference, persisted v2 equivalence and sound graph render must execute and pass.")
           PY
       - name: Run CPU tests and report native-only skips
         working-directory: .studio
@@ -66,4 +67,4 @@ jobs:
           OPENBLAS_NUM_THREADS: '2'
         run: |
           unset DISPLAY WAYLAND_DISPLAY JACK_DEFAULT_SERVER PULSE_SERVER
-          .venv/bin/python -m pytest -ra --ignore=tests/test_procedural_fixture.py -k "not test_fixture_projection_matches_real_pipeline"
+          .venv/bin/python -m pytest -ra --ignore=tests/test_procedural_fixture.py -k "not test_fixture_projection_matches_real_pipeline and not test_graph_fixture_renders_and_repeats"

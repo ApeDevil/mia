@@ -1,0 +1,18 @@
+{
+  "duration": 1,
+  "nodes": [
+    {"id": "tone", "primitive": "sine", "parameters": {"frequency": 440}},
+    {"id": "movement", "primitive": "lfo", "parameters": {"rate": 12}},
+    {"id": "volume", "primitive": "amplitude", "parameters": {"level": 0.3}}
+  ],
+  "connections": [
+    {"source": {"node": "tone"}, "target": {"node": "volume", "port": "input"}}
+  ],
+  "modulation": [
+    {"source": {"node": "movement"}, "node": "volume", "parameter": "level", "depth": 0.12}
+  ],
+  "exposed": [
+    {"id": "pitch", "label": "Pitch", "node": "tone", "parameter": "frequency"}
+  ],
+  "output": {"node": "volume"}
+}

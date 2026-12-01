@@ -385,6 +385,9 @@ def dispatch(operation, args):
     operations.update(production_review=production_review, project_catalog=project_catalog,
                       stem_monitor_manifest=stem_monitor_manifest)
     operations.update(OPERATIONS)
+    from .sound_graph_compile import compile_graph, registry
+    from .sound_graph_render import render_graph
+    operations.update(graph_registry=registry, graph_compile=compile_graph, graph_render=render_graph)
     from .vocal import capabilities
     from .voice_library import audition
     operations["vocal_capabilities"] = capabilities
