@@ -35,6 +35,8 @@ Each editing call takes `project_id` and the exact `revision` source hash return
 | `clip_move`, `clip_duplicate` | `clip_id`, `changes` with `start` or `track` |
 | `clip_remove`, `clip_unique` | `clip_id`; unique optionally accepts a `name` |
 | `clip_update` | `clip_id`, `pattern_revision` |
+| `clip_resize` | `clip_id`, `changes` containing any of `start`, `source_start`, `duration` |
+| `clip_update_many` | `clip_ids` of 1–128 distinct placements of one Pattern, and exact `pattern_revision` |
 | `composition_undo`, `composition_redo` | No additional arguments |
 
 To repeat a four-beat bass Pattern, create it, build its notes with event operations, then place the final definition at beats 0, 4 and 8 on a bass Track with sufficient arrangement extent. Make the last Clip unique, edit its copied Pattern and explicitly update that Clip to the new revision. Run `music mia render` with the project ID, then inspect `music mia job` or audition it in Studio.

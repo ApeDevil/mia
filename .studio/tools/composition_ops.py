@@ -220,6 +220,22 @@ def edit(value, action, args):
                 "duration":pattern["duration"], **args}
         clips.append(clip)
         return clip
+    if action == "clip_update_many":
+        identities = args["clip_ids"]
+        if (not isinstance(identities, list) or not 1 <= len(identities) <= 128
+                or any(not isinstance(item, str) for item in identities) or len(set(identities)) != len(identities)):
+            raise ValueError("Select one to 128 distinct clips")
+        selected = [one(clips, identity, "clip") for identity in identities]
+        pattern_id = selected[0]["pattern"]
+        if any(clip["pattern"] != pattern_id for clip in selected):
+            raise ValueError("The selected clips must use the same Pattern")
+        revision = args["pattern_revision"]
+        if type(revision) is not int or revision < 1:
+            raise ValueError("Choose an exact positive Pattern revision")
+        pattern_version(value, pattern_id, revision)
+        for clip in selected:
+            clip["pattern_revision"] = revision
+        return selected
     if action.startswith("clip_"):
         clip = one(clips, args["clip_id"], "clip")
         if action == "clip_remove":
@@ -229,6 +245,8 @@ def edit(value, action, args):
             clips.append(clip)
         elif action == "clip_move":
             clip.update(choose_fields(args["changes"], ["start","track"]))
+        elif action == "clip_resize":
+            clip.update(choose_fields(args["changes"], ["start", "source_start", "duration"]))
         elif action == "clip_update":
             target = pattern_version(value, clip["pattern"], args["pattern_revision"])
             clip["pattern_revision"] = target["revision"]
@@ -381,7 +399,7 @@ EDIT_ACTIONS = {
     "vocal_lyrics_add", "vocal_lyrics_edit", "vocal_lyrics_remove",
     "vocal_ensemble_add", "vocal_ensemble_edit", "vocal_ensemble_remove",
     "pattern_create", "pattern_edit", "pattern_duplicate", "clip_place", "clip_move",
-    "clip_duplicate", "clip_remove", "clip_update", "clip_unique", "event_add",
+    "clip_duplicate", "clip_remove", "clip_resize", "clip_update", "clip_update_many", "clip_unique", "event_add",
     "event_edit", "event_remove", "event_duplicate", "composition_undo", "composition_redo",
 }
 

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {icon, button, json, preference, remember} from "/ui.js";
+import {clamp, pitchName, roll, snapBeat} from "/musical-edit.js";
 
 // UI selection is ephemeral. Every edit is sent to the shared Core.
-export function createCompositionEditor({escape, op, redraw, notice}) {
-  const selection = {project:null, clip:null, pattern:null, revision:null, event:null, track:null, context:"track", snap:preference("snap","0"), zoom:0, time:false, phrase:null, section:null};
-  let preview;
+export function createCompositionEditor({escape, op, redraw, notice, playbackBeat}) {
+  const selection = {project:null, clip:null, pattern:null, revision:null, event:null, track:null, context:"track", snap:preference("snap","0"), zoom:0, rollZoom:48, pitchOffset:0, time:false, phrase:null, section:null};
+  let preview, saving=false;
 
   function btn(label, action, value="") {
     return `<button type="button" data-action="composition" data-command="${action}" data-value="${escape(value)}">${label}</button>`;
@@ -13,7 +14,7 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
   function state(detail) {
     const p=detail.project;
     if(selection.project!==p.id){
-      Object.assign(selection,{project:p.id,clip:null,pattern:null,revision:null,event:null,track:null,context:"track",phrase:null,section:null,zoom:0});
+      Object.assign(selection,{project:p.id,clip:null,pattern:null,revision:null,event:null,track:null,context:"track",phrase:null,section:null,zoom:0,rollZoom:48,pitchOffset:0});
       preview=null;
     }
     const clip=p.clips?.find(c=>c.id===selection.clip);
@@ -56,11 +57,12 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
     const lane=(track,material,kind,source)=>`<div class="arrange-row lane-row ${kind}">
       <button class="track-head" type="button" data-action="composition" data-command="track" data-value="${escape(track.id)}">
       ${icon(kind==='vocal'?'voice':kind==='rhythmic'?'rhythm':'instrument')}<span><strong>${escape(track.name)}</strong><small>${escape(source)} · ${escape(track.bus)}</small></span></button>
-      <div class="track-lane" data-track="${escape(track.id)}">${material}</div></div>`;
+      <div class="track-lane" data-track="${escape(track.id)}" data-track-kind="${kind}">${material}</div></div>`;
     function block(item,kind,label,content,row=0) {
       return `<button type="button" class="music-block ${kind}" data-action="composition" data-command="${kind==='vocal'?'phrase':'clip'}" data-value="${escape(item.id)}"
         aria-pressed="${item.id===(kind==='vocal'?selection.phrase:clip?.id)}" title="${escape(label)}" style="--at:${percent(item.start)}%;--length:${percent(item.duration)}%;grid-row:${row+1}">
-        <span>${escape(label)}</span>${content}</button>`;
+        <span>${escape(label)}</span>${content}${kind!=='vocal'&&!detail.protected?
+          '<span class="musical-edge start" data-edge="start" aria-hidden="true"></span><span class="musical-edge end" data-edge="end" aria-hidden="true"></span>':''}</button>`;
     }
     const rows=p.tracks.map(track=>{
       if(p.schema_version===1) {
@@ -88,7 +90,7 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
     return `<div class="arrangement-scroll" id="arrangement-scroll" tabindex="0" aria-label="Arrangement timeline">
       <div class="arrangement-grid" style="--timeline-width:${pixels?pixels+'px':'0px'};--beat-grid:${percent(4)}%">
         <div class="arrange-row ruler-row"><div class="track-head">${selection.time?'Time':'Bars'}</div>
-          <div class="track-lane ruler" id="arrangement-ruler" title="Seek the playing arrangement">${marks}</div></div>
+          <div class="track-lane ruler" id="arrangement-ruler" data-beats="${p.beats}" title="Seek the playing arrangement">${marks}</div></div>
         <div class="arrange-row section-row"><div class="track-head">Sections</div><div class="track-lane">
           ${p.sections.map((s,i)=>`<button type="button" class="music-block section-marker" data-action="composition" data-command="section" data-value="${i}" aria-pressed="${selection.section===i}" style="--at:${percent(s.start)}%;--length:${percent(s.end-s.start)}%">${escape(s.name)}</button>`).join('')}</div></div>
         ${rows.join('')||'<p class="empty">This project has no arranged tracks.</p>'}
@@ -126,25 +128,7 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
       ${field("MIDI key","key",e.key,0,127,1)}${field("Velocity","velocity",e.velocity,1,127,1)}`;
   }
 
-  const pitchName=key=>["C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B"][key%12]+(Math.floor(key/12)-1);
-
-  function roll(events,length,selected,vocal=false) {
-    if(!events.length)return '<p class="empty">No events in this Pattern.</p>';
-    const pitched=events.filter(e=>e.kind!=="trigger");
-    const keys=pitched.map(e=>e.key);
-    const high=keys.length?Math.min(127,Math.max(...keys)+1):0, low=keys.length?Math.max(0,Math.min(...keys)-1):1;
-    const rows=Array.from({length:high-low+1},(_,i)=>({key:high-i,pitched:true}));
-    for(const key of [...new Set(events.filter(e=>e.kind==="trigger").map(e=>e.key))].sort((a,b)=>a-b))rows.push({key,pitched:false});
-    return `<div class="piano-scroll" tabindex="0" aria-label="${vocal?'Vocal note alignment':'Musical events'}"><div class="piano-roll" style="--roll-width:${Math.max(430,length*48)}px;--roll-grid:${100/length}%">
-      ${rows.map(row=>`<div class="piano-row"><div class="piano-key ${row.pitched&&[1,3,6,8,10].includes(row.key%12)?'black':''}">${row.pitched?pitchName(row.key):'Trigger '+row.key}</div><div class="piano-lane">
-        ${events.filter(e=>e.key===row.key&&(e.kind!=="trigger")===row.pitched).map(e=>{
-          const text=(e.label|| (row.pitched?pitchName(e.key):'Trigger '+e.key))+` · beat ${e.beat} · ${e.duration} beats`+(e.velocity?` · velocity ${e.velocity}`:'');
-          const attrs=`class="piano-event ${vocal?'vocal':''}" style="left:${100*e.beat/length}%;width:${100*e.duration/length}%" title="${escape(text)}"`;
-          return vocal?`<span ${attrs}>${escape(e.label)}</span>`:`<button type="button" ${attrs} aria-label="${escape(text)}" aria-pressed="${e.id===selected}" data-action="composition" data-command="event" data-value="${escape(e.id)}">${e.velocity}</button>`;
-        }).join('')}</div></div>`).join('')}</div></div>`;
-  }
-
-  function patternEditor(p,pattern,event,versions) {
+  function patternEditor(p,pattern,event,versions,editable) {
     if(!pattern)return '<p>Select a Pattern or Clip to inspect its events.</p>';
     return `<section class="surface"><h3>${escape(title(pattern))} · Pattern</h3>
        <p class="muted">Local quarter-note beats · r${pattern.revision} · ${pattern.duration} beats. Existing Clips keep their pinned revision.</p>
@@ -152,7 +136,11 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
        ${btn("Duplicate Pattern","pattern_duplicate")}
        ${form("pattern_edit",`<label>Name <input name="name" value="${escape(pattern.name)}" maxlength="100" required></label>`,"Rename")}
        ${p.tracks.length?form("clip_place",trackSelect(p,selection.track)+field("At beat","start",0)+field("Source start","source_start",0)+field("Length","duration",pattern.duration,.001),"Place on track"):""}
-       ${roll(pattern.events,pattern.duration,event?.id)}
+       <div class="tools musical-toolbar">${btn('Fit notes','roll_fit')}${btn('Zoom notes −','roll_out')}${btn('Zoom notes +','roll_in')}
+       ${btn('Pitch down','pitch_down')}${btn('Pitch up','pitch_up')}${event?btn('Focus note','roll_focus'):''}
+       <label>Snap <select id="compose-roll-snap">${snapOptions()}</select></label></div>
+       ${roll(pattern.events,pattern.duration,{selected:event?.id,editable,zoom:selection.rollZoom,pitchOffset:selection.pitchOffset,step:Number(selection.snap)||1})}
+       ${editable?'<p class="quiet">Double-click a lane to add an event. Drag to move, use the right edge to resize, or Shift-drag to duplicate. Hold Alt to bypass snap.</p>':''}
        <details><summary>Event list</summary><table class="composition-events"><thead><tr><th>Event</th><th>Kind</th><th>Beat</th><th>Gate</th><th>Key</th><th>Velocity</th></tr></thead>
        <tbody>${pattern.events.map((e,i)=>`<tr ${e.id===event?.id?'class="selected"':''}><td>${btn('Event '+(i+1),"event",e.id)}</td><td>${e.kind}</td><td>${e.beat}</td><td>${e.duration}</td><td>${e.key}</td><td>${e.velocity}</td></tr>`).join('')}</tbody></table></details>
        ${form("event_add",eventFields(),"Add event")}
@@ -160,15 +148,28 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
           form("event_duplicate",field("Copy at beat","beat",event.beat),"Duplicate event")+btn("Remove event","event_remove"):""}</section>`;
   }
 
+  function snapOptions() {
+    return [["0","Off"],["0.125","⅛ beat"],["0.25","¼ beat"],["0.5","½ beat"],["1","1 beat"],["4","1 bar"]]
+      .map(([value,label])=>option(value,label,selection.snap)).join('');
+  }
+
+  function scrollToBeat(beat, center=false) {
+    const ruler=document.getElementById("arrangement-ruler"), scroll=document.getElementById("arrangement-scroll");
+    if(!ruler||!scroll||!Number.isFinite(beat))return;
+    scroll.scrollLeft=ruler.clientWidth*beat/Number(ruler.dataset.beats)-(center?scroll.clientWidth/3:0);
+  }
+
   function toolbar(detail) {
     const {p}=state(detail);
     return `<div class="arrangement-tools tools">
-      ${btn('Fit','fit')}${btn('−','zoom_out')}${btn('+','zoom_in')}
+      ${btn('Fit song','fit')}${btn('−','zoom_out')}${btn('+','zoom_in')}
+      ${btn('Start','jump_start')}${btn('End','jump_end')}
+      ${btn('Playhead','jump_playback')}${selection.clip?btn('Selected Clip','jump_clip'):''}
       ${btn(selection.time?'Show bars':'Show time','toggle_time')}
       ${p.schema_version===2?`<span class="toolbar-divider"></span>
       ${detail.can_undo?btn(icon('undo')+' Undo','composition_undo'):'<button disabled>Undo</button>'}
       ${detail.can_redo?btn(icon('redo')+' Redo','composition_redo'):'<button disabled>Redo</button>'}
-      <label>Snap <select id="compose-snap">${[["0","Off"],["0.25","¼ beat"],["0.5","½ beat"],["1","1 beat"],["4","1 bar"]].map(([k,v])=>option(k,v,selection.snap)).join('')}</select></label>`:''}
+      <label>Snap <select id="compose-snap">${snapOptions()}</select></label>`:''}
       <span class="quiet arrangement-length">${clock(p.beats*60/p.tempo)} · ${p.meter}</span></div>`;
   }
 
@@ -183,7 +184,7 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
         ${btn("Preview migration","migration_preview")}
         ${token?`<p>Timed events match exactly. ${token.proposed.patterns.length} Patterns and ${token.proposed.clips.length} Clips proposed.</p>${btn("Apply migration","migration_apply")}`:""}</section>`;
     }
-    return patternEditor(p,pattern,event,versions);
+    return patternEditor(p,pattern,event,versions,!detail.protected);
   }
 
   function phraseSelection(detail) {
@@ -205,7 +206,7 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
     return `<section class="surface vocal-editor"><div class="section-heading"><h3>${escape(track.name)}</h3>
       <span class="badge vocal-badge">${escape(phrase.delivery)} · ${escape(phrase.language)}</span></div>
       <p class="lyric">${escape(phrase.text)}</p><p class="quiet">${escape(voice?.name)}${ensemble?' · '+escape(ensemble.name):''}</p>
-      ${rows?.length?roll(rows,phrase.duration,null,true):''}
+      ${rows?.length?roll(rows,phrase.duration,{vocal:true}):''}
       ${phrase.retained_take?`<div class="tools">${button('Audition retained take','retained-play',phrase.id)}<small>Take ${escape(phrase.retained_take.slice(0,12))}</small></div>`:''}
       ${rows?.length?`<details><summary>Lyrics and pronunciation</summary><table><thead><tr><th>Syllable</th><th>Note</th><th>Beat</th><th>Duration</th><th>IPA</th></tr></thead><tbody>
         ${rows.map(e=>`<tr><td>${escape(e.label)}</td><td>${pitchName(e.key)}</td><td>${e.beat}</td><td>${e.duration}</td><td>${escape(e.description||'Default')}</td></tr>`).join('')}</tbody></table></details>`:''}</section>`;
@@ -224,7 +225,7 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
     const disclose=value=>`<details><summary>Identity and provenance</summary>${json(value)}</details>`;
     if(selection.context==='section'&&p.sections[selection.section]) {
       const section=p.sections[selection.section];
-      return header(section.name,'Song section')+fields([['Start',section.start+' beats'],['Length',(section.end-section.start)+' beats']])+disclose(section);
+      return header(section.name,'Song section')+fields([['Start',section.start+' beats'],['Length',(section.end-section.start)+' beats']])+btn('Fit section','fit_section')+disclose(section);
     }
     if(selection.context==='phrase'){
       const {phrase,voice}=phraseSelection(detail);
@@ -239,10 +240,17 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
         ['Other placements',p.clips.filter(c=>c.id!==clip.id&&c.pattern===clip.pattern).length]])+
         button('Edit source Pattern','open-detail','', 'primary')+
         `<div class="clip-forms">${form("clip_move",trackSelect(p,clip.track)+field("At beat","start",clip.start),"Move Clip")}
-        ${form("clip_duplicate",trackSelect(p,clip.track)+field("Copy at beat","start",clip.start+clip.duration),"Duplicate Clip")}</div>
+        ${form("clip_duplicate",trackSelect(p,clip.track)+field("Copy at beat","start",clip.start+clip.duration),"Duplicate Clip")}
+        <details><summary>Clip boundaries</summary>${form("clip_resize",field("At beat","start",clip.start)+field("Source start","source_start",clip.source_start)+field("Length","duration",clip.duration,.001),"Apply boundaries")}</details></div>
         <div class="tools">${btn("Create independent variation","clip_unique")}${btn("Remove Clip","clip_remove")}
         ${latest>clip.pattern_revision?btn("Use latest revision on Clip","clip_latest"):""}
-        ${pattern?.id===clip.pattern&&pattern.revision!==clip.pattern_revision?btn("Use viewed revision on Clip","clip_update"):""}</div>`+disclose(clip);
+        ${pattern?.id===clip.pattern&&pattern.revision!==clip.pattern_revision?btn("Use viewed revision on Clip","clip_update"):""}</div>`+
+        `<details><summary>Apply a revision to selected Clips</summary>
+          <form data-compose-form="clip_update_many"><label>Revision <select name="pattern_revision">
+          ${p.patterns.filter(item=>item.id===clip.pattern).map(item=>option(item.revision,'r'+item.revision,latest)).join('')}</select></label>
+          ${p.clips.filter(item=>item.pattern===clip.pattern).map(item=>`<label class="linked-clip"><input type="checkbox" name="clip_id" value="${escape(item.id)}" ${item.id===clip.id?'checked':''}>
+              ${escape(p.tracks.find(track=>track.id===item.track)?.name)} · beat ${item.start} · r${item.pattern_revision}</label>`).join('')}
+          <button>Apply to selected Clips</button></form></details>`+disclose(clip);
     }
     if(selection.context==='event'&&event)return header(event.kind==='trigger'?'Trigger '+event.key:pitchName(event.key),'Pattern event')+
       fields([['Pattern',pattern.name],['Beat',event.beat],['Duration',event.duration],['Velocity',event.velocity]])+disclose(event);
@@ -260,7 +268,8 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
   function progress(detail) {
     const {p}=state(detail);
     return `<details class="section-index"><summary>Song sections</summary><div class="tools">
-      ${p.sections.map((section,i)=>btn(escape(section.name),"jump_section",String(i))).join('')||'<span>No authored sections</span>'}</div></details>`;
+      ${p.sections.map((section,i)=>btn(escape(section.name),"jump_section",String(i))).join('')||'<span>No authored sections</span>'}
+      ${selection.section!=null?btn('Fit selected section','fit_section'):''}</div></details>`;
   }
 
   async function command(button,detail) {
@@ -270,12 +279,36 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
     if(["pattern","clip","event","track","phrase","section","jump_section"].includes(action)) {
       selection.context=action==="jump_section"?"section":action;
     }
-    if(["fit","zoom_in","zoom_out","toggle_time"].includes(action)){
+    if(action.startsWith("roll_")||action.startsWith("pitch_")){
+      if(action==="roll_fit"){selection.rollZoom=32;selection.pitchOffset=0;}
+      if(action==="roll_in")selection.rollZoom=Math.min(160,selection.rollZoom*1.5);
+      if(action==="roll_out")selection.rollZoom=Math.max(8,selection.rollZoom/1.5);
+      if(action==="pitch_up")selection.pitchOffset=Math.min(72,selection.pitchOffset+7);
+      if(action==="pitch_down")selection.pitchOffset=Math.max(-72,selection.pitchOffset-7);
+      if(action==="roll_focus")selection.pitchOffset=0;
+      await redraw("selection");
+      if(action==="roll_focus")document.querySelector('.piano-event[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'center'});
+      return;
+    }
+    const jumps={jump_start:0,jump_end:p.beats,jump_clip:clip?.start,jump_playback:action==="jump_playback"?playbackBeat?.(detail):undefined};
+    if(action in jumps){
+      if(Number.isFinite(jumps[action]))scrollToBeat(jumps[action],action==="jump_playback"||action==="jump_clip");
+      else notice("Select a Clip or start playback of this arrangement first.");
+      return;
+    }
+    if(["fit","fit_section","zoom_in","zoom_out","toggle_time"].includes(action)){
+      const scroll=document.getElementById("arrangement-scroll"), ruler=document.getElementById("arrangement-ruler");
+      const section=p.sections[selection.section];
       if(action==="fit")selection.zoom=0;
-      if(action==="zoom_in")selection.zoom=Math.min(192,(selection.zoom||8)*1.6);
+      if(action==="fit_section"&&section&&scroll&&ruler) {
+        const headers=ruler.parentElement.firstElementChild.clientWidth;
+        selection.zoom=clamp((scroll.clientWidth-headers)/(section.end-section.start),2,300);
+      }
+      if(action==="zoom_in")selection.zoom=Math.min(300,(selection.zoom||((ruler?.clientWidth||800)/p.beats))*1.6);
       if(action==="zoom_out")selection.zoom=selection.zoom<=12?0:selection.zoom/1.6;
       if(action==="toggle_time")selection.time=!selection.time;
       await redraw();
+      if(action==="fit"||action==="fit_section")scrollToBeat(action==="fit_section"?section?.start:0);
       return;
     }
     if(action==="pattern"){
@@ -310,10 +343,17 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
       await mutation(action,args,detail);
     }
     await redraw(["pattern","clip","event","track","phrase","section","jump_section"].includes(action)?"selection":undefined);
+    if(action==="event"&&button.matches?.(".piano-event"))
+      document.querySelector('.piano-event[aria-pressed=true]')?.focus({preventScroll:true});
   }
 
   async function mutation(action,args,detail) {
-    const result=await op(action,{project_id:detail.project.id,revision:detail.revision,...args});
+    if(saving)throw new Error("Wait for the current edit to finish.");
+    saving=true;
+    let result;
+    try{result=await op(action,{project_id:detail.project.id,revision:detail.revision,...args});}
+    finally{saving=false;}
+    if(selection.project!==detail.project.id)return result;
     const changed=result.changed;
     if(changed?.events)Object.assign(selection,{pattern:changed.id,revision:changed.revision,context:action.startsWith("event_")?"event":"pattern"});
     if(changed?.pattern){
@@ -337,6 +377,8 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
         source_start:Number(values.source_start),duration:Number(values.duration)}),
       clip_move:()=>({clip_id:clip.id,changes:{track:values.track,start:snap(values.start)}}),
       clip_duplicate:()=>({clip_id:clip.id,changes:{track:values.track,start:snap(values.start)}}),
+      clip_resize:()=>({clip_id:clip.id,changes:{start:Number(values.start),source_start:Number(values.source_start),duration:Number(values.duration)}}),
+      clip_update_many:()=>({clip_ids:new FormData(formElement).getAll("clip_id"),pattern_revision:Number(values.pattern_revision)}),
       event_add:()=>({...base,event:eventFields}),
       event_edit:()=>({...base,event_id:event.id,changes:eventFields}),
       event_duplicate:()=>({...base,event_id:event.id,changes:{beat:snap(values.beat)}})
@@ -346,21 +388,27 @@ export function createCompositionEditor({escape, op, redraw, notice}) {
   }
 
   async function change(element) {
-    if(element.id==="compose-snap"){selection.snap=element.value;remember("snap",selection.snap);}
+    if(element.id==="compose-snap"||element.id==="compose-roll-snap"){selection.snap=element.value;remember("snap",selection.snap);}
     else {selection.revision=Number(element.value);selection.event=null;}
     await redraw();
   }
 
-  async function moveClip(detail,id,start,track) {
-    const {p}=state(detail);
-    const clip=p.clips.find(item=>item.id===id);
-    const unit=Number(selection.snap);
-    const snapped=unit?Math.round(start/unit)*unit:Math.round(start*1000)/1000;
-    start=Math.max(0,Math.min(p.beats-clip.duration,snapped));
-    if(start===clip.start&&track===clip.track)return;
-    await mutation("clip_move",{clip_id:id,changes:{start,track}},detail);
+  async function gesture(detail, action, args, eventId=null) {
+    if(detail.protected)return;
+    const {pattern}=state(detail);
+    if(action.startsWith("event_")){
+      if(!pattern)throw new Error("Select a Pattern first.");
+      args={pattern_id:pattern.id,pattern_revision:pattern.revision,...args};
+      if(eventId){args.event_id=eventId;selection.event=eventId;}
+    }
+    const result=await mutation(action,args,detail);
+    if(action==="event_add"||action==="event_duplicate"){
+      const created=result.changed?.events.find(item=>!pattern.events.some(previous=>previous.id===item.id));
+      if(created)selection.event=created.id;
+    }
     await redraw();
+    if(action.startsWith("event_"))document.querySelector('.piano-event[aria-pressed=true]')?.focus({preventScroll:true});
   }
   return {arrange,toolbar,editor,patterns:detail=>patternLibrary(detail.project,state(detail).pattern),
-    progress,inspector,command,submit,change,moveClip,selection};
+    progress,inspector,command,submit,change,gesture,state,selection};
 }

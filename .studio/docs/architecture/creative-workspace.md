@@ -42,3 +42,11 @@ Keep Core operations usable through the CLI. Keep project files, Pattern revisio
 Next work is direct event dragging and richer piano-roll zoom, validated vocal phrase editing and synchronized multi-stem monitoring. See the [private validation report](../../reports/mia/creative-workspace/REPORT.md) for what was exercised.
 
 Interaction references informed the structure and behaviour of the workspace. The Mia layout, original icons and colors are maintained here. [Ableton arrangement](https://www.ableton.com/en/manual/arrangement-view/) · [Bitwig inspector](https://www.bitwig.com/userguide/latest/meet_inspector_panel/) · [FL Studio piano roll](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll.htm) · [Synthesizer V note and lyric editing](https://sv2.docs.dreamtonics.com/en/pianoroll) · [Suno clip editing](https://help.suno.com/en/articles/13670977)
+
+## Interactive editing
+
+The Arrangement and piano roll share the pointer gesture lifecycle in the musical editing module. Movement is a transient screen-space preview. Releasing a valid gesture sends one operation with the exact source digest. Escape and pointer cancellation discard the preview. The interaction layer converts position to authored quarter-note beats, and the Core owns the validation and journal.
+
+Double-click an empty piano or trigger lane to add an Event. Drag a note to change onset and pitch, or drag its right edge to change duration. Shift-drag copies an Event or Clip. Alt bypasses snap temporarily. With a focused piano event, Left and Right nudge onset, Up and Down nudge pitch, Shift+Left/Right adjust duration, and Shift+Up/Down adjust velocity. Use the existing numerical forms for precise fields. Trigger lanes show trigger keys and do not transpose by moving vertically.
+
+Drag a Pattern from the Arrangement resource panel to an instrumental lane. Drag a Clip body to move it, or use its edge handles to change boundaries. The Core rejects invalid source windows and cuts through held notes. The inspector can explicitly apply one existing Pattern revision to a chosen set of placements. Other placements keep their pins. Multi-event selection remains open.

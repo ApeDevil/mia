@@ -1,3 +1,4 @@
+import {setupStudioGestures} from "/studio-gestures.js";
 import {createCompositionEditor} from "/composition.js";
 import {$,escape,button,options,json,icon,preference,remember} from "/ui.js";
 import {createTransport} from "/transport.js";
@@ -189,7 +190,12 @@ function experimentCards(records) {
 const refreshStudio=kind=>{
   if(state.tab==='Studio')return kind==='selection'?renderStudioSelection():renderWorkspace('Studio');
 };
-const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio});
+const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio,playbackBeat:detail=>{
+  const context=transport.context();
+  if(context?.kind==='Arrangement'&&context.project===detail.project.id&&context.source===detail.revision)
+    return transport.time()*detail.project.tempo/60;
+}});
+setupStudioGestures({composition,currentDetail:()=>state.tab==='Studio'?state.detail:null,notice});
 function samplerForm(detail){
   const p=detail.project;
   return p.schema_version===1&&!detail.protected?`<form id="add-sound" class="surface"><h3>Add sampler track</h3>
@@ -300,7 +306,12 @@ function renderStudioSelection(){
   if(state.tab!=='Studio'||!state.detail)return;
   inspector.innerHTML='<div class="resize-handle" data-resize="inspector" title="Drag to resize inspector"></div>'+composition.inspector(state.detail);
   const editor=$('detail-content');
-  if(editor)editor.innerHTML=composition.editor(state.detail)+(state.detail.project.schema_version===1?samplerForm(state.detail):'');
+  if(editor){
+    const roll=editor.querySelector('.piano-scroll'), offset=roll&&[roll.scrollLeft,roll.scrollTop];
+    editor.innerHTML=composition.editor(state.detail)+(state.detail.project.schema_version===1?samplerForm(state.detail):'');
+    const replacement=editor.querySelector('.piano-scroll');
+    if(offset&&replacement)[replacement.scrollLeft,replacement.scrollTop]=offset;
+  }
   for(const node of view.querySelectorAll('.music-block[data-command]')){
     const key=node.dataset.command;
     const value=composition.selection[key];
@@ -334,6 +345,7 @@ async function renderWorkspace(tab) {
   state.tab=tab;
   if(tab==='Atlas'||tab==='Matrix')state.kind='sound-object';
   const parent=parentTab(tab), wasStudio=$('arrangement-scroll'), scroll=wasStudio&&[wasStudio.scrollLeft,wasStudio.scrollTop];
+  const previousRoll=view.querySelector('.piano-scroll'), rollScroll=previousRoll&&[previousRoll.scrollLeft,previousRoll.scrollTop];
   const turn=++state.turn;
   $('nav').innerHTML=navGroups.map(([group,members])=>`<div class="nav-group"><p class="nav-caption">${group}</p>
     ${members.map(([id,glyph])=>`<button type="button" data-action="nav" data-value="${id}" title="${id}" aria-label="${id}" ${parent===id?'aria-current="page"':''}>${icon(glyph)}<span class="nav-caption">${id}</span></button>`).join('')}</div>`).join('');
@@ -399,6 +411,7 @@ async function renderWorkspace(tab) {
       area.innerHTML=studioFrame(projects,detail,production);
       renderStudioSelection();renderPanels();contextBar();
       const timeline=$('arrangement-scroll');if(timeline&&scroll) [timeline.scrollLeft,timeline.scrollTop]=scroll;
+      const roll=view.querySelector('.piano-scroll');if(roll&&rollScroll)[roll.scrollLeft,roll.scrollTop]=rollScroll;
       transport.refresh();
     }else if(tab==='Masters'){
       const masters=await op('masters');if(turn!==state.turn)return;state.masters=masters;
@@ -482,12 +495,12 @@ const actions = {
     {kind:'Arrangement',project:job.project,revision:job.revision,source:job.source});}
 };
 document.addEventListener('click',async e=>{
-  const el=e.target.closest('[data-action]');if(!el||suppressClick)return;
+  const el=e.target.closest('[data-action]');if(!el)return;
   try{await actions[el.dataset.action](el.dataset.value,el);}catch(err){notice(err.message,true);}
 });
 document.addEventListener('keydown',e=>{if(e.target.matches('.point')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
 document.addEventListener('change',async e=>{
-  if(['compose-snap','compose-pattern-revision'].includes(e.target.id)){await composition.change(e.target);return;}
+  if(['compose-snap','compose-roll-snap','compose-pattern-revision'].includes(e.target.id)){await composition.change(e.target);return;}
   if(e.target.id==='sampler-mode'){
     const tuning=$('sampler-tuning');
     tuning.hidden=tuning.disabled=e.target.value!=='chromatic';
@@ -532,13 +545,9 @@ document.addEventListener('submit',async e=>{
     }
   }catch(err){notice(err.message,true);}finally{if(submit)submit.disabled=false;}
 });
-let pointer=null, suppressClick=false;
+let pointer=null;
 function cancelPointer(){
   if(!pointer)return;
-  if(pointer.kind==='clip') {
-    pointer.node.style.removeProperty('transform');
-    pointer.node.style.removeProperty('z-index');
-  }
   pointer=null;
 }
 document.addEventListener('pointerdown',event=>{
@@ -549,12 +558,7 @@ document.addEventListener('pointerdown',event=>{
     const atlas=$('atlas');
     pointer={kind:'atlas',x:event.clientX,y:event.clientY,dx:state.dx,dy:state.dy,scale:640/atlas.getBoundingClientRect().width};return;
   }
-  const clip=event.target.closest('.music-block[data-command="clip"]');
-  if(!clip||state.detail?.protected)return;
-  const source=state.detail.project.clips.find(item=>item.id===clip.dataset.value);
-  const lane=clip.closest('.track-lane');
-  pointer={kind:'clip',node:clip,source,x:event.clientX,y:event.clientY,lane,width:lane.clientWidth,
-    project:state.detail.project.id,revision:state.detail.revision};
+
 });
 document.addEventListener('pointermove',event=>{
   if(!pointer)return;
@@ -566,10 +570,6 @@ document.addEventListener('pointermove',event=>{
   } else if(pointer.kind==='atlas') {
     state.dx=pointer.dx+dx*pointer.scale;
     state.dy=pointer.dy+dy*pointer.scale;fillLibrary();
-  } else if(Math.abs(dx)+Math.abs(dy)>4||pointer.moved){
-    pointer.moved=true;
-    pointer.node.style.transform=`translate(${dx}px,${dy}px)`;
-    pointer.node.style.zIndex='3';
   }
 });
 document.addEventListener('pointercancel',cancelPointer);
@@ -578,17 +578,7 @@ document.addEventListener('pointerup',async event=>{
   cancelPointer();
   if(!data)return;
   if(data.kind==='resize'){remember(({resources:'resources-width',inspector:'inspector-width',editor:'editor-height'})[data.key],sizes[data.key]);return;}
-  if(data.kind!=='clip'||!data.moved)return;
-  suppressClick=true;
-  setTimeout(()=>{suppressClick=false;},0);
-  const detail=state.detail;
-  if(detail?.project.id!==data.project||detail?.revision!==data.revision)return;
-  const lane=document.elementFromPoint(event.clientX,event.clientY)?.closest('[data-track]');
-  const track=lane?.dataset.track||data.source.track;
-  if(!detail.project.tracks.some(item=>item.id===track))return;
-  const beat=data.source.start+(event.clientX-data.x)*detail.project.beats/data.width;
-  try { await composition.moveClip(detail,data.source.id,beat,track); }
-  catch(error){notice(error.message,true);}
+
 });
 document.addEventListener('dblclick',event=>{
   const block=event.target.closest('.music-block:is([data-command=clip],[data-command=phrase])');
@@ -617,7 +607,6 @@ document.addEventListener('wheel',event=>{
 },{passive:false});
 document.addEventListener('keydown',async event=>{
   if(event.key==='Escape'&&pointer) {
-    if(pointer.kind==='clip'&&pointer.moved){suppressClick=true;setTimeout(()=>{suppressClick=false;},300);}
     cancelPointer();
     return;
   }

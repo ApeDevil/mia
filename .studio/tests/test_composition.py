@@ -197,3 +197,30 @@ def test_track_mix_changes_are_revisioned_and_undoable(migrated):
     assert updated["project"]["clips"] == migrated["project"]["clips"]
     restored = change("composition_undo", updated)
     assert restored["project"]["tracks"][0] == track
+
+
+def test_clip_boundaries_and_grouped_revision_are_atomic(migrated):
+    project = migrated["project"]
+    first = project["clips"][0]
+    other = project["clips"][1]
+    source = next(pattern for pattern in project["patterns"] if pattern["id"] == first["pattern"])
+    note = source["events"][0]
+    with pytest.raises(ValueError, match="trims sustained"):
+        change("clip_resize", migrated, clip_id=first["id"],
+               changes={"duration": note["beat"] + note["duration"] / 2})
+    assert studio.sha(paths.locate("MIA-FIXTURE")) == migrated["revision"]
+
+    cropped = change("clip_resize", migrated, clip_id=first["id"], changes={"duration": .5})
+    copy = change("clip_duplicate", cropped, clip_id=first["id"], changes={"start": 1})
+    edited = change("event_edit", copy, pattern_id=source["id"], pattern_revision=source["revision"],
+                    event_id=note["id"], changes={"velocity": 99})
+    revision = edited["changed"]["revision"]
+    with pytest.raises(ValueError, match="same Pattern"):
+        change("clip_update_many", edited, clip_ids=[first["id"], other["id"]], pattern_revision=revision)
+    assert studio.sha(paths.locate("MIA-FIXTURE")) == edited["revision"]
+    updated = change("clip_update_many", edited, clip_ids=[first["id"], copy["changed"]["id"]],
+                     pattern_revision=revision)
+    assert updated["project"]["revision"] == edited["project"]["revision"] + 1
+    assert {clip["pattern_revision"] for clip in updated["project"]["clips"] if clip["pattern"] == source["id"]} == {revision}
+    undone = change("composition_undo", updated)
+    assert undone["project"]["clips"] == edited["project"]["clips"]
