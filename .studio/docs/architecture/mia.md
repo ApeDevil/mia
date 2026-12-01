@@ -58,3 +58,7 @@ For a sample known to sound at 110 Hz, use `"sample_pitch":{"mode":"chromatic","
 The Library's **Voices** filter, `music library list --kind voice` and Core `library` with `kind: "voice"` use one catalog. Availability is computed from installed runtimes and pinned artifacts. Model and output rights appear as separate metadata. Auditions use `voice_audition` and return a checksum-addressed WAV served by the loopback audio endpoint. These previews use a fixed engineering phrase and are disposable.
 
 Use [vocal ensembles](vocal-ensembles.md) for authoring and retaining parts. Consult the [voice rights matrix](../governance/voice-licensing.md) before attempting to publish a recording.
+
+## Studio monitoring and CLI contracts
+
+`./music mia stem_monitor_manifest '{"project_id":"PROJECT","run":null}'` describes verified track audio for an archived render. It returns the render source, format, per-stem SHA-256 and estimated decoded bytes, along with the 256 MiB selection budget. Web Audio playback is browser-local. `track_mix_edit` persists a production change with the exact source revision and requires a new production render. See the [Mixer limits and operation](creative-workspace.md#synchronized-stem-monitoring).

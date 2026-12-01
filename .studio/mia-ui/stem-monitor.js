@@ -81,10 +81,16 @@ export function createStemGraph(context, buffers, destination=context.destinatio
 export async function loadStemSet(manifest, selected, signal) {
   const stems=manifest.stems.filter(stem=>selected.includes(stem.id));
   const bytes=stems.reduce((sum,stem)=>sum+stem.decoded_bytes,0);
-  if(!stems.length||bytes>manifest.pcm_budget)throw new Error('Select one or more stems within the decoded PCM budget.');
+  if(!stems.length)throw new Error('Select at least one stem to monitor.');
+  if(bytes>manifest.pcm_budget)
+    throw new Error(`The selected stems need ${size(bytes)} of decoded audio. The limit is ${size(manifest.pcm_budget)}. Uncheck stems or play the master from Review.`);
+  signal.throwIfAborted();
   const context=new AudioContext({sampleRate:manifest.sample_rate});
+  const closeContext=()=>{if(context.state!=='closed')void context.close();};
+  signal.addEventListener('abort',closeContext,{once:true});
   try {
     await context.resume();
+    signal.throwIfAborted();
     const tracks=[];
     for(const stem of stems){
       signal.throwIfAborted();
@@ -140,14 +146,16 @@ export async function loadStemSet(manifest, selected, signal) {
       pause();
       closed=true;
       graph.close();
-      void context.close();
+      closeContext();
     }
     return {duration,bytes,headroom:graph.headroom,stems,play,pause,seek,time,setLoop,close,
       controls:graph.controls,volume:graph.volume,meters:graph.meters,
       audible:id=>graph.channels.get(id)?.audible??true,playing:()=>started!==null};
   }catch(error){
-    void context.close();
+    closeContext();
     throw error;
+  }finally{
+    signal.removeEventListener('abort',closeContext);
   }
 }
 

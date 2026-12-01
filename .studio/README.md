@@ -2,7 +2,9 @@
 
 Run `./music ui` from the workspace root and open `http://127.0.0.1:8765`. See [Mia Core, UI and CLI operations](docs/architecture/mia.md) and the [sound and music ontology](docs/ontology/sound-and-music.md).
 
-In the browser, open a project in **Studio** to see its Arrangement. Select a Clip to inspect its pinned Pattern and double-click to open the detail editor. Use **Review** for candidates, stems, retained performances and production evidence. Library groups Sounds, Instruments, Samples, Voices and project-local Patterns. See the [creative workspace architecture](docs/architecture/creative-workspace.md).
+On a workstation with the local launcher already installed, use `mia` to open the browser or `mia status` to check the server. The public source checkout starts with `./music ui`.
+
+In the browser, open a project in **Studio** to see its Arrangement. Select a Clip to inspect its pinned Pattern and double-click to open the detail editor. Use **Review** for masters, retained performances and production evidence. Use **Mixer** to load synchronized track stems and make temporary listening adjustments or explicitly save production changes. Library groups Sounds, Instruments, Samples, Voices and project-local Patterns. See the [creative workspace architecture](docs/architecture/creative-workspace.md).
 
 Run the following commands from the workspace root. The project-specific examples use MP-001 from the private workspace. A public checkout starts empty. Create a draft or restore an authorized project first. The absolute path to `music` also works from any directory. Current architecture: [workspace contract](docs/architecture/workspace.md). Agent rules: [AGENTS.md](../AGENTS.md). Historical research is evidence, not current operating instructions.
 

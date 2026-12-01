@@ -442,12 +442,13 @@ async function updateJobs(){
   contextBar();
 }
 
-const stemState={manifest:null,selected:[],settings:{},deck:null,controller:null,loop:null};
+const stemState={manifest:null,selected:[],settings:{},deck:null,controller:null,loop:null,request:0};
 function drawMonitorControls(){
   const panel=$('stem-controls');
   if(panel&&state.detail&&state.production)panel.innerHTML=monitorMarkup(stemState,state.detail,state.production);
 }
 function releaseMonitor(full=false){
+  stemState.request++;
   stemState.controller?.abort();
   stemState.controller=null;
   stemState.deck=null;
@@ -480,8 +481,15 @@ function monitorChange(input){
 }
 async function prepareMonitor(detail,run){
   releaseMonitor(true);
-  const result=await op('stem_monitor_manifest',{project_id:detail.project.id,run});
-  if(state.project!==detail.project.id)return;
+  const request=stemState.request;
+  let result;
+  try{
+    result=await op('stem_monitor_manifest',{project_id:detail.project.id,run});
+  }catch(error){
+    if(request!==stemState.request)return;
+    throw error;
+  }
+  if(request!==stemState.request||state.project!==detail.project.id)return;
   stemState.manifest=result;
   let bytes=0;
   stemState.selected=result.stems.filter(stem=>{
@@ -535,8 +543,10 @@ const actions = {
   'open-studio':id=>{chooseProject(id);return navigate('Studio','Arrangement');},
   'open-detail':()=>{if(state.mode==='Arrangement'&&!panels.editor)togglePanel('editor');else if(state.mode!=='Arrangement')return navigate('Studio','Editor');},
   'run-monitor':async run=>{
+    const project=state.project;
     await navigate('Studio','Mixer');
-    await prepareMonitor(state.detail,run==='base'?null:run);
+    if(state.project===project&&state.tab==='Studio'&&state.mode==='Mixer')
+      await prepareMonitor(state.detail,run==='base'?null:run);
   },
   'monitor-release':()=>releaseMonitor(),
   'monitor-unloop':()=>{stemState.deck?.setLoop(null);stemState.loop=null;drawMonitorControls();},
@@ -567,6 +577,8 @@ const actions = {
     const detail=state.detail;
     const result=await op('vocal_phrase_audition',{project_id:detail.project.id,revision:detail.revision,phrase_id:id,
       new_take:Boolean(newTake),retain:Boolean(newTake)});
+    if(state.detail?.project.id!==detail.project.id||state.detail.revision!==detail.revision||
+       composition.selection.phrase!==id)return;
     state.vocalAudition={id,...result};
     transport.load(result.name,audioURL(result.audio),null,{kind:'Vocal audition'});
     renderStudioSelection();
