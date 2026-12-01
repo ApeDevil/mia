@@ -8,19 +8,21 @@ A stable identifier names an entity. Classification, attributes and roles are se
 
 | Entity | Definition and relationships | Identity, authority and lifecycle |
 |---|---|---|
-| Signal | Time-varying numerical quantity, audio or control | Derived buffers with sample rate, duration and channel order. Linear amplitude referenced to full scale. |
-| Primitive | Elementary signal building block | Palette key, type and parameter contract in Shared/Primitives. The implementation invokes Faust library functions. |
+| Signal | Time-varying numerical quantity carrying audio, continuous control or discrete events | Audio buffers have a sample rate, duration and channel order, with linear amplitude referenced to full scale. Control has a declared unit and domain. Events have discrete timing and a typed payload. |
+| Primitive | Elementary signal building block | Stable registry key with ports, parameter contracts and an engine implementation. The legacy palette continues to own the fixed generators. |
 | Generator | Process that emits a signal | Palette expression or existing instrument engine. Inputs are parameters, controls or events. |
 | Processor | Process that transforms a signal | Named processing step in the palette, instrument or production. Carries units and executable mapping where supported. |
-| Sound Object | Reusable perceptually identifiable sonic unit | Shared/Sounds definition has ID, name, generator, morphology, authored parameters, origin and rights. Parent and parent revision identify derivation. Preview PCM and profiles are derived. |
+| Node / Port / Connection | Instance of a registered primitive / named typed endpoint / compatible explicit routing | IDs are stable within a graph. Two nodes may have the same primitive and independent values. |
+| Sound Graph | Authoritative feed-forward sound construction | Owned graph ID and immutable revisions. Graph data describes audio routing, control modulation and output. Canvas geometry belongs to presentation. |
+| Sound Object | Reusable perceptually identifiable sonic unit | A Sound Object has stable identity, morphology, authored values, origin and rights. It can reuse a pinned Sound Graph revision or a legacy generator definition. Parent and parent revision identify derivation. Preview PCM and profiles are derived. |
 | Sample | Reusable recording or excerpt | Owner registry ID, file checksum, origin, rights and optional parent. A rendered sound becomes a project-local sample when registered for production. |
 | Instrument | Playable signal-generating system | Project instrument ID references an SFZ, Faust or Surge definition and optional sample IDs. |
-| Preset | Stored parameter assignment | Sound objects store reusable assignments in Alpha. Independent preset entity is planned. |
+| Preset | Stored parameter assignment | A Preset refers to a compatible graph or instrument revision and stores parameter assignments. The standalone Preset workflow is planned. |
 | Parameter | Adjustable property | Palette key, type, unit, domain, default, scale and engine mapping. Scope is the generator or process. |
-| Modulator | Control signal affecting another property | Alpha: sinusoidal AM and frequency sweep. Separate graph entities are planned. |
-| Event / Note | Time-local occurrence / pitched event | Notes are embedded in tracks with beat, length, MIDI key 0–127, velocity 1–127. Alpha does not assign IDs to individual notes. |
-| Pattern / Motif / Phrase | Reusable event organization / recurring idea / meaningful grouping | Concepts. Currently expressed in explicit notes and prose rather than persisted as separate entities. |
-| Clip | Placement of material on a timeline | Alpha displays positioned notes and native DAW regions as appropriate. General clip schema is planned. |
+| Modulator | Control signal affecting another property | A graph modulator emits a control signal with a bounded domain. Fixed legacy AM and sweep retain their existing semantics. |
+| Event / Note | Time-local occurrence / pitched event | In v2, Pattern Events and vocal notes carry stable identities. Legacy scores retain direct track notes. Beats and duration are authored separately from performance controls. |
+| Pattern / Motif / Phrase | Reusable event organization / recurring idea / meaningful grouping | v2 Patterns own revisions and Events. A motif is a musical role or description. A vocal phrase owns a position and links text, syllables and authored melody under its vocal track. |
+| Clip | Placement of material on a timeline | An authored v2 Clip pins a Pattern revision and places a bounded source window on an instrumental track. |
 | Track / Layer | Routing and timeline channel / overlapping material | Track ID, instrument, bus and notes in the project. Layer is a relationship, often represented by concurrent tracks. |
 | Bus | Signal routing and processing destination | Existing renderer has classical and electronic groups feeding master. |
 | Section | Structural subdivision | Stable section ID and contiguous start/end beats in project manifest. |
@@ -30,7 +32,7 @@ A stable identifier names an entity. Classification, attributes and roles are se
 | Master Candidate / Master / Release | Awaiting acceptance / formally accepted / independently approved for distribution | Candidate under project Renders, accepted media under project History with Masters projection, release approval separately governed. |
 | Provenance / Rights | Origin and lineage / permissions and restrictions | Versioned definitions, file hashes, generation details and owner registries. Reuse permission and release approval remain separate. |
 
-The machine-readable contracts are `.studio/schemas/project.schema.json`, `.studio/schemas/sound.schema.json` and `Shared/Primitives/palette.json`. The project JSON remains the composition authority. Commands and ownership rules are in the [Mia architecture](../architecture/mia.md).
+The machine-readable contracts are `.studio/schemas/project.schema.json`, `.studio/schemas/sound.schema.json` and `Shared/Primitives/palette.json`. The construction envelope is `.studio/schemas/sound-graph.schema.json`. The project JSON remains the composition authority. Commands and ownership rules are in the [Mia architecture](../architecture/mia.md).
 
 
 ## Sampler pitch

@@ -1,10 +1,10 @@
 # Mia development status
 
-## 0.4.0-alpha release candidate
+## 0.4.0-alpha · Interactive Creative Studio
 
 The arrangement-first Studio adds graphical Clip and Pattern Event edits, native spoken and sung phrase authoring, retained performance selection, and synchronized track-stem monitoring. The Core owns identities, exact-revision validation, undo and redo, and persisted production edits. Legacy migration remains explicit. The Mixer uses a 256 MiB decoded-audio budget. Its monitoring controls are temporary. See the [workspace architecture](../architecture/creative-workspace.md).
 
-Local release verification passed all 92 tests with native sfizz and the installed optional voices. A source-only headless run passed 86 with six dependency skips. The required procedural render and persisted v2 equivalence both ran. Chrome workflows covered 1280 × 720, 1920 × 1080 and 2560 × 1440 across the legacy and v2 editing, vocal, retained take and stem-monitor paths. The two-stem impulse check measured zero frames of offset at 48 kHz. Hosted CPU CI is pending publication approval.
+Local release verification passed all 92 tests with native sfizz and the installed optional voices. A source-only headless run passed 86 with six dependency skips. The required procedural render and persisted v2 equivalence both ran. Chrome workflows covered 1280 × 720, 1920 × 1080 and 2560 × 1440 across the legacy and v2 editing, vocal, retained take and stem-monitor paths. The two-stem impulse check measured zero frames of offset at 48 kHz. Hosted CPU CI passed for the release branch, pull request, merged main and annotated tag. The [published release](https://github.com/ApeDevil/mia/tree/v0.4.0-alpha) is the baseline for the 0.5.0-alpha Parametric Sound Architecture milestone.
 
 Screen-reader and physical audio-device qualification remain open. Multi-event editing, streaming and broader monitoring scale are future work. German pronunciation and ensemble sound still await human listening. An independently licensed contrasting male singer is unqualified. Nishiren Gard remains restricted to private benchmarking, Chiaki attribution still applies, and the full artistic arrangement of *Der einsame Weg* remains unfinished. No recordings have been accepted into Masters.
 
