@@ -204,3 +204,43 @@ def test_mismatched_optional_models_stay_unavailable(tmp_path, monkeypatch):
     assert "qualified thorsten-medium" in capabilities["piper"]["profile_errors"]["thorsten-medium"]
     assert not capabilities["diffsinger"]["available"]
     assert "qualified Chiaki v1.6" in capabilities["diffsinger"]["error"]
+
+
+def test_vocal_authoring_preserves_take_history_on_intent_edit(tmp_path, monkeypatch):
+    from tools import vocal_authoring
+
+    monkeypatch.setattr(paths, "ROOT", tmp_path)
+    monkeypatch.setattr(paths, "STUDIO", tmp_path / ".studio")
+    engine = vocal.RENDERERS["espeak-ng"]
+    monkeypatch.setattr(engine, "fingerprint", lambda *_: {"engine": "test"})
+
+    def render(_):
+        wav = io.BytesIO()
+        signal = (np.sin(np.arange(4800) * .04) * .25).astype("float32")
+        sf.write(wav, signal, 48000, format="WAV", subtype="FLOAT")
+        return wav.getvalue()
+
+    monkeypatch.setattr(engine, "render_native", render)
+    pid = "AUTHORED"
+    dispatch("create", {"id": pid, "title": "Synthetic speech", "schema_version": 2})
+    state = dispatch("composition_inspect", {"project_id": pid})
+    state = dispatch("vocal_part_create", {
+        "project_id": pid, "revision": state["revision"], "name": "Narrator", "voice_profile": "espeak-ng-neutral",
+        "phrase": {"text": "Test fixture.", "language": "en", "start": 0, "duration": 2},
+    })
+    track = state["changed"]
+    phrase = track["phrases"][0]
+    audio = vocal_authoring.audition_phrase(pid, state["revision"], phrase["id"], new_take=True, retain=True)
+    identity = audio["retained"]["id"]
+    state = dispatch("vocal_take_select", {"project_id": pid, "revision": state["revision"],
+                                           "phrase_id": phrase["id"], "take": identity})
+    moved = dispatch("vocal_phrase_edit", {"project_id": pid, "revision": state["revision"], "track_id": track["id"],
+                                          "phrase_id": phrase["id"], "changes": {"start": 1}})
+    assert moved["project"]["vocal_tracks"][0]["phrases"][0]["retained_take"] == identity
+    edited = dispatch("vocal_phrase_edit", {"project_id": pid, "revision": moved["revision"], "track_id": track["id"],
+                                           "phrase_id": phrase["id"], "changes": {"text": "Different test text."}})
+    assert edited["invalidated_takes"] == [phrase["id"]]
+    assert "retained_take" not in edited["project"]["vocal_tracks"][0]["phrases"][0]
+    assert paths.resolve(vocal_takes.reference(identity, "json"), studio.load(pid)).is_file()
+    restored = dispatch("composition_undo", {"project_id": pid, "revision": edited["revision"]})
+    assert restored["project"]["vocal_tracks"][0]["phrases"][0]["retained_take"] == identity

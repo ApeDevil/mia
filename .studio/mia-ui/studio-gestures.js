@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {beatAt, clamp, musicalDrag, pitchName, snapBeat} from '/musical-edit.js';
+import {vocalPhrase} from '/vocal-editor.js';
 
 export function setupStudioGestures({composition, currentDetail, notice}) {
   const quantum=(detail,event)=>event.altKey?0:Number(composition.selection.snap);
@@ -13,17 +14,23 @@ export function setupStudioGestures({composition, currentDetail, notice}) {
     const {detail,origin,initial,edge,type}=drag, p=detail.project;
     const target=document.elementFromPoint(event.clientX,event.clientY);
     const snap=quantum(detail,event);
-    if(type==='event'){
+    if(type==='event'||type==='vocal_note'){
       const lane=target?.closest('.piano-lane[data-key]');
-      const {event:note,pattern}=drag;
+      const {event:note,length}=drag;
       if(!edge&&(!lane||lane.closest('.piano-roll')!==origin.closest('.piano-roll')||lane.dataset.kind!==note.kind))return;
-      const delta=beatAt(origin,event.clientX,pattern.duration)-initial;
-      const onset=edge?note.beat:clamp(snapBeat(note.beat+delta,snap),0,pattern.duration-note.duration);
-      const duration=edge?clamp(snapBeat(note.beat+note.duration+delta,snap)-note.beat,.001,pattern.duration-note.beat):note.duration;
+      const delta=beatAt(origin,event.clientX,length)-initial;
+      const onset=edge?note.beat:clamp(snapBeat(note.beat+delta,snap),0,length-note.duration);
+      const duration=edge?clamp(snapBeat(note.beat+note.duration+delta,snap)-note.beat,.001,length-note.beat):note.duration;
       const key=edge?note.key:Number(lane.dataset.key);
       const label=note.kind==='trigger'?'Trigger '+key:pitchName(key);
-      return position(edge?origin:lane,pattern.duration,onset,duration,label,
-        {beat:snapBeat(onset,0),duration:snapBeat(duration,0),key});
+      return position(edge?origin:lane,length,onset,duration,label,
+        {beat:snapBeat(onset,0),duration:snapBeat(duration,0),[type==='event'?'key':'pitch']:key});
+    }
+    if(type==='phrase'){
+      const lane=target?.closest('.track-lane[data-track]');
+      if(lane!==origin)return;
+      const start=clamp(snapBeat(drag.phrase.start+beatAt(origin,event.clientX,p.beats)-initial,snap),0,p.beats-drag.phrase.duration);
+      return position(lane,p.beats,start,drag.phrase.duration,'Vocal phrase',{start});
     }
     const lane=edge?origin:target?.closest('.track-lane[data-track]');
     if(!lane||!p.tracks.some(track=>track.id===lane.dataset.track))return;
@@ -55,7 +62,7 @@ export function setupStudioGestures({composition, currentDetail, notice}) {
   function begin(event) {
     const detail=currentDetail();
     if(!detail||detail.protected||detail.project.schema_version!==2)return;
-    const node=event.target.closest('[data-command="event"].piano-event,[data-command="clip"].music-block,#resource-panel [data-command="pattern"]');
+    const node=event.target.closest('[data-command="event"].piano-event,[data-command="vocal_note"].piano-event,[data-command="phrase"].music-block,[data-command="clip"].music-block,#resource-panel [data-command="pattern"]');
     if(!node)return;
     const edge=event.target.closest('[data-edge]')?.dataset.edge;
     const id=node.dataset.value, p=detail.project;
@@ -64,7 +71,21 @@ export function setupStudioGestures({composition, currentDetail, notice}) {
       const note=pattern?.events.find(item=>item.id===id);
       if(!note)return;
       const origin=node.closest('.piano-lane');
-      return {type:'event',detail,edge,origin,event:note,pattern,initial:beatAt(origin,event.clientX,pattern.duration)};
+      return {type:'event',detail,edge,origin,event:note,length:pattern.duration,initial:beatAt(origin,event.clientX,pattern.duration)};
+    }
+    if(node.dataset.command==='vocal_note'){
+      const {track,authored}=vocalPhrase(detail,composition.selection.phrase);
+      const note=authored?.melody.notes.find(item=>item.id===id);
+      if(!note)return;
+      const origin=node.closest('.piano-lane');
+      return {type:'vocal_note',detail,edge,origin,event:{...note,key:note.pitch,kind:'note'},
+        phrase:authored,track,length:authored.duration,initial:beatAt(origin,event.clientX,authored.duration)};
+    }
+    if(node.dataset.command==='phrase'){
+      const {track,authored}=vocalPhrase(detail,id);
+      const origin=node.closest('.track-lane');
+      if(authored)return {type:'phrase',detail,origin,track,phrase:authored,initial:beatAt(origin,event.clientX,p.beats)};
+      return;
     }
     if(node.dataset.command==='pattern'){
       const pattern=p.patterns.filter(item=>item.id===id).reduce((latest,item)=>!latest||item.revision>latest.revision?item:latest,null);
@@ -83,6 +104,16 @@ export function setupStudioGestures({composition, currentDetail, notice}) {
       if(!stillCurrent(detail))throw new Error('The score changed during the gesture. Reload the current selection.');
       if(type==='place')return composition.gesture(detail,'clip_place',change);
       const copy=modifier.shiftKey&&!edge;
+      if(type==='phrase'){
+        if(!copy&&change.start===drag.phrase.start)return;
+        return composition.vocalMutation(detail,copy?'vocal_phrase_duplicate':'vocal_phrase_edit',{
+          track_id:drag.track.id,phrase_id:drag.phrase.id,...(copy?change:{changes:change})});
+      }
+      if(type==='vocal_note'){
+        if(Object.entries(change).every(([key,value])=>note[key]===value))return;
+        return composition.vocalMutation(detail,'vocal_note_edit',{track_id:drag.track.id,phrase_id:drag.phrase.id,
+          note_id:note.id,changes:change});
+      }
       if(type==='event'){
         if(!copy&&Object.entries(change).every(([key,value])=>note[key]===value))return;
         return composition.gesture(detail,copy?'event_duplicate':'event_edit',{changes:change},note.id);
@@ -93,8 +124,24 @@ export function setupStudioGestures({composition, currentDetail, notice}) {
 
   document.addEventListener('dblclick',async event=>{
     const lane=event.target.closest('.piano-lane[data-key]');
-    if(!lane||!lane.closest('.piano-roll[data-editable="true"][data-vocal="false"]')||event.target.closest('.piano-event'))return;
-    const detail=currentDetail(), pattern=detail&&composition.state(detail).pattern;
+    const roll=lane?.closest('.piano-roll[data-editable="true"]');
+    if(!roll||event.target.closest('.piano-event'))return;
+    const detail=currentDetail();
+    if(!detail||detail.protected)return;
+    if(roll.dataset.vocal==='true'){
+      const {track,authored,projection}=vocalPhrase(detail,composition.selection.phrase);
+      if(!authored||lane.dataset.kind!=='note')return;
+      const previous=authored.melody.notes.find(item=>item.id===composition.selection.vocalNote);
+      const syllable=previous?.syllable||projection.melody.syllables[0]?.id;
+      const unit=quantum(detail,event);
+      const duration=Math.min(.5,authored.duration);
+      const beat=clamp(snapBeat(beatAt(lane,event.clientX,authored.duration),unit),0,authored.duration-duration);
+      try{await composition.vocalMutation(detail,'vocal_note_add',{track_id:track.id,phrase_id:authored.id,
+        note:{syllable,beat:snapBeat(beat,0),duration,pitch:Number(lane.dataset.key)}});}
+      catch(error){notice(error.message+' Select the intended syllable under Notes and syllables.',true);}
+      return;
+    }
+    const pattern=composition.state(detail).pattern;
     if(!pattern||detail.protected)return;
     const unit=quantum(detail,event);
     const duration=Math.min(pattern.duration,unit?Math.min(unit,1):.5);

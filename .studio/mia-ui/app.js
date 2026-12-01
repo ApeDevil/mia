@@ -1,3 +1,4 @@
+import {vocalPayload, vocalPhrase, vocalWorkbench} from "/vocal-editor.js";
 import {setupStudioGestures} from "/studio-gestures.js";
 import {createCompositionEditor} from "/composition.js";
 import {$,escape,button,options,json,icon,preference,remember} from "/ui.js";
@@ -60,7 +61,8 @@ const repaintInspector=parent=>['Library','Lab'].includes(parent);
 function showInspector() {
   const s=state.selected;
   if(!s){inspector.innerHTML='<div class="inspector-label">Resource inspector</div><p class="quiet">Select a resource to inspect it.</p>';return;}
-  if(!s.preview){inspector.innerHTML=`<p class="eyebrow">Resource</p><h2>${escape(s.name)}</h2><p>${escape(s.engine||s.category||s.morphology)}</p><details><summary>Source and provenance</summary>${json(s)}</details>`;return;}
+  if(!s.preview){inspector.innerHTML=`<p class="eyebrow">Resource</p><h2>${escape(s.name)}</h2><p>${escape(s.engine||s.category||s.morphology)}</p>
+    ${s.entity_type==='voice'?button('Use voice in Studio','use-voice',s.id):''}<details><summary>Source and provenance</summary>${json(s)}</details>`;return;}
   const take=s.preview;
   inspector.innerHTML=`<p class="label">Sound object · ${escape(s.primitive)}</p><h2>${escape(s.name)}</h2>
   ${chart(take)}${metrics(take.profile)}<small>POWER SPECTRUM · 20 HZ–20 KHZ</small>${chart(take,'spectrum')}
@@ -190,7 +192,7 @@ function experimentCards(records) {
 const refreshStudio=kind=>{
   if(state.tab==='Studio')return kind==='selection'?renderStudioSelection():renderWorkspace('Studio');
 };
-const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio,playbackBeat:detail=>{
+const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,playbackBeat:detail=>{
   const context=transport.context();
   if(context?.kind==='Arrangement'&&context.project===detail.project.id&&context.source===detail.revision)
     return transport.time()*detail.project.tempo/60;
@@ -296,6 +298,7 @@ function jobRows(jobs,projects=[]){
 function projectForm(){
   return `<details class="create-project"><summary>New project</summary><form id="create" class="tools">
     <label>ID <input name="id" required placeholder="MY-PROJECT"></label><label>Title <input name="title" required></label>
+    <label>Format <select name="schema_version"><option value="1">Sampler setup (legacy)</option><option value="2">v2 score and vocals</option></select></label>
     <label>Kind <select name="kind">${options(['composition','soundscape','experimental','sound-design','soundtrack','remix','album'].map(value=>[value,value]),'composition')}</select></label>
     <button class="primary">Create draft</button></form></details>`;
 }
@@ -330,11 +333,12 @@ function studioFrame(projects, detail, production){
   if(state.mode==='Review')return heading+`<div class="studio-page">${reviewMarkup(detail,production,(state.jobs||[]).filter(job=>job.project===state.project),jobRows)}</div>`;
   if(state.mode==='Mixer')return heading+`<div class="studio-page">${mixer(detail,production)}</div>`;
   if(state.mode==='Editor')return heading+`<div class="studio-page editor-page">
-    ${project.schema_version===2?composition.patterns(detail):''}<div id="detail-content">${composition.editor(detail)+samplerForm(detail)}</div></div>`;
+    ${project.schema_version===2?composition.patterns(detail):''}<div class="detail-stack"><div id="detail-content">${composition.editor(detail)+samplerForm(detail)}</div>
+      ${vocalWorkbench(detail,state.vocalVoices,composition.selection)}</div></div>`;
   return heading+`<div class="studio-body"><aside class="resource-panel" id="resource-panel" ${panels.resources?'':'hidden'}>
     <div class="resize-handle" data-resize="resources" title="Drag to resize resources"></div><div class="section-heading"><h2>Resources</h2></div>
     <div id="resource-content">${project.schema_version===2?composition.patterns(detail):'<p class="quiet">Pattern placements require a v2 composition.</p>'}</div>
-    <div class="tools">${button('Open Library','nav','Library')}${button('Open voices','voices')}</div></aside>
+    <div class="tools">${button('Open Library','nav','Library')}${button('Open voices','voices')}${button('Vocal authoring','open-vocal-editor')}</div></aside>
     <div class="studio-center">${composition.toolbar(detail)}${composition.progress(detail)}
     ${composition.arrange(detail)}
     <section class="detail-dock" id="detail-dock" ${panels.editor?'':'hidden'}><div class="resize-handle" data-resize="editor" title="Drag to resize editor"></div>
@@ -458,6 +462,30 @@ const actions = {
   'open-project':id=>{chooseProject(id);state.scrollToProject=true;return navigate('Projects');},
   'open-studio':id=>{chooseProject(id);return navigate('Studio','Arrangement');},
   'open-detail':()=>{if(state.mode==='Arrangement'&&!panels.editor)togglePanel('editor');else if(state.mode!=='Arrangement')return navigate('Studio','Editor');},
+  'open-vocal-editor':()=>navigate('Studio','Editor'),
+  'load-vocal-voices':async()=>{state.vocalVoices=await op('library',{kind:'voice'});await refreshStudio();},
+  'use-voice':async id=>{
+    composition.selection.voiceProfile=id;
+    state.vocalVoices=await op('library',{kind:'voice'});
+    await navigate('Studio','Editor');
+  },
+  'select-vocal-phrase':async id=>{
+    await composition.command({dataset:{command:'phrase',value:id}},state.detail);
+    if(state.mode==='Arrangement'&&!panels.editor)togglePanel('editor');
+  },
+  'audition-phrase':async value=>{
+    const {id,newTake}=JSON.parse(value);
+    const detail=state.detail;
+    const result=await op('vocal_phrase_audition',{project_id:detail.project.id,revision:detail.revision,phrase_id:id,
+      new_take:Boolean(newTake),retain:Boolean(newTake)});
+    state.vocalAudition={id,...result};
+    transport.load(result.name,audioURL(result.audio),null,{kind:'Vocal audition'});
+    renderStudioSelection();
+  },
+  'vocal-remove':async()=>{
+    const detail=state.detail,{track,authored}=vocalPhrase(detail,composition.selection.phrase);
+    await composition.vocalMutation(detail,'vocal_phrase_remove',{track_id:track.id,phrase_id:authored.id});
+  },
   'use-sound':async()=>{
     if(!state.project)throw Error('Choose a project in Studio first.');
     const detail=await op('project',{project_id:state.project});
@@ -501,6 +529,11 @@ document.addEventListener('click',async e=>{
 document.addEventListener('keydown',e=>{if(e.target.matches('.point')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
 document.addEventListener('change',async e=>{
   if(['compose-snap','compose-roll-snap','compose-pattern-revision'].includes(e.target.id)){await composition.change(e.target);return;}
+  if(e.target.name==='delivery'&&e.target.form?.dataset.vocalForm){
+    const singing=e.target.form.querySelector('.vocal-singing');
+    if(singing)singing.hidden=singing.disabled=e.target.value!=='sung';
+    return;
+  }
   if(e.target.id==='sampler-mode'){
     const tuning=$('sampler-tuning');
     tuning.hidden=tuning.disabled=e.target.value!=='chromatic';
@@ -524,6 +557,10 @@ document.addEventListener('submit',async e=>{
   const submit=form.querySelector('button');if(submit)submit.disabled=true;
   try{
     if(form.dataset.composeForm) await composition.submit(form,state.detail);
+    if(form.dataset.vocalForm){
+      const [action,args]=vocalPayload(form,state.detail,composition.selection);
+      await composition.vocalMutation(state.detail,action,args);
+    }
     if(form.dataset.trackMix){
       const {gain_db,pan,bus,highpass,lowpass,reverb,room}=values;
       await op('track_mix_edit',{project_id:state.project,revision:state.detail.revision,track_id:form.dataset.trackMix,
@@ -534,7 +571,7 @@ document.addEventListener('submit',async e=>{
     if(formId==='parameters'){const preview=await op('preview',{sound_id:s.id,changes:changes()});state.last={id:s.id,preview};await navigate('Lab');}
     if(formId==='variant'){state.selected=await op('variant',{sound_id:s.id,name:values.name,changes:changes(),revision:s.revision});libraryCache.clear();showInspector();await navigate('Lab');notice('Variant saved.');}
     if(formId==='sweep'){await op('sweep',{sound_id:s.id,parameter:values.parameter,values:values.values.split(',').map(Number)});await navigate('Experiments');}
-    if(formId==='create'){const result=await op('create',values);chooseProject(result.project);await navigate('Projects');}
+    if(formId==='create'){const result=await op('create',{...values,schema_version:Number(values.schema_version)||1});chooseProject(result.project);await navigate('Projects');}
     if(formId==='add-sound'){
       const samplePitch=values.sampler_mode==='chromatic'
         ? {mode:'chromatic',root_key:Number(values.root_key),tune_cents:Number(values.tune_cents)}

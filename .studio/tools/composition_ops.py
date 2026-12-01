@@ -8,6 +8,7 @@ import re
 import tempfile
 from uuid import uuid4
 
+from . import vocal_authoring
 from . import mia_sound, paths, studio
 from .composition import ProjectV2, execution, migrate_projection, read_project
 
@@ -162,11 +163,14 @@ def choose_fields(values, allowed):
     return values
 
 
+
 def edit(value, action, args):
     """Apply a single semantic command to a detached manifest value."""
     import copy
 
     patterns, clips = value["patterns"], value["clips"]
+    if action in vocal_authoring.PART_OPERATIONS | vocal_authoring.PHRASE_OPERATIONS:
+        return vocal_authoring.edit(value, action, args, new_id=entity_id, one=one, fields=choose_fields)
     if action == "voice_add":
         voice = {"id":entity_id(), **choose_fields(args, ["name","renderer","profile"])}
         value["voices"].append(voice)
@@ -375,7 +379,11 @@ def mutate(project_id, revision, action, **args):
             journal["redo"].clear()
         value["revision"] = project.revision + 1
         # Anchor and compare the canonical shape that will be persisted.
-        value = ProjectV2.model_validate(value).model_dump()
+        canonical = ProjectV2.model_validate(value)
+        invalidated = []
+        if action in vocal_authoring.PART_OPERATIONS | vocal_authoring.PHRASE_OPERATIONS | {"vocal_track_edit", "vocal_lyrics_edit"}:
+            invalidated = vocal_authoring.clear_changed_selections(project, canonical)
+        value = canonical.model_dump()
         changes = semantic_changes(old, value)
         if not changes:
             raise ValueError("Composition edit made no change")
@@ -391,7 +399,7 @@ def mutate(project_id, revision, action, **args):
         if spec.read_bytes() != raw:
             raise ValueError("Project changed during edit")
         mia_sound.atomic_json(spec, updated.model_dump(), replace=True)
-        return {**inspect(project_id), "changed":changed, "diff":changes}
+        return {**inspect(project_id), "changed":changed, "diff":changes, "invalidated_takes":invalidated}
 
 
 EDIT_ACTIONS = {
@@ -455,5 +463,6 @@ def select_vocal_take(project_id, revision, phrase_id, take):
 OPERATIONS = {
     "composition_inspect":inspect, "composition_migrate":migration, "composition_diff":difference,
     "pattern_inspect":pattern_inspect, "vocal_take_retain":retain_vocal_take, "vocal_take_select":select_vocal_take,
-    **{action: operation_for(action) for action in EDIT_ACTIONS},
+    "vocal_phrase_audition": vocal_authoring.audition_phrase,
+    **{action: operation_for(action) for action in EDIT_ACTIONS | vocal_authoring.PART_OPERATIONS | vocal_authoring.PHRASE_OPERATIONS},
 }

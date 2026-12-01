@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {icon, button, json, preference, remember} from "/ui.js";
 import {clamp, pitchName, roll, snapBeat} from "/musical-edit.js";
+import {vocalPhraseMarkup} from "/vocal-editor.js";
 
 // UI selection is ephemeral. Every edit is sent to the shared Core.
-export function createCompositionEditor({escape, op, redraw, notice, playbackBeat}) {
-  const selection = {project:null, clip:null, pattern:null, revision:null, event:null, track:null, context:"track", snap:preference("snap","0"), zoom:0, rollZoom:48, pitchOffset:0, time:false, phrase:null, section:null};
+export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, voices, vocalAudition}) {
+  const selection = {project:null, clip:null, pattern:null, revision:null, event:null, track:null, context:"track", snap:preference("snap","0"), zoom:0, rollZoom:48, pitchOffset:0, time:false, phrase:null, vocalNote:null, section:null};
   let preview, saving=false;
 
   function btn(label, action, value="") {
@@ -14,7 +15,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
   function state(detail) {
     const p=detail.project;
     if(selection.project!==p.id){
-      Object.assign(selection,{project:p.id,clip:null,pattern:null,revision:null,event:null,track:null,context:"track",phrase:null,section:null,zoom:0,rollZoom:48,pitchOffset:0});
+      Object.assign(selection,{project:p.id,clip:null,pattern:null,revision:null,event:null,track:null,context:"track",phrase:null,vocalNote:null,section:null,zoom:0,rollZoom:48,pitchOffset:0});
       preview=null;
     }
     const clip=p.clips?.find(c=>c.id===selection.clip);
@@ -175,7 +176,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
 
   function editor(detail) {
     const {p,pattern,event,versions}=state(detail);
-    if(selection.context==='phrase')return vocalEditor(detail);
+    if(selection.context==='phrase')return vocalPhraseMarkup(detail,selection,voices(),vocalAudition());
     if(p.schema_version!==2) {
       if(!p.tracks.length||detail.protected)return '<p class="empty">This legacy arrangement can be played and inspected.</p>';
       const token=preview?.revision===detail.revision?preview:null;
@@ -192,24 +193,6 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     const phrase=track?.phrases.find(item=>item.id===selection.phrase);
     const voice=detail.project.voices?.find(item=>item.id===track?.voice);
     return {track,phrase,voice};
-  }
-
-  function vocalEditor(detail) {
-    const {track,phrase,voice}=phraseSelection(detail);
-    if(!phrase)return '<p class="empty">Select a vocal phrase.</p>';
-    const ensemble=detail.project.vocal_ensembles?.find(group=>group.parts.some(part=>part.track===track.id));
-    const syllables=new Map(phrase.melody?.syllables.map(item=>[item.id,item])||[]);
-    const rows=phrase.melody?.notes.map(note=>{
-      const syllable=syllables.get(note.syllable);
-      return {...note,key:note.pitch,kind:'note',label:syllable?.text,description:syllable?.ipa?.join(' ')};
-    });
-    return `<section class="surface vocal-editor"><div class="section-heading"><h3>${escape(track.name)}</h3>
-      <span class="badge vocal-badge">${escape(phrase.delivery)} · ${escape(phrase.language)}</span></div>
-      <p class="lyric">${escape(phrase.text)}</p><p class="quiet">${escape(voice?.name)}${ensemble?' · '+escape(ensemble.name):''}</p>
-      ${rows?.length?roll(rows,phrase.duration,{vocal:true}):''}
-      ${phrase.retained_take?`<div class="tools">${button('Audition retained take','retained-play',phrase.id)}<small>Take ${escape(phrase.retained_take.slice(0,12))}</small></div>`:''}
-      ${rows?.length?`<details><summary>Lyrics and pronunciation</summary><table><thead><tr><th>Syllable</th><th>Note</th><th>Beat</th><th>Duration</th><th>IPA</th></tr></thead><tbody>
-        ${rows.map(e=>`<tr><td>${escape(e.label)}</td><td>${pitchName(e.key)}</td><td>${e.beat}</td><td>${e.duration}</td><td>${escape(e.description||'Default')}</td></tr>`).join('')}</tbody></table></details>`:''}</section>`;
   }
 
   function inspector(detail) {
@@ -321,7 +304,9 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     } else if(action==="track"){
       selection.track=value;
     } else if(action==="phrase"){
-      selection.phrase=value;
+      Object.assign(selection,{phrase:value,vocalNote:null,track:detail.project.vocal_tracks.find(track=>track.phrases.some(item=>item.id===value))?.id});
+    } else if(action==="vocal_note"){
+      selection.vocalNote=value;
     } else if(action==="section"||action==="jump_section"){
       selection.section=Number(value);
       if(action==="jump_section"){
@@ -342,8 +327,8 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       if(action==="clip_update")args.pattern_revision=useLatest?Math.max(...p.patterns.filter(item=>item.id===clip.pattern).map(item=>item.revision)):pattern.revision;
       await mutation(action,args,detail);
     }
-    await redraw(["pattern","clip","event","track","phrase","section","jump_section"].includes(action)?"selection":undefined);
-    if(action==="event"&&button.matches?.(".piano-event"))
+    await redraw(["pattern","clip","event","track","phrase","vocal_note","section","jump_section"].includes(action)?"selection":undefined);
+    if(["event","vocal_note"].includes(action)&&button.matches?.(".piano-event"))
       document.querySelector('.piano-event[aria-pressed=true]')?.focus({preventScroll:true});
   }
 
@@ -409,6 +394,35 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     await redraw();
     if(action.startsWith("event_"))document.querySelector('.piano-event[aria-pressed=true]')?.focus({preventScroll:true});
   }
+  async function vocalMutation(detail, action, args) {
+    const result=await mutation(action,args,detail);
+    if(selection.project!==detail.project.id)return;
+    const updated=result.changed;
+    if(action==="vocal_part_create"){
+      selection.track=updated.id;
+      selection.phrase=updated.phrases[0].id;
+      selection.context="phrase";
+      selection.vocalNote=null;
+    }else if(action==="vocal_phrase_remove"){
+      selection.phrase=null;
+      selection.context="track";
+      selection.vocalNote=null;
+    }else if(action.startsWith("vocal_phrase_")&&updated?.id){
+      const changedPhrase=selection.phrase!==updated.id;
+      Object.assign(selection,{phrase:updated.id,track:args.track_id,context:"phrase"});
+      if(changedPhrase)selection.vocalNote=null;
+    }else if(action==="vocal_note_add"){
+      const old=detail.project.vocal_tracks.find(track=>track.id===args.track_id)?.phrases.find(phrase=>phrase.id===args.phrase_id)?.melody?.notes||[];
+      selection.vocalNote=updated.melody.notes.find(note=>!old.some(previous=>previous.id===note.id))?.id;
+    }else if(action==="vocal_note_edit"){
+      selection.vocalNote=args.note_id;
+    }else if(action==="vocal_note_remove"){
+      selection.vocalNote=null;
+    }
+    await redraw();
+    if(result.invalidated_takes?.length)notice("The previous take no longer matches the edited phrase. Its audio remains in History.");
+    if(action.startsWith("vocal_note_"))document.querySelector('.piano-event[aria-pressed=true]')?.focus({preventScroll:true});
+  }
   return {arrange,toolbar,editor,patterns:detail=>patternLibrary(detail.project,state(detail).pattern),
-    progress,inspector,command,submit,change,gesture,state,selection};
+    progress,inspector,command,submit,change,gesture,state,selection,vocalMutation};
 }

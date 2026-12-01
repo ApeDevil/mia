@@ -275,7 +275,7 @@ def performance_intent(voice, request):
     return vocal_takes.digest(vocal_takes.canonical([1, voice.renderer, voice.profile, request, RATE]))
 
 
-def synthesize(voice, phrase, *, use_cache=True, tempo=None, project=None):
+def synthesize(voice, phrase, *, use_cache=True, refresh=False, tempo=None, project=None):
     import scipy
 
     engine = renderer(voice)
@@ -298,7 +298,7 @@ def synthesize(voice, phrase, *, use_cache=True, tempo=None, project=None):
         key = digest(json.dumps([1, identity, request, RATE, scipy.__version__], sort_keys=True).encode())
         file = vocal_takes.cache_path(key)
         meta = file.with_suffix(".sha256")
-        if use_cache and file.is_file() and meta.is_file():
+        if use_cache and not refresh and file.is_file() and meta.is_file():
             cached = file.read_bytes()
             if digest(cached) == meta.read_text().strip():
                 output = cached

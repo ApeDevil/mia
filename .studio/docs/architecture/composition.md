@@ -39,6 +39,22 @@ Each editing call takes `project_id` and the exact `revision` source hash return
 | `clip_update_many` | `clip_ids` of 1–128 distinct placements of one Pattern, and exact `pattern_revision` |
 | `composition_undo`, `composition_redo` | No additional arguments |
 
+### Vocal operations
+
+All mutations also take the exact project digest. Phrase fields follow the v2 vocal contract, using either inline text and melody syllables, or a shared lyric and notes that reference its syllables. A track voice may be reassigned only when every phrase remains valid.
+
+| Operation | Additional arguments |
+|---|---|
+| `vocal_part_create` | `voice_profile` from Voice Library, performer `name`, first `phrase`, optional `bus`, `gain_db`, `pan` |
+| `vocal_voice_assign` | `track_id` and `voice_profile` |
+| `vocal_phrase_add` | `track_id` and `phrase` |
+| `vocal_phrase_edit`, `vocal_phrase_duplicate`, `vocal_phrase_remove` | `track_id`, `phrase_id`, plus `changes` for edit or `start` for duplicate |
+| `vocal_note_add` | `track_id`, `phrase_id`, `note` with `beat`, `duration`, `pitch` and `syllable`. Optional inline `new_syllable` supplies text and optional IPA in the same mutation. |
+| `vocal_note_edit`, `vocal_note_remove` | `track_id`, `phrase_id`, `note_id`, plus `changes` for edit. Removal may explicitly set `drop_syllable` for an unused inline syllable. |
+| `vocal_phrase_audition` | `phrase_id`, optional `new_take` and `retain`. This operation does not edit the score. It returns an audio reference, the measured duration, the window and an optional retained identity. |
+| `vocal_take_select` | `phrase_id` and exact retained `take` identity. |
+
+
 To repeat a four-beat bass Pattern, create it, build its notes with event operations, then place the final definition at beats 0, 4 and 8 on a bass Track with sufficient arrangement extent. Make the last Clip unique, edit its copied Pattern and explicitly update that Clip to the new revision. Run `music mia render` with the project ID, then inspect `music mia job` or audition it in Studio.
 
 Pattern edits append a revision. Old Clips stay pinned until explicitly updated. Unreferenced revisions remain in the manifest, or in an immutable snapshot if removed by undo. Production revision numbers monotonically allocate edited Pattern revisions, even after an undo branch. Pattern duplication and make-unique issue new Pattern and Event identities. A unique operation changes the pattern identity and Clip reference together in one project revision.
