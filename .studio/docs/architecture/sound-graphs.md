@@ -30,4 +30,13 @@ A parameter with one modulation link evaluates `base + offset + depth × source`
 
 A graph accepts 32 nodes, 64 combined audio and modulation connections, 24 exposed assignments and an expanded size of at most 256 node occurrences. There is no nesting. A preview renders one channel for 0.125–8 seconds, with a peak below 0.8 full scale. Excessive DC and non-finite values are errors. Audio is never automatically normalized. One worker per workspace can compile and render graph previews at a time. Linux caps the child at 2 GiB virtual address space, 12 CPU seconds and 4 MiB per output file. The caller terminates a worker that exceeds 18 wall-clock seconds.
 
-The cache uses the canonical revision, DSP SHA-256, parameters in the graph and measured execution dependency versions. The graph source and PCM checksum are verified before the cached artifact is reused. Legacy render caches and measured profiles keep their original format.
+The cache uses the canonical revision, DSP SHA-256, parameters in the graph and measured execution dependency versions. The DSP source and WAV checksums are verified before the cached artifact is reused. Legacy render caches and measured profiles keep their original format.
+
+
+## Project storage and Lab
+
+Lab keeps Explore in Library and its Atlas and Matrix views. Shape presents direct parameters exposed by the graph author. Construct provides a node canvas, primitive browser, typed connection forms and contextual node inspector. Drag a node or use its arrow keys to move it. Layout and zoom live in the browser. The preview panel uses Mia's shared transport, waveform and spectrum, and retains the two latest previews for A/B audition.
+
+Graph storage is project-local. `graph_list` takes `project_id`. `graph_inspect` takes the project and graph IDs and optionally an immutable `revision`. `graph_save` takes `project_id`, `graph_id`, `name`, `graph` and an `edit_token` for updates. Concurrent editors receive a conflict if another save has moved the head. Previous digests still resolve to exact immutable definitions. Restoring one saves that definition using the latest edit token. `graph_fork` takes the project ID, source graph ID and revision, `new_id` and `name`. It creates an independent graph with explicit source provenance. The browser supplies local draft undo and redo before saving. Previewing a draft does not publish or edit a project score.
+
+For example, use `./music mia graph_inspect '{"project_id":"DRAFT","graph_id":"pulse"}'` to inspect the saved head. Supply its acoustic `graph` as the argument to `graph_compile` or `graph_render`. Generated audio lives in the existing runtime domain and is never part of a graph revision.

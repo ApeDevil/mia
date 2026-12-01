@@ -1,3 +1,4 @@
+import {createSoundLab} from "/sound-lab.js";
 import {loadStemSet, monitorMarkup} from "/stem-monitor.js";
 import {vocalPayload, vocalPhrase, vocalWorkbench} from "/vocal-editor.js";
 import {setupStudioGestures} from "/studio-gestures.js";
@@ -10,7 +11,7 @@ const view=$('view'), inspector=$('inspector');
 const navGroups=[['Workspace',[['Home','home'],['Projects','folder'],['Studio','arrangement']]],
   ['Resources',[['Library','library'],['Lab','lab']]],['Collection',[['Masters','master']]]];
 const tabs=navGroups.flatMap(([,items])=>items.map(([name])=>name));
-const parentTab=tab=>['Atlas','Matrix'].includes(tab)?'Library':tab==='Experiments'?'Lab':tab;
+const parentTab=tab=>['Atlas','Matrix'].includes(tab)?'Library':['Experiments','Construct'].includes(tab)?'Lab':tab;
 const state={tab:'Home',project:preference('recent-projects',[])[0]||null,recent:preference('recent-projects',[]),
   selected:null,query:'',morphology:'',kind:'sound-object',sort:'name',band:'',x:'centroid',y:'attack',
   zoom:1,dx:0,dy:0,libraryView:'Grid',directoryFormat:preference('project-format','grid'),projectSort:'name',
@@ -58,6 +59,7 @@ function followPlayback(context, seconds){
 }
 const transport=createTransport(notice,followPlayback,updateMonitorMeters,releaseMonitor);
 const audition=(name,url,take=null)=>transport.load(name,url,take);
+const graphLab=createSoundLab(op,notice,(name,take)=>audition(name,audioURL(take.audio),take.profile?take:null),chart);
 const repaintInspector=parent=>['Library','Lab'].includes(parent);
 function showInspector() {
   const s=state.selected;
@@ -261,7 +263,7 @@ function readRoute(){
   const parent=tabs.find(item=>routeName(item)===name)||'Home';
   let tab=parent;
   if(parent==='Library'&&['Atlas','Matrix'].includes(args.get('view')))tab=args.get('view');
-  if(parent==='Lab'&&args.get('view')==='Experiments')tab='Experiments';
+  if(parent==='Lab'&&['Experiments','Construct'].includes(args.get('view')))tab=args.get('view');
   if(parent==='Library'){
     if(args.has('kind'))state.kind=resourceKinds.some(([id])=>id===args.get('kind'))?args.get('kind'):'sound-object';
     else state.kind='sound-object';
@@ -380,9 +382,14 @@ async function renderWorkspace(tab) {
               :'<p class="empty">This project has no reusable Patterns.</p>');
       }else await loadLibrary(turn);
     }else if(parent==='Lab'){
-      const controls=title('Lab')+subnav([['Lab','Sound Design'],['Experiments','Experiments']],tab,'nav');
-      if(tab==='Lab')area.innerHTML=controls+lab();
-      else{
+      const controls=title('Lab')+subnav([['Lab','Shape'],['Construct','Construct'],['Experiments','Experiments']],tab,'nav');
+      if(tab==='Construct'||tab==='Lab'){
+        const showGraph=tab==='Construct'||graphLab.active();
+        area.innerHTML=controls+(showGraph?'<div id="sound-graph-lab"><p class="loading">Loading sound graphs…</p></div>':lab());
+        if(tab==='Lab'&&showGraph&&state.selected)
+          area.insertAdjacentHTML('beforeend',`<details class="surface"><summary>Selected Library sound</summary>${lab()}</details>`);
+        if(showGraph)await graphLab.mount($('sound-graph-lab'),tab==='Construct'?'Construct':'Shape',state.project);
+      }else{
         state.experiments=await op('experiments');if(turn!==state.turn)return;
         area.innerHTML=controls+`<form id="sweep" class="surface tools"><strong>${escape(state.selected?.name||'Select a source sound')}</strong>
           <label>Parameter <select name="parameter">${options(Object.keys(state.selected?.parameter_schema||{}).map(k=>[k,k]),'cutoff')}</select></label>

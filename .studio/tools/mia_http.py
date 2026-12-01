@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from . import mia_core as core, mia_sound as sound, mia_review, paths, studio
 
-STATIC = {"/": "index.html", "/app.js": "app.js", "/composition.js": "composition.js", "/style.css": "style.css",
+STATIC = {"/sound-lab.js": "sound-lab.js", "/": "index.html", "/app.js": "app.js", "/composition.js": "composition.js", "/style.css": "style.css",
           "/ui.js": "ui.js", "/transport.js": "transport.js", "/workspace.js": "workspace.js", "/musical-edit.js": "musical-edit.js", "/studio-gestures.js": "studio-gestures.js", "/vocal-editor.js": "vocal-editor.js", "/stem-monitor.js": "stem-monitor.js"}
 EVIDENCE = {"overview.png", "piano-roll.png", "analysis.json", "rights.json",
             "render.json", "reproducibility.json"}

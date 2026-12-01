@@ -178,3 +178,31 @@ def test_envelope_sweep_and_modulated_filter(isolated_cache):
                [connect("tone", "level")], [modulate("lfo", "tone", "frequency", 8)])
     spectrum = np.abs(np.fft.rfft(samples(fm)[0]))
     assert spectrum[428] > 100 and spectrum[452] > 100
+
+
+def test_project_graph_revision_history_and_variation(tmp_path, monkeypatch, graph):
+    from tools.sound_graph_store import graph_fork, graph_inspect, graph_list, graph_save
+
+    spec = tmp_path / "Projects/TEST/Composition/project.json"
+    spec.parent.mkdir(parents=True)
+    spec.write_text('{"id":"TEST"}')
+    monkeypatch.setattr(paths, "ROOT", tmp_path)
+
+    first = graph_save("TEST", "pulse", "Pulse", graph)
+    assert graph_list("TEST")[0]["revision"] == first["revision"]
+    tuned = deepcopy(first["graph"])
+    next(node for node in tuned["nodes"] if node["id"]=="tone")["parameters"]["frequency"] = 330
+    second = graph_save("TEST", "pulse", "Pulse", tuned, first["edit_token"])
+    with pytest.raises(ValueError, match="Graph changed"):
+        graph_save("TEST", "pulse", "Stale", graph, first["edit_token"])
+    restored = graph_save("TEST", "pulse", "Pulse", graph, second["edit_token"])
+    assert restored["revision"] == first["revision"]
+    assert restored["edit_token"] != first["edit_token"]
+    assert graph_inspect("TEST", "pulse", second["revision"])["graph"] == second["graph"]
+    variant = graph_fork("TEST", "pulse", second["revision"], "pulse-alt", "Lower pulse")
+    assert variant["id"] == "pulse-alt" and variant["revision"] == second["revision"]
+    assert variant["origin"]["revision"] == second["revision"]
+    assert graph_inspect("TEST", "pulse")["revision"] == first["revision"]
+    with pytest.raises(ValueError, match="graph ID"):
+        graph_save("TEST", "../shared", "Bad", graph)
+    assert spec.read_text() == '{"id":"TEST"}'

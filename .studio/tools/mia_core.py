@@ -388,6 +388,9 @@ def dispatch(operation, args):
     from .sound_graph_compile import compile_graph, registry
     from .sound_graph_render import render_graph
     operations.update(graph_registry=registry, graph_compile=compile_graph, graph_render=render_graph)
+    from .sound_graph_store import graph_fork, graph_inspect, graph_list, graph_save
+    operations.update(graph_list=graph_list, graph_inspect=graph_inspect, graph_save=graph_save,
+                      graph_fork=graph_fork)
     from .vocal import capabilities
     from .voice_library import audition
     operations["vocal_capabilities"] = capabilities
