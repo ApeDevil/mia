@@ -2,7 +2,10 @@
 
 ## Parametric Sound Architecture development
 
-The local 0.5.0-alpha milestone adds typed Faust sound graphs, project-owned revisions, Construct and Shape workflows, pinned Sound Objects, Presets, retained bounded sweeps and 12 measured procedural references. Studio materializes pinned graph audio through the existing sampler in editable legacy drafts. Explicit migration makes those tracks available to v2 arrangement editing. Direct sampler asset changes in existing v2 scores, native graph instruments and advanced analysis remain open. Local verification passed 125 native tests and 118 source-only tests with seven dependency skips. Four required CPU fixture tests ran without skips. Chrome verified the Lab at 1280 × 720, 1920 × 1080 and 2560 × 1440. A private six-track production study was rendered for human review. Hosted CI and publication are pending. [Sound construction architecture](../architecture/sound-graphs.md)
+The local 0.5.0-alpha milestone adds typed Faust sound graphs, project-owned revisions, Construct and Shape workflows, pinned Sound Objects, Presets, retained bounded sweeps and 12 measured procedural references. In an existing v2 score, Studio can create and assign a graph sampler, replace a shared Instrument's source or make an independent Instrument for one track. Asset bundles retain the exact graph, WAV and provenance through undo and redo. Legacy sampler workflows remain available.
+
+Local verification passed 129 native tests and 121 source-only tests with eight dependency skips. Five mandatory CPU fixture tests passed. Chrome verified direct v2 authoring, rendering, replacement, undo and persistence at the three established viewports. Explicit v2 replacement changed only the target stem, and undo restored its original decoded PCM. All 44 legacy and 12 graph reference previews were verified. The private study remains pending human listening. Native polyphony, stereo and feedback graphs, multi-target macros and broader analysis remain open. Hosted CI and publication are pending. [Sound construction architecture](../architecture/sound-graphs.md)
+
 
 ## 0.4.0-alpha · Interactive Creative Studio
 

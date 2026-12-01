@@ -333,3 +333,6 @@ th { color:var(--quiet); font-weight:600 }
   .graph-workbench { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
   .graph-center { grid-column:1/-1; grid-row:1; }
 }
+
+.graph-instruments .tools { margin-block:8px; }
+.graph-instrument-source dd { overflow-wrap:anywhere; }

@@ -11,10 +11,10 @@ const action = (label,name,value='',extra='') => `<button type="button" data-gra
 const select = (label,name,entries,current) => `<label>${escape(label)} <select name="${name}" aria-label="${escape(label)}">${options(entries,current)}</select></label>`;
 const width=960, height=520;
 
-export function createSoundLab(op,notice,audition,chart,resourcesChanged) {
+export function createSoundLab(op,notice,audition,chart,resourcesChanged,useInStudio) {
   let catalog, project='', graph=starter(), selected='oscillator', saved=null, positions={}, zoom=1;
   let previous=null, current=null, history=[], future=[], target, mode, projects, openGraphs=[];
-  let previewStale=false, sweep=null, presets=[];
+  let previewStale=false, sweep=null, presets=[], savedSound=null;
   const primitive = node => catalog.nodes[node.primitive];
   const scopedLayout = () => `sound-graph-layout:${project}:${saved?.id||'draft'}`;
   const persistLayout = () => remember(scopedLayout(),{positions,zoom});
@@ -29,7 +29,7 @@ export function createSoundLab(op,notice,audition,chart,resourcesChanged) {
     saved=entry;
     graph=entry?structuredClone(entry.graph):starter();
     selected=graph.nodes[0]?.id;
-    history=[];future=[];previous=null;current=null;previewStale=false;sweep=null;presets=[];
+    history=[];future=[];previous=null;current=null;previewStale=false;sweep=null;presets=[];savedSound=null;
     readLayout();
   };
   function edit(change){
@@ -155,6 +155,7 @@ export function createSoundLab(op,notice,audition,chart,resourcesChanged) {
         ${select('Morphology','morphology',['impulse','attack-decay','sustained','pulsating','swelling','evolving'].map(name=>[name,name]),'sustained')}
         ${field('Creative purpose','purpose','','required maxlength="300"')}<button>Save Sound Object</button>
       </form>
+      ${savedSound?action('Use Sound Object in Studio','use-in-studio'):''}
       ${exposed.length?`<form class="tools" data-graph-form="preset">
         ${field('Preset ID','preset_id',saved.id+'-preset','required maxlength="48"')}
         ${field('Preset name','preset_name',saved.name,'required maxlength="80"')}<button>Save current Shape as Preset</button>
@@ -259,10 +260,13 @@ export function createSoundLab(op,notice,audition,chart,resourcesChanged) {
     fit:()=>{const space=target.querySelector('.graph-scroll'); zoom=Math.min(1,Math.max(.4,(space.clientWidth-4)/width));
       space.scrollTop=space.scrollLeft=0;persistLayout();},
     validate:async()=>{notice('Validating graph…');const result=await op('graph_compile',{graph});notice(`Graph valid · ${result.revision.slice(0,12)}`);},
-    render:async()=>{notice('Rendering graph preview…');const result=await op('graph_render',{graph});previous=current;current=result;previewStale=false;
+    render:async()=>{notice('Rendering graph preview…');const result=await op('graph_render',{graph});
+      if(current?.key!==result.key)previous=current;
+      current=result;previewStale=false;
       notice(result.state==='silent'?'Graph rendered silent output.':'Graph preview ready.');},
     audition:value=>{const take=value==='current'?current:previous;if(take)audition(value==='current'?'Graph preview':'Previous graph preview',take);},
     'sweep-play':value=>{const result=sweep.variants[Number(value)];audition('Graph sweep',{...result.preview,audio:result.audio});},
+    'use-in-studio':()=>useInStudio(project,savedSound.id),
     presets:async()=>{presets=await op('graph_preset_list',{project_id:project,graph_id:saved.id,revision:saved.revision});
       notice(presets.length?'Compatible Presets loaded.':'No Presets for this exact revision.');},
     'sweep-use':value=>{const destination=graph.exposed.find(entry=>entry.id===sweep.parameter);
@@ -340,7 +344,7 @@ export function createSoundLab(op,notice,audition,chart,resourcesChanged) {
           }
           case 'sound':{
             if(draftDirty())throw Error('Save the graph revision before making a Sound Object.');
-            await op('graph_sound_save',{project_id:project,sound:{id:values.sound_id,name:values.sound_name,
+            savedSound=await op('graph_sound_save',{project_id:project,sound:{id:values.sound_id,name:values.sound_name,
               graph_id:saved.id,graph_revision:saved.revision,morphology:values.morphology,purpose:values.purpose}});
             resourcesChanged(project);
             notice('Project Sound Object saved. Find it in Library.');break;
@@ -421,6 +425,13 @@ export function createSoundLab(op,notice,audition,chart,resourcesChanged) {
   }
   return {
     active:()=>Boolean(saved||history.length),
+    async open(owner,id,revision){
+      if(draftDirty())throw Error('Save or discard graph edits before opening another source.');
+      const [entry,items]=await Promise.all([
+        op('graph_inspect',{project_id:owner,graph_id:id,revision}),op('graph_list',{project_id:owner}),
+      ]);
+      project=owner;openGraphs=items;openDraft(entry);
+    },
     async mount(root,view,activeProject){
       const [registry,owners]=await Promise.all([catalog||op('graph_registry'),op('projects')]);
       if(!root.isConnected)return;

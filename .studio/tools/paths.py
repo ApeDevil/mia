@@ -54,6 +54,32 @@ def reference(path,p=None):
         if path.is_relative_to(base):return prefix+':'+path.relative_to(base).as_posix()
     return path.relative_to(ROOT).as_posix()
 
+def graph_sample_reference(asset_id, filename):
+    if not re.fullmatch(r'graph-sample-[a-f0-9]{64}',asset_id):
+        raise ValueError('Invalid graph sample identity')
+    return f'project:Assets/GraphSamples/{asset_id}/{filename}'
+
+
+def graph_sample_records(project):
+    if isinstance(project, (str, Path)):
+        spec = project if isinstance(project, Path) else locate(project)
+        groups = [instrument.get('assets',[]) for instrument in json.loads(spec.read_text()).get('instruments',[])]
+    else:
+        groups = [instrument.assets for instrument in project.instruments]
+    assets = {asset for group in groups for asset in group if asset.startswith('graph-sample-')}
+    for asset in sorted(assets):
+        file = resolve(graph_sample_reference(asset,'asset.json'),project)
+        try:
+            record = json.loads(file.read_text())
+        except FileNotFoundError as error:
+            raise ValueError(f'Missing graph sample registration for {asset}; restore its retained bundle') from error
+        if (record.get('id') != asset or record.get('origin_kind') != 'graph-sound'
+                or record.get('path') != graph_sample_reference(asset,'sound.wav')
+                or record.get('graph_snapshot') != graph_sample_reference(asset,'graph.json')):
+            raise ValueError(f'Graph sample registration differs for {asset}')
+        yield record
+
+
 def registry(p=None):
     sources=[ROOT/'Shared/assets.json']
     if p is not None:sources.append(project_dir(p)/'Assets/assets.json')
@@ -65,6 +91,11 @@ def registry(p=None):
             # Each record has a portable, explicitly owned reference.
             expected='shared:' if file==sources[0] else 'project:Assets/'
             if not record['path'].startswith(expected):raise ValueError('Asset registry ownership mismatch')
+            records[record['id']]=record
+    if p is not None:
+        for record in graph_sample_records(p):
+            if record['id'] in records:
+                raise ValueError('Duplicate asset identifier: '+record['id'])
             records[record['id']]=record
     return records
 

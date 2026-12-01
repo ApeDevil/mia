@@ -460,6 +460,9 @@ def dispatch(operation, args):
     operations.update(production_review=production_review, project_catalog=project_catalog,
                       stem_monitor_manifest=stem_monitor_manifest)
     operations.update(OPERATIONS)
+    from .graph_instruments import graph_instrument_create, graph_instrument_replace, graph_instrument_revisions
+    operations.update(graph_instrument_create=graph_instrument_create, graph_instrument_replace=graph_instrument_replace,
+                      graph_instrument_revisions=graph_instrument_revisions)
     from .sound_graph_compile import compile_graph, registry
     from .sound_graph_render import render_graph
     operations.update(graph_registry=registry, graph_compile=compile_graph, graph_render=render_graph)

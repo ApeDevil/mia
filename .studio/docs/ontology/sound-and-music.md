@@ -16,7 +16,7 @@ A stable identifier names an entity. Classification, attributes and roles are se
 | Sound Graph | Authoritative feed-forward sound construction | Owned graph ID and immutable revisions. Graph data describes audio routing, control modulation and output. Canvas geometry belongs to presentation. |
 | Sound Object | Reusable perceptually identifiable sonic unit | A Sound Object has stable identity, morphology, authored values, origin and rights. It can reuse a pinned Sound Graph revision or a legacy generator definition. Parent and parent revision identify derivation. Preview PCM and profiles are derived. |
 | Sample | Reusable recording or excerpt | Owner registry ID, file checksum, origin, rights and optional parent. A rendered sound becomes a project-local sample when registered for production. |
-| Instrument | Playable signal-generating system | Project instrument ID references an SFZ, Faust or Surge definition and optional sample IDs. |
+| Instrument | Playable signal-generating system | A project Instrument ID has an SFZ, Faust or Surge definition and optional sample IDs. Multiple Tracks may refer to the same Instrument. A v2 graph sampler refers to an immutable project sample bundle that pins the originating graph and execution. |
 | Preset | Stored parameter assignment | A Preset refers to a compatible graph or instrument revision and stores parameter assignments. The standalone Preset workflow is planned. |
 | Parameter | Adjustable property | Palette key, type, unit, domain, default, scale and engine mapping. Scope is the generator or process. |
 | Modulator | Control signal affecting another property | A graph modulator emits a control signal with a bounded domain. Fixed legacy AM and sweep retain their existing semantics. |

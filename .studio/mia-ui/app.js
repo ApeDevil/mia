@@ -1,3 +1,4 @@
+import {graphInstrumentAsset, instrumentControls, instrumentRequest} from "/graph-instrument-ui.js";
 import {createSoundLab} from "/sound-lab.js";
 import {loadStemSet, monitorMarkup} from "/stem-monitor.js";
 import {vocalPayload, vocalPhrase, vocalWorkbench} from "/vocal-editor.js";
@@ -60,7 +61,12 @@ function followPlayback(context, seconds){
 }
 const transport=createTransport(notice,followPlayback,updateMonitorMeters,releaseMonitor);
 const audition=(name,url,take=null)=>transport.load(name,url,take);
-const graphLab=createSoundLab(op,notice,(name,take)=>audition(name,audioURL(take.audio),take.profile?take:null),chart,project=>{chooseProject(project);libraryCache.clear();});
+const graphLab=createSoundLab(op,notice,(name,take)=>audition(name,audioURL(take.audio),take.profile?take:null),chart,
+  project=>{chooseProject(project);libraryCache.clear();}, async(project,id)=>{
+    state.selected=await op('graph_sound_inspect',{project_id:project,sound_id:id});
+    chooseProject(project);
+    await actions['use-sound']();
+  });
 const repaintInspector=parent=>['Library','Lab'].includes(parent);
 function showInspector() {
   const s=state.selected;
@@ -205,6 +211,24 @@ const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio
     return transport.time()*detail.project.tempo/60;
 }});
 setupStudioGestures({composition,currentDetail:()=>state.tab==='Studio'?state.detail:null,notice});
+let instrumentSelection={};
+function studioInstruments(detail){
+  if(detail.project.schema_version===1)return samplerForm(detail);
+  return instrumentControls(detail,composition.selection.track,state.selected,instrumentSelection);
+}
+function instrumentAsset(id){
+  const detail=state.detail;
+  const asset=graphInstrumentAsset(detail,detail.project.instruments.find(item=>item.id===id));
+  if(!asset)throw Error('Choose a graph sample instrument.');
+  return asset;
+}
+function studioInspector(detail){
+  const resize='<div class="resize-handle" data-resize="inspector" title="Drag to resize inspector"></div>';
+  const track=detail.project.tracks.find(item=>item.id===composition.selection.track);
+  const manage=detail.project.schema_version===2&&track&&!detail.protected
+    ?button('Manage Instrument','manage-instrument',track.instrument):'';
+  return resize+composition.inspector(detail)+manage;
+}
 function samplerForm(detail){
   const p=detail.project;
   const graph=state.selected?.primitive==='graph';
@@ -322,11 +346,11 @@ function projectFilter(){
 }
 function renderStudioSelection(){
   if(state.tab!=='Studio'||!state.detail)return;
-  inspector.innerHTML='<div class="resize-handle" data-resize="inspector" title="Drag to resize inspector"></div>'+composition.inspector(state.detail);
+  inspector.innerHTML=studioInspector(state.detail);
   const editor=$('detail-content');
   if(editor){
     const roll=editor.querySelector('.piano-scroll'), offset=roll&&[roll.scrollLeft,roll.scrollTop];
-    editor.innerHTML=composition.editor(state.detail)+(state.detail.project.schema_version===1?samplerForm(state.detail):'');
+    editor.innerHTML=composition.editor(state.detail)+studioInstruments(state.detail);
     const replacement=editor.querySelector('.piano-scroll');
     if(offset&&replacement)[replacement.scrollLeft,replacement.scrollTop]=offset;
   }
@@ -349,7 +373,7 @@ function studioFrame(projects, detail, production){
   if(state.mode==='Mixer')return heading+`<div class="studio-page"><div id="stem-controls">${monitorMarkup(stemState,detail,production)}</div>
     ${mixer(detail,production)}</div>`;
   if(state.mode==='Editor')return heading+`<div class="studio-page editor-page">
-    ${project.schema_version===2?composition.patterns(detail):''}<div class="detail-stack"><div id="detail-content">${composition.editor(detail)+samplerForm(detail)}</div>
+    ${project.schema_version===2?composition.patterns(detail):''}<div class="detail-stack"><div id="detail-content">${composition.editor(detail)+studioInstruments(detail)}</div>
       ${vocalWorkbench(detail,state.vocalVoices,composition.selection)}</div></div>`;
   return heading+`<div class="studio-body"><aside class="resource-panel" id="resource-panel" ${panels.resources?'':'hidden'}>
     <div class="resize-handle" data-resize="resources" title="Drag to resize resources"></div><div class="section-heading"><h2>Resources</h2></div>
@@ -359,7 +383,7 @@ function studioFrame(projects, detail, production){
     ${composition.arrange(detail)}
     <section class="detail-dock" id="detail-dock" ${panels.editor?'':'hidden'}><div class="resize-handle" data-resize="editor" title="Drag to resize editor"></div>
       <div class="section-heading"><h2>Detail editor</h2>${button('Close','panel','editor')}</div>
-      <div id="detail-content">${composition.editor(detail)+samplerForm(detail)}</div></section></div></div>`;
+      <div id="detail-content">${composition.editor(detail)+studioInstruments(detail)}</div></section></div></div>`;
 }
 async function renderWorkspace(tab) {
   state.tab=tab;
@@ -608,8 +632,36 @@ const actions = {
   'use-sound':async()=>{
     if(!state.project)throw Error('Choose a project in Studio first.');
     const detail=await op('project',{project_id:state.project});
-    if(detail.protected||detail.project.schema_version!==1)throw Error('Choose an editable legacy project for the sampler track workflow.');
+    if(detail.protected||detail.project.schema_version===2&&state.selected?.primitive!=='graph')
+      throw Error('Choose an editable project and a compatible Sound Object.');
+    instrumentSelection={project:state.project,open:true};
     return navigate('Studio','Editor');
+  },
+  'manage-instrument':async id=>{
+    instrumentSelection={project:state.project,instrument:id,open:true};
+    await navigate('Studio','Editor');
+    document.querySelector('.graph-instruments')?.scrollIntoView({block:'nearest'});
+  },
+  'graph-library':()=>{state.definition='graph';state.kind='sound-object';return navigate('Library');},
+  'graph-source-open':async id=>{
+    const asset=instrumentAsset(id);
+    await graphLab.open(asset.sound_owner,asset.graph_id,asset.graph_revision);
+    await navigate('Construct');
+  },
+  'graph-source-sound':async id=>{
+    const asset=instrumentAsset(id);
+    state.selected=await op('graph_sound_inspect',{project_id:asset.sound_owner,sound_id:asset.source,graph_revision:asset.graph_revision});
+    await navigate('Lab');
+  },
+  'graph-source-revisions':async id=>{
+    const project=state.project;
+    const result=await op('graph_instrument_revisions',{project_id:project,instrument_id:id});
+    if(state.project!==project||state.tab!=='Studio')return;
+    instrumentSelection={project,instrument:id,open:true,revisions:{instrument:id,items:result.revisions}};
+    renderStudioSelection();
+    const source=document.querySelector('.graph-instrument-source');
+    if(source)source.open=true;
+    if(!result.revisions.length)notice('No selectable revisions. Choose a Sound Object for explicit replacement.');
   },
   'library-pattern':async id=>{await navigate('Studio','Editor');await composition.command({dataset:{command:'pattern',value:id}},state.detail);},
   'catalog-play':id=>{const p=state.projects.find(item=>item.id===id);if(!p?.candidate)return;
@@ -661,6 +713,16 @@ document.addEventListener('change',async e=>{
   if(e.target.name==='delivery'&&e.target.form?.dataset.vocalForm){
     const singing=e.target.form.querySelector('.vocal-singing');
     if(singing)singing.hidden=singing.disabled=e.target.value!=='sung';
+    return;
+  }
+  if(e.target.name==='graph_instrument_picker'){
+    instrumentSelection={project:state.project,instrument:e.target.value,open:true};
+    renderStudioSelection();
+    return;
+  }
+  if(e.target.name==='mode'&&e.target.form?.dataset.instrumentForm==='create'){
+    const tuning=e.target.form.querySelector('[data-graph-tuning]');
+    tuning.hidden=tuning.disabled=e.target.value!=='chromatic';
     return;
   }
   if(e.target.name==='replace_track'){
@@ -719,6 +781,20 @@ document.addEventListener('submit',async e=>{
     if(formId==='variant'){state.selected=await op('variant',{sound_id:s.id,name:values.name,changes:changes(),revision:s.revision});libraryCache.clear();showInspector();await navigate('Lab');notice('Variant saved.');}
     if(formId==='sweep'){await op('sweep',{sound_id:s.id,parameter:values.parameter,values:values.values.split(',').map(Number)});await navigate('Experiments');}
     if(formId==='create'){const result=await op('create',{...values,schema_version:Number(values.schema_version)||1});chooseProject(result.project);await navigate('Projects');}
+    if(form.dataset.instrumentForm){
+      const detail=state.detail;
+      const [operation,args]=instrumentRequest(form,values,s);
+      const result=await op(operation,{project_id:detail.project.id,revision:detail.revision,...args});
+      if(state.project!==detail.project.id||state.tab!=='Studio')return;
+      const instrument=result.changed.instrument?.id||
+        (typeof result.changed.instrument==='string'?result.changed.instrument:result.changed.id);
+      if(operation==='instrument_track_create'||operation==='instrument_track_assign')
+        Object.assign(composition.selection,{track:result.changed.id,context:'track',clip:null});
+      instrumentSelection={project:detail.project.id,instrument,open:true};
+      await refreshStudio();
+      const names=result.changed.track_ids?.map(id=>result.project.tracks.find(track=>track.id===id)?.name);
+      notice(names?.length?'Updated tracks: '+names.join(', '):'Instrument change saved.');
+    }
     if(formId==='add-sound'){
       const samplePitch=values.sampler_mode==='chromatic'
         ? {mode:'chromatic',root_key:Number(values.root_key),tune_cents:Number(values.tune_cents)}

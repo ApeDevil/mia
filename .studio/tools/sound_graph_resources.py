@@ -149,11 +149,21 @@ def catalog_graph_sounds(project_id=None, measure=False):
     return entries
 
 
-def graph_sound_inspect(sound_id, project_id=None, assignments=None):
+def graph_sound_inspect(sound_id, project_id=None, assignments=None, graph_revision=None):
     resource = graph_sounds(project_id).get(sound_id)
     if resource is None:
         raise ValueError(f"Unknown graph Sound Object {sound_id}")
     graph = pinned_graph(project_id, resource.graph_id, resource.graph_revision)
+    if graph_revision is not None and graph_revision != resource.graph_revision:
+        proposed = pinned_graph(project_id, resource.graph_id, graph_revision)
+        before = {item["id"]: (item["node"],item["parameter"]) for item in graph["exposed"]}
+        after = {item["id"]: (item["node"],item["parameter"]) for item in proposed["exposed"]}
+        before_nodes = {node["id"]:node["primitive"] for node in graph["nodes"]}
+        after_nodes = {node["id"]:node["primitive"] for node in proposed["nodes"]}
+        for key in resource.assignments:
+            if key not in before or before[key] != after.get(key) or before_nodes[before[key][0]] != after_nodes[before[key][0]]:
+                raise ValueError(f"The newer graph revision changes the meaning of exposed assignment {key}")
+        graph = proposed
     adjusted = assign(graph, {**resource.assignments, **(assignments or {})})
     take = render_graph(adjusted)
     nodes = {node["id"]: node for node in adjusted["nodes"]}
@@ -169,6 +179,7 @@ def graph_sound_inspect(sound_id, project_id=None, assignments=None):
         values[entry["id"]] = target["parameters"][entry["parameter"]]
     result = resource_entity(resource, project_id, {**take, "parameters": values})
     result["parameter_schema"] = schema
+    result["applied_graph_revision"] = graph_revision or resource.graph_revision
     return result
 
 
