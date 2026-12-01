@@ -35,7 +35,7 @@ class Modulation(Strict):
     node: Identifier
     parameter: Identifier
     depth: Number
-    offset: Number = 0
+    offset: Number = 0.0
 
 
 class ExposedParameter(Strict):

@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "registry_version": 1,
+  "sample_rate": 48000,
+  "duration": 1.7,
+  "nodes": [
+    {
+      "id": "envelope",
+      "primitive": "attack-decay",
+      "parameters": {
+        "attack": 1.25,
+        "decay": 0.34
+      }
+    },
+    {
+      "id": "level",
+      "primitive": "amplitude",
+      "parameters": {
+        "level": 0.0
+      }
+    },
+    {
+      "id": "sweep",
+      "primitive": "ramp",
+      "parameters": {
+        "seconds": 1.6
+      }
+    },
+    {
+      "id": "tone",
+      "primitive": "triangle",
+      "parameters": {
+        "frequency": 190.0
+      }
+    }
+  ],
+  "connections": [
+    {
+      "source": {
+        "node": "tone",
+        "port": "out"
+      },
+      "target": {
+        "node": "level",
+        "port": "input"
+      }
+    }
+  ],
+  "modulation": [
+    {
+      "source": {
+        "node": "envelope",
+        "port": "out"
+      },
+      "node": "level",
+      "parameter": "level",
+      "depth": 0.37,
+      "offset": 0.0
+    },
+    {
+      "source": {
+        "node": "sweep",
+        "port": "out"
+      },
+      "node": "tone",
+      "parameter": "frequency",
+      "depth": 510.0,
+      "offset": 0.0
+    }
+  ],
+  "exposed": [
+    {
+      "id": "pitch",
+      "label": "Start pitch",
+      "node": "tone",
+      "parameter": "frequency"
+    },
+    {
+      "id": "time",
+      "label": "Sweep time",
+      "node": "sweep",
+      "parameter": "seconds"
+    }
+  ],
+  "output": {
+    "node": "level",
+    "port": "out"
+  }
+}

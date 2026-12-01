@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "registry_version": 1,
+  "sample_rate": 48000,
+  "duration": 0.924,
+  "nodes": [
+    {
+      "id": "envelope",
+      "primitive": "attack-decay",
+      "parameters": {
+        "attack": 0.034,
+        "decay": 0.77
+      }
+    },
+    {
+      "id": "level",
+      "primitive": "amplitude",
+      "parameters": {
+        "level": 0.0
+      }
+    },
+    {
+      "id": "tone",
+      "primitive": "sine",
+      "parameters": {
+        "frequency": 52.0
+      }
+    }
+  ],
+  "connections": [
+    {
+      "source": {
+        "node": "tone",
+        "port": "out"
+      },
+      "target": {
+        "node": "level",
+        "port": "input"
+      }
+    }
+  ],
+  "modulation": [
+    {
+      "source": {
+        "node": "envelope",
+        "port": "out"
+      },
+      "node": "level",
+      "parameter": "level",
+      "depth": 0.29,
+      "offset": 0.0
+    }
+  ],
+  "exposed": [
+    {
+      "id": "decay",
+      "label": "Decay",
+      "node": "envelope",
+      "parameter": "decay"
+    },
+    {
+      "id": "pitch",
+      "label": "Pitch",
+      "node": "tone",
+      "parameter": "frequency"
+    }
+  ],
+  "output": {
+    "node": "level",
+    "port": "out"
+  }
+}

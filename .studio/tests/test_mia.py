@@ -5,6 +5,7 @@ import shutil
 import pytest
 
 from tools import mia_core as core, mia_sound as sound, paths, studio
+from tools.sound_graph_resources import graph_sounds
 
 
 def test_overview_library_summary_does_not_render_previews(monkeypatch):
@@ -14,13 +15,13 @@ def test_overview_library_summary_does_not_render_previews(monkeypatch):
     monkeypatch.setattr(sound, "preview", unexpected_preview)
     summary = core.dispatch("library_summary", {})
     catalog = sound.sounds()
-    assert summary["count"] == len(catalog)
+    assert summary["count"] == len(catalog) + len(graph_sounds())
     assert summary["generator_count"] == len({item.primitive for item in catalog.values()})
     assert len(summary["recent"]) <= 5
 
 
 def test_all_reference_profiles_are_valid_and_owned():
-    catalog = core.library()
+    catalog = core.library(definition="legacy")
     assert len(catalog) >= 44
     assert len({entry["id"] for entry in catalog}) == len(catalog)
     assert len({entry["morphology"] for entry in catalog}) == 6

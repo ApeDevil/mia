@@ -11,10 +11,10 @@ const action = (label,name,value='',extra='') => `<button type="button" data-gra
 const select = (label,name,entries,current) => `<label>${escape(label)} <select name="${name}" aria-label="${escape(label)}">${options(entries,current)}</select></label>`;
 const width=960, height=520;
 
-export function createSoundLab(op,notice,audition,chart) {
+export function createSoundLab(op,notice,audition,chart,resourcesChanged) {
   let catalog, project='', graph=starter(), selected='oscillator', saved=null, positions={}, zoom=1;
   let previous=null, current=null, history=[], future=[], target, mode, projects, openGraphs=[];
-  let previewStale=false;
+  let previewStale=false, sweep=null;
   const primitive = node => catalog.nodes[node.primitive];
   const scopedLayout = () => `sound-graph-layout:${project}:${saved?.id||'draft'}`;
   const persistLayout = () => remember(scopedLayout(),{positions,zoom});
@@ -29,7 +29,7 @@ export function createSoundLab(op,notice,audition,chart) {
     saved=entry;
     graph=entry?structuredClone(entry.graph):starter();
     selected=graph.nodes[0]?.id;
-    history=[];future=[];previous=null;current=null;previewStale=false;
+    history=[];future=[];previous=null;current=null;previewStale=false;sweep=null;
     readLayout();
   };
   function edit(change){
@@ -145,8 +145,35 @@ export function createSoundLab(op,notice,audition,chart) {
       <details><summary>Generated Faust source</summary><pre>${escape(current.source)}</pre></details>`:''}
       </section>`;
   }
+  function resources(){
+    if(!saved)return '';
+    const exposed=saved.graph.exposed.map(parameter=>[parameter.id,parameter.label]);
+    return `<details class="surface graph-resources"><summary>Reusable material and experiments</summary>
+      <form class="tools" data-graph-form="sound">
+        ${field('Sound ID','sound_id',saved.id+'-sound','required maxlength="48"')}
+        ${field('Sound name','sound_name',saved.name,'required maxlength="80"')}
+        ${select('Morphology','morphology',['impulse','attack-decay','sustained','pulsating','swelling','evolving'].map(name=>[name,name]),'sustained')}
+        ${field('Creative purpose','purpose','','required maxlength="300"')}<button>Save Sound Object</button>
+      </form>
+      ${exposed.length?`<form class="tools" data-graph-form="preset">
+        ${field('Preset ID','preset_id',saved.id+'-preset','required maxlength="48"')}
+        ${field('Preset name','preset_name',saved.name,'required maxlength="80"')}<button>Save current Shape as Preset</button>
+      </form>
+      <form class="tools" data-graph-form="sweep">${select('Sweep parameter','parameter',exposed)}
+        ${field('From value','start',100,'required type="number" step="any"')}
+        ${field('To value','end',300,'required type="number" step="any"')}
+        ${field('Steps','count',3,'required type="number" min="2" max="6" step="1"')}
+        ${select('Spacing','scale',[['linear','Linear'],['log','Logarithmic']],'linear')}<button>Run graph sweep</button>
+      </form>`:''}
+      ${sweep?`<div class="grid">${sweep.variants.map((row,index)=>`<article class="card">
+        <h3>${escape(sweep.parameter)} · ${escape(row.assignment[sweep.parameter])}</h3>
+        ${chart(row.preview)}${action('Audition result','sweep-play',index)}
+        ${action('Use assignment in draft','sweep-use',index)}
+      </article>`).join('')}</div>`:''}</details>`;
+  }
   function draw(){
     if(!target?.isConnected)return;
+    const openResources=target.querySelector(".graph-resources")?.open;
     const scroller=target.querySelector('.graph-scroll');
     const scroll=scroller?[scroller.scrollLeft,scroller.scrollTop]:[0,0];
     const editing=mode==='Construct';
@@ -172,7 +199,9 @@ export function createSoundLab(op,notice,audition,chart) {
       ${graph.exposed.length?graph.nodes.map(node=>parameterFields(node,graph.exposed.filter(entry=>entry.node===node.id)
       .map(entry=>[entry.parameter,entry.label]))).join(''):'<p>Expose a node parameter in Construct to shape it here.</p>'}
       </section>`}
-      ${previewPanel()}`;
+      ${previewPanel()}${resources()}`;
+    const resourcePanel=target.querySelector(".graph-resources");
+    if(resourcePanel)resourcePanel.open=Boolean(openResources);
     const next=target.querySelector('.graph-scroll');
     if(next){next.scrollLeft=scroll[0];next.scrollTop=scroll[1];}
     drawWires();
@@ -225,10 +254,14 @@ export function createSoundLab(op,notice,audition,chart) {
     zoom:value=>{zoom=Math.min(1.7,Math.max(.4,zoom*Number(value)));persistLayout();},
     fit:()=>{const space=target.querySelector('.graph-scroll'); zoom=Math.min(1,Math.max(.4,(space.clientWidth-4)/width));
       space.scrollTop=space.scrollLeft=0;persistLayout();},
-    validate:async()=>{const result=await op('graph_compile',{graph});notice(`Graph valid · ${result.revision.slice(0,12)}`);},
+    validate:async()=>{notice('Validating graph…');const result=await op('graph_compile',{graph});notice(`Graph valid · ${result.revision.slice(0,12)}`);},
     render:async()=>{notice('Rendering graph preview…');const result=await op('graph_render',{graph});previous=current;current=result;previewStale=false;
       notice(result.state==='silent'?'Graph rendered silent output.':'Graph preview ready.');},
     audition:value=>{const take=value==='current'?current:previous;if(take)audition(value==='current'?'Graph preview':'Previous graph preview',take);},
+    'sweep-play':value=>{const result=sweep.variants[Number(value)];audition('Graph sweep',{...result.preview,audio:result.audio});},
+    'sweep-use':value=>{const destination=graph.exposed.find(entry=>entry.id===sweep.parameter);
+      if(!destination)throw Error('This draft no longer exposes the sweep destination.');
+      nodeParameter(`${destination.node}:${destination.parameter}`,sweep.variants[Number(value)].assignment[sweep.parameter]);},
     fork:async()=>{
       if(draftDirty())throw Error('Save or discard edits before forking a revision.');
       const id=unique(saved.id.slice(0,37)+'-copy',openGraphs.map(entry=>entry.id));
@@ -299,6 +332,31 @@ export function createSoundLab(op,notice,audition,chart) {
             if(graph.exposed.some(entry=>entry.node===selected&&entry.parameter===values.parameter))throw Error('That parameter is already exposed.');
             edit(next=>next.exposed.push({id,label:values.label,node:selected,parameter:values.parameter}));break;
           }
+          case 'sound':{
+            if(draftDirty())throw Error('Save the graph revision before making a Sound Object.');
+            await op('graph_sound_save',{project_id:project,sound:{id:values.sound_id,name:values.sound_name,
+              graph_id:saved.id,graph_revision:saved.revision,morphology:values.morphology,purpose:values.purpose}});
+            resourcesChanged(project);
+            notice('Project Sound Object saved. Find it in Library.');break;
+          }
+          case 'preset':{
+            const assignments=Object.fromEntries(saved.graph.exposed.map(parameter=>{
+              const node=graph.nodes.find(node=>node.id===parameter.node);
+              if(!node)throw Error('Restore the exposed parameter before saving its assignment.');
+              const contract=primitive(node).parameters[parameter.parameter];
+              if(!contract)throw Error('The active graph no longer supports that parameter.');
+              return [parameter.id,node.parameters[parameter.parameter]??contract.default];
+            }));
+            await op('graph_preset_save',{project_id:project,preset:{id:values.preset_id,name:values.preset_name,
+              graph_id:saved.id,graph_revision:saved.revision,assignments}});
+            notice('Project Preset saved.');break;
+          }
+          case 'sweep':
+            notice('Rendering graph sweep…');
+            sweep=await op('graph_sweep',{project_id:project,graph_id:saved.id,revision:saved.revision,
+              parameter:values.parameter,start:Number(values.start),end:Number(values.end),
+              count:Number(values.count),scale:values.scale});
+            notice('Graph sweep retained.');break;
           case 'save':{
             const before=positions;
             const entry=await op('graph_save',{project_id:project,graph_id:values.graph_id,name:values.name,graph,edit_token:saved?.edit_token??null});

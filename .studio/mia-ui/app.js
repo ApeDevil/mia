@@ -13,17 +13,18 @@ const navGroups=[['Workspace',[['Home','home'],['Projects','folder'],['Studio','
 const tabs=navGroups.flatMap(([,items])=>items.map(([name])=>name));
 const parentTab=tab=>['Atlas','Matrix'].includes(tab)?'Library':['Experiments','Construct'].includes(tab)?'Lab':tab;
 const state={tab:'Home',project:preference('recent-projects',[])[0]||null,recent:preference('recent-projects',[]),
-  selected:null,query:'',morphology:'',kind:'sound-object',sort:'name',band:'',x:'centroid',y:'attack',
+  selected:null,query:'',morphology:'',kind:'sound-object',definition:'',sort:'name',band:'',x:'centroid',y:'attack',
   zoom:1,dx:0,dy:0,libraryView:'Grid',directoryFormat:preference('project-format','grid'),projectSort:'name',
   last:null,mode:'Arrangement',turn:0};
 const session = fetch('/api/session').then(r=>r.json());
 session.then(({version})=>{ $('app-version').textContent=version; }).catch(()=>{});
 const hz = n=>Number(n).toLocaleString('en',{maximumFractionDigits:1});
 const audioURL = args => '/audio?'+new URLSearchParams(args);
-const previewURL = take => audioURL({preview:take.key});
-const metrics = p => `<div class="metrics"><span>Centroid</span><strong>${hz(p.centroid)} Hz</strong><span>Attack</span><strong>${Math.round(p.attack*1000)} ms</strong><span>Duration</span><strong>${p.duration.toFixed(2)} s</strong><span>RMS</span><strong>${(20*Math.log10(p.rms)).toFixed(1)} dBFS</strong><span>Persistence</span><strong>${Math.round(100*p.persistence)}%</strong></div>`;
+const previewURL = take => audioURL(take.audio||{preview:take.key});
+const metrics = p => p?`<div class="metrics"><span>Centroid</span><strong>${hz(p.centroid)} Hz</strong><span>Attack</span><strong>${Math.round(p.attack*1000)} ms</strong><span>Duration</span><strong>${p.duration.toFixed(2)} s</strong><span>RMS</span><strong>${(20*Math.log10(p.rms)).toFixed(1)} dBFS</strong><span>Persistence</span><strong>${Math.round(100*p.persistence)}%</strong></div>`:'<p class="quiet">Silent output has no measured profile.</p>';
 const title = name=>`<div class="workspace-heading"><h1>${name}</h1></div>`;
 const chart = (take, kind='waveform') => {
+  if(!take?.profile?.[kind==='spectrogram'?'spectrogram_db':kind])return '';
   if (kind==='spectrogram') {
     const grid=take.profile.spectrogram_db;
     if(!grid)return '';
@@ -59,7 +60,7 @@ function followPlayback(context, seconds){
 }
 const transport=createTransport(notice,followPlayback,updateMonitorMeters,releaseMonitor);
 const audition=(name,url,take=null)=>transport.load(name,url,take);
-const graphLab=createSoundLab(op,notice,(name,take)=>audition(name,audioURL(take.audio),take.profile?take:null),chart);
+const graphLab=createSoundLab(op,notice,(name,take)=>audition(name,audioURL(take.audio),take.profile?take:null),chart,project=>{chooseProject(project);libraryCache.clear();});
 const repaintInspector=parent=>['Library','Lab'].includes(parent);
 function showInspector() {
   const s=state.selected;
@@ -70,14 +71,16 @@ function showInspector() {
   inspector.innerHTML=`<p class="label">Sound object · ${escape(s.primitive)}</p><h2>${escape(s.name)}</h2>
   ${chart(take)}${metrics(take.profile)}<small>POWER SPECTRUM · 20 HZ–20 KHZ</small>${chart(take,'spectrum')}
   <div class="tools">${button('Audition','audition-selected')}${button('Open Lab','nav','Lab')}</div>
-  <div class="tools">${button('Use in Studio','use-sound')}</div>
+  <div class="tools">${s.primitive==='graph'?'':button('Use in Studio','use-sound')}</div>
   <p class="muted">${escape(s.morphology)} · ${escape(s.rights)}${s.parent?' · derived from '+escape(s.parent):''}</p>
   <details><summary>Definition and provenance</summary><p>${escape(s.id)} · ${escape(take.engine)}</p><pre>${escape(take.source)}</pre>
   <p>Audio SHA-256</p><pre>${take.sha256}</pre></details>`;
 }
 async function select(id) {
   const found=state.items?.find(s=>s.id===id);
-  state.selected=found && found.entity_type!=='sound-object' ? found : await op('sound',{sound_id:id});
+  state.selected=found?.primitive==='graph' && found.entity_type==='sound-object'
+    ? await op('graph_sound_inspect',{sound_id:found.resource_id,project_id:found.project_id})
+    : found && found.entity_type!=='sound-object' ? found : await op('sound',{sound_id:id});
   showInspector();
   for(const el of view.querySelectorAll('[data-sound]')) el.classList.toggle('selected',el.dataset.sound===id);
   for(const el of view.querySelectorAll('.point')) el.setAttribute('fill',el.dataset.value===id?'#eebd81':'#a8e4bf');
@@ -88,7 +91,7 @@ async function loadLibrary(turn=state.turn) {
   const request=++libraryRequest;
   const args={query:state.query,kind:state.kind,
     ...(state.kind==='sound-object'?{morphology:state.morphology,sort:state.sort,band:state.band===''?null:Number(state.band),
-    measure:['Atlas','Matrix'].includes(state.tab)}:{})};
+    measure:['Atlas','Matrix'].includes(state.tab),definition:state.definition,project_id:state.project}:{})};
   const key=JSON.stringify(args);
   let items=libraryCache.get(key);
   if(!items&&args.kind==='sound-object'){
@@ -104,7 +107,8 @@ async function loadLibrary(turn=state.turn) {
   fillLibrary();
 }
 function libraryControls() {
-  const more=state.kind==='sound-object'?`<label>Morphology <select id="morphology">${options([['','All'],...['impulse','attack-decay','sustained','pulsating','swelling','evolving'].map(x=>[x,x])],state.morphology)}</select></label>
+  const more=state.kind==='sound-object'?`<label>Definition <select id="definition" aria-label="Definition">${options([['','All'],['legacy','Legacy generator'],['graph','Sound Graph']],state.definition)}</select></label>
+    <label>Morphology <select id="morphology">${options([['','All'],...['impulse','attack-decay','sustained','pulsating','swelling','evolving'].map(x=>[x,x])],state.morphology)}</select></label>
     <label>Energy band <select id="band">${options([['','All'],...['20–60','60–250','250–500','500–2k','2–4k','4–8k','8–20k'].map((x,i)=>[String(i),x+' Hz'])],state.band)}</select></label>
     <label>Sort <select id="sort">${options([['name','Name'],['centroid','Spectral centroid']],state.sort)}</select></label>`:'';
   return `<div class="tools library-controls"><label>Search <input id="query" type="search" value="${escape(state.query)}" placeholder="Name, tag, source"></label>${more}</div>`;
@@ -121,14 +125,14 @@ function soundCard(s) {
       ${button('Inspect','select',s.id)}${s.available?button('Audition','voice-audition',s.id):''}</article>`;
   }
   return `<article class="card ${s.id===state.selected?.id?'selected':''}" data-sound="${escape(s.id)}"><small>${escape(s.morphology||s.category||s.engine||s.kind||'Resource')}</small>
-  <h3>${escape(s.name)}</h3>${s.preview?chart(s.preview)+`<small>${hz(s.preview.profile.centroid)} Hz centroid</small><br>`:''}
+  <h3>${escape(s.name)}</h3>${s.preview?.profile?.waveform?chart(s.preview)+`<small>${hz(s.preview.profile.centroid)} Hz centroid</small><br>`:''}
   ${button('Inspect','select',s.id)}${s.entity_type==='sound-object'?button('Audition','play',s.id):''}</article>`;
 }
 const dimensions = {centroid:'Centroid · Hz',bandwidth:'Bandwidth · Hz',rolloff:'85% rolloff · Hz',
   attack:'Attack · s',persistence:'Persistence · ratio',duration:'Duration · s',flatness:'Spectral flatness'};
 function atlas(items) {
   const log = k=>['centroid','bandwidth','rolloff'].includes(k);
-  const valid = (s,k)=>Number.isFinite(s.preview.profile[k])&&(!log(k)||s.preview.profile[k]>0);
+  const valid = (s,k)=>Number.isFinite(s.preview?.profile?.[k])&&(!log(k)||s.preview.profile[k]>0);
   const shown = items.filter(s=>valid(s,state.x)&&valid(s,state.y));
   function bounds(key) {
     if(log(key))return [Math.log10(20),Math.log10(20000)];
@@ -161,7 +165,7 @@ function matrix(items) {
   const labels=['20–60','60–250','250–500','500–2k','2–4k','4–8k','8–20k'];
   return `<p class="muted">Authored morphology × bands containing at least 20% of measured power. A sound can appear in several cells.</p>
   <div class="matrix"><table><thead><tr><th>Morphology</th>${labels.map(x=>`<th>${x} Hz</th>`).join('')}</tr></thead><tbody>
-  ${groups.map(g=>`<tr><th>${g}</th>${labels.map((_,i)=>`<td>${items.filter(s=>s.morphology===g&&s.preview.profile.band_energy[i]>=.2).map(s=>button(escape(s.name),'select',s.id)).join('')||'·'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  ${groups.map(g=>`<tr><th>${g}</th>${labels.map((_,i)=>`<td>${items.filter(s=>s.morphology===g&&s.preview?.profile?.band_energy[i]>=.2).map(s=>button(escape(s.name),'select',s.id)).join('')||'·'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 function fillLibrary() {
   const target=$('library-content');if(!target)return;
@@ -176,15 +180,15 @@ function lab() {
   const rows=Object.entries(s.parameter_schema).map(([key,r])=>{
     const value=take.parameters[key], log=r.scale==='log';
     const range=log?Math.log(value):value;
-    return `<div class="param"><label for="parameter-${key}" title="${escape(r.description)}">${escape(key)} <small>${escape(r.unit)}</small></label>
+    return `<div class="param"><label for="parameter-${key}" title="${escape(r.description)}">${escape(r.label||key)} <small>${escape(r.unit)}</small></label>
     <input type="range" aria-label="${key} slider" data-param="${key}" data-log="${log}" min="${log?Math.log(r.min):r.min}" max="${log?Math.log(r.max):r.max}" step="any" value="${range}">
     <input id="parameter-${key}" name="${key}" type="number" min="${r.min}" max="${r.max}" step="${r.type==='integer'?1:'any'}" value="${value}"></div>`;
   }).join('');
-  return `<p class="label">${escape(s.primitive)} → low-pass → envelope and gain → audio</p><h2>${escape(s.name)}</h2>
+  return `<p class="label">${s.primitive==='graph'?'Sound Graph · '+escape(s.graph_revision.slice(0,12)):escape(s.primitive)+' → low-pass → envelope and gain → audio'}</p><h2>${escape(s.name)}</h2>
   <div class="grid"><article class="surface"><h3>Source</h3>${chart(s.preview)}${metrics(s.preview.profile)}${button('Play A','audition-selected')}</article>
   <article class="surface"><h3>Current preview</h3>${chart(take)}${chart(take,'spectrum')}${metrics(take.profile)}${button('Play B','play-lab')}</article></div>
   <form id="parameters">${rows}<button>Render preview</button></form>
-  <form id="variant" class="tools"><label>Variant name <input name="name" required maxlength="100"></label><button>Save new variant</button></form>
+  ${s.primitive==='graph'?'':`<form id="variant" class="tools"><label>Variant name <input name="name" required maxlength="100"></label><button>Save new variant</button></form>`}
   <details><summary>Rendered Faust source</summary><pre>${escape(take.source)}</pre></details>`;
 }
 function experimentCards(records) {
@@ -658,7 +662,7 @@ document.addEventListener('change',async e=>{
     return;
   }
   if(e.target.id==='project-sort'){state.projectSort=e.target.value;projectFilter();return;}
-  const keys={morphology:'morphology',kind:'kind',sort:'sort',band:'band','axis-x':'x','axis-y':'y',project:'project',profile:'profile'};
+  const keys={definition:'definition',morphology:'morphology',kind:'kind',sort:'sort',band:'band','axis-x':'x','axis-y':'y',project:'project',profile:'profile'};
   const key=keys[e.target.id];if(!key)return;state[key]=e.target.value;
   try{if(['x','y'].includes(key))fillLibrary();else if(key==='project'){chooseProject(e.target.value);await navigate(state.tab);}else await loadLibrary();}
   catch(err){notice(err.message,true);}
@@ -695,7 +699,12 @@ document.addEventListener('submit',async e=>{
           effects:{highpass:Number(highpass),lowpass:Number(lowpass),reverb:Number(reverb),room:Number(room)}}});
       await refreshStudio();
     }
-    if(formId==='parameters'){const preview=await op('preview',{sound_id:s.id,changes:changes()});state.last={id:s.id,preview};await navigate('Lab');}
+    if(formId==='parameters'){
+      const preview=s.primitive==='graph'
+        ?await op('graph_sound_preview',{sound_id:s.resource_id,project_id:s.project_id,assignments:changes()})
+        :await op('preview',{sound_id:s.id,changes:changes()});
+      state.last={id:s.id,preview};await navigate('Lab');
+    }
     if(formId==='variant'){state.selected=await op('variant',{sound_id:s.id,name:values.name,changes:changes(),revision:s.revision});libraryCache.clear();showInspector();await navigate('Lab');notice('Variant saved.');}
     if(formId==='sweep'){await op('sweep',{sound_id:s.id,parameter:values.parameter,values:values.values.split(',').map(Number)});await navigate('Experiments');}
     if(formId==='create'){const result=await op('create',{...values,schema_version:Number(values.schema_version)||1});chooseProject(result.project);await navigate('Projects');}

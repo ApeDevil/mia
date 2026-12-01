@@ -34,25 +34,33 @@ def entity(s, measured=False, cached=False, *, palette=None, versions=None):
     return value
 
 
-def library(query="", morphology="", kind="sound-object", sort="name", band=None, owner="", measure=True):
+def library(query="", morphology="", kind="sound-object", sort="name", band=None, owner="", measure=True,
+            project_id=None, definition=""):
     if band is not None and (type(band) is not int or not 0 <= band < len(sound.BANDS)-1):
         raise ValueError("Unknown frequency band")
     def matches(item):
         return query.casefold() in " ".join(str(item.get(k, "")) for k in
-                                            ("id", "name", "tags", "primitive", "source", "owner", "license", "rights", "engine", "clearance")).casefold()
+                                            ("id", "name", "tags", "primitive", "source", "owner", "license", "rights", "engine", "clearance", "purpose")).casefold()
 
     if kind == "sound-object":
         measured = measure or band is not None or sort == "centroid"
         palette = sound.primitives()
         versions = sound.preview_versions()
+        from .sound_graph_resources import catalog_graph_sounds
+        if definition not in {"", "legacy", "graph"}:
+            raise ValueError("Unknown sound definition type")
         items = [entity(s, measured, cached=not measured, palette=palette, versions=versions)
                  for s in sound.sounds(palette).values()
-                 if (not morphology or morphology == s.morphology) and matches({**s.model_dump(), "owner": "Shared", "engine": "Faust"})]
+                 if definition != "graph" and (not morphology or morphology == s.morphology)
+                 and matches({**s.model_dump(), "owner": "Shared", "engine": "Faust"})]
         for item in items:
             item.pop("parameter_schema")
             if item["preview"]:
                 item["preview"].pop("source")
                 item["preview"]["profile"].pop("spectrogram_db", None)
+        if definition != "legacy":
+            items.extend(item for item in catalog_graph_sounds(project_id, measured)
+                         if (not morphology or morphology == item["morphology"]) and matches(item))
     elif kind == "sample":
         items = [{**a, "owner": "Shared" if a["path"].startswith("shared:") else a["owner"],
                   "entity_type": "sample"} for a in assets() if matches(a)]
@@ -73,9 +81,9 @@ def library(query="", morphology="", kind="sound-object", sort="name", band=None
     if owner:
         items = [item for item in items if item["owner"] == owner]
     if band is not None and kind == "sound-object":
-        items = [item for item in items if item["preview"]["profile"]["band_energy"][band] >= .2]
+        items = [item for item in items if item["preview"] and item["preview"]["profile"]["band_energy"][band] >= .2]
     if sort == "centroid" and kind == "sound-object":
-        return sorted(items, key=lambda i: i["preview"]["profile"]["centroid"])
+        return sorted(items, key=lambda i: i["preview"]["profile"]["centroid"] if i["preview"] else float("inf"))
     return sorted(items, key=lambda i: i["name"].casefold())
 
 
@@ -89,7 +97,7 @@ def assets():
 
 def coverage():
     items = library()
-    energy = [sum(p["preview"]["profile"]["band_energy"][i] > .05 for p in items)
+    energy = [sum(p["preview"] is not None and p["preview"]["profile"]["band_energy"][i] > .05 for p in items)
               for i in range(len(sound.BANDS) - 1)]
     return {"count": len(items), "morphology": Counter(p["morphology"] for p in items),
             "generators": Counter(p["primitive"] for p in items),
@@ -352,8 +360,9 @@ def library_summary():
     sounds_by_id = sound.sounds()
     variants = sorted(paths.resolve("shared:Sounds").glob("variant-*.json"),
                       key=lambda path: path.stat().st_mtime, reverse=True)
+    from .sound_graph_resources import graph_sounds
     return {
-        "count": len(sounds_by_id),
+        "count": len(sounds_by_id) + len(graph_sounds()),
         "generator_count": len({item.primitive for item in sounds_by_id.values()}),
         "recent": [{"id": file.stem, "name": sounds_by_id[file.stem].name}
                    for file in variants[:5] if file.stem in sounds_by_id],
@@ -391,6 +400,11 @@ def dispatch(operation, args):
     from .sound_graph_store import graph_fork, graph_inspect, graph_list, graph_save
     operations.update(graph_list=graph_list, graph_inspect=graph_inspect, graph_save=graph_save,
                       graph_fork=graph_fork)
+    from .sound_graph_resources import (graph_preset_save, graph_sound_save, graph_sounds, graph_sound_inspect,
+                                       graph_sound_preview, graph_sweep)
+    operations.update(graph_preset_save=graph_preset_save, graph_sound_save=graph_sound_save,
+                      graph_sounds=lambda project_id=None: [value.model_dump() for value in graph_sounds(project_id).values()],
+                      graph_sound_preview=graph_sound_preview, graph_sound_inspect=graph_sound_inspect, graph_sweep=graph_sweep)
     from .vocal import capabilities
     from .voice_library import audition
     operations["vocal_capabilities"] = capabilities

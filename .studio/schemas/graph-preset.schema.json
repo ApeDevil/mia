@@ -1,0 +1,52 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "id": {
+      "pattern": "^[a-z][a-z0-9-]{0,47}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "name": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "graph_id": {
+      "pattern": "^[a-z][a-z0-9-]{0,47}$",
+      "title": "Graph Id",
+      "type": "string"
+    },
+    "graph_revision": {
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Graph Revision",
+      "type": "string"
+    },
+    "assignments": {
+      "maxProperties": 24,
+      "minProperties": 1,
+      "patternProperties": {
+        "^[a-z][a-z0-9-]{0,47}$": {
+          "type": "number"
+        }
+      },
+      "title": "Assignments",
+      "type": "object"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "graph_id",
+    "graph_revision",
+    "assignments"
+  ],
+  "title": "GraphPreset",
+  "type": "object"
+}

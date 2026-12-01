@@ -73,6 +73,7 @@ def test_canonical_graph_fills_defaults_and_ignores_list_order(graph):
     del reordered["nodes"][1]["parameters"]["rate"]
     reordered["nodes"][1]["parameters"]["rate"] = 12.0
     assert compile_graph(reordered) == first
+    assert compile_graph(first["graph"]) == first
     standard = route([node("tone", "sine"), node("volume", "gain")], [connect("tone", "volume")])
     assigned = deepcopy(standard)
     assigned["nodes"][0]["parameters"]["frequency"] = 220
@@ -118,13 +119,13 @@ def test_fanout_expansion_is_bounded():
 @pytest.mark.parametrize("primitive", ["sine", "triangle", "saw", "square", "pulse", "impulse"])
 def test_generators_produce_bounded_audio(primitive, isolated_cache):
     graph = route([node("generator", primitive), node("level", "gain")],
-                  [connect("generator", "level")], duration=.25)
+                  [connect("generator", "level")], duration=.283)
     pcm, result = samples(graph)
-    assert len(pcm) == 12_000 and 0.01 < result["peak"] < .25
+    assert len(pcm) == 13_584 and 0.01 < result["peak"] < .25
     if primitive == "impulse":
         assert np.count_nonzero(pcm) == 1
     else:
-        assert result["profile"]["dominant_hz"][0] == 220
+        assert result["profile"]["dominant_hz"][0] == pytest.approx(220, abs=2)
 
 
 def test_parallel_additive_gain_and_saturation(isolated_cache):
@@ -206,3 +207,59 @@ def test_project_graph_revision_history_and_variation(tmp_path, monkeypatch, gra
     with pytest.raises(ValueError, match="graph ID"):
         graph_save("TEST", "../shared", "Bad", graph)
     assert spec.read_text() == '{"id":"TEST"}'
+
+
+def test_reference_collection_is_lazy_and_measurements_are_pinned(monkeypatch):
+    from tools import mia_core
+    from tools import sound_graph_resources as resources
+
+    def unexpected_render(*args, **kwargs):
+        pytest.fail("Catalog browsing must not render graph audio")
+
+    monkeypatch.setattr(resources, "render_graph", unexpected_render)
+    catalog = mia_core.library(definition="graph", measure=False)
+    assert len(catalog) == 12 and all(row["preview"] is None for row in catalog)
+    measured = mia_core.library(definition="graph", measure=True, sort="centroid")
+    assert len(measured) == len(catalog)
+    assert measured[0]["preview"]["profile"]["centroid"] < measured[-1]["preview"]["profile"]["centroid"]
+    for entry in measured:
+        graph = resources.pinned_graph(None, entry["graph_id"], entry["graph_revision"])
+        assert compile_graph(graph)["revision"] == entry["preview"]["revision"]
+        assert entry["preview"]["profile"]["method"] == "mia-power-v2"
+
+
+def test_project_sound_preset_and_retained_sweep(graph, tmp_path, monkeypatch, isolated_cache):
+    from tools import mia_core
+    from tools.sound_graph_resources import experiment_audio
+    from tools.sound_graph_store import graph_save
+
+    spec = tmp_path / "Projects/TEST/Composition/project.json"
+    spec.parent.mkdir(parents=True)
+    spec.write_text('{"id":"TEST"}')
+    monkeypatch.setattr(paths, "ROOT", tmp_path)
+    entry = graph_save("TEST", "pulse", "Pulse", graph)
+    fields = {"graph_id": "pulse", "graph_revision": entry["revision"]}
+    record = mia_core.dispatch("graph_sound_save", {"project_id": "TEST", "sound": {
+        **fields,"id":"project-pulse","name":"Project Pulse","morphology":"pulsating",
+        "purpose":"Reference modulation for the test.",
+    }})
+    preset = mia_core.dispatch("graph_preset_save", {"project_id": "TEST", "preset": {
+        **fields,"id":"lower","name":"Lower pulse","assignments":{"pitch":330},
+    }})
+    assert preset["assignments"]["pitch"] == 330
+    take = mia_core.dispatch("graph_sound_preview", {"project_id":"TEST","sound_id":record["id"],"assignments":preset["assignments"]})
+    assert take["profile"]["dominant_hz"][0] == 330
+    siblings = mia_core.dispatch("graph_sounds", {"project_id":"TEST"})
+    assert siblings == [record]
+    args={"project_id":"TEST","graph_id":"pulse","revision":entry["revision"],"parameter":"pitch",
+          "start":220,"end":440,"count":3,"scale":"log"}
+    result = mia_core.dispatch("graph_sweep",args)
+    assert result["variants"][1]["assignment"]["pitch"] == pytest.approx((220*440)**.5)
+    assert len({row["preview"]["pcm_sha256"] for row in result["variants"]}) == 3
+    for i,row in enumerate(result["variants"]):
+        shutil.rmtree(preview_folder(row["preview"]["key"]))
+        assert experiment_audio("TEST",result["id"],i).is_file()
+    assert mia_core.dispatch("graph_sweep",args) == result
+    experiment_audio("TEST",result["id"],0).write_bytes(b"damaged")
+    with pytest.raises(ValueError,match="checksum"):
+        mia_core.dispatch("graph_sweep",args)

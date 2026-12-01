@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "registry_version": 1,
+  "sample_rate": 48000,
+  "duration": 2.0,
+  "nodes": [
+    {
+      "id": "base",
+      "primitive": "saw",
+      "parameters": {
+        "frequency": 183.0
+      }
+    },
+    {
+      "id": "base-level",
+      "primitive": "amplitude",
+      "parameters": {
+        "level": 0.13
+      }
+    },
+    {
+      "id": "color",
+      "primitive": "low-pass",
+      "parameters": {
+        "cutoff": 1700.0
+      }
+    },
+    {
+      "id": "motion",
+      "primitive": "lfo",
+      "parameters": {
+        "rate": 3.8
+      }
+    },
+    {
+      "id": "sum",
+      "primitive": "mix",
+      "parameters": {}
+    },
+    {
+      "id": "upper",
+      "primitive": "square",
+      "parameters": {
+        "frequency": 194.0
+      }
+    },
+    {
+      "id": "upper-level",
+      "primitive": "amplitude",
+      "parameters": {
+        "level": 0.09
+      }
+    }
+  ],
+  "connections": [
+    {
+      "source": {
+        "node": "base",
+        "port": "out"
+      },
+      "target": {
+        "node": "base-level",
+        "port": "input"
+      }
+    },
+    {
+      "source": {
+        "node": "sum",
+        "port": "out"
+      },
+      "target": {
+        "node": "color",
+        "port": "input"
+      }
+    },
+    {
+      "source": {
+        "node": "base-level",
+        "port": "out"
+      },
+      "target": {
+        "node": "sum",
+        "port": "left"
+      }
+    },
+    {
+      "source": {
+        "node": "upper-level",
+        "port": "out"
+      },
+      "target": {
+        "node": "sum",
+        "port": "right"
+      }
+    },
+    {
+      "source": {
+        "node": "upper",
+        "port": "out"
+      },
+      "target": {
+        "node": "upper-level",
+        "port": "input"
+      }
+    }
+  ],
+  "modulation": [
+    {
+      "source": {
+        "node": "motion",
+        "port": "out"
+      },
+      "node": "upper-level",
+      "parameter": "level",
+      "depth": 0.075,
+      "offset": 0.0
+    }
+  ],
+  "exposed": [
+    {
+      "id": "color",
+      "label": "Color",
+      "node": "color",
+      "parameter": "cutoff"
+    },
+    {
+      "id": "motion",
+      "label": "Motion",
+      "node": "motion",
+      "parameter": "rate"
+    },
+    {
+      "id": "pitch",
+      "label": "Base pitch",
+      "node": "base",
+      "parameter": "frequency"
+    }
+  ],
+  "output": {
+    "node": "color",
+    "port": "out"
+  }
+}

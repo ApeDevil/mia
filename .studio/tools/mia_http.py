@@ -63,6 +63,9 @@ def media(query):
         from .voice_library import preview_path
 
         return preview_path(query["voice_preview"][0])
+    if "graph_experiment" in query:
+        from .sound_graph_resources import experiment_audio
+        return experiment_audio(query["project"][0], query["graph_experiment"][0], int(query["index"][0]))
     if "graph_preview" in query:
         from .sound_graph_render import audio_file
         return audio_file(query["graph_preview"][0])

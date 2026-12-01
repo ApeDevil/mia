@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "registry_version": 1,
+  "sample_rate": 48000,
+  "duration": 1.12,
+  "nodes": [
+    {
+      "id": "color",
+      "primitive": "low-pass",
+      "parameters": {
+        "cutoff": 3600.0
+      }
+    },
+    {
+      "id": "envelope",
+      "primitive": "attack-decay",
+      "parameters": {
+        "attack": 0.8,
+        "decay": 0.2
+      }
+    },
+    {
+      "id": "level",
+      "primitive": "amplitude",
+      "parameters": {
+        "level": 0.0
+      }
+    },
+    {
+      "id": "noise",
+      "primitive": "noise",
+      "parameters": {
+        "seed": 389.0
+      }
+    }
+  ],
+  "connections": [
+    {
+      "source": {
+        "node": "noise",
+        "port": "out"
+      },
+      "target": {
+        "node": "color",
+        "port": "input"
+      }
+    },
+    {
+      "source": {
+        "node": "color",
+        "port": "out"
+      },
+      "target": {
+        "node": "level",
+        "port": "input"
+      }
+    }
+  ],
+  "modulation": [
+    {
+      "source": {
+        "node": "envelope",
+        "port": "out"
+      },
+      "node": "level",
+      "parameter": "level",
+      "depth": 0.48,
+      "offset": 0.0
+    }
+  ],
+  "exposed": [
+    {
+      "id": "color",
+      "label": "Cutoff",
+      "node": "color",
+      "parameter": "cutoff"
+    },
+    {
+      "id": "tail",
+      "label": "Tail",
+      "node": "envelope",
+      "parameter": "decay"
+    }
+  ],
+  "output": {
+    "node": "level",
+    "port": "out"
+  }
+}
