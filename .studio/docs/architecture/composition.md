@@ -35,7 +35,25 @@ Each editing call takes `project_id` and the exact `revision` source hash return
 | `clip_move`, `clip_duplicate` | `clip_id`, `changes` with `start` or `track` |
 | `clip_remove`, `clip_unique` | `clip_id`; unique optionally accepts a `name` |
 | `clip_update` | `clip_id`, `pattern_revision` |
+| `clip_resize` | `clip_id`, `changes` containing any of `start`, `source_start`, `duration` |
+| `clip_update_many` | `clip_ids` of 1–128 distinct placements of one Pattern, and exact `pattern_revision` |
 | `composition_undo`, `composition_redo` | No additional arguments |
+
+### Vocal operations
+
+All mutations also take the exact project digest. Phrase fields follow the v2 vocal contract, using either inline text and melody syllables, or a shared lyric and notes that reference its syllables. A track voice may be reassigned only when every phrase remains valid.
+
+| Operation | Additional arguments |
+|---|---|
+| `vocal_part_create` | `voice_profile` from Voice Library, performer `name`, first `phrase`, optional `bus`, `gain_db`, `pan` |
+| `vocal_voice_assign` | `track_id` and `voice_profile` |
+| `vocal_phrase_add` | `track_id` and `phrase` |
+| `vocal_phrase_edit`, `vocal_phrase_duplicate`, `vocal_phrase_remove` | `track_id`, `phrase_id`, plus `changes` for edit or `start` for duplicate |
+| `vocal_note_add` | `track_id`, `phrase_id`, `note` with `beat`, `duration`, `pitch` and `syllable`. Optional inline `new_syllable` supplies text and optional IPA in the same mutation. |
+| `vocal_note_edit`, `vocal_note_remove` | `track_id`, `phrase_id`, `note_id`, plus `changes` for edit. Removal may explicitly set `drop_syllable` for an unused inline syllable. |
+| `vocal_phrase_audition` | `phrase_id`, optional `new_take` and `retain`. This operation does not edit the score. It returns an audio reference, the measured duration, the window and an optional retained identity. |
+| `vocal_take_select` | `phrase_id` and exact retained `take` identity. |
+
 
 To repeat a four-beat bass Pattern, create it, build its notes with event operations, then place the final definition at beats 0, 4 and 8 on a bass Track with sufficient arrangement extent. Make the last Clip unique, edit its copied Pattern and explicitly update that Clip to the new revision. Run `music mia render` with the project ID, then inspect `music mia job` or audition it in Studio.
 
@@ -49,6 +67,12 @@ The manifest journal holds up to 32 undo and redo references and 32 recent summa
 
 ## Studio and verification
 
-Studio has exact Clip position and destination controls with optional visual snapping, a Pattern Library and revision selector, an event grid, Track/Clip/Pattern/Event inspection, undo and redo, and revision-aware render jobs. Select a Clip to place or edit its pinned material. An edited Pattern revision is previewed independently until you explicitly apply it to the Clip. Rendered audio in the monitor carries its existing revision and jobs are labeled stale after creative edits. There is no drag editing or real-time transport in this milestone.
+Studio has exact Clip position and destination controls with optional visual snapping, a Pattern Library and revision selector, an event grid, Track/Clip/Pattern/Event inspection, undo and redo, and revision-aware render jobs. Select a Clip to place or edit its pinned material. An edited Pattern revision is previewed independently until you explicitly apply it to the Clip. Rendered audio in the monitor carries its existing revision and jobs are labeled stale after creative edits. Studio supports revision-checked graphical Clip and Event edits and playback of rendered audio. Live synthesis during transport remains future work.
 
 Run `(cd .studio && .venv/bin/python -m pytest -q)`. To repeat the automated browser check, create a disposable source checkout, copy `.studio/tests/fixtures/procedural-reference` to its `Projects/MIA-FIXTURE`, set up the existing runtime and launch `./music ui --port 8790`. With an isolated Chrome DevTools page on loopback port 9290, use `node .studio/tests/browser/verify-composition.cjs`. `MIA_UI_URL` and `MIA_CDP_URL` override the endpoints, and `MIA_SCREENSHOTS` enables optional screenshots. The script mutates the disposable fixture and verifies a rendered audio job after browser reload. Do not point it at a private workspace.
+
+`vocal_take_inspect` takes `project_id`, `phrase_id` and the retained `take` identity. It reads recorded renderer and input settings, source revision when present, WAV duration and compatibility. Historical metadata without a source revision stays readable. Audition still checks the exact stored audio checksum and never uses an inspection request to synthesize.
+
+## Studio editing in 0.4.0-alpha
+
+Graphical operations and CLI calls use the same validated Core edit contracts. Moving or resizing a Clip preserves its identity and pinned Pattern revision. Editing Pattern Events creates a new revision. Shared editing surfaces carry stable Event IDs and the exact source hash. The current edit is rejected if the score changed between read and write. Undo and redo create validated revisions through the existing history machinery. Legacy scores remain readable and require explicit migration before v2 editing.

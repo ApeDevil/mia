@@ -6,12 +6,12 @@ Music · Intelligence · Art
 
 Mia is a local-first, open-source, programmable studio for exploring sound, shaping it with parameters, arranging musical material, and producing audio. Its ontology connects signals, sound objects, instruments, arrangements, productions and accepted masters. The browser, CLI, Codex and Claude Code use the same file-based project model and Python operations.
 
-## Mia 0.3.0-alpha review
+## Mia 0.4.0-alpha release candidate
 
 - **Core and Library** expose versioned procedural definitions, physical parameter units, provenance, measured descriptors, and source assets.
 - **Atlas and Matrix** explore recorded measurements on switchable axes and compare authored sound shapes across frequency bands.
 - **Lab and Experiments** render Faust previews, compare variations and save derived sound objects and bounded parameter sweeps.
-- **Studio** keeps Patterns, Clips, Events and vocal phrase alignment in one authored score. It runs isolated CPU render jobs through the existing production pipeline.
+- **Studio** opens on the Arrangement. Edit Clips, Pattern notes and triggers, sung phrases and spoken text in context. Choose verified retained performances and monitor synchronized stems from the Mixer. Studio runs isolated CPU renders through the existing production pipeline.
 - **Voices** lists the six qualified profiles and supports local auditions. Optional runtimes provide German and English speech, German singing and independent ensembles. Project History can retain exact vocal takes for offline replay.
 - **Masters** shows recordings that have received explicit human acceptance.
 
@@ -47,4 +47,4 @@ Open [Mia on loopback](http://127.0.0.1:8765). The browser uses the bundled HTML
 
 Mia software is licensed under [GPL-3.0-or-later](LICENSE). Creative sources, audio recordings, and third-party material have separate [rights and provenance](.studio/docs/governance/licensing.md). This public checkout starts with no musical projects or accepted masters. It includes the original procedural definitions and VSCO acquisition manifests, without recorded samples. Private productions, recordings, optional models and runtime bundles stay in the workstation. See [restoring authorized local work](.studio/docs/workflows/local-projects.md).
 
-The [published 0.2.0-alpha baseline](https://github.com/ApeDevil/mia/tree/v0.2.0-alpha) remains the release while 0.3.0-alpha is under review. See the [optional voice installation](.studio/environment/optional-vocals/README.md), [voice qualifications and rights](.studio/docs/governance/voice-licensing.md), [roadmap](.studio/docs/roadmap/STATUS.md) and [changelog](CHANGELOG.md).
+The [published 0.3.0-alpha baseline](https://github.com/ApeDevil/mia/tree/v0.3.0-alpha) remains current while this candidate awaits publication approval. See the [optional voice installation](.studio/environment/optional-vocals/README.md), [voice qualifications and rights](.studio/docs/governance/voice-licensing.md), [roadmap](.studio/docs/roadmap/STATUS.md) and [changelog](CHANGELOG.md).

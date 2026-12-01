@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.3.0-alpha (release candidate)
+## 0.4.0-alpha (release candidate)
+
+- Reworked navigation around Home, Projects, Library, Lab, Studio and Masters, with an arrangement-first Studio and contextual editors.
+- Added revision-checked graphical Clip and Pattern Event editing with keyboard controls and bounded undo and redo.
+- Added native spoken and sung phrase authoring, alignment inspection, audition and checksum-verified retained performance selection.
+- Added synchronized playback of selected track stems with mute, solo, temporary gain and balance, level meters and a 256 MiB decoded-audio cap. Production adjustments use a separate revision-checked action.
+- Preserved loopback session identity for compatibility with the workstation launcher.
+
+## 0.3.0-alpha
 
 - Added native vocal tracks, voices and phrase windows in the v2 manifest.
 - Integrated optional headless German and English formant speech into the stem pipeline with cache and provenance.

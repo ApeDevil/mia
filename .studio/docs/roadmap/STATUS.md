@@ -1,12 +1,16 @@
 # Mia development status
 
-**0.3.0-alpha release review.** The software candidate adds optional German melodic singing, same-model ensembles, German and English speech, and offline retained take replay. Voice rights and installation are documented separately. Local sfizz probes identified a loader scheduling race addressed by native RAM loading. The public baseline is 0.2.0-alpha until publication approval and hosted CPU validation. Independent male singing, traditional UTAU, a mixed male/female choir, the full song and human artistic review remain pending.
+## 0.4.0-alpha release candidate
 
-**Vocal ensembles under local review.** Shared lyrics, independent vocal lines, controlled note vibrato, ensemble routing and checksum-pinned vocal takes extend the 0.3 checkpoint. The primary studio and prior spoken and solo studies remain on their existing versions. See [ensemble architecture](../architecture/vocal-ensembles.md).
+The arrangement-first Studio adds graphical Clip and Pattern Event edits, native spoken and sung phrase authoring, retained performance selection, and synchronized track-stem monitoring. The Core owns identities, exact-revision validation, undo and redo, and persisted production edits. Legacy migration remains explicit. The Mixer uses a 256 MiB decoded-audio budget. Its monitoring controls are temporary. See the [workspace architecture](../architecture/creative-workspace.md).
 
-**0.3.0-alpha vocal development.** Optional Piper and German DiffSinger adapters have local qualification paths. Sung phrases add stable syllable and note alignment and produce isolated CPU-rendered stems. Human listening and a contrasting singer remain pending. See the [qualification](../architecture/vocal-qualification.md).
+Local release verification passed all 92 tests with native sfizz and the installed optional voices. A source-only headless run passed 86 with six dependency skips. The required procedural render and persisted v2 equivalence both ran. Chrome workflows covered 1280 × 720, 1920 × 1080 and 2560 × 1440 across the legacy and v2 editing, vocal, retained take and stem-monitor paths. The two-stem impulse check measured zero frames of offset at 48 kHz. Hosted CPU CI is pending publication approval.
 
-**0.3.0-alpha spoken foundation** is a local review checkpoint. Native v2 vocal tracks render German and English narration through optional eSpeak NG without models or network access. A private spoken prologue passed technical analysis. The full song and choir remain pending. See [vocal architecture and measured benchmarks](../architecture/vocals.md). Hosted CI has not run for this checkpoint.
+Screen-reader and physical audio-device qualification remain open. Multi-event editing, streaming and broader monitoring scale are future work. German pronunciation and ensemble sound still await human listening. An independently licensed contrasting male singer is unqualified. Nishiren Gard remains restricted to private benchmarking, Chiaki attribution still applies, and the full artistic arrangement of *Der einsame Weg* remains unfinished. No recordings have been accepted into Masters.
+
+## Published releases
+
+**0.3.0-alpha** is the current [published baseline](https://github.com/ApeDevil/mia/tree/v0.3.0-alpha). It added optional headless German singing, independent ensembles, German and English speech, shared lyrics and exact retained takes. Optional voices remain independent of Core setup and have separate rights and attribution. Native sfizz loads samples in RAM to avoid offline loader contention. See the [vocal architecture](../architecture/vocals.md), [ensemble architecture](../architecture/vocal-ensembles.md) and [voice qualification](../architecture/vocal-qualification.md).
 
 **0.2.0-alpha release.** Studio and the CLI now share an authoritative Pattern and Clip model with stable Event identities, explicit legacy migration, semantic history and bounded undo/redo. The [composition architecture](../architecture/composition.md) documents the operation contracts and verified runtime paths. The [release tag](https://github.com/ApeDevil/mia/tree/v0.2.0-alpha) identifies the hosted-validated release. CPU CI requires the original fixture and persisted v2 equivalence tests. Native sfizz, browser and Ardour checks are separate. Private production evidence stays in the workstation.
 
@@ -21,5 +25,3 @@ Local evidence: **52 tests passed** with the native sfizz library. A source-only
 The **0.1.2-alpha** release adds an 11-second [procedural engineering fixture](../../tests/fixtures/procedural-reference/README.md). Local validation exercised MIDI, Faust/DawDreamer, Pedalboard and FFmpeg across a full render. The original fixture score and DSP files carry a separate CC0-1.0 dedication. Rendered audio lives only in temporary test output. The CPU workflow requires the fixture to execute and pass.
 
 The [Mia 0.2.0 composition proposal](../ontology/composition-foundations.md) was the starting point for the subsequent checkpoint. The current contract and delivered scope are documented above.
-
-Next priorities are tighter composition editing ergonomics, clearer migration diagnostics for legacy overlaps, and broader playback verification before considering audio clips or a real-time transport.

@@ -1,22 +1,27 @@
+import {loadStemSet, monitorMarkup} from "/stem-monitor.js";
+import {vocalPayload, vocalPhrase, vocalWorkbench} from "/vocal-editor.js";
+import {setupStudioGestures} from "/studio-gestures.js";
 import {createCompositionEditor} from "/composition.js";
+import {$,escape,button,options,json,icon,preference,remember} from "/ui.js";
+import {createTransport} from "/transport.js";
+import {home,projectDirectory,projectDetails,projectSelect,mixer,reviewMarkup} from "/workspace.js";
 // SPDX-License-Identifier: GPL-3.0-or-later
-const $ = id => document.getElementById(id);
-const view = $('view'), inspector = $('inspector'), player = $('player');
-player.volume = 0.18;
-const tabs = ['Overview','Projects','Library','Atlas','Matrix','Lab','Experiments','Studio','Masters'];
-const state = {tab:'Overview', project:null, selected:null, query:'', morphology:'', kind:'sound-object',
-  sort:'name', band:'', x:'centroid', y:'attack', zoom:1, dx:0, dy:0, profile:'Electronic', last:null};
+const view=$('view'), inspector=$('inspector');
+const navGroups=[['Workspace',[['Home','home'],['Projects','folder'],['Studio','arrangement']]],
+  ['Resources',[['Library','library'],['Lab','lab']]],['Collection',[['Masters','master']]]];
+const tabs=navGroups.flatMap(([,items])=>items.map(([name])=>name));
+const parentTab=tab=>['Atlas','Matrix'].includes(tab)?'Library':tab==='Experiments'?'Lab':tab;
+const state={tab:'Home',project:preference('recent-projects',[])[0]||null,recent:preference('recent-projects',[]),
+  selected:null,query:'',morphology:'',kind:'sound-object',sort:'name',band:'',x:'centroid',y:'attack',
+  zoom:1,dx:0,dy:0,libraryView:'Grid',directoryFormat:preference('project-format','grid'),projectSort:'name',
+  last:null,mode:'Arrangement',turn:0};
 const session = fetch('/api/session').then(r=>r.json());
 session.then(({version})=>{ $('app-version').textContent=version; }).catch(()=>{});
-const escape = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hz = n=>Number(n).toLocaleString('en',{maximumFractionDigits:1});
 const audioURL = args => '/audio?'+new URLSearchParams(args);
 const previewURL = take => audioURL({preview:take.key});
-const button = (label, action, value='') => `<button type="button" data-action="${action}" data-value="${escape(value)}">${label}</button>`;
-const options = (entries,current) => entries.map(([id,label])=>`<option value="${escape(id)}" ${id===current?'selected':''}>${escape(label)}</option>`).join('');
 const metrics = p => `<div class="metrics"><span>Centroid</span><strong>${hz(p.centroid)} Hz</strong><span>Attack</span><strong>${Math.round(p.attack*1000)} ms</strong><span>Duration</span><strong>${p.duration.toFixed(2)} s</strong><span>RMS</span><strong>${(20*Math.log10(p.rms)).toFixed(1)} dBFS</strong><span>Persistence</span><strong>${Math.round(100*p.persistence)}%</strong></div>`;
-const title = (name,intro) => `<div class="hero"><h1>${name}</h1><p class="intro">${intro}</p></div><div id="notice" role="status"></div>`;
-const json = value=>`<pre>${escape(JSON.stringify(value,null,2))}</pre>`;
+const title = name=>`<div class="workspace-heading"><h1>${name}</h1></div>`;
 const chart = (take, kind='waveform') => {
   if (kind==='spectrogram') {
     const grid=take.profile.spectrogram_db;
@@ -43,51 +48,64 @@ function notice(text,error=false) {
   const message=document.createElement('p'); message.className=error?'error':'muted';
   message.textContent=text; box.replaceChildren(message);
 }
-function audition(name,url,take=null) {
-  player.pause(); player.src=url; state.playback=take;
-  $('playing').textContent=name; drawMonitor(); player.play().catch(e=>notice(e.message,true));
+function followPlayback(context, seconds){
+  const line=$('arrangement-playhead'), detail=state.detail;
+  if(!line)return;
+  const same=['Arrangement','Stem monitor'].includes(context?.kind)&&detail&&context.project===detail.project.id&&context.source===detail.revision;
+  const beats=same?seconds*detail.project.tempo/60:0;
+  line.hidden=!same||beats>detail.project.beats;
+  if(!line.hidden)line.style.left=(100*beats/detail.project.beats)+'%';
 }
-function drawMonitor() {
-  const c=$('monitor'), ctx=c.getContext('2d'); ctx.clearRect(0,0,c.width,c.height);
-  if(!state.playback) return;
-  ctx.strokeStyle='#a8e4bf'; ctx.beginPath();
-  state.playback.profile.waveform.forEach(([a,b],i)=>{
-    const x=i*c.width/128;ctx.moveTo(x,18-a*45);ctx.lineTo(x,18-b*45);
-  });
-  ctx.stroke();
-  if(player.duration){ctx.fillStyle='#eebd81';ctx.fillRect(c.width*player.currentTime/player.duration,0,2,c.height);}
-}
-player.addEventListener('timeupdate',drawMonitor);
-$('stop').onclick=()=>{player.pause();if(player.src) player.currentTime=0;drawMonitor();};
+const transport=createTransport(notice,followPlayback,updateMonitorMeters,releaseMonitor);
+const audition=(name,url,take=null)=>transport.load(name,url,take);
+const repaintInspector=parent=>['Library','Lab'].includes(parent);
 function showInspector() {
   const s=state.selected;
-  if(!s){inspector.innerHTML='<p class="label">Inspector</p><p class="muted">Select a sound or library resource.</p>';return;}
-  if(!s.preview){inspector.innerHTML=`<p class="label">Resource</p><h2>${escape(s.name)}</h2>${json(s)}`;return;}
+  if(!s){inspector.innerHTML='<div class="inspector-label">Resource inspector</div><p class="quiet">Select a resource to inspect it.</p>';return;}
+  if(!s.preview){inspector.innerHTML=`<p class="eyebrow">Resource</p><h2>${escape(s.name)}</h2><p>${escape(s.engine||s.category||s.morphology)}</p>
+    ${s.entity_type==='voice'?button('Use voice in Studio','use-voice',s.id):''}<details><summary>Source and provenance</summary>${json(s)}</details>`;return;}
   const take=s.preview;
   inspector.innerHTML=`<p class="label">Sound object · ${escape(s.primitive)}</p><h2>${escape(s.name)}</h2>
   ${chart(take)}${metrics(take.profile)}<small>POWER SPECTRUM · 20 HZ–20 KHZ</small>${chart(take,'spectrum')}
   <div class="tools">${button('Audition','audition-selected')}${button('Open Lab','nav','Lab')}</div>
+  <div class="tools">${button('Use in Studio','use-sound')}</div>
   <p class="muted">${escape(s.morphology)} · ${escape(s.rights)}${s.parent?' · derived from '+escape(s.parent):''}</p>
   <details><summary>Definition and provenance</summary><p>${escape(s.id)} · ${escape(take.engine)}</p><pre>${escape(take.source)}</pre>
   <p>Audio SHA-256</p><pre>${take.sha256}</pre></details>`;
 }
 async function select(id) {
   const found=state.items?.find(s=>s.id===id);
-  state.selected=found && !found.preview ? found : await op('sound',{sound_id:id});
+  state.selected=found && found.entity_type!=='sound-object' ? found : await op('sound',{sound_id:id});
   showInspector();
   for(const el of view.querySelectorAll('[data-sound]')) el.classList.toggle('selected',el.dataset.sound===id);
   for(const el of view.querySelectorAll('.point')) el.setAttribute('fill',el.dataset.value===id?'#eebd81':'#a8e4bf');
 }
-async function loadLibrary() {
-  state.items=await op('library',{query:state.query,morphology:state.morphology,kind:state.tab==='Library'?state.kind:'sound-object',sort:state.sort,band:state.band===''?null:Number(state.band)});
+let libraryRequest=0;
+const libraryCache=new Map();
+async function loadLibrary(turn=state.turn) {
+  const request=++libraryRequest;
+  const args={query:state.query,kind:state.kind,
+    ...(state.kind==='sound-object'?{morphology:state.morphology,sort:state.sort,band:state.band===''?null:Number(state.band),
+    measure:['Atlas','Matrix'].includes(state.tab)}:{})};
+  const key=JSON.stringify(args);
+  let items=libraryCache.get(key);
+  if(!items&&args.kind==='sound-object'){
+    const other=libraryCache.get(JSON.stringify({...args,measure:!args.measure}));
+    // A cached grid is also a complete measurement set when every sound has a preview.
+    if(other&&(!args.measure||other.every(item=>item.preview)))items=other;
+  }
+  items??=await op('library',args);
+  if(libraryCache.size>20)libraryCache.clear();
+  libraryCache.set(key,items);
+  if(turn!==state.turn||request!==libraryRequest)return;
+  state.items=items;
   fillLibrary();
 }
 function libraryControls() {
-  return `<div class="tools"><label>Search <input id="query" type="search" value="${escape(state.query)}" placeholder="Name, tag, source"></label>
-  <label>Morphology <select id="morphology">${options([['','All'],...['impulse','attack-decay','sustained','pulsating','swelling','evolving'].map(x=>[x,x])],state.morphology)}</select></label>
-  ${state.tab==='Library'?`<label>Type <select id="kind">${options([['sound-object','Sound objects'],['primitive','Primitives'],['sample','Samples'],['instrument','Instruments'],['voice','Voices']],state.kind)}</select></label>`:''}
-  <label>Energy band <select id="band">${options([['','All'],...['20–60','60–250','250–500','500–2k','2–4k','4–8k','8–20k'].map((x,i)=>[String(i),x+' Hz'])],state.band)}</select></label>
-  <label>Sort <select id="sort">${options([['name','Name'],['centroid','Spectral centroid']],state.sort)}</select></label></div>`;
+  const more=state.kind==='sound-object'?`<label>Morphology <select id="morphology">${options([['','All'],...['impulse','attack-decay','sustained','pulsating','swelling','evolving'].map(x=>[x,x])],state.morphology)}</select></label>
+    <label>Energy band <select id="band">${options([['','All'],...['20–60','60–250','250–500','500–2k','2–4k','4–8k','8–20k'].map((x,i)=>[String(i),x+' Hz'])],state.band)}</select></label>
+    <label>Sort <select id="sort">${options([['name','Name'],['centroid','Spectral centroid']],state.sort)}</select></label>`:'';
+  return `<div class="tools library-controls"><label>Search <input id="query" type="search" value="${escape(state.query)}" placeholder="Name, tag, source"></label>${more}</div>`;
 }
 function soundCard(s) {
   if(s.entity_type==='voice'){
@@ -98,11 +116,11 @@ function soundCard(s) {
       <p>${escape(s.installation)}</p><p><a href="${escape(s.source)}" rel="noopener noreferrer">${escape(s.license)}</a>
       ${s.attribution?`<br>${escape(s.attribution)}`:''}</p>
       ${s.rights?`<p>${escape(s.rights.commercial_use)}</p>`:''}
-      ${s.available?button('Audition','voice-audition',s.id):''}</article>`;
+      ${button('Inspect','select',s.id)}${s.available?button('Audition','voice-audition',s.id):''}</article>`;
   }
   return `<article class="card ${s.id===state.selected?.id?'selected':''}" data-sound="${escape(s.id)}"><small>${escape(s.morphology||s.category||s.engine||s.kind||'Resource')}</small>
   <h3>${escape(s.name)}</h3>${s.preview?chart(s.preview)+`<small>${hz(s.preview.profile.centroid)} Hz centroid</small><br>`:''}
-  ${button('Inspect','select',s.id)}${s.preview?button('Play','play',s.id):''}</article>`;
+  ${button('Inspect','select',s.id)}${s.entity_type==='sound-object'?button('Audition','play',s.id):''}</article>`;
 }
 const dimensions = {centroid:'Centroid · Hz',bandwidth:'Bandwidth · Hz',rolloff:'85% rolloff · Hz',
   attack:'Attack · s',persistence:'Persistence · ratio',duration:'Duration · s',flatness:'Spectral flatness'};
@@ -147,11 +165,11 @@ function fillLibrary() {
   const target=$('library-content');if(!target)return;
   const items=state.items||[];
   target.innerHTML=state.tab==='Atlas'?atlas(items):state.tab==='Matrix'?matrix(items):
-    items.length?`<div class="grid">${items.map(soundCard).join('')}</div>`:'<p>No resources match these filters.</p>';
+    items.length?`<div class="${state.libraryView==='List'?'library-list':'grid'}">${items.map(soundCard).join('')}</div>`:'<p>No resources match these filters.</p>';
 }
 function lab() {
   const s=state.selected;
-  if(!s?.preview)return '<p>Select a sound in the Library or Atlas first.</p>';
+  if(!s?.preview)return `<p class="empty">Select a sound to edit its synthesis parameters. ${button('Browse sounds','browse-sounds','','primary')}</p>`;
   const take=state.last?.id===s.id?state.last.preview:s.preview;
   const rows=Object.entries(s.parameter_schema).map(([key,r])=>{
     const value=take.parameters[key], log=r.scale==='log';
@@ -172,27 +190,18 @@ function experimentCards(records) {
     <p class="muted">${escape(r.id)} · source ${escape(r.source.revision.slice(0,12))}</p><div class="grid">
     ${r.variants.map((v,i)=>`<article class="card"><h3>${escape(v.changes[r.parameter])}</h3>${chart(v.preview)}${chart(v.preview,'spectrogram')}${metrics(v.preview.profile)}${button('Compare audio','experiment-play',r.id+':'+i)}</article>`).join('')}</div></section>`).join(''):'<p>No sweeps recorded yet.</p>';
 }
-function timeline(p) {
-  const section = s=>`<span class="section" style="left:${100*s.start/p.beats}%;width:${100*(s.end-s.start)/p.beats}%">${escape(s.name)}</span>`;
-  return `<div class="timeline"><div class="row"><strong>Sections</strong><div class="lane">${p.sections.map(section).join('')}</div></div>
-  ${p.tracks.map(t=>`<div class="row"><strong title="${escape(t.instrument)}">${escape(t.name)}</strong><div class="lane">${t.notes.map(n=>`<span class="note" title="MIDI ${n.pitch} · beat ${n.beat}" style="left:${100*n.beat/p.beats}%;width:${100*n.duration/p.beats}%;top:${28-(n.pitch%24)}px"></span>`).join('')}</div></div>`).join('')}</div>`;
-}
-const composition = createCompositionEditor({escape,op,notice,redraw:()=>navigate('Studio')});
-function projectBody(detail, studioView) {
+const refreshStudio=kind=>{
+  if(state.tab==='Studio')return kind==='selection'?renderStudioSelection():renderWorkspace('Studio');
+};
+const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,playbackBeat:detail=>{
+  const context=transport.context();
+  if(['Arrangement','Stem monitor'].includes(context?.kind)&&context.project===detail.project.id&&context.source===detail.revision)
+    return transport.time()*detail.project.tempo/60;
+}});
+setupStudioGestures({composition,currentDetail:()=>state.tab==='Studio'?state.detail:null,notice});
+function samplerForm(detail){
   const p=detail.project;
-  return `<p class="label">${escape(p.id)} · Revision ${p.revision} · ${escape(p.project_type)}</p><h2>${escape(p.title)}</h2>
-  <p>${p.tempo} BPM · ${escape(p.key)} · ${p.beats} quarter-note beats · ${p.tracks.length} tracks</p>
-  ${studioView?(p.schema_version===2?"":timeline(p)):`<p>${escape(detail.description.split('\n').filter(Boolean).slice(0,3).join(' ').slice(0,700))}</p>`}
-  <div class="tools">${detail.candidate?button(detail.render_stale?'Play stale candidate':'Play master candidate','project-play','Masters|'+detail.candidate):''}
-  ${detail.rendered_revision?`<span>Rendered revision ${detail.rendered_revision}${detail.render_stale?' · stale':''}</span>`:''}
-  ${studioView?(detail.renderable?button('Render isolated job','render-project'):'<button disabled>Render isolated job</button>'):button('Open Studio','nav','Studio')}</div>
-  <details><summary>Audio, sessions and review</summary><div class="tools">${detail.audio.map(f=>button(escape(f.name),'project-play',f.group+'|'+f.name)).join('')}</div>
-  <p>${detail.sessions.length?'Native sessions: '+detail.sessions.map(escape).join(', '):'No exported native session.'}</p>
-  ${detail.sessions.length?`<pre>.studio/tools/open-ardour ${escape(p.id)}</pre>`:''}
-  <p>${detail.review?`<a href="/review?project=${encodeURIComponent(p.id)}" target="_blank" rel="noopener">Open technical listening report</a>`:'No review yet.'}</p><p>Human acceptance: ${detail.acceptance.length?'recorded':'pending'}</p></details>
-  <details><summary>Musical sources, tracks and used assets</summary>${json({sections:p.sections,instruments:p.instruments,tracks:p.tracks.map(t=>({name:t.name,notes:detail.execution_tracks.find(track=>track.id===t.id)?.notes?.length||0,instrument:t.instrument})),assets:detail.assets.filter(a=>p.instruments.some(i=>i.assets.includes(a.id))),experiments:detail.experiments})}</details>
-  ${studioView?composition.render(detail):''}
-  ${studioView&&p.schema_version===1&&!detail.protected?`<form id="add-sound" class="surface"><h3>Add sampler track</h3>
+  return p.schema_version===1&&!detail.protected?`<form id="add-sound" class="surface"><h3>Add sampler track</h3>
     <p class="muted">Select a sound in the Library or Atlas. Supply MIDI note events in quarter-note beats.</p>
     <p>${escape(state.selected?.name||'No sound selected')}</p><label>Note events<textarea name="notes">[{"beat":0,"duration":1,"pitch":60,"velocity":75}]</textarea></label>
     <p><label>Playback <select id="sampler-mode" name="sampler_mode">
@@ -204,69 +213,311 @@ function projectBody(detail, studioView) {
       <label>Tune (cents) <input type="number" name="tune_cents" min="-100" max="100" step="any" value="0" required></label>
       <p class="muted">Enter a known root key. Positive cents raise playback pitch.</p>
     </fieldset>
-    <button ${state.selected?.preview?'':'disabled'}>Add selected sound</button></form>`:''}`;
+    <button ${state.selected?.preview?'':'disabled'}>Add selected sound</button></form>`:'';
 }
-function jobCards(jobs) {
- return jobs.length?jobs.map(j=>`<article class="card"><small>${escape(j.state)}${state.detail?.project.id===j.project && state.detail.revision!==j.source?' · stale revision':''}</small><h3>${escape(j.project)} · r${j.revision}</h3>
-   <p>${escape(j.error||j.id)}</p>${j.analysis?`<p>${escape(j.analysis.loudness.input_i)} LUFS · ${escape(j.analysis.loudness.input_tp)} dBTP</p>`:''}
-   ${j.candidate?button('Audition job','play-job',j.id):''}</article>`).join(''):'<p class="muted">No Mia production jobs yet.</p>';
+const panels={navigation:preference('navigation-collapsed',false),inspector:preference('inspector-collapsed',false),
+  resources:preference('resources-open',false),editor:preference('detail-open',false)};
+const sizes={inspector:preference('inspector-width',298),resources:preference('resources-width',240),editor:preference('editor-height',260)};
+const routeName=value=>value.toLowerCase();
+function renderPanels() {
+  const shell=document.querySelector('.shell');
+  shell.classList.toggle('rail-collapsed',panels.navigation);
+  shell.style.setProperty('--inspector-width',sizes.inspector+'px');
+  shell.style.setProperty('--resource-width',sizes.resources+'px');
+  shell.style.setProperty('--editor-height',sizes.editor+'px');
+  const relevant=['Studio','Projects','Library','Lab','Atlas','Matrix','Experiments'].includes(state.tab);
+  inspector.hidden=!relevant||panels.inspector;
+  $('inspector-toggle').hidden=!relevant;
+  $('inspector-toggle').setAttribute('aria-expanded',String(!inspector.hidden));
+  $('nav-toggle').setAttribute('aria-expanded',String(!panels.navigation));
+  if($('resource-panel'))$('resource-panel').hidden=!panels.resources;
+  if($('detail-dock'))$('detail-dock').hidden=!panels.editor;
 }
-async function navigate(tab) {
-  state.tab=tab; if(tab!=='Studio')showInspector(); const turn=state.turn=(state.turn||0)+1;
-  $('nav').innerHTML=tabs.map(t=>`<button type="button" data-action="nav" data-value="${t}" aria-current="${tab===t}">${t}</button>`).join('');
-  const subtitles={Overview:'Where sound becomes music.',Projects:'The authoritative projects and their production history.',
-    Library:'Browse reusable sound, synthesis definitions and recorded material.',Atlas:'Explore sound by measured spectral and temporal coordinates.',
-    Matrix:'Compare authored shapes against measured energy bands.',Lab:'Shape a sound, render through Faust, and compare it with the source.',
-    Experiments:'Compare controlled changes against a preserved source revision.',Studio:'Arrange and render from the authoritative project timeline.',
-    Masters:'Finished recordings with explicit human acceptance.'};
-  view.innerHTML=title(tab==='Overview'?'The architecture<br>of sound':tab,subtitles[tab]);
-  const area=document.createElement('div');view.append(area);
+function togglePanel(key) {
+  panels[key]=!panels[key];
+  remember(({navigation:'navigation-collapsed',inspector:'inspector-collapsed',resources:'resources-open',editor:'detail-open'})[key],panels[key]);
+  renderPanels();
+  $('resources-toggle')?.setAttribute('aria-expanded',String(panels.resources));
+  $('editor-toggle')?.setAttribute('aria-expanded',String(panels.editor));
+}
+function chooseProject(id){
+  if(!id)return;
+  if(state.project!==id)releaseMonitor(true);
+  state.project=id;
+  state.recent=[id,...state.recent.filter(item=>item!==id)].slice(0,8);
+  remember('recent-projects',state.recent);
+}
+function route(tab,mode=state.mode) {
+  const parent=parentTab(tab);
+  const section=parent==='Studio'?mode:tab===parent?'':tab;
+  return '#'+routeName(parent)+new URLSearchParams({...(section?{view:section}:{}),
+    ...(state.project&&(['Projects','Studio'].includes(parent)||parent==='Library'&&state.kind==='pattern')?{project:state.project}:{}),
+    ...(parent==='Library'&&state.kind!=='sound-object'?{kind:state.kind}:{}),
+    ...(parent==='Library'&&state.libraryView==='List'?{layout:'List'}:{})}).toString().replace(/^(.+)/,'?$1');
+}
+function readRoute(){
+  const [name,query]=location.hash.slice(1).split('?');
+  const args=new URLSearchParams(query);
+  const parent=tabs.find(item=>routeName(item)===name)||'Home';
+  let tab=parent;
+  if(parent==='Library'&&['Atlas','Matrix'].includes(args.get('view')))tab=args.get('view');
+  if(parent==='Lab'&&args.get('view')==='Experiments')tab='Experiments';
+  if(parent==='Library'){
+    if(args.has('kind'))state.kind=resourceKinds.some(([id])=>id===args.get('kind'))?args.get('kind'):'sound-object';
+    else state.kind='sound-object';
+    state.libraryView=args.get('layout')==='List'?'List':'Grid';
+  }
+  if(args.get('project'))chooseProject(args.get('project'));
+  if(parent==='Studio')state.mode=studioModes.includes(args.get('view'))?args.get('view'):'Arrangement';
+  return renderWorkspace(tab);
+}
+function navigate(tab, mode=state.mode, replace=false) {
+  const path=route(tab,mode);
+  if(location.hash!==path) history[replace?'replaceState':'pushState'](null,'',path);
+  return readRoute();
+}
+const studioModes=['Arrangement','Editor','Mixer','Review'];
+const resourceKinds=[['sound-object','Sounds'],['instrument','Instruments'],['sample','Samples'],['voice','Voices'],['pattern','Patterns'],['primitive','Primitives']];
+function subnav(entries,current,action){
+  return `<div class="workspace-tabs" role="group" aria-label="Workspace views">${entries.map(([value,label])=>
+    `<button type="button" aria-pressed="${value===current}" data-action="${action}" data-value="${escape(value)}">${escape(label)}</button>`).join('')}</div>`;
+}
+function contextBar(){
+  const parent=parentTab(state.tab);
+  const title=state.detail?.project.id===state.project?state.detail.project.title:state.projects?.find(p=>p.id===state.project)?.title;
+  $('context').innerHTML=`<span>${escape(parent)}</span>${title&&['Studio','Projects'].includes(parent)?`<span class="crumb">/</span><strong>${escape(title)}</strong>`:''}`;
+  $('context-actions').innerHTML=state.tab==='Studio'&&state.detail?`<span class="context-revision">Creative r${state.detail.project.revision}</span>
+    ${state.detail.rendered_revision!=null?`<span class="badge ${state.detail.render_stale?'warning':'good'}">Render r${state.detail.rendered_revision}${state.detail.render_stale?' · outdated':''}</span>`:''}
+    ${state.jobs?.some(job=>job.project===state.project&&job.state==='running')?'<span class="badge warning">Rendering</span>':''}
+    ${state.detail.renderable?button('Render','render-project','','primary'):''}`:'';
+}
+function jobRows(jobs,projects=[]){
+  const names=new Map(projects.map(p=>[p.id,p.title]));
+  return jobs.length?jobs.map(job=>`<div class="record job-row"><div><span class="job-dot ${escape(job.state)}"></span><span><strong>${escape(names.get(job.project)||job.project)}</strong>
+    <small>r${job.revision} · ${escape(job.state)}${job.error?' · '+escape(job.error):''}</small></span></div>
+    ${job.candidate?button('Audition','play-job',job.id):''}</div>`).join(''):'<p class="empty">No production jobs yet.</p>';
+}
+function projectForm(){
+  return `<details class="create-project"><summary>New project</summary><form id="create" class="tools">
+    <label>ID <input name="id" required placeholder="MY-PROJECT"></label><label>Title <input name="title" required></label>
+    <label>Format <select name="schema_version"><option value="1">Sampler setup (legacy)</option><option value="2">v2 score and vocals</option></select></label>
+    <label>Kind <select name="kind">${options(['composition','soundscape','experimental','sound-design','soundtrack','remix','album'].map(value=>[value,value]),'composition')}</select></label>
+    <button class="primary">Create draft</button></form></details>`;
+}
+function projectFilter(){
+  if($('project-results'))$('project-results').innerHTML=projectDirectory(state.projects,state.projectQuery||'',state.projectSort,state.directoryFormat,state.project);
+}
+function renderStudioSelection(){
+  if(state.tab!=='Studio'||!state.detail)return;
+  inspector.innerHTML='<div class="resize-handle" data-resize="inspector" title="Drag to resize inspector"></div>'+composition.inspector(state.detail);
+  const editor=$('detail-content');
+  if(editor){
+    const roll=editor.querySelector('.piano-scroll'), offset=roll&&[roll.scrollLeft,roll.scrollTop];
+    editor.innerHTML=composition.editor(state.detail)+(state.detail.project.schema_version===1?samplerForm(state.detail):'');
+    const replacement=editor.querySelector('.piano-scroll');
+    if(offset&&replacement)[replacement.scrollLeft,replacement.scrollTop]=offset;
+  }
+  for(const node of view.querySelectorAll('.music-block[data-command]')){
+    const key=node.dataset.command;
+    const value=composition.selection[key];
+    node.setAttribute('aria-pressed',String(value!=null&&String(value)===node.dataset.value&&key===composition.selection.context));
+  }
+  if($('resource-content')&&state.detail.project.schema_version===2)$('resource-content').innerHTML=composition.patterns(state.detail);
+}
+function studioFrame(projects, detail, production){
+  const project=detail.project;
+  const tabs=subnav(studioModes.map(value=>[value,value]),state.mode,'studio-mode');
+  const candidate=detail.candidate?button(icon('play')+' Play candidate','project-play','Masters|'+detail.candidate):'';
+  const heading=`<div class="studio-heading"><div><div class="eyebrow">${escape(project.project_type.replaceAll('-',' '))}</div><h1>${escape(project.title)}</h1></div>
+    <div class="studio-heading-actions">${projectSelect(projects,project.id)}${candidate}</div></div>
+    <div class="studio-switcher">${tabs}<div class="tools studio-panel-actions">${state.mode==='Arrangement'?
+      `<button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}">${icon('library')} Resources</button><button type="button" id="editor-toggle" data-action="panel" data-value="editor" aria-expanded="${panels.editor}">${icon('pattern')} Detail editor</button>`:''}</div></div>`;
+  if(state.mode==='Review')return heading+`<div class="studio-page">${reviewMarkup(detail,production,(state.jobs||[]).filter(job=>job.project===state.project),jobRows)}</div>`;
+  if(state.mode==='Mixer')return heading+`<div class="studio-page"><div id="stem-controls">${monitorMarkup(stemState,detail,production)}</div>
+    ${mixer(detail,production)}</div>`;
+  if(state.mode==='Editor')return heading+`<div class="studio-page editor-page">
+    ${project.schema_version===2?composition.patterns(detail):''}<div class="detail-stack"><div id="detail-content">${composition.editor(detail)+samplerForm(detail)}</div>
+      ${vocalWorkbench(detail,state.vocalVoices,composition.selection)}</div></div>`;
+  return heading+`<div class="studio-body"><aside class="resource-panel" id="resource-panel" ${panels.resources?'':'hidden'}>
+    <div class="resize-handle" data-resize="resources" title="Drag to resize resources"></div><div class="section-heading"><h2>Resources</h2></div>
+    <div id="resource-content">${project.schema_version===2?composition.patterns(detail):'<p class="quiet">Pattern placements require a v2 composition.</p>'}</div>
+    <div class="tools">${button('Open Library','nav','Library')}${button('Open voices','voices')}${button('Vocal authoring','open-vocal-editor')}</div></aside>
+    <div class="studio-center">${composition.toolbar(detail)}${composition.progress(detail)}
+    ${composition.arrange(detail)}
+    <section class="detail-dock" id="detail-dock" ${panels.editor?'':'hidden'}><div class="resize-handle" data-resize="editor" title="Drag to resize editor"></div>
+      <div class="section-heading"><h2>Detail editor</h2>${button('Close','panel','editor')}</div>
+      <div id="detail-content">${composition.editor(detail)+samplerForm(detail)}</div></section></div></div>`;
+}
+async function renderWorkspace(tab) {
+  state.tab=tab;
+  if(tab==='Atlas'||tab==='Matrix')state.kind='sound-object';
+  const parent=parentTab(tab), wasStudio=$('arrangement-scroll'), scroll=wasStudio&&[wasStudio.scrollLeft,wasStudio.scrollTop];
+  const previousRoll=view.querySelector('.piano-scroll'), rollScroll=previousRoll&&[previousRoll.scrollLeft,previousRoll.scrollTop];
+  const turn=++state.turn;
+  $('nav').innerHTML=navGroups.map(([group,members])=>`<div class="nav-group"><p class="nav-caption">${group}</p>
+    ${members.map(([id,glyph])=>`<button type="button" data-action="nav" data-value="${id}" title="${id}" aria-label="${id}" ${parent===id?'aria-current="page"':''}>${icon(glyph)}<span class="nav-caption">${id}</span></button>`).join('')}</div>`).join('');
+  view.className=tab==='Studio'?'studio-view':'';
+  contextBar();
+  inspector.innerHTML='';
+  if(repaintInspector(parent))showInspector();
+  renderPanels();
+  view.innerHTML=`<div id="notice" role="status" aria-live="polite"></div><div id="workspace-content" class="workspace-content"><p class="loading">Loading ${escape(parent)}…</p></div>`;
+  const area=$('workspace-content');
   try {
-    if(['Library','Atlas','Matrix'].includes(tab)){
-      area.innerHTML=libraryControls()+'<div id="library-content"><p>Loading measured profiles…</p></div>';
-      await loadLibrary();
-    } else if(tab==='Lab')area.innerHTML=lab();
-    else if(tab==='Experiments'){
-      state.experiments=await op('experiments'); if(turn!==state.turn)return;
-      area.innerHTML=`<form id="sweep" class="tools"><span>${escape(state.selected?.name||'Select a source sound')}</span>
-        <label>Parameter <select name="parameter">${options(Object.keys(state.selected?.parameter_schema||{}).map(k=>[k,k]),'cutoff')}</select></label>
-        <label>Values <input name="values" value="700,1600,4200" required></label><button ${state.selected?.preview?'':'disabled'}>Run sweep</button></form>`+experimentCards(state.experiments);
-    } else if(tab==='Projects'||tab==='Studio'){
-      const [projects, profiles]=await Promise.all([op('projects'),op('profiles')]);
-      if(turn!==state.turn)return;
-      state.project=projects.some(project=>project.id===state.project)?state.project:projects[0]?.id;
-      state.detail=state.project?await op('project',{project_id:state.project}):null;
-      if(turn!==state.turn)return;
-      const studioView=tab==='Studio';
-      area.innerHTML=`<div class="tools"><label>Project <select id="project">${options(projects.map(p=>[p.id,p.id+' · '+p.title]),state.project)}</select></label>
-      ${studioView?`<label>Profile <select id="profile">${options(Object.keys(profiles).map(k=>[k,k]),state.profile)}</select></label>`:''}</div>
-      ${studioView?`<div class="tools">${profiles[state.profile].map(t=>button(t,'nav',t)).join('')}</div>`:''}
-      ${state.detail?projectBody(state.detail,studioView):'<p>No projects yet. Create a draft in Projects to begin.</p>'}${studioView?'<div id="jobs" class="grid"></div>':
-      '<form id="create" class="tools"><label>ID <input name="id" required placeholder="MP-003"></label><label>Title <input name="title" required></label><label>Kind <select name="kind"><option>composition</option><option>soundscape</option><option>experimental</option><option>sound-design</option><option>soundtrack</option></select></label><button>Create draft</button></form>'}`;
-      if(studioView) {
-        const panel=composition.inspector(state.detail);
-        if(panel)inspector.innerHTML=panel;
-        else showInspector();
-        await updateJobs();
+    if(parent==='Library'){
+      area.innerHTML=title('Library')+subnav(resourceKinds,state.kind,'resource-kind')+
+        (state.kind==='sound-object'?subnav([['Grid','Grid'],['List','List'],['Atlas','Atlas'],['Matrix','Matrix']],tab==='Library'?state.libraryView:tab,'sound-view'):'')+
+        (state.kind==='pattern'?'':libraryControls())+'<div id="library-content"><p class="loading">Loading resources…</p></div>';
+      if(state.kind==='pattern'){
+        const projects=await op('projects');if(turn!==state.turn)return;
+        state.projects=projects;
+        if(!projects.some(p=>p.id===state.project))state.project=projects[0]?.id||null;
+        const detail=state.project?await op('project',{project_id:state.project}):null;
+        if(turn!==state.turn)return;
+        $('library-content').innerHTML=`<div class="tools">${projectSelect(projects,state.project)}<span class="quiet">Patterns belong to this project.</span></div>`+
+          (detail?.project.patterns?.length?detail.project.patterns.filter((a,_,all)=>!all.some(b=>a.id===b.id&&b.revision>a.revision))
+            .map(p=>`<div class="record"><div>${icon('pattern')}<span><strong>${escape(p.name)}</strong><small>r${p.revision} · ${p.duration} beats</small></span></div>${button('Open in Editor','library-pattern',p.id)}</div>`).join('')
+              :'<p class="empty">This project has no reusable Patterns.</p>');
+      }else await loadLibrary(turn);
+    }else if(parent==='Lab'){
+      const controls=title('Lab')+subnav([['Lab','Sound Design'],['Experiments','Experiments']],tab,'nav');
+      if(tab==='Lab')area.innerHTML=controls+lab();
+      else{
+        state.experiments=await op('experiments');if(turn!==state.turn)return;
+        area.innerHTML=controls+`<form id="sweep" class="surface tools"><strong>${escape(state.selected?.name||'Select a source sound')}</strong>
+          <label>Parameter <select name="parameter">${options(Object.keys(state.selected?.parameter_schema||{}).map(k=>[k,k]),'cutoff')}</select></label>
+          <label>Values <input name="values" value="700,1600,2400" required></label><button ${state.selected?.preview?'':'disabled'}>Run sweep</button></form>`+experimentCards(state.experiments);
       }
-    } else if(tab==='Masters'){
-      const masters=await op('masters');if(turn!==state.turn)return;
-      area.innerHTML=masters.length?masters.map(m=>`<article class="card"><h2>${escape(m.title)}</h2><p>${escape(m.project)} · r${m.revision} · ${m.intact?'Verified copy':'Integrity check required'}</p><pre>${escape(m.path)}</pre>${m.intact?button('Play accepted master','play-master',m.path.split('/').at(-1)):''}</article>`).join(''):
-        '<article class="surface"><h2>No accepted masters yet</h2><p>Open Projects to audition a master candidate.</p></article>';
-    } else {
-      const [projects,sweeps,coverage,jobs,recent]=await Promise.all([op('projects'),op('experiments'),op('coverage'),op('jobs'),op('recent_sounds')]);
-      if(turn!==state.turn)return;state.jobs=jobs;
-      area.innerHTML=`<div class="grid"><article class="surface"><p class="label">Projects</p>
-      ${projects.length?projects.map(p=>`<h3>${escape(p.title)}</h3>${button('Open project','open-project',p.id)}`).join(''):'<p>Create your first draft in Projects.</p>'}</article>
-      <article class="surface"><p class="label">Sound Library</p><h2>${coverage.count} sound objects</h2><p>${Object.keys(coverage.generators).length} synthesis primitives · Faust / DawDreamer</p>${button('Explore Atlas','nav','Atlas')}${recent.map(s=>button(escape(s.name),'select',s.id)).join('')}</article>
-      <article class="surface"><p class="label">Experiments</p><h2>${sweeps.length} saved sweeps</h2>${sweeps.slice(0,3).map(s=>`<p>${escape(s.source.name)} · ${escape(s.parameter)}</p>`).join('')}${button('Compare sweeps','nav','Experiments')}</article></div>
-      <h2 style="margin-top:20px">Production jobs</h2><div class="grid">${jobCards(jobs)}</div>`;
+    }else if(tab==='Projects'){
+      const projects=await op('project_catalog');if(turn!==state.turn)return;state.projects=projects;
+      const detail=projects.some(p=>p.id===state.project)?await op('project',{project_id:state.project}):null;
+      if(turn!==state.turn)return;
+      state.detail=detail;
+      area.innerHTML=title('Projects')+
+        `<div class="tools directory-tools"><label class="sr-only" for="project-search">Search projects</label><input id="project-search" type="search" value="${escape(state.projectQuery||'')}" placeholder="Search projects">
+        <label>Sort <select id="project-sort">${options([['name','Name'],['recent','Revision']],state.projectSort)}</select></label>
+        ${subnav([['grid','Grid'],['list','List']],state.directoryFormat,'project-format')}${projectForm()}</div><div id="project-results"></div>`+
+        (detail?projectDetails(detail,'selected-project'): '');
+      projectFilter();
+      if(detail)inspector.innerHTML='<div class="resize-handle" data-resize="inspector" title="Drag to resize inspector"></div>'+composition.inspector(detail);
+      if(state.scrollToProject){area.querySelector('.selected-project')?.scrollIntoView({block:'start'});state.scrollToProject=false;}
+    }else if(tab==='Studio'){
+      const projects=await op('projects');if(turn!==state.turn)return;
+      state.projects=projects;
+      if(!projects.some(p=>p.id===state.project))state.project=projects[0]?.id||null;
+      if(!state.project){
+        state.detail=null;
+        area.innerHTML=title('Studio')+`<p class="empty">Create a project to open the Studio. ${button('Open Projects','nav','Projects')}</p>`;return;
+      }
+      const [detail,production,jobs]=await Promise.all([
+        op('project',{project_id:state.project}),
+        ['Mixer','Review'].includes(state.mode)?op('production_review',{project_id:state.project}):null,
+        op('jobs')]);
+      if(turn!==state.turn)return;
+      state.detail=detail;state.production=production;state.jobs=jobs;
+      area.innerHTML=studioFrame(projects,detail,production);
+      renderStudioSelection();renderPanels();contextBar();
+      const timeline=$('arrangement-scroll');if(timeline&&scroll) [timeline.scrollLeft,timeline.scrollTop]=scroll;
+      const roll=view.querySelector('.piano-scroll');if(roll&&rollScroll)[roll.scrollLeft,roll.scrollTop]=rollScroll;
+      transport.refresh();
+    }else if(tab==='Masters'){
+      const masters=await op('masters');if(turn!==state.turn)return;state.masters=masters;
+      area.innerHTML=title('Masters')+(masters.length?
+        masters.map(m=>`<article class="surface"><h2>${escape(m.title)}</h2><p>${escape(m.project)} · r${m.revision} · ${m.intact?'Verified recording':'Integrity check required'}</p>
+          ${m.intact?button('Play accepted master','play-master',m.path.split('/').at(-1)):''}<details><summary>Recording details</summary>${json(m)}</details></article>`).join('')
+          : `<section class="empty masters-empty">${icon('master')}<h2>No accepted recordings</h2><p>Masters contains recordings after explicit artistic acceptance.</p>${button('Open Studio Review','studio-mode','Review','primary')}</section>`);
+    }else{
+      const [projects,summary,jobs]=await Promise.all([op('project_catalog'),op('library_summary'),op('jobs')]);
+      if(turn!==state.turn)return;state.projects=projects;state.jobs=jobs;
+      area.innerHTML=title('Home')+home(projects,state.recent,jobs,summary,jobRows);
     }
-  } catch(e){if(turn===state.turn)notice(e.message,true);}
+    contextBar();renderPanels();
+  } catch(error){if(turn===state.turn){area.innerHTML=title(parent);notice(error.message,true);}}
 }
-async function updateJobs() {
-  const jobs=await op('jobs');state.jobs=jobs;
-  if($('jobs'))$('jobs').innerHTML=jobCards(jobs.filter(j=>j.project===state.project));
+async function updateJobs(){
+  const jobs=await op('jobs');
+  state.jobs=jobs;
+  const target=$('jobs');
+  if(target)target.innerHTML=jobRows(state.tab==='Studio'?jobs.filter(j=>j.project===state.project):jobs.slice(0,5),state.projects);
+  contextBar();
+}
+
+const stemState={manifest:null,selected:[],settings:{},deck:null,controller:null,loop:null,request:0};
+function drawMonitorControls(){
+  const panel=$('stem-controls');
+  if(panel&&state.detail&&state.production)panel.innerHTML=monitorMarkup(stemState,state.detail,state.production);
+}
+function releaseMonitor(full=false){
+  stemState.request++;
+  stemState.controller?.abort();
+  stemState.controller=null;
+  stemState.deck=null;
+  stemState.loop=null;
+  stemState.settings={};
+  if(full===true){stemState.manifest=null;stemState.selected=[];}
+  transport.release();
+  drawMonitorControls();
+}
+function updateMonitorMeters(meters){
+  const panel=$('stem-controls');
+  if(!panel)return;
+  const master=panel.querySelector('[data-master-meter]');
+  if(master)master.value=meters.master;
+  for(const [id,value] of meters.tracks){
+    const meter=panel.querySelector(`[data-stem-meter="${CSS.escape(id)}"]`);
+    if(meter)meter.value=value;
+  }
+}
+function monitorChange(input){
+  const id=input.dataset.stem, control=input.dataset.monitor;
+  const value=input.type==='checkbox'?input.checked:Number(input.value);
+  const settings=stemState.settings[id]??={};
+  settings[control]=value;
+  stemState.deck?.controls(id,{[control]:value});
+  const output=input.parentElement.querySelector('output');
+  if(output)output.value=value;
+  for(const label of document.querySelectorAll('[data-audible]'))
+    label.textContent=stemState.deck?.audible(label.dataset.audible)?'Audible':'Muted';
+}
+async function prepareMonitor(detail,run){
+  releaseMonitor(true);
+  const request=stemState.request;
+  let result;
+  try{
+    result=await op('stem_monitor_manifest',{project_id:detail.project.id,run});
+  }catch(error){
+    if(request!==stemState.request)return;
+    throw error;
+  }
+  if(request!==stemState.request||state.project!==detail.project.id)return;
+  stemState.manifest=result;
+  let bytes=0;
+  stemState.selected=result.stems.filter(stem=>{
+    if(bytes+stem.decoded_bytes>result.pcm_budget)return false;
+    bytes+=stem.decoded_bytes;return true;
+  }).map(stem=>stem.id);
+  drawMonitorControls();
+  const chooser=$('monitor-prepare')?.elements.run;
+  if(chooser)chooser.value=run||'base';
+}
+async function loadMonitor(selected){
+  const manifest=stemState.manifest;
+  if(!manifest)throw Error('Inspect a render before loading its stems.');
+  releaseMonitor();
+  stemState.selected=selected;
+  const controller=stemState.controller=new AbortController();
+  const started=performance.now();
+  notice('Verifying and decoding the selected stems…');
+  try{
+    const deck=await loadStemSet(manifest,selected,controller.signal);
+    if(stemState.controller!==controller){deck.close();return;}
+    stemState.deck=deck;
+    transport.loadDeck(deck,{kind:'Stem monitor',project:manifest.project,revision:manifest.revision,
+      source:manifest.source,name:manifest.title});
+    drawMonitorControls();
+    notice(`Loaded ${deck.stems.length} stems in ${Math.round(performance.now()-started)} ms. Press Play to monitor.`);
+  }catch(error){if(!controller.signal.aborted)throw error;}
+  finally{if(stemState.controller===controller)stemState.controller=null;}
 }
 const formValues = form => Object.fromEntries(new FormData(form));
 function changes(){return Object.fromEntries(Object.entries(formValues($('parameters'))).map(([k,v])=>[k,Number(v)]));}
@@ -281,11 +532,106 @@ const actions = {
   pan:value=>{state.dx+=Number(value);fillLibrary();},'pan-y':value=>{state.dy+=Number(value);fillLibrary();},
   reset:()=>{state.zoom=1;state.dx=state.dy=0;fillLibrary();},
   'experiment-play':value=>{const [id,i]=value.split(':');const exp=state.experiments.find(e=>e.id===id);const v=exp.variants[i];audition(exp.source.name+' · '+v.changes[exp.parameter],v.audio?audioURL(v.audio):previewURL(v.preview),v.preview);},
-  'open-project':id=>{state.project=id;return navigate('Projects');},
-  'project-play':value=>{const [group,name]=value.split('|');audition(name,audioURL({project:state.project,group,name}));},
+  panel:key=>togglePanel(key),
+  'studio-mode':mode=>navigate('Studio',mode),
+  'resource-kind':kind=>{state.kind=kind;return navigate('Library');},
+  'sound-view':mode=>{state.libraryView=mode==='List'?'List':'Grid';return navigate(['Atlas','Matrix'].includes(mode)?mode:'Library');},
+  voices:()=>{state.kind='voice';return navigate('Library');},
+  'browse-sounds':()=>{state.kind='sound-object';return navigate('Library');},
+  'project-format':format=>{state.directoryFormat=format;remember('project-format',format);return renderWorkspace('Projects');},
+  'open-project':id=>{chooseProject(id);state.scrollToProject=true;return navigate('Projects');},
+  'open-studio':id=>{chooseProject(id);return navigate('Studio','Arrangement');},
+  'open-detail':()=>{if(state.mode==='Arrangement'&&!panels.editor)togglePanel('editor');else if(state.mode!=='Arrangement')return navigate('Studio','Editor');},
+  'run-monitor':async run=>{
+    const project=state.project;
+    await navigate('Studio','Mixer');
+    if(state.project===project&&state.tab==='Studio'&&state.mode==='Mixer')
+      await prepareMonitor(state.detail,run==='base'?null:run);
+  },
+  'monitor-release':()=>releaseMonitor(),
+  'monitor-unloop':()=>{stemState.deck?.setLoop(null);stemState.loop=null;drawMonitorControls();},
+  'monitor-apply':async id=>{
+    const detail=state.detail;
+    if(stemState.manifest?.source!==detail.revision)throw Error('Apply monitor gain only from a render of the current composition.');
+    const track=[...detail.project.tracks,...(detail.project.vocal_tracks||[])].find(track=>track.id===id);
+    const delta=stemState.settings[id]?.db||0;
+    if(!delta){notice('Monitor gain is already at 0 dB.');return;}
+    await op('track_mix_edit',{project_id:state.project,revision:detail.revision,track_id:id,
+      changes:{gain_db:track.gain_db+delta}});
+    await refreshStudio();
+    notice('Production gain updated. Rerender to hear it in the production mix.');
+  },
+  'open-vocal-editor':()=>navigate('Studio','Editor'),
+  'load-vocal-voices':async()=>{state.vocalVoices=await op('library',{kind:'voice'});await refreshStudio();},
+  'use-voice':async id=>{
+    composition.selection.voiceProfile=id;
+    state.vocalVoices=await op('library',{kind:'voice'});
+    await navigate('Studio','Editor');
+  },
+  'select-vocal-phrase':async id=>{
+    await composition.command({dataset:{command:'phrase',value:id}},state.detail);
+    if(state.mode==='Arrangement'&&!panels.editor)togglePanel('editor');
+  },
+  'audition-phrase':async value=>{
+    const {id,newTake}=JSON.parse(value);
+    const detail=state.detail;
+    const result=await op('vocal_phrase_audition',{project_id:detail.project.id,revision:detail.revision,phrase_id:id,
+      new_take:Boolean(newTake),retain:Boolean(newTake)});
+    if(state.detail?.project.id!==detail.project.id||state.detail.revision!==detail.revision||
+       composition.selection.phrase!==id)return;
+    state.vocalAudition={id,...result};
+    transport.load(result.name,audioURL(result.audio),null,{kind:'Vocal audition'});
+    renderStudioSelection();
+  },
+  'vocal-remove':async()=>{
+    const detail=state.detail,{track,authored}=vocalPhrase(detail,composition.selection.phrase);
+    await composition.vocalMutation(detail,'vocal_phrase_remove',{track_id:track.id,phrase_id:authored.id});
+  },
+  'use-sound':async()=>{
+    if(!state.project)throw Error('Choose a project in Studio first.');
+    const detail=await op('project',{project_id:state.project});
+    if(detail.protected||detail.project.schema_version!==1)throw Error('Choose an editable legacy project for the sampler track workflow.');
+    return navigate('Studio','Editor');
+  },
+  'library-pattern':async id=>{await navigate('Studio','Editor');await composition.command({dataset:{command:'pattern',value:id}},state.detail);},
+  'catalog-play':id=>{const p=state.projects.find(item=>item.id===id);if(!p?.candidate)return;
+    const detail=state.detail?.project.id===id?state.detail:null;
+    transport.load(p.title,audioURL({project:id,group:'Masters',name:p.candidate}),null,{kind:'Arrangement',project:id,revision:p.render.revision,source:p.render.current?detail?.revision:null});},
+  'retained-play':value=>{
+    const choice=value.startsWith('{')?JSON.parse(value):{phrase:value};
+    const track=state.detail.execution_tracks.find(track=>track.phrases?.some(item=>item.id===choice.phrase));
+    const phrase=track?.phrases.find(item=>item.id===choice.phrase);
+    const take=choice.take||phrase?.retained_take;
+    transport.load(track?.name||'Retained performance',
+      audioURL({project:state.project,take:choice.phrase,...(take?{performance:take}:{})}),null,
+      {kind:'Retained take',identity:take?.slice(0,12),project:state.project,source:choice.intent},true);
+  },
+  'take-details':async value=>{
+    const {phrase,take}=JSON.parse(value), project=state.project;
+    const evidence=await op('vocal_take_inspect',{project_id:project,phrase_id:phrase,take});
+    if(state.project!==project)return;
+    const panel=view.querySelector(`[data-take-info="${CSS.escape(take)}"]`);
+    if(!panel)return;
+    panel.innerHTML=`<details open><summary>${escape(evidence.renderer.engine||'Renderer')} · ${evidence.duration.toFixed(2)} s · ${evidence.compatible?'Matches phrase':'Different performance intent'}</summary>
+       <small>${evidence.source_revision?'Source '+escape(evidence.source_revision.slice(0,12)):'Source revision was not recorded for this take'}</small>
+       ${json(evidence)}</details>`;
+  },
+  'choose-take':async value=>{
+    const {phrase,take}=JSON.parse(value);
+    await op('vocal_take_select',{project_id:state.project,revision:state.detail.revision,phrase_id:phrase,take});
+    await refreshStudio();
+    notice('Selected this retained take for production.');
+  },
+  'render-media':value=>{const {run,file,revision,source}=JSON.parse(value);
+    transport.load(file.name,audioURL({project:state.project,...(run?{archive:run}:{}),...file}),null,
+      {kind:file.group==='Masters'?'Arrangement':'Stem audition',project:state.project,revision,source},true);},
+  'project-play':value=>{const [group,name]=value.split('|'), detail=state.detail;
+    transport.load(detail.project.title,audioURL({project:state.project,group,name}),null,{kind:group==='Masters'?'Arrangement':'Audition',
+      project:state.project,revision:detail.rendered_revision,source:detail.render_stale?null:detail.revision});},
   'render-project':async()=>{await op('render',{project_id:state.project});await updateJobs();},
-  'play-master':id=>audition(id,audioURL({master:id})),
-  'play-job':id=>{const job=state.jobs.find(j=>j.id===id);audition(job.candidate,audioURL({run:id,project:job.project}));}
+  'play-master':id=>transport.load(state.masters?.find(m=>m.path.split('/').at(-1)===id)?.title||id,audioURL({master:id}),null,{kind:'Accepted master'}),
+  'play-job':id=>{const job=state.jobs.find(j=>j.id===id);transport.load(job.candidate,audioURL({run:id,project:job.project}),null,
+    {kind:'Arrangement',project:job.project,revision:job.revision,source:job.source});}
 };
 document.addEventListener('click',async e=>{
   const el=e.target.closest('[data-action]');if(!el)return;
@@ -293,19 +639,27 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('keydown',e=>{if(e.target.matches('.point')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
 document.addEventListener('change',async e=>{
-  if(['compose-snap','compose-pattern-revision'].includes(e.target.id)){await composition.change(e.target);return;}
+  if(['compose-snap','compose-roll-snap','compose-pattern-revision'].includes(e.target.id)){await composition.change(e.target);return;}
+  if(e.target.name==='delivery'&&e.target.form?.dataset.vocalForm){
+    const singing=e.target.form.querySelector('.vocal-singing');
+    if(singing)singing.hidden=singing.disabled=e.target.value!=='sung';
+    return;
+  }
   if(e.target.id==='sampler-mode'){
     const tuning=$('sampler-tuning');
     tuning.hidden=tuning.disabled=e.target.value!=='chromatic';
     return;
   }
+  if(e.target.id==='project-sort'){state.projectSort=e.target.value;projectFilter();return;}
   const keys={morphology:'morphology',kind:'kind',sort:'sort',band:'band','axis-x':'x','axis-y':'y',project:'project',profile:'profile'};
   const key=keys[e.target.id];if(!key)return;state[key]=e.target.value;
-  try{if(['x','y'].includes(key))fillLibrary();else if(['project','profile'].includes(key))await navigate(state.tab);else await loadLibrary();}
+  try{if(['x','y'].includes(key))fillLibrary();else if(key==='project'){chooseProject(e.target.value);await navigate(state.tab);}else await loadLibrary();}
   catch(err){notice(err.message,true);}
 });
 let search;
 document.addEventListener('input',e=>{
+  if(e.target.dataset.monitor)monitorChange(e.target);
+  if(e.target.id==='project-search'){state.projectQuery=e.target.value;projectFilter();}
   if(e.target.id==='query'){state.query=e.target.value;clearTimeout(search);search=setTimeout(()=>loadLibrary().catch(err=>notice(err.message,true)),170);}
   if(e.target.dataset.param){const el=e.target,v=el.dataset.log==='true'?Math.exp(Number(el.value)):Number(el.value);
     const target=$('parameter-'+el.dataset.param);target.value=target.step==='1'?Math.round(v):Number(v.toPrecision(5));}
@@ -314,20 +668,125 @@ document.addEventListener('submit',async e=>{
   e.preventDefault();const form=e.target, formId=form.getAttribute('id'), values=formValues(form), s=state.selected;
   const submit=form.querySelector('button');if(submit)submit.disabled=true;
   try{
+    if(formId==='monitor-prepare')await prepareMonitor(state.detail,values.run==='base'?null:values.run);
+    if(formId==='monitor-load')await loadMonitor(new FormData(form).getAll('stem'));
+    if(formId==='monitor-loop'){
+      const range={start:Number(values.start),end:Number(values.end)};
+      stemState.deck?.setLoop(range);
+      stemState.loop=range;
+      drawMonitorControls();
+    }
     if(form.dataset.composeForm) await composition.submit(form,state.detail);
+    if(form.dataset.vocalForm){
+      const [action,args]=vocalPayload(form,state.detail,composition.selection);
+      await composition.vocalMutation(state.detail,action,args);
+    }
+    if(form.dataset.trackMix){
+      const {gain_db,pan,bus,highpass,lowpass,reverb,room}=values;
+      await op('track_mix_edit',{project_id:state.project,revision:state.detail.revision,track_id:form.dataset.trackMix,
+        changes:{gain_db:Number(gain_db),pan:Number(pan),...(bus?{bus}:{}),
+          effects:{highpass:Number(highpass),lowpass:Number(lowpass),reverb:Number(reverb),room:Number(room)}}});
+      await refreshStudio();
+    }
     if(formId==='parameters'){const preview=await op('preview',{sound_id:s.id,changes:changes()});state.last={id:s.id,preview};await navigate('Lab');}
-    if(formId==='variant'){state.selected=await op('variant',{sound_id:s.id,name:values.name,changes:changes(),revision:s.revision});showInspector();await navigate('Lab');notice('Variant saved.');}
+    if(formId==='variant'){state.selected=await op('variant',{sound_id:s.id,name:values.name,changes:changes(),revision:s.revision});libraryCache.clear();showInspector();await navigate('Lab');notice('Variant saved.');}
     if(formId==='sweep'){await op('sweep',{sound_id:s.id,parameter:values.parameter,values:values.values.split(',').map(Number)});await navigate('Experiments');}
-    if(formId==='create'){const result=await op('create',values);state.project=result.project;await navigate('Projects');}
+    if(formId==='create'){const result=await op('create',{...values,schema_version:Number(values.schema_version)||1});chooseProject(result.project);await navigate('Projects');}
     if(formId==='add-sound'){
       const samplePitch=values.sampler_mode==='chromatic'
         ? {mode:'chromatic',root_key:Number(values.root_key),tune_cents:Number(values.tune_cents)}
         : {mode:'native'};
       await op('add_sound',{project_id:state.project,revision:state.detail.revision,sound_id:s.id,
         notes:JSON.parse(values.notes),sample_pitch:samplePitch});
-      await navigate('Studio');
+      await refreshStudio();
     }
   }catch(err){notice(err.message,true);}finally{if(submit)submit.disabled=false;}
 });
-setInterval(()=>{if(state.tab==='Studio'&&state.jobs?.some(j=>j.state==='running'))updateJobs().catch(()=>{});},2500);
-showInspector();navigate('Overview');
+let pointer=null;
+function cancelPointer(){
+  if(!pointer)return;
+  pointer=null;
+}
+document.addEventListener('pointerdown',event=>{
+  if(event.button!==0)return;
+  const resize=event.target.closest('[data-resize]');
+  if(resize){pointer={kind:'resize',key:resize.dataset.resize,x:event.clientX,y:event.clientY,size:sizes[resize.dataset.resize]};event.preventDefault();return;}
+  if(event.target.closest('#atlas')&&!event.target.closest('.point')){
+    const atlas=$('atlas');
+    pointer={kind:'atlas',x:event.clientX,y:event.clientY,dx:state.dx,dy:state.dy,scale:640/atlas.getBoundingClientRect().width};return;
+  }
+
+});
+document.addEventListener('pointermove',event=>{
+  if(!pointer)return;
+  const dx=event.clientX-pointer.x, dy=event.clientY-pointer.y;
+  if(pointer.kind==='resize'){
+    const {key,size}=pointer;
+    sizes[key]=Math.max(key==='editor'?140:170,Math.min(key==='editor'?580:480,size+(key==='resources'?dx:key==='inspector'?-dx:-dy)));
+    renderPanels();
+  } else if(pointer.kind==='atlas') {
+    state.dx=pointer.dx+dx*pointer.scale;
+    state.dy=pointer.dy+dy*pointer.scale;fillLibrary();
+  }
+});
+document.addEventListener('pointercancel',cancelPointer);
+document.addEventListener('pointerup',async event=>{
+  const data=pointer;
+  cancelPointer();
+  if(!data)return;
+  if(data.kind==='resize'){remember(({resources:'resources-width',inspector:'inspector-width',editor:'editor-height'})[data.key],sizes[data.key]);return;}
+
+});
+document.addEventListener('dblclick',event=>{
+  const block=event.target.closest('.music-block:is([data-command=clip],[data-command=phrase])');
+  if(block&&!panels.editor)togglePanel('editor');
+});
+document.addEventListener('click',event=>{
+  const ruler=event.target.closest('#arrangement-ruler'), context=transport.context();
+  if(ruler&&['Arrangement','Stem monitor'].includes(context?.kind)&&context.project===state.project&&context.source===state.detail.revision){
+    const bounds=ruler.getBoundingClientRect();
+    const beat=(event.clientX-bounds.left)/bounds.width*state.detail.project.beats;
+    transport.jump(beat*60/state.detail.project.tempo);
+  }
+});
+document.addEventListener('wheel',event=>{
+  const atlas=event.target.closest('#atlas');
+  if(!atlas)return;
+  event.preventDefault();
+  const bounds=atlas.getBoundingClientRect();
+  const x=(event.clientX-bounds.left)*640/bounds.width-335;
+  const y=(event.clientY-bounds.top)*388/bounds.height-202.5;
+  const old=state.zoom;
+  state.zoom=Math.max(.6,Math.min(8,old*(event.deltaY<0?1.14:1/1.14)));
+  const scale=state.zoom/old;
+  state.dx=x+(state.dx-x)*scale;state.dy=y+(state.dy-y)*scale;
+  fillLibrary();
+},{passive:false});
+document.addEventListener('keydown',async event=>{
+  if(event.key==='Escape'&&pointer) {
+    cancelPointer();
+    return;
+  }
+  if(event.defaultPrevented||event.target.closest('input,textarea,select,[contenteditable=true]'))return;
+  if(event.key===' '&&!event.target.closest('button,a,summary,.point')&&transport.toggle()){event.preventDefault();return;}
+  if(state.tab!=='Studio'||!state.detail||state.detail.protected)return;
+  let command;
+  if(event.key==='Delete'){
+    const selected=composition.selection;
+    if(selected.context==='clip'&&selected.clip&&event.target.closest('.arrangement-scroll'))command='clip_remove';
+    if(selected.context==='event'&&selected.event&&event.target.closest('.piano-scroll'))command='event_remove';
+  }
+  if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'){
+    if(event.shiftKey&&state.detail.can_redo)command='composition_redo';
+    else if(!event.shiftKey&&state.detail.can_undo)command='composition_undo';
+  }
+  if(!command)return;
+  event.preventDefault();
+  try{await composition.command({dataset:{command}},state.detail);}catch(error){notice(error.message,true);}
+});
+
+setInterval(()=>{if(['Home','Studio'].includes(state.tab)&&state.jobs?.some(j=>j.state==='running'))updateJobs().catch(()=>{});},1800);
+$('nav-toggle').innerHTML=icon('panels');$('inspector-toggle').innerHTML=icon('inspect');
+$('nav-toggle').onclick=()=>togglePanel('navigation');$('inspector-toggle').onclick=()=>togglePanel('inspector');
+addEventListener('hashchange',readRoute);
+readRoute();

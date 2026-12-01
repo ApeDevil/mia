@@ -24,7 +24,10 @@ def locate(name):
     if len(matches)!=1:raise ValueError('Unknown or ambiguous project: '+name)
     return matches[0]
 
-def project_dir(p):return locate(p if isinstance(p,str) else p.id).parent.parent
+def project_dir(p):
+    # A caller iterating discover() can pass its already resolved manifest.
+    spec = p if isinstance(p, Path) else locate(p if isinstance(p, str) else p.id)
+    return spec.parent.parent
 
 def resolve(ref,p=None):
     if not isinstance(ref,str):ref=str(ref)
@@ -68,11 +71,12 @@ def registry(p=None):
 def outdir(p):return project_dir(p)/'Renders' if not RUN else project_dir(p)/'Renders/Runs'/identifier(RUN)
 def repdir(p):return project_dir(p)/'Review' if not RUN else project_dir(p)/'Review/Runs'/identifier(RUN)
 def midi_dir(p):return project_dir(p)/'Composition/MIDI' if not RUN else outdir(p)/'MIDI'
-def audio_path(p,name):
+def audio_path(p,name, *, spec=None):
+    folder = outdir(spec or p)
     if name in ['master.wav','master.flac','preview.mp3']:
         title=re.sub(r'[/\\\x00-\x1f]','_',p.title).strip() or p.id
-        return outdir(p)/'Masters'/(title+Path(name).suffix)
-    return outdir(p)/('Mixes' if name in ['unmastered.wav','premaster.wav'] else 'Stems')/name
+        return folder/'Masters'/(title+Path(name).suffix)
+    return folder/('Mixes' if name in ['unmastered.wav','premaster.wav'] else 'Stems')/name
 
 def audio_files(p):return sorted(f for folder in ['Stems','Mixes','Masters'] for f in (outdir(p)/folder).glob('*') if f.is_file())
 def session_dir(p):return project_dir(p)/'Sessions/Ardour'/(project_dir(p).name if not RUN else project_dir(p).name+'-'+identifier(RUN))

@@ -47,11 +47,11 @@ def primitives():
     return json.loads(paths.resolve("shared:Primitives/palette.json").read_text())
 
 
-def sounds():
+def sounds(palette=None):
     directory = paths.resolve("shared:Sounds")
     files = [directory / "reference.json", *sorted(directory.glob("variant-*.json"))]
     result = {}
-    palette = primitives()
+    palette = palette or primitives()
     for file in files:
         for item in json.loads(file.read_text()):
             sound = Sound.model_validate(item)
@@ -94,8 +94,8 @@ def parameters(sound, changes, palette=None):
     return values
 
 
-def source(sound, values):
-    template = primitives()["generators"][sound.primitive]["expression"]
+def source(sound, values, palette=None):
+    template = (palette or primitives())["generators"][sound.primitive]["expression"]
     noise = ("no.noise_env(int(seed)).noise" if "random" in template
              else "no.noise : de.delay(65536,int(seed))")
     constants = "\n".join(f"{k} = {float(v):.12f};" for k, v in values.items())
@@ -174,17 +174,25 @@ def cache_location(key):
     return paths.resolve(f"studio:.cache/mia/previews/{key}")
 
 
-def preview(sound, changes=None):
-    import dawdreamer as daw
+def preview_versions():
+    return importlib.metadata.version("dawdreamer"), importlib.metadata.version("scipy")
 
-    values = parameters(sound, changes or {})
-    dsp = source(sound, values)
-    version = importlib.metadata.version("dawdreamer")
-    key = digest([dsp, RATE, METHOD, version, np.__version__, importlib.metadata.version("scipy")])
+
+def preview(sound, changes=None, *, render=True, palette=None, versions=None):
+    palette = palette or primitives()
+    values = parameters(sound, changes or {}, palette)
+    dsp = source(sound, values, palette)
+    version, scipy_version = versions or preview_versions()
+    key = digest([dsp, RATE, METHOD, version, np.__version__, scipy_version])
     folder = cache_location(key)
     profile = folder / "profile.json"
     if profile.is_file() and (folder / "audio.wav").is_file():
         return json.loads(profile.read_text())
+    if not render:
+        return None
+
+    import dawdreamer as daw
+
     engine = daw.RenderEngine(RATE, 512)
     generator = engine.make_faust_processor("mia")
     generator.set_dsp_string(dsp)

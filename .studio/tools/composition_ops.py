@@ -8,6 +8,7 @@ import re
 import tempfile
 from uuid import uuid4
 
+from . import vocal_authoring
 from . import mia_sound, paths, studio
 from .composition import ProjectV2, execution, migrate_projection, read_project
 
@@ -162,11 +163,14 @@ def choose_fields(values, allowed):
     return values
 
 
+
 def edit(value, action, args):
     """Apply a single semantic command to a detached manifest value."""
     import copy
 
     patterns, clips = value["patterns"], value["clips"]
+    if action in vocal_authoring.PART_OPERATIONS | vocal_authoring.PHRASE_OPERATIONS:
+        return vocal_authoring.edit(value, action, args, new_id=entity_id, one=one, fields=choose_fields)
     if action == "voice_add":
         voice = {"id":entity_id(), **choose_fields(args, ["name","renderer","profile"])}
         value["voices"].append(voice)
@@ -199,6 +203,15 @@ def edit(value, action, args):
             else:
                 item.update(choose_fields(args["changes"], fields))
             return item
+    if action == "track_mix_edit":
+        track = one([*value["tracks"], *value.get("vocal_tracks", [])], args["track_id"], "production track")
+        changes = choose_fields(args["changes"], ["gain_db", "pan", "bus", "effects"])
+        if "effects" in changes:
+            changes = {**changes, "effects": {**track["effects"], **choose_fields(
+                changes["effects"], ["highpass", "lowpass", "reverb", "room"]
+            )}}
+        track.update(changes)
+        return track
     if action == "pattern_create":
         args = choose_fields(args, ["name","duration","description"])
         pattern = {"id":entity_id(), "revision":1, "events":[], **args}
@@ -211,6 +224,22 @@ def edit(value, action, args):
                 "duration":pattern["duration"], **args}
         clips.append(clip)
         return clip
+    if action == "clip_update_many":
+        identities = args["clip_ids"]
+        if (not isinstance(identities, list) or not 1 <= len(identities) <= 128
+                or any(not isinstance(item, str) for item in identities) or len(set(identities)) != len(identities)):
+            raise ValueError("Select one to 128 distinct clips")
+        selected = [one(clips, identity, "clip") for identity in identities]
+        pattern_id = selected[0]["pattern"]
+        if any(clip["pattern"] != pattern_id for clip in selected):
+            raise ValueError("The selected clips must use the same Pattern")
+        revision = args["pattern_revision"]
+        if type(revision) is not int or revision < 1:
+            raise ValueError("Choose an exact positive Pattern revision")
+        pattern_version(value, pattern_id, revision)
+        for clip in selected:
+            clip["pattern_revision"] = revision
+        return selected
     if action.startswith("clip_"):
         clip = one(clips, args["clip_id"], "clip")
         if action == "clip_remove":
@@ -220,6 +249,8 @@ def edit(value, action, args):
             clips.append(clip)
         elif action == "clip_move":
             clip.update(choose_fields(args["changes"], ["start","track"]))
+        elif action == "clip_resize":
+            clip.update(choose_fields(args["changes"], ["start", "source_start", "duration"]))
         elif action == "clip_update":
             target = pattern_version(value, clip["pattern"], args["pattern_revision"])
             clip["pattern_revision"] = target["revision"]
@@ -292,6 +323,7 @@ def semantic_changes(old, new):
 
     compare("pattern",latest(old).values(),latest(new).values(),pattern_changes)
     compare("clip",old.get("clips",[]),new.get("clips",[]))
+    compare("track",old.get("tracks",[]),new.get("tracks",[]))
     compare("voice",old.get("voices",[]),new.get("voices",[]))
     compare("vocal_track",old.get("vocal_tracks",[]),new.get("vocal_tracks",[]))
     compare("vocal_lyrics",old.get("vocal_lyrics",[]),new.get("vocal_lyrics",[]))
@@ -347,7 +379,11 @@ def mutate(project_id, revision, action, **args):
             journal["redo"].clear()
         value["revision"] = project.revision + 1
         # Anchor and compare the canonical shape that will be persisted.
-        value = ProjectV2.model_validate(value).model_dump()
+        canonical = ProjectV2.model_validate(value)
+        invalidated = []
+        if action in vocal_authoring.PART_OPERATIONS | vocal_authoring.PHRASE_OPERATIONS | {"vocal_track_edit", "vocal_lyrics_edit"}:
+            invalidated = vocal_authoring.clear_changed_selections(project, canonical)
+        value = canonical.model_dump()
         changes = semantic_changes(old, value)
         if not changes:
             raise ValueError("Composition edit made no change")
@@ -363,15 +399,15 @@ def mutate(project_id, revision, action, **args):
         if spec.read_bytes() != raw:
             raise ValueError("Project changed during edit")
         mia_sound.atomic_json(spec, updated.model_dump(), replace=True)
-        return {**inspect(project_id), "changed":changed, "diff":changes}
+        return {**inspect(project_id), "changed":changed, "diff":changes, "invalidated_takes":invalidated}
 
 
 EDIT_ACTIONS = {
-    "voice_add", "vocal_track_add", "vocal_track_edit", "vocal_track_remove",
+    "track_mix_edit", "voice_add", "vocal_track_add", "vocal_track_edit", "vocal_track_remove",
     "vocal_lyrics_add", "vocal_lyrics_edit", "vocal_lyrics_remove",
     "vocal_ensemble_add", "vocal_ensemble_edit", "vocal_ensemble_remove",
     "pattern_create", "pattern_edit", "pattern_duplicate", "clip_place", "clip_move",
-    "clip_duplicate", "clip_remove", "clip_update", "clip_unique", "event_add",
+    "clip_duplicate", "clip_remove", "clip_resize", "clip_update", "clip_update_many", "clip_unique", "event_add",
     "event_edit", "event_remove", "event_duplicate", "composition_undo", "composition_redo",
 }
 
@@ -400,11 +436,35 @@ def retain_vocal_take(project_id, revision, phrase_id, wav_sha256, run=None):
                    if item["phrase"] == phrase_id), None)
     if record is None or record.get("retained_take"):
         raise ValueError("Choose a newly rendered vocal phrase with an available cached take")
-    return vocal_takes.retain(project, record, wav_sha256)
+    return vocal_takes.retain(project, record, wav_sha256, source_revision=revision,
+                              settings={key: record[key] for key in ("language", "words_per_minute") if key in record})
+
+
+def select_vocal_take(project_id, revision, phrase_id, take):
+    from . import mia_review, vocal_takes
+
+    vocal_takes.reference(take, "json")
+    raw = paths.locate(project_id).read_bytes()
+    if checksum(raw) != revision:
+        raise ValueError("Project changed; reload before selecting a retained take")
+    project = read_project(raw)
+    assert_editable(project)
+    if not isinstance(project, ProjectV2):
+        raise ValueError("Vocal takes require a v2 composition")
+    projected = execution(project)
+    track, _, _ = mia_review.vocal_performance(projected, phrase_id)
+    mia_review.retained_audio(projected, phrase_id, take)
+    authored_track = next(item for item in project.vocal_tracks if item.id == track.id)
+    phrases = [item.model_copy(update={"retained_take": take}) if item.id == phrase_id else item
+               for item in authored_track.phrases]
+    return mutate(project_id, revision, "vocal_track_edit", track_id=track.id,
+                  changes={"phrases": [item.model_dump() for item in phrases]})
 
 
 OPERATIONS = {
     "composition_inspect":inspect, "composition_migrate":migration, "composition_diff":difference,
-    "pattern_inspect":pattern_inspect, "vocal_take_retain":retain_vocal_take,
-    **{action: operation_for(action) for action in EDIT_ACTIONS},
+    "pattern_inspect":pattern_inspect, "vocal_take_retain":retain_vocal_take, "vocal_take_select":select_vocal_take,
+    "vocal_phrase_audition": vocal_authoring.audition_phrase,
+    "vocal_take_inspect": vocal_authoring.inspect_take,
+    **{action: operation_for(action) for action in EDIT_ACTIONS | vocal_authoring.PART_OPERATIONS | vocal_authoring.PHRASE_OPERATIONS},
 }

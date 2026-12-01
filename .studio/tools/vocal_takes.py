@@ -44,7 +44,7 @@ def cache_path(key):
     return paths.resolve(f"studio:.cache/mia/vocals/{key}.wav")
 
 
-def retain(project, record, wav_sha256):
+def retain(project, record, wav_sha256, *, source_revision=None, settings=None):
     if record.get("wav_sha256") != wav_sha256:
         raise ValueError("Selected checksum does not match the rendered vocal take")
     try:
@@ -58,6 +58,12 @@ def retain(project, record, wav_sha256):
         raise ValueError("Render the current phrase before retaining its take")
     metadata = {field: record[field] for field in fields}
     metadata["format"] = 1
+    if source_revision is not None:
+        if not isinstance(source_revision, str) or not SHA.fullmatch(source_revision):
+            raise ValueError("Invalid source revision for the retained performance")
+        metadata["source_revision"] = source_revision
+    if settings:
+        metadata["settings"] = settings
     encoded = canonical(metadata)
     identity = digest(encoded)
     put(paths.resolve(reference(wav_sha256, "wav"), project), wav)
@@ -65,15 +71,22 @@ def retain(project, record, wav_sha256):
     return {"id": identity, **metadata}
 
 
+def metadata(project, take):
+    encoded = paths.resolve(reference(take, "json"), project).read_bytes()
+    if digest(encoded) != take:
+        raise ValueError("Retained vocal take metadata checksum mismatch")
+    info = json.loads(encoded)
+    if not isinstance(info, dict) or info.get("format") != 1:
+        raise ValueError("Unknown retained vocal take format")
+    return info
+
+
 def load(project, take, intent):
     if project is None:
         raise ValueError("A retained vocal take requires project context")
     metadata_ref = reference(take, "json")
-    encoded = paths.resolve(metadata_ref, project).read_bytes()
-    if digest(encoded) != take:
-        raise ValueError("Retained vocal take metadata checksum mismatch")
-    info = json.loads(encoded)
-    if info.get("format") != 1 or info.get("intent_sha256") != intent:
+    info = metadata(project, take)
+    if info.get("intent_sha256") != intent:
         raise ValueError("Retained vocal take does not match the current voice, words or performance")
     audio_ref = reference(info["wav_sha256"], "wav")
     wav = paths.resolve(audio_ref, project).read_bytes()

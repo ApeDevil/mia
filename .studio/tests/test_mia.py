@@ -7,6 +7,18 @@ import pytest
 from tools import mia_core as core, mia_sound as sound, paths, studio
 
 
+def test_overview_library_summary_does_not_render_previews(monkeypatch):
+    def unexpected_preview(*args, **kwargs):
+        pytest.fail("The Overview must load without rendering previews")
+
+    monkeypatch.setattr(sound, "preview", unexpected_preview)
+    summary = core.dispatch("library_summary", {})
+    catalog = sound.sounds()
+    assert summary["count"] == len(catalog)
+    assert summary["generator_count"] == len({item.primitive for item in catalog.values()})
+    assert len(summary["recent"]) <= 5
+
+
 def test_all_reference_profiles_are_valid_and_owned():
     catalog = core.library()
     assert len(catalog) >= 44
@@ -77,3 +89,25 @@ def test_project_sampler_mutation_round_trip_and_stale_rejection(tmp_path, monke
     asset = next(a for a in updated["assets"] if a["path"].startswith("project:"))
     assert studio.sha(paths.resolve(asset["path"], "MIA-TEST")) == asset["sha256"]
     assert json.loads(paths.locate("MIA-TEST").read_text())["revision"] == 2
+
+
+def test_catalog_can_read_metadata_without_rendering(tmp_path, monkeypatch):
+    monkeypatch.setattr(sound, "cache_location", lambda key: tmp_path / key)
+    catalog = core.dispatch("library", {"kind": "sound-object", "measure": False})
+    assert len(catalog) >= 44
+    assert all(item["preview"] is None for item in catalog)
+    assert not list(tmp_path.iterdir())
+
+
+def test_unverified_job_is_not_reported_as_running(tmp_path, monkeypatch):
+    folder = tmp_path / "old-job"
+    folder.mkdir()
+    (folder / "job.json").write_text(json.dumps({"id": "old-job"}))
+    monkeypatch.setattr(core, "job_root", lambda: tmp_path)
+    assert core.job_status("old-job")["state"] == "unknown"
+    (folder / "job.json").write_text(json.dumps({"id": "old-job", "worker_pid": 123,
+                                               "worker_start": "verified-tick"}))
+    monkeypatch.setattr(core, "process_start", lambda pid: "verified-tick")
+    assert core.job_status("old-job")["state"] == "running"
+    monkeypatch.setattr(core, "process_start", lambda pid: "reused-tick")
+    assert core.job_status("old-job")["state"] == "failed"

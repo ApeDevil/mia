@@ -114,6 +114,31 @@ def test_capture_and_render_retained_take_without_cache_or_engine(tmp_path, monk
     assert set(used["retained_sources"].values()) == {retained["id"], retained["wav_sha256"]}
     with pytest.raises(ValueError, match="does not match"):
         vocal.synthesize(p.voices[0], selected.model_copy(update={"text":"Anders."}), project=p)
+    # Add a second project-owned performance with the same intent and distinct PCM.
+    alternate_pcm = -original
+    encoded_wave = io.BytesIO()
+    sf.write(encoded_wave, alternate_pcm, 48000, format="WAV", subtype="FLOAT")
+    alternate_wav = encoded_wave.getvalue()
+    alternate_info = {key: value for key, value in retained.items() if key != "id"}
+    alternate_info.update(wav_sha256=vocal_takes.digest(alternate_wav),
+                          audio_sha256=vocal_takes.digest(alternate_pcm.astype("<f4").tobytes()))
+    encoded_metadata = vocal_takes.canonical(alternate_info)
+    alternate = vocal_takes.digest(encoded_metadata)
+    for digest, suffix, blob in ((alternate_info["wav_sha256"], "wav", alternate_wav),
+                                 (alternate, "json", encoded_metadata)):
+        vocal_takes.put(paths.resolve(vocal_takes.reference(digest, suffix), p), blob)
+    choices, = dispatch("production_review", {"project_id": pid})["retained"]
+    assert set(choices["choices"]) == {retained["id"], alternate}
+    assert choices["take"] is None
+    applied = dispatch("vocal_take_select", {"project_id": pid, "phrase_id": "test",
+                                            "revision": changed["revision"], "take": alternate})
+    assert applied["project"]["vocal_tracks"][0]["phrases"][0]["retained_take"] == alternate
+    updated = studio.load(pid)
+    listened, _ = vocal.synthesize(updated.voices[0], updated.tracks[0].phrases[0], project=updated)
+    np.testing.assert_array_equal(listened, alternate_pcm)
+    with pytest.raises(ValueError, match="Project changed"):
+        dispatch("vocal_take_select", {"project_id": pid, "phrase_id": "test",
+                                      "revision": changed["revision"], "take": retained["id"]})
     wav = paths.resolve(vocal_takes.reference(retained["wav_sha256"], "wav"), p)
     wav.write_bytes(b"invalid")
     with pytest.raises(ValueError, match="WAV checksum"):
@@ -179,3 +204,46 @@ def test_mismatched_optional_models_stay_unavailable(tmp_path, monkeypatch):
     assert "qualified thorsten-medium" in capabilities["piper"]["profile_errors"]["thorsten-medium"]
     assert not capabilities["diffsinger"]["available"]
     assert "qualified Chiaki v1.6" in capabilities["diffsinger"]["error"]
+
+
+def test_vocal_authoring_preserves_take_history_on_intent_edit(tmp_path, monkeypatch):
+    from tools import vocal_authoring
+
+    monkeypatch.setattr(paths, "ROOT", tmp_path)
+    monkeypatch.setattr(paths, "STUDIO", tmp_path / ".studio")
+    engine = vocal.RENDERERS["espeak-ng"]
+    monkeypatch.setattr(engine, "fingerprint", lambda *_: {"engine": "test"})
+
+    def render(_):
+        wav = io.BytesIO()
+        signal = (np.sin(np.arange(4800) * .04) * .25).astype("float32")
+        sf.write(wav, signal, 48000, format="WAV", subtype="FLOAT")
+        return wav.getvalue()
+
+    monkeypatch.setattr(engine, "render_native", render)
+    pid = "AUTHORED"
+    dispatch("create", {"id": pid, "title": "Synthetic speech", "schema_version": 2})
+    state = dispatch("composition_inspect", {"project_id": pid})
+    state = dispatch("vocal_part_create", {
+        "project_id": pid, "revision": state["revision"], "name": "Narrator", "voice_profile": "espeak-ng-neutral",
+        "phrase": {"text": "Test fixture.", "language": "en", "start": 0, "duration": 2},
+    })
+    track = state["changed"]
+    phrase = track["phrases"][0]
+    audio = vocal_authoring.audition_phrase(pid, state["revision"], phrase["id"], new_take=True, retain=True)
+    identity = audio["retained"]["id"]
+    evidence = dispatch("vocal_take_inspect", {"project_id": pid, "phrase_id": phrase["id"], "take": identity})
+    assert evidence["source_revision"] == state["revision"] and evidence["compatible"]
+    assert evidence["duration"] == .1 and evidence["settings"]["language"] == "en"
+    state = dispatch("vocal_take_select", {"project_id": pid, "revision": state["revision"],
+                                           "phrase_id": phrase["id"], "take": identity})
+    moved = dispatch("vocal_phrase_edit", {"project_id": pid, "revision": state["revision"], "track_id": track["id"],
+                                          "phrase_id": phrase["id"], "changes": {"start": 1}})
+    assert moved["project"]["vocal_tracks"][0]["phrases"][0]["retained_take"] == identity
+    edited = dispatch("vocal_phrase_edit", {"project_id": pid, "revision": moved["revision"], "track_id": track["id"],
+                                           "phrase_id": phrase["id"], "changes": {"text": "Different test text."}})
+    assert edited["invalidated_takes"] == [phrase["id"]]
+    assert "retained_take" not in edited["project"]["vocal_tracks"][0]["phrases"][0]
+    assert paths.resolve(vocal_takes.reference(identity, "json"), studio.load(pid)).is_file()
+    restored = dispatch("composition_undo", {"project_id": pid, "revision": edited["revision"]})
+    assert restored["project"]["vocal_tracks"][0]["phrases"][0]["retained_take"] == identity

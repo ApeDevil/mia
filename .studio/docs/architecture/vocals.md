@@ -54,3 +54,7 @@ This is one workstation trial per mode. The cold measurement includes the first 
 ## Singing gate
 
 OpenUtau is MIT-licensed. Check [its release notes](https://github.com/openutau/OpenUtau/wiki/Release-Notes) for current versions and format revisions. [OpenVPI lists DiffSinger's code terms](https://github.com/openvpi/DiffSinger/blob/main/LICENSE); banks, vocoders and models have separate terms. To qualify a German singer, pin and independently clear those artifacts, establish a headless interface and validate syllables, pronunciation, absolute note pitches and duration control with a human listening review. Do not buy naturalness by pitch-shifting narration. The first private demonstration is a 35.58-second spoken prologue. The proposed sung verses, duet, mixed choir and four-to-five-minute production remain pending.
+
+## Native Studio authoring in 0.4.0-alpha
+
+The contextual editor supports spoken text, sung notes, syllable assignments, rests and melismas on editable v2 tracks. Phrase auditions and retained performance selection use Core. Selection verifies the retained checksum and provenance against the phrase; optional engines remain separately installed. German pronunciation and ensemble quality still await human listening. An independently licensed contrasting male singer remains unqualified.

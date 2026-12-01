@@ -1,0 +1,174 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Read-only project and production evidence for the Studio and CLI."""
+import hashlib
+import json
+from pathlib import PurePosixPath
+
+from . import paths, studio
+
+AUDIO_SUFFIXES = {".mp3", ".wav", ".flac"}
+AUDIO_GROUPS = {"Masters", "Mixes", "Stems"}
+
+
+def read_record(path):
+    if not path.is_file():
+        return {}
+    try:
+        record = json.loads(path.read_text())
+    except (ValueError, UnicodeError):
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
+def review_path(project, run=None):
+    folder = f"Review/Runs/{paths.identifier(run)}" if run else "Review"
+    return paths.resolve(f"project:{folder}", project)
+
+
+def render_path(project, run=None):
+    folder = f"Renders/Runs/{paths.identifier(run)}" if run else "Renders"
+    return paths.resolve(f"project:{folder}", project)
+
+
+def review_file(project, name, run=None):
+    if PurePosixPath(name).name != name or name in {"", ".", ".."}:
+        raise ValueError("Invalid production review file")
+    folder = review_path(project, run)
+    candidate = (folder / name).resolve()
+    if not candidate.is_relative_to(folder):
+        raise ValueError("Review file escapes its owner")
+    return candidate
+
+
+def manifest(project, run=None, *, spec=None):
+    record = read_record(review_file(spec or project, "render.json", run))
+    return record if record.get("project") == project.id else {}
+
+
+def production_state(project, record, analysis, source, spec=None):
+    revision = record.get("project_revision")
+    outputs = record.get("outputs") or {}
+    analyzed = analysis.get("output_checksums") or {}
+    confirmed = bool(analyzed) and all(outputs.get(name) == digest for name, digest in analyzed.items())
+    path = (spec or paths.locate(project.id)).relative_to(paths.ROOT).as_posix()
+    inputs = record.get("relocated_source_checksums") or record.get("source_checksums") or {}
+    source_digest = inputs.get(path)
+    return {
+        "revision": revision,
+        "duration": record.get("duration"),
+        "current": revision == project.revision and source_digest == source,
+        "source_known": bool(source_digest),
+        "source_revision": source_digest,
+        "validation": ("Passed" if analysis.get("passed") else "Needs review") if confirmed else None,
+    }
+
+
+def project_catalog():
+    projects = []
+    for project_id, source in paths.discover().items():
+        raw = source.read_bytes()
+        project = studio.read_project(raw)
+        record = manifest(project, spec=source)
+        analysis = read_record(review_file(source, "analysis.json"))
+        state = production_state(project, record, analysis, hashlib.sha256(raw).hexdigest(), source)
+        candidate = paths.audio_path(project, "preview.mp3", spec=source)
+        projects.append({
+            "id": project_id, "title": project.title, "type": project.project_type,
+            "revision": project.revision, "tempo": project.tempo, "key": project.key,
+            "musical_duration": project.beats * 60 / project.tempo,
+            "instrumental": len(project.tracks), "vocal": len(getattr(project, "vocal_tracks", ())),
+            "candidate": candidate.name if candidate.is_file() else None, "render": state,
+        })
+    return projects
+
+
+def archived_audio(project, run, group, name, *, record=None, folder=None):
+    """Serve only owner-contained audio indexed by the named render manifest."""
+    if group not in AUDIO_GROUPS or PurePosixPath(name).name != name or PurePosixPath(name).suffix not in AUDIO_SUFFIXES:
+        raise ValueError("Invalid production audio")
+    relative = f"{group}/{name}"
+    record = manifest(project, run) if record is None else record
+    if relative not in (record.get("outputs") or {}):
+        raise ValueError("Audio is not indexed in this render")
+    folder = render_path(project, run) if folder is None else folder
+    candidate = (folder / relative).resolve()
+    if not candidate.is_relative_to(folder) or not candidate.is_file():
+        raise FileNotFoundError(relative)
+    return candidate
+
+
+def vocal_performance(project, phrase_id):
+    for track in project.tracks:
+        for phrase in getattr(track, "phrases", ()):
+            if phrase.id == phrase_id:
+                voice = next(voice for voice in project.voices if voice.id == track.voice)
+                return track, voice, phrase
+    raise ValueError("Unknown vocal phrase")
+
+
+def retained_audio(project, phrase_id, take=None):
+    """Resolve and verify a retained performance against the current phrase intent."""
+    from . import vocal
+
+    _, voice, phrase = vocal_performance(project, phrase_id)
+    take = take if take is not None else phrase.retained_take
+    if not take:
+        raise ValueError("The phrase has no selected retained performance")
+    selected = phrase.model_copy(update={"retained_take": take})
+    _, evidence = vocal.synthesize(voice, selected, tempo=project.tempo, project=project, use_cache=False)
+    return paths.resolve(vocal.vocal_takes.reference(evidence["wav_sha256"], "wav"), project)
+
+
+def retained_choices(project):
+    from . import vocal, vocal_takes
+
+    performances = {}
+    folder = paths.resolve("project:History/VocalTakes", project)
+    for path in sorted(folder.glob("*.json")):
+        try:
+            info = vocal_takes.metadata(project, path.stem)
+        except (ValueError, FileNotFoundError):
+            continue
+        if isinstance(info.get("intent_sha256"), str):
+            performances.setdefault(info["intent_sha256"], []).append(path.stem)
+    choices = []
+    for track in project.tracks:
+        for phrase in getattr(track, "phrases", ()):
+            voice = next(voice for voice in project.voices if voice.id == track.voice)
+            request = vocal.renderer(voice).settings(voice, phrase, tempo=project.tempo)
+            intent = vocal.performance_intent(voice, request)
+            compatible = performances.get(intent, [])
+            if compatible:
+                choices.append({"track": track.name, "phrase": phrase.id, "take": phrase.retained_take,
+                                "voice": voice.name, "intent": intent, "choices": compatible})
+    return choices
+
+
+def production_review(project_id):
+    project = studio.load(project_id)
+    source = studio.sha(paths.locate(project_id))
+    base = review_path(project, None)
+    records = []
+    for run in [None, *(folder.name for folder in sorted((base / "Runs").glob("*")) if folder.is_dir())]:
+        record = manifest(project, run)
+        if not record:
+            continue
+        analysis = read_record(review_file(project, "analysis.json", run))
+        entries = []
+        folder = render_path(project, run)
+        for relative in (record.get("outputs") or {}):
+            parts = PurePosixPath(relative).parts
+            if len(parts) != 2:
+                continue
+            group, name = parts
+            try:
+                archived_audio(project, run, group, name, record=record, folder=folder)
+            except (ValueError, FileNotFoundError):
+                continue
+            entries.append({"group": group, "name": name})
+        records.append({
+            **production_state(project, record, analysis, source),
+            "run": run, "report": review_file(project, "index.html", run).is_file(), "audio": entries,
+            "loudness": analysis.get("loudness"),
+        })
+    return {"renders": records, "retained": retained_choices(project)}
