@@ -71,7 +71,7 @@ function showInspector() {
   inspector.innerHTML=`<p class="label">Sound object · ${escape(s.primitive)}</p><h2>${escape(s.name)}</h2>
   ${chart(take)}${metrics(take.profile)}<small>POWER SPECTRUM · 20 HZ–20 KHZ</small>${chart(take,'spectrum')}
   <div class="tools">${button('Audition','audition-selected')}${button('Open Lab','nav','Lab')}</div>
-  <div class="tools">${s.primitive==='graph'?'':button('Use in Studio','use-sound')}</div>
+  <div class="tools">${button('Use in Studio','use-sound')}</div>
   <p class="muted">${escape(s.morphology)} · ${escape(s.rights)}${s.parent?' · derived from '+escape(s.parent):''}</p>
   <details><summary>Definition and provenance</summary><p>${escape(s.id)} · ${escape(take.engine)}</p><pre>${escape(take.source)}</pre>
   <p>Audio SHA-256</p><pre>${take.sha256}</pre></details>`;
@@ -207,9 +207,16 @@ const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio
 setupStudioGestures({composition,currentDetail:()=>state.tab==='Studio'?state.detail:null,notice});
 function samplerForm(detail){
   const p=detail.project;
+  const graph=state.selected?.primitive==='graph';
+  const assets=new Set(detail.assets.filter(asset=>asset.origin_kind==='graph-sound').map(asset=>asset.id));
+  const graphTracks=p.tracks.filter(track=>p.instruments.some(instrument=>
+    instrument.id===track.instrument&&instrument.assets.some(id=>assets.has(id))));
   return p.schema_version===1&&!detail.protected?`<form id="add-sound" class="surface"><h3>Add sampler track</h3>
     <p class="muted">Select a sound in the Library or Atlas. Supply MIDI note events in quarter-note beats.</p>
-    <p>${escape(state.selected?.name||'No sound selected')}</p><label>Note events<textarea name="notes">[{"beat":0,"duration":1,"pitch":60,"velocity":75}]</textarea></label>
+    <p>${escape(state.selected?.name||'No sound selected')}</p>
+    ${graph&&graphTracks.length?`<label>Destination <select name="replace_track" aria-label="Sampler destination">
+      ${options([['','Add new track'],...graphTracks.map(track=>[track.id,'Replace '+track.name])])}</select></label>`:''}
+    <label id="sampler-notes">Note events<textarea name="notes">[{"beat":0,"duration":1,"pitch":60,"velocity":75}]</textarea></label>
     <p><label>Playback <select id="sampler-mode" name="sampler_mode">
       <option value="native">Native speed</option><option value="chromatic">Chromatic</option>
     </select></label></p>
@@ -656,6 +663,10 @@ document.addEventListener('change',async e=>{
     if(singing)singing.hidden=singing.disabled=e.target.value!=='sung';
     return;
   }
+  if(e.target.name==='replace_track'){
+    $('sampler-notes').hidden=Boolean(e.target.value);
+    return;
+  }
   if(e.target.id==='sampler-mode'){
     const tuning=$('sampler-tuning');
     tuning.hidden=tuning.disabled=e.target.value!=='chromatic';
@@ -712,8 +723,11 @@ document.addEventListener('submit',async e=>{
       const samplePitch=values.sampler_mode==='chromatic'
         ? {mode:'chromatic',root_key:Number(values.root_key),tune_cents:Number(values.tune_cents)}
         : {mode:'native'};
-      await op('add_sound',{project_id:state.project,revision:state.detail.revision,sound_id:s.id,
-        notes:JSON.parse(values.notes),sample_pitch:samplePitch});
+      const context={project_id:state.project,revision:state.detail.revision,sample_pitch:samplePitch};
+      if(s.primitive==='graph'){
+        const target=values.replace_track?{replace_track:values.replace_track}:{notes:JSON.parse(values.notes)};
+        await op('graph_sample_assign',{...context,...target,sound_id:s.resource_id,owner_id:s.project_id});
+      }else await op('add_sound',{...context,sound_id:s.id,notes:JSON.parse(values.notes)});
       await refreshStudio();
     }
   }catch(err){notice(err.message,true);}finally{if(submit)submit.disabled=false;}

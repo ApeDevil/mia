@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Bounded subprocess that executes a compiled graph and returns measured audio."""
 import json
-from math import inf, nextafter
 from pathlib import Path
 import resource
 import sys
@@ -14,6 +13,7 @@ def main():
     resource.setrlimit(resource.RLIMIT_FSIZE, (4 * 1024**2, 4 * 1024**2))
     from .sound_graph import SAMPLE_RATE
     from .mia_sound import characterize
+    from .studio import render_frames
     import dawdreamer as daw
     import numpy as np
     import soundfile as sf
@@ -23,10 +23,7 @@ def main():
     processor = engine.make_faust_processor("mia_graph")
     processor.set_dsp_string((scratch / "graph.dsp").read_text())
     engine.load_graph([(processor, [])])
-    # DawDreamer truncates duration to frames; round toward the first representable value above the boundary.
-    if not engine.render(nextafter(frames / SAMPLE_RATE, inf)):
-        raise ValueError("Faust graph rendering failed")
-    audio = engine.get_audio()
+    audio = render_frames(engine, frames / SAMPLE_RATE, SAMPLE_RATE)
     if audio.shape != (1, frames):
         raise ValueError("The graph must render exactly the requested mono frames")
     pcm = audio[0].astype(np.float64)

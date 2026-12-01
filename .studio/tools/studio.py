@@ -56,6 +56,16 @@ def validate(p):
             a=assets[aid];file=safe_path(a['path'],p)
             if not file.exists() or sha(file)!=a['sha256']:raise ValueError('Missing or changed asset '+a['path'])
             checked[a['path']]=a['sha256']
+            if a.get("origin_kind") == "graph-sound":
+                from .mia_sound import digest
+
+                graph_ref = a["graph_snapshot"]
+                snapshot = paths.resolve(graph_ref, p)
+                if (sha(snapshot) != a["graph_snapshot_sha256"]
+                        or digest(json.loads(snapshot.read_text())) != a["execution_revision"]
+                        or hashlib.sha256(a["generation"].encode()).hexdigest() != a["dsp_sha256"]):
+                    raise ValueError(f"Graph sampler provenance differs for {aid}")
+                checked[graph_ref] = a["graph_snapshot_sha256"]
     return {'valid':True,'project':p.id,'notes':sum(len(t.notes) for t in p.tracks if not isinstance(t, VocalTrack)),'source_checksums':checked}
 
 def compile_project(p):

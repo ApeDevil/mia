@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from tools import paths
+from tools import paths, sfizz, studio
 from tools.sound_graph import SoundGraph
 from tools.sound_graph_compile import compile_graph
 from tools.sound_graph_render import audio_file, preview_folder, render_graph
@@ -263,3 +263,96 @@ def test_project_sound_preset_and_retained_sweep(graph, tmp_path, monkeypatch, i
     experiment_audio("TEST",result["id"],0).write_bytes(b"damaged")
     with pytest.raises(ValueError,match="checksum"):
         mia_core.dispatch("graph_sweep",args)
+
+
+def graph_sampler_draft(graph, root, monkeypatch):
+    from tools import mia_core, studio
+    from tools.sound_graph_store import graph_save
+
+    shared = paths.ROOT / "Shared"
+    (root / "Shared").symlink_to(shared, target_is_directory=True)
+    (root / "Projects").mkdir()
+    monkeypatch.setattr(paths,"ROOT",root)
+    project = "GRAPH-TEST"
+    mia_core.dispatch("create",{"id":project,"title":"Graph sampler fixture","kind":"engineering"})
+    first = graph_save(project,"signal","Signal",graph)
+    mia_core.dispatch("graph_sound_save",{"project_id":project,"sound":{
+        "id":"first","name":"First graph signal","graph_id":"signal","graph_revision":first["revision"],
+        "morphology":"pulsating","purpose":"Exercise the graph sampler with source-only authored values.",
+    }})
+    initial = studio.sha(paths.locate(project))
+    assigned = mia_core.dispatch("graph_sample_assign",{
+        "project_id":project,"revision":initial,"sound_id":"first","owner_id":project,
+        "sample_pitch":{"mode":"chromatic","root_key":69,"tune_cents":0},
+        "notes":[{"beat":0,"duration":1.5,"pitch":69,"velocity":82}],
+    })
+    return project, initial, first, assigned
+
+
+def test_graph_fixture_registers_exact_sampler_and_migrates(graph,tmp_path,monkeypatch,isolated_cache):
+    from tools import mia_core, studio
+    from tools.composition_ops import migration
+
+    project, initial, first, assigned = graph_sampler_draft(graph,tmp_path,monkeypatch)
+    asset = next(item for item in assigned["assets"] if item.get("origin_kind")=="graph-sound")
+    snapshot=paths.resolve(asset["graph_snapshot"],project)
+    assert studio.sha(snapshot)==asset["graph_snapshot_sha256"]
+    assert compile_graph(json.loads(snapshot.read_text()))["revision"]==first["revision"]
+    assert studio.sha(paths.resolve(asset["path"],project))==asset["sha256"]
+    assert asset["graph_revision"]==first["revision"]
+    assert "pitch_keycenter=69" in paths.resolve(assigned["project"]["instruments"][0]["path"],project).read_text()
+    with pytest.raises(ValueError,match="Project changed"):
+        mia_core.dispatch("graph_sample_assign",{"project_id":project,"revision":initial,"sound_id":"first",
+                                                 "sample_pitch":{"mode":"native"}})
+    preview=migration(project,assigned["revision"])
+    converted=migration(project,assigned["revision"],preview["preview_token"], apply=True)
+    assert converted["project"]["schema_version"]==2
+    assert len(converted["project"]["clips"])==1
+    assert studio.validate(studio.load(project))["source_checksums"][asset["graph_snapshot"]]==asset["graph_snapshot_sha256"]
+
+
+def test_native_graph_sampler_production_and_explicit_replacement(graph,tmp_path,monkeypatch,isolated_cache):
+    import ctypes.util
+
+    from tools import mia_core
+    from tools.sound_graph_store import graph_save
+
+    if not list((sfizz.STUDIO/".local/sfizz-build").rglob("libsfizz.so")) and not ctypes.util.find_library("sfizz"):
+        pytest.skip("Native graph sampler production requires sfizz")
+    studio_overlay=tmp_path/".studio"
+    studio_overlay.symlink_to(studio.STUDIO,target_is_directory=True)
+    monkeypatch.setattr(studio,"ROOT",tmp_path)
+    monkeypatch.setattr(studio,"STUDIO",studio_overlay)
+    project, _, first, assigned = graph_sampler_draft(graph,tmp_path,monkeypatch)
+    lane = assigned["project"]["tracks"][0]
+    old = studio.load(project)
+    monkeypatch.setattr(paths,"RUN","first")
+    studio.render_project(old)
+    first_stem = paths.audio_path(old,lane["id"]+".wav")
+    before=sf.read(first_stem)[0]
+
+    changed=deepcopy(first["graph"])
+    next(node for node in changed["nodes"] if node["id"]=="tone")["parameters"]["frequency"]=330
+    updated=graph_save(project,"signal","Signal",changed,first["edit_token"])
+    monkeypatch.setattr(paths,"RUN","unchanged")
+    studio.render_project(studio.load(project))
+    repeated=sf.read(paths.audio_path(old,lane["id"]+".wav"))[0]
+    np.testing.assert_array_equal(before,repeated)
+
+    mia_core.dispatch("graph_sound_save",{"project_id":project,"sound":{
+        "id":"second","name":"Second graph signal","graph_id":"signal","graph_revision":updated["revision"],
+        "morphology":"pulsating","purpose":"Verify explicit graph sample replacement.",
+    }})
+    after=mia_core.dispatch("graph_sample_assign",{"project_id":project,"revision":assigned["revision"],
+        "sound_id":"second","owner_id":project,"replace_track":lane["id"],
+        "sample_pitch":{"mode":"chromatic","root_key":69,"tune_cents":0},
+    })
+    assert after["project"]["tracks"][0]["notes"]==lane["notes"]
+    assert after["project"]["tracks"][0]["instrument"]!=lane["instrument"]
+    monkeypatch.setattr(paths,"RUN","changed")
+    studio.render_project(studio.load(project))
+    second_stem=paths.audio_path(old,lane["id"]+".wav")
+    later=sf.read(second_stem)[0]
+    assert np.max(np.abs(before))>.01 and np.max(np.abs(later))>.01
+    assert not np.array_equal(before,later)
+    np.testing.assert_array_equal(before,sf.read(first_stem)[0])
