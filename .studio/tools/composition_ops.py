@@ -436,7 +436,8 @@ def retain_vocal_take(project_id, revision, phrase_id, wav_sha256, run=None):
                    if item["phrase"] == phrase_id), None)
     if record is None or record.get("retained_take"):
         raise ValueError("Choose a newly rendered vocal phrase with an available cached take")
-    return vocal_takes.retain(project, record, wav_sha256)
+    return vocal_takes.retain(project, record, wav_sha256, source_revision=revision,
+                              settings={key: record[key] for key in ("language", "words_per_minute") if key in record})
 
 
 def select_vocal_take(project_id, revision, phrase_id, take):
@@ -464,5 +465,6 @@ OPERATIONS = {
     "composition_inspect":inspect, "composition_migrate":migration, "composition_diff":difference,
     "pattern_inspect":pattern_inspect, "vocal_take_retain":retain_vocal_take, "vocal_take_select":select_vocal_take,
     "vocal_phrase_audition": vocal_authoring.audition_phrase,
+    "vocal_take_inspect": vocal_authoring.inspect_take,
     **{action: operation_for(action) for action in EDIT_ACTIONS | vocal_authoring.PART_OPERATIONS | vocal_authoring.PHRASE_OPERATIONS},
 }

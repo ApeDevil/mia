@@ -149,10 +149,34 @@ def audition_phrase(project_id, revision, phrase_id, *, new_take=False, retain=F
         if retain:
             if source.read_bytes() != raw:
                 raise ValueError("Project changed during rendering. Reload before retaining this performance.")
-            retained = vocal_takes.retain(project, info, info["wav_sha256"])
+            retained = vocal_takes.retain(project, info, info["wav_sha256"], source_revision=revision, settings={
+                "delivery": phrase.delivery, "language": phrase.language, "tempo": project.tempo,
+                "words_per_minute": phrase.words_per_minute if phrase.delivery != "sung" else None,
+            })
         vocal_takes.put(preview_path(info["wav_sha256"]), wav)
         audio = {"voice_preview": info["wav_sha256"]}
     seconds = len(rendered) / vocal.RATE
     window = phrase.duration * 60 / project.tempo
     return {"name": track.name, "audio": audio, "voice": voice.name, "seconds": seconds,
             "window_seconds": window, "fits": seconds <= window, "retained": retained}
+
+
+def inspect_take(project_id, phrase_id, take):
+    """Describe a take's stored provenance without invoking the synthesis engine."""
+    import soundfile as sf
+    from . import mia_review, paths, studio, vocal_takes
+
+    project = studio.load(project_id)
+    _, voice, phrase = mia_review.vocal_performance(project, phrase_id)
+    meta = vocal_takes.metadata(project, take)
+    request = vocal.renderer(voice).settings(voice, phrase, tempo=project.tempo)
+    try:
+        wav = paths.resolve(vocal_takes.reference(meta["wav_sha256"], "wav"), project)
+        duration = sf.info(wav).duration
+    except (KeyError, sf.LibsndfileError) as error:
+        raise ValueError("The retained audio is unavailable.") from error
+    return {"id": take, "selected": phrase.retained_take == take,
+            "compatible": vocal.performance_intent(voice, request) == meta["intent_sha256"],
+            "duration": duration, "source_revision": meta.get("source_revision"),
+            "intent_sha256": meta["intent_sha256"], "wav_sha256": meta["wav_sha256"],
+            "renderer": meta["renderer"], "settings": meta.get("settings")}

@@ -44,7 +44,7 @@ def cache_path(key):
     return paths.resolve(f"studio:.cache/mia/vocals/{key}.wav")
 
 
-def retain(project, record, wav_sha256):
+def retain(project, record, wav_sha256, *, source_revision=None, settings=None):
     if record.get("wav_sha256") != wav_sha256:
         raise ValueError("Selected checksum does not match the rendered vocal take")
     try:
@@ -58,6 +58,12 @@ def retain(project, record, wav_sha256):
         raise ValueError("Render the current phrase before retaining its take")
     metadata = {field: record[field] for field in fields}
     metadata["format"] = 1
+    if source_revision is not None:
+        if not isinstance(source_revision, str) or not SHA.fullmatch(source_revision):
+            raise ValueError("Invalid source revision for the retained performance")
+        metadata["source_revision"] = source_revision
+    if settings:
+        metadata["settings"] = settings
     encoded = canonical(metadata)
     identity = digest(encoded)
     put(paths.resolve(reference(wav_sha256, "wav"), project), wav)

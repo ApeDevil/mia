@@ -107,7 +107,9 @@ export function vocalPhraseMarkup(detail,selection,voices,session) {
     ${rows?.length?roll(rows,authored.duration,{selected:note?.id,vocal:true,editable,zoom:selection.rollZoom,step:Number(selection.snap)||1}):''}
     <div class="tools">${button('Audition phrase','audition-phrase',auditionArgs)}
     ${editable?button('Render and retain new take','audition-phrase',JSON.stringify({id:authored.id,newTake:true})):''}
-    ${authored.retained_take?`<small>Selected take ${escape(authored.retained_take.slice(0,12))}</small>`:''}</div>
+    ${authored.retained_take?`<small>Selected take ${escape(authored.retained_take.slice(0,12))}</small>
+      ${button('Take details','take-details',JSON.stringify({phrase:authored.id,take:authored.retained_take}))}`:''}</div>
+    ${authored.retained_take?`<div data-take-info="${escape(authored.retained_take)}"></div>`:''}
     ${session?.id===authored.id?`<p class="${session.fits?'quiet':'error'}">Rendered ${session.seconds.toFixed(2)} s / ${session.window_seconds.toFixed(2)} s window.${session.fits?'':' Lengthen the window or adjust the phrase before rendering the arrangement.'}${session.retained?' Preserved in project History.':''}</p>`:''}
     ${editable?`<details open><summary>Phrase settings</summary>${form('vocal_phrase_edit',number('start','At beat',authored.start)+
       number('duration','Window (beats)',authored.duration,'min=".001" step="any"')+

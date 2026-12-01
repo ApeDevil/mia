@@ -594,6 +594,16 @@ const actions = {
       audioURL({project:state.project,take:choice.phrase,...(take?{performance:take}:{})}),null,
       {kind:'Retained take',identity:take?.slice(0,12),project:state.project,source:choice.intent},true);
   },
+  'take-details':async value=>{
+    const {phrase,take}=JSON.parse(value), project=state.project;
+    const evidence=await op('vocal_take_inspect',{project_id:project,phrase_id:phrase,take});
+    if(state.project!==project)return;
+    const panel=view.querySelector(`[data-take-info="${CSS.escape(take)}"]`);
+    if(!panel)return;
+    panel.innerHTML=`<details open><summary>${escape(evidence.renderer.engine||'Renderer')} · ${evidence.duration.toFixed(2)} s · ${evidence.compatible?'Matches phrase':'Different performance intent'}</summary>
+       <small>${evidence.source_revision?'Source '+escape(evidence.source_revision.slice(0,12)):'Source revision was not recorded for this take'}</small>
+       ${json(evidence)}</details>`;
+  },
   'choose-take':async value=>{
     const {phrase,take}=JSON.parse(value);
     await op('vocal_take_select',{project_id:state.project,revision:state.detail.revision,phrase_id:phrase,take});

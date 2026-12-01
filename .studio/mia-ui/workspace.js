@@ -113,7 +113,9 @@ export function reviewMarkup(detail, production, jobs, jobRows) {
         ${t.choices.map((take,index)=>`<div class="record"><div>${icon('voice')}<span><strong>Take ${index+1}</strong>
           <small>${escape(take.slice(0,12))}${take===t.take?' · selected for production':''}</small></span></div>
           <div class="record-actions">${button('Audition take','retained-play',JSON.stringify({phrase:t.phrase,take,intent:t.intent}))}
-          ${take!==t.take&&!detail.protected?button('Use in production','choose-take',JSON.stringify({phrase:t.phrase,take})):''}</div></div>`).join('')}</details>`).join(''):'<p class="quiet">No compatible retained performances.</p>'}</section>
+          ${button('Take details','take-details',JSON.stringify({phrase:t.phrase,take}))}
+          ${take!==t.take&&!detail.protected?button('Use in production','choose-take',JSON.stringify({phrase:t.phrase,take})):''}</div></div>
+          <div data-take-info="${escape(take)}"></div>`).join('')}</details>`).join(''):'<p class="quiet">No compatible retained performances.</p>'}</section>
     <section class="surface"><h2>Sessions and access</h2>${detail.sessions.length?detail.sessions.map(session=>`<p>${escape(session)}</p>`).join('')+'<code>.studio/tools/open-ardour '+escape(p.id)+'</code>':'<p class="quiet">No exported session.</p>'}</section>
     </div>`;
 }

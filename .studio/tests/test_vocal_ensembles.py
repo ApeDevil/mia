@@ -232,6 +232,9 @@ def test_vocal_authoring_preserves_take_history_on_intent_edit(tmp_path, monkeyp
     phrase = track["phrases"][0]
     audio = vocal_authoring.audition_phrase(pid, state["revision"], phrase["id"], new_take=True, retain=True)
     identity = audio["retained"]["id"]
+    evidence = dispatch("vocal_take_inspect", {"project_id": pid, "phrase_id": phrase["id"], "take": identity})
+    assert evidence["source_revision"] == state["revision"] and evidence["compatible"]
+    assert evidence["duration"] == .1 and evidence["settings"]["language"] == "en"
     state = dispatch("vocal_take_select", {"project_id": pid, "revision": state["revision"],
                                            "phrase_id": phrase["id"], "take": identity})
     moved = dispatch("vocal_phrase_edit", {"project_id": pid, "revision": state["revision"], "track_id": track["id"],
