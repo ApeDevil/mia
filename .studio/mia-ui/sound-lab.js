@@ -14,7 +14,7 @@ const width=960, height=520;
 export function createSoundLab(op,notice,audition,chart,resourcesChanged) {
   let catalog, project='', graph=starter(), selected='oscillator', saved=null, positions={}, zoom=1;
   let previous=null, current=null, history=[], future=[], target, mode, projects, openGraphs=[];
-  let previewStale=false, sweep=null;
+  let previewStale=false, sweep=null, presets=[];
   const primitive = node => catalog.nodes[node.primitive];
   const scopedLayout = () => `sound-graph-layout:${project}:${saved?.id||'draft'}`;
   const persistLayout = () => remember(scopedLayout(),{positions,zoom});
@@ -29,7 +29,7 @@ export function createSoundLab(op,notice,audition,chart,resourcesChanged) {
     saved=entry;
     graph=entry?structuredClone(entry.graph):starter();
     selected=graph.nodes[0]?.id;
-    history=[];future=[];previous=null;current=null;previewStale=false;sweep=null;
+    history=[];future=[];previous=null;current=null;previewStale=false;sweep=null;presets=[];
     readLayout();
   };
   function edit(change){
@@ -165,6 +165,10 @@ export function createSoundLab(op,notice,audition,chart,resourcesChanged) {
         ${field('Steps','count',3,'required type="number" min="2" max="6" step="1"')}
         ${select('Spacing','scale',[['linear','Linear'],['log','Logarithmic']],'linear')}<button>Run graph sweep</button>
       </form>`:''}
+      ${exposed.length?action('Load compatible Presets','presets'):''}
+      ${presets.length?`<form class="tools" data-graph-form="apply-preset">
+        ${select('Compatible Preset','preset',presets.map(item=>[item.id,item.name]))}<button>Apply to draft</button>
+      </form>`:''}
       ${sweep?`<div class="grid">${sweep.variants.map((row,index)=>`<article class="card">
         <h3>${escape(sweep.parameter)} · ${escape(row.assignment[sweep.parameter])}</h3>
         ${chart(row.preview)}${action('Audition result','sweep-play',index)}
@@ -259,6 +263,8 @@ export function createSoundLab(op,notice,audition,chart,resourcesChanged) {
       notice(result.state==='silent'?'Graph rendered silent output.':'Graph preview ready.');},
     audition:value=>{const take=value==='current'?current:previous;if(take)audition(value==='current'?'Graph preview':'Previous graph preview',take);},
     'sweep-play':value=>{const result=sweep.variants[Number(value)];audition('Graph sweep',{...result.preview,audio:result.audio});},
+    presets:async()=>{presets=await op('graph_preset_list',{project_id:project,graph_id:saved.id,revision:saved.revision});
+      notice(presets.length?'Compatible Presets loaded.':'No Presets for this exact revision.');},
     'sweep-use':value=>{const destination=graph.exposed.find(entry=>entry.id===sweep.parameter);
       if(!destination)throw Error('This draft no longer exposes the sweep destination.');
       nodeParameter(`${destination.node}:${destination.parameter}`,sweep.variants[Number(value)].assignment[sweep.parameter]);},
@@ -351,6 +357,20 @@ export function createSoundLab(op,notice,audition,chart,resourcesChanged) {
               graph_id:saved.id,graph_revision:saved.revision,assignments}});
             notice('Project Preset saved.');break;
           }
+          case 'apply-preset':{
+            const preset=presets.find(item=>item.id===values.preset);
+            if(!preset||preset.graph_revision!==saved.revision)throw Error('Choose a Preset for this exact revision.');
+            edit(next=>{
+              for(const [id,value] of Object.entries(preset.assignments)){
+                const parameter=next.exposed.find(entry=>entry.id===id);
+                const source=saved.graph.exposed.find(entry=>entry.id===id);
+                if(!parameter||parameter.node!==source.node||parameter.parameter!==source.parameter)
+                  throw Error('Restore the original exposure before applying this Preset.');
+                next.nodes.find(node=>node.id===parameter.node).parameters[parameter.parameter]=value;
+              }
+            });
+            notice('Preset applied to the draft.');break;
+          }
           case 'sweep':
             notice('Rendering graph sweep…');
             sweep=await op('graph_sweep',{project_id:project,graph_id:saved.id,revision:saved.revision,
@@ -360,7 +380,7 @@ export function createSoundLab(op,notice,audition,chart,resourcesChanged) {
           case 'save':{
             const before=positions;
             const entry=await op('graph_save',{project_id:project,graph_id:values.graph_id,name:values.name,graph,edit_token:saved?.edit_token??null});
-            saved=entry;graph=structuredClone(entry.graph);history=[];future=[];
+            saved=entry;graph=structuredClone(entry.graph);history=[];future=[];presets=[];
             positions=before;persistLayout();openGraphs=await op('graph_list',{project_id:project});
             notice(`Saved graph revision ${entry.revision.slice(0,12)}.`);break;
           }

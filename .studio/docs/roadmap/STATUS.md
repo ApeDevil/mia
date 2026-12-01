@@ -1,5 +1,9 @@
 # Mia development status
 
+## Parametric Sound Architecture development
+
+The local 0.5.0-alpha milestone adds typed Faust sound graphs, project-owned revisions, Construct and Shape workflows, pinned Sound Objects, Presets, retained bounded sweeps and 12 measured procedural references. Studio materializes pinned graph audio through the existing sampler in editable legacy drafts. Explicit migration makes those tracks available to v2 arrangement editing. Direct sampler asset changes in existing v2 scores, native graph instruments and advanced analysis remain open. Local verification passed 125 native tests and 118 source-only tests with seven dependency skips. Four required CPU fixture tests ran without skips. Chrome verified the Lab at 1280 × 720, 1920 × 1080 and 2560 × 1440. A private six-track production study was rendered for human review. Hosted CI and publication are pending. [Sound construction architecture](../architecture/sound-graphs.md)
+
 ## 0.4.0-alpha · Interactive Creative Studio
 
 The arrangement-first Studio adds graphical Clip and Pattern Event edits, native spoken and sung phrase authoring, retained performance selection, and synchronized track-stem monitoring. The Core owns identities, exact-revision validation, undo and redo, and persisted production edits. Legacy migration remains explicit. The Mixer uses a 256 MiB decoded-audio budget. Its monitoring controls are temporary. See the [workspace architecture](../architecture/creative-workspace.md).

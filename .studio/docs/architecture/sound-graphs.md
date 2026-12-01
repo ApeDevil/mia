@@ -43,7 +43,7 @@ For example, use `./music mia graph_inspect '{"project_id":"DRAFT","graph_id":"p
 
 ## Reusable resources and analysis
 
-Graph sound and preset schemas live beside the graph schema. The reference catalog under Shared pins each definition by digest. Private Sound Objects and Presets live under `project:Assets/SoundObjects/` and `project:Assets/SoundPresets/`. A Sound Object has a named musical purpose and can carry parameter assignments. A Preset stores only assignments and its compatibility reference. Neither embeds another synthesis definition. Project Sound Objects stay local and appear under the active project in Library.
+Graph sound and preset schemas live beside the graph schema. The reference catalog under Shared pins each definition by digest. Private Sound Objects and Presets live under `project:Assets/SoundObjects/` and `project:Assets/SoundPresets/`. A Sound Object has a named musical purpose and can carry parameter assignments. A Preset stores only assignments and its compatibility reference. Shape can list and apply Presets for the exact saved revision without replacing the underlying graph. Neither embeds another synthesis definition. Project Sound Objects stay local and appear under the active project in Library.
 
 `graph_sound_save` accepts a project and a record conforming to `graph-sound.schema.json`. It validates the exact revision and renders an audible source before registration. `graph_preset_save` accepts a project and a `graph-preset.schema.json` record. `graph_sound_inspect` returns the exact source provenance, exposed parameter contracts and a verified audition. `graph_sound_preview` accepts optional overrides for exposed assignments. Each request resolves the pinned graph rather than using the current graph head.
 

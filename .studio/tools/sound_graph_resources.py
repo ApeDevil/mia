@@ -18,7 +18,7 @@ from .sound_graph import Identifier, Number
 from .sound_graph_compile import compile_graph
 from .sound_primitives import REGISTRY
 from .sound_graph_render import HASH, audio_file, checksum, render_graph
-from .sound_graph_store import graph_inspect
+from .sound_graph_store import graph_artifact, graph_inspect
 
 
 class GraphSound(Strict):
@@ -101,13 +101,21 @@ def graph_preset_save(project_id, preset):
     return definition.model_dump()
 
 
+def graph_preset_list(project_id, graph_id, revision):
+    pinned_graph(project_id, graph_id, revision)
+    directory = paths.resolve("project:Assets/SoundPresets", project_id)
+    values = [GraphPreset.model_validate_json(graph_artifact(directory, file.name).read_text())
+              for file in sorted(directory.glob("*.json"))]
+    return [value.model_dump() for value in values if (value.graph_id, value.graph_revision) == (graph_id, revision)]
+
+
 def graph_sounds(project_id=None):
     if project_id is None:
         path = paths.resolve("shared:Sounds/graph-reference.json")
         records = json.loads(path.read_text()) if path.is_file() else []
     else:
         directory = paths.resolve("project:Assets/SoundObjects", project_id)
-        records = [json.loads(file.read_text()) for file in sorted(directory.glob("*.json"))]
+        records = [json.loads(graph_artifact(directory, file.name).read_text()) for file in sorted(directory.glob("*.json"))]
     items = {}
     for record in records:
         resource = GraphSound.model_validate(record.get("definition", record))
@@ -187,7 +195,7 @@ def graph_sweep(project_id, graph_id, revision, parameter, start, end, count, sc
     compiled = [compile_graph(assign(graph, {parameter: value})) for value in values]
     key = digest([owner,graph_id,revision,parameter,values,scale])
     folder = paths.resolve(f"project:Experiments/SoundGraphs/{key}", owner)
-    record = folder / "experiment.json"
+    record = graph_artifact(folder, "experiment.json")
     def read_retained():
         prior = json.loads(record.read_text())
         for index in range(len(prior["variants"])):
@@ -224,10 +232,10 @@ def experiment_audio(project_id, key, index):
     if not HASH.fullmatch(key) or type(index) is not int or not 0 <= index < 6:
         raise ValueError("Unknown graph experiment")
     folder = paths.resolve(f"project:Experiments/SoundGraphs/{key}", project_id)
-    evidence = json.loads((folder / "experiment.json").read_text())
+    evidence = json.loads(graph_artifact(folder, "experiment.json").read_text())
     if index >= len(evidence["variants"]):
         raise ValueError("Unknown graph experiment sample")
-    wav = folder / f"{index}.wav"
+    wav = graph_artifact(folder, f"{index}.wav")
     if checksum(wav.read_bytes()) != evidence["variants"][index]["preview"]["sha256"]:
         raise ValueError("Retained graph experiment checksum mismatch")
     return wav

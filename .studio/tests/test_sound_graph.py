@@ -207,6 +207,13 @@ def test_project_graph_revision_history_and_variation(tmp_path, monkeypatch, gra
     with pytest.raises(ValueError, match="graph ID"):
         graph_save("TEST", "../shared", "Bad", graph)
     assert spec.read_text() == '{"id":"TEST"}'
+    relative = f"project:Assets/SoundGraphs/pulse/revisions/{first['revision']}.json"
+    snapshot = paths.resolve(relative, "TEST")
+    outside = tmp_path / "outside.json"
+    snapshot.rename(outside)
+    snapshot.symlink_to(outside)
+    with pytest.raises(ValueError, match="escapes its owner"):
+        graph_inspect("TEST", "pulse", first["revision"])
 
 
 def test_reference_collection_is_lazy_and_measurements_are_pinned(monkeypatch):
@@ -247,6 +254,9 @@ def test_project_sound_preset_and_retained_sweep(graph, tmp_path, monkeypatch, i
         **fields,"id":"lower","name":"Lower pulse","assignments":{"pitch":330},
     }})
     assert preset["assignments"]["pitch"] == 330
+    assert mia_core.dispatch("graph_preset_list",{
+        "project_id":"TEST","graph_id":"pulse","revision":entry["revision"],
+    }) == [preset]
     take = mia_core.dispatch("graph_sound_preview", {"project_id":"TEST","sound_id":record["id"],"assignments":preset["assignments"]})
     assert take["profile"]["dominant_hz"][0] == 330
     siblings = mia_core.dispatch("graph_sounds", {"project_id":"TEST"})

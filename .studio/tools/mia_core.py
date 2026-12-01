@@ -466,9 +466,9 @@ def dispatch(operation, args):
     from .sound_graph_store import graph_fork, graph_inspect, graph_list, graph_save
     operations.update(graph_list=graph_list, graph_inspect=graph_inspect, graph_save=graph_save,
                       graph_fork=graph_fork)
-    from .sound_graph_resources import (graph_preset_save, graph_sound_save, graph_sounds, graph_sound_inspect,
+    from .sound_graph_resources import (graph_preset_list, graph_preset_save, graph_sound_save, graph_sounds, graph_sound_inspect,
                                        graph_sound_preview, graph_sweep)
-    operations.update(graph_preset_save=graph_preset_save, graph_sound_save=graph_sound_save,
+    operations.update(graph_preset_list=graph_preset_list, graph_preset_save=graph_preset_save, graph_sound_save=graph_sound_save,
                       graph_sounds=lambda project_id=None: [value.model_dump() for value in graph_sounds(project_id).values()],
                       graph_sound_preview=graph_sound_preview, graph_sound_inspect=graph_sound_inspect, graph_sweep=graph_sweep)
     from .vocal import capabilities

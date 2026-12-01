@@ -16,10 +16,17 @@ def graph_folder(project_id, graph_id):
     return paths.resolve(f"project:Assets/SoundGraphs/{graph_id}", project_id)
 
 
+def graph_artifact(folder, relative):
+    file = (folder / relative).resolve()
+    if not file.is_relative_to(folder):
+        raise ValueError("Graph artifact escapes its owner directory")
+    return file
+
+
 def get_revision(folder, revision):
     if not HASH.fullmatch(revision):
         raise ValueError("Invalid graph revision")
-    payload = json.loads((folder / "revisions" / f"{revision}.json").read_text())
+    payload = json.loads(graph_artifact(folder, f"revisions/{revision}.json").read_text())
     if digest(payload) != revision:
         raise ValueError("Graph revision checksum mismatch")
     return payload
@@ -27,7 +34,7 @@ def get_revision(folder, revision):
 
 def graph_inspect(project_id, graph_id, revision=None):
     folder = graph_folder(project_id, graph_id)
-    head = json.loads((folder / "head.json").read_text())
+    head = json.loads(graph_artifact(folder, "head.json").read_text())
     selected = head["revision"] if revision is None else revision
     return {**head, "head_revision": head["revision"], "revision": selected,
             "graph": get_revision(folder, selected)}
@@ -35,7 +42,7 @@ def graph_inspect(project_id, graph_id, revision=None):
 
 def graph_list(project_id):
     directory = paths.resolve("project:Assets/SoundGraphs", project_id)
-    return [json.loads((graph_folder(project_id, row.parent.name) / "head.json").read_text())
+    return [json.loads(graph_artifact(graph_folder(project_id, row.parent.name), "head.json").read_text())
             for row in sorted(directory.glob("*/head.json"))]
 
 
@@ -48,8 +55,8 @@ def _save(project_id, graph_id, name, compiled, edit_token, origin=None):
         raise ValueError("Enter a graph name between 1 and 80 characters")
     folder = graph_folder(owner, graph_id)
     folder.mkdir(parents=True, exist_ok=True)
-    head_file = folder / "head.json"
-    with (folder / ".edit.lock").open("a") as lock:
+    head_file = graph_artifact(folder, "head.json")
+    with graph_artifact(folder, ".edit.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         prior = json.loads(head_file.read_text()) if head_file.is_file() else {}
         if prior.get("edit_token") != edit_token:
@@ -64,7 +71,7 @@ def _save(project_id, graph_id, name, compiled, edit_token, origin=None):
             "sequence": sequence, "edit_token": digest([owner, graph_id, sequence, revision]),
             "history": history, "origin": prior.get("origin", origin),
         }
-        snapshot = folder / "revisions" / f"{revision}.json"
+        snapshot = graph_artifact(folder, f"revisions/{revision}.json")
         if snapshot.exists():
             get_revision(folder, revision)
         else:
