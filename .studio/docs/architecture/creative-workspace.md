@@ -1,0 +1,44 @@
+# Mia creative workspace
+
+## Navigation and responsibilities
+
+| Destination | Workspace |
+| --- | --- |
+| Home | Continue the most recent project, open other projects, and review production activity |
+| Projects | Search and sort the collection, create drafts, inspect notes and sources, and open Studio |
+| Studio | Arrangement, Editor, Mixer, and Review for one active project |
+| Library | Sounds, Instruments, Samples, Voices, Patterns, and synthesis Primitives |
+| Lab | Sound Design and Experiments |
+| Masters | Human-accepted recordings and their details |
+
+Library → Sounds offers Grid, List, Atlas, and Matrix over the same catalog. Projects own their Patterns. The Pattern browser therefore displays an explicit project selector. Lab and Library share the selected sound. Source and provenance belong under contextual disclosure. Actual render evidence belongs in Review.
+
+The app uses hash routes for destinations, detail modes, and active project where appropriate. Back and forward restore those routes. The recent project list, monitor volume, arrangement snap, and panel preferences live in browser-local storage. None are saved in the score.
+
+## Panels and design tokens
+
+The shell divides the viewport into navigation, context and actions, the scrollable workspace, and the persistent transport. The inspector follows the current workspace and selection and is absent on Home and Masters. Studio Arrangement adds a resource pane and a bottom detail editor. Each can collapse independently. The inspector, resource pane, and bottom editor can be pointer-resized. The navigation can switch to an icon rail. At narrower widths the inspector overlays the workspace and the transport retains its own grid row.
+
+Use the CSS variables in the shared stylesheet. Accent and selected states use mint, Patterns use violet, vocal material uses amber, rhythmic material uses terracotta, and sections use olive. Text, icons and status labels repeat those distinctions. Workspace titles use 23 px, sections 17 px, body text 14 px and metadata 11–12 px. Spacing starts at 4, 8, 12 and 16 px. Preserve the harmonic-ribbon brand asset.
+
+Use the local 24-unit line icons from the UI module. Folder means Projects, track lines mean Arrangement, a note grid means Patterns, a keyboard means instruments, a microphone means voices, and waves mean audio or sound. Related actions use text where it clarifies meaning. Icon-only controls have accessible names and tooltips.
+
+Use native, labelled controls, semantic headings, visible focus, and logical tab order. Keep the project browser, resource filters, toolbar, contextual forms, and transport consistent. Place warnings in the relevant context and use the shared notice area for operation errors. Visual charts represent actual notes or measured audio data.
+
+## Editing and playback
+
+The arrangement is a view of authoritative v1 or v2 data. Select a Clip for its placement and pinned Pattern revision. Double-click it to open the corresponding detail editor. Supported v2 edits use an exact project digest, the shared Core, and composition history. A drag previews in the view and sends one move on release. Escape discards the preview. The inspector also provides exact numeric placement controls. Changing a Pattern creates a revision. Applying that revision to a Clip is a separate action. Creating a variation separates the Pattern and its Event identities. Undo and redo create new validated revisions. Track mix edits use the same transaction, including gain, pan, routing, and effects.
+
+The piano roll shows authored pitches, durations, velocity values and a separate trigger grid. Sung material aligns authored notes with resolved syllables and pronunciation. Spoken material shows words, the assigned voice, and placement. Vocal detail is read-only. Track headers and the inspector distinguish a voice profile from its role in an ensemble.
+
+The transport has one media element and a safe default monitor volume. Arrangement playback identifies the render revision. The playhead follows only audio whose source digest matches the open composition, from zero to the last authored beat. The remaining audio tail is still playable and seekable through the transport. Auditions and individual stems do not drive the arrangement playhead. Comparing compatible render candidates carries the listening position across files with the same project and source digest. Archived files are indexed by project render manifests. Retained playback validates and reads the project-owned take and requires neither the cache nor voice synthesis. Review groups compatible takes by the exact performance intent. Switching between them preserves the listening position. Selecting one for production is an explicit revisioned edit.
+
+Mixer audition is one stem at a time. Monitor volume is temporary. Persisted gain, pan, bus and effects use an explicit Apply mix action. Ensemble routing follows its authored bus. Review shows current or earlier render evidence, validation when backed by an analysis manifest, job status, available stems, reports, and retained performances. Artistic acceptance continues to require the established human procedure.
+
+## Extension points
+
+Keep Core operations usable through the CLI. Keep project files, Pattern revisions, render evidence and chosen performances authoritative in their existing owners. Preserve loopback-only delivery and require the workspace session token and origin for operations. Home and the default resource browser must remain free of eager synthesis. Atlas, Matrix and explicitly requested measurements may compute missing profiles.
+
+Next work is direct event dragging and richer piano-roll zoom, validated vocal phrase editing and synchronized multi-stem monitoring. See the [private validation report](../../reports/mia/creative-workspace/REPORT.md) for what was exercised.
+
+Interaction references informed the structure and behaviour of the workspace. The Mia layout, original icons and colors are maintained here. [Ableton arrangement](https://www.ableton.com/en/manual/arrangement-view/) · [Bitwig inspector](https://www.bitwig.com/userguide/latest/meet_inspector_panel/) · [FL Studio piano roll](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll.htm) · [Synthesizer V note and lyric editing](https://sv2.docs.dreamtonics.com/en/pianoroll) · [Suno clip editing](https://help.suno.com/en/articles/13670977)

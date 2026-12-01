@@ -199,6 +199,15 @@ def edit(value, action, args):
             else:
                 item.update(choose_fields(args["changes"], fields))
             return item
+    if action == "track_mix_edit":
+        track = one([*value["tracks"], *value.get("vocal_tracks", [])], args["track_id"], "production track")
+        changes = choose_fields(args["changes"], ["gain_db", "pan", "bus", "effects"])
+        if "effects" in changes:
+            changes = {**changes, "effects": {**track["effects"], **choose_fields(
+                changes["effects"], ["highpass", "lowpass", "reverb", "room"]
+            )}}
+        track.update(changes)
+        return track
     if action == "pattern_create":
         args = choose_fields(args, ["name","duration","description"])
         pattern = {"id":entity_id(), "revision":1, "events":[], **args}
@@ -292,6 +301,7 @@ def semantic_changes(old, new):
 
     compare("pattern",latest(old).values(),latest(new).values(),pattern_changes)
     compare("clip",old.get("clips",[]),new.get("clips",[]))
+    compare("track",old.get("tracks",[]),new.get("tracks",[]))
     compare("voice",old.get("voices",[]),new.get("voices",[]))
     compare("vocal_track",old.get("vocal_tracks",[]),new.get("vocal_tracks",[]))
     compare("vocal_lyrics",old.get("vocal_lyrics",[]),new.get("vocal_lyrics",[]))
@@ -367,7 +377,7 @@ def mutate(project_id, revision, action, **args):
 
 
 EDIT_ACTIONS = {
-    "voice_add", "vocal_track_add", "vocal_track_edit", "vocal_track_remove",
+    "track_mix_edit", "voice_add", "vocal_track_add", "vocal_track_edit", "vocal_track_remove",
     "vocal_lyrics_add", "vocal_lyrics_edit", "vocal_lyrics_remove",
     "vocal_ensemble_add", "vocal_ensemble_edit", "vocal_ensemble_remove",
     "pattern_create", "pattern_edit", "pattern_duplicate", "clip_place", "clip_move",
@@ -403,8 +413,29 @@ def retain_vocal_take(project_id, revision, phrase_id, wav_sha256, run=None):
     return vocal_takes.retain(project, record, wav_sha256)
 
 
+def select_vocal_take(project_id, revision, phrase_id, take):
+    from . import mia_review, vocal_takes
+
+    vocal_takes.reference(take, "json")
+    raw = paths.locate(project_id).read_bytes()
+    if checksum(raw) != revision:
+        raise ValueError("Project changed; reload before selecting a retained take")
+    project = read_project(raw)
+    assert_editable(project)
+    if not isinstance(project, ProjectV2):
+        raise ValueError("Vocal takes require a v2 composition")
+    projected = execution(project)
+    track, _, _ = mia_review.vocal_performance(projected, phrase_id)
+    mia_review.retained_audio(projected, phrase_id, take)
+    authored_track = next(item for item in project.vocal_tracks if item.id == track.id)
+    phrases = [item.model_copy(update={"retained_take": take}) if item.id == phrase_id else item
+               for item in authored_track.phrases]
+    return mutate(project_id, revision, "vocal_track_edit", track_id=track.id,
+                  changes={"phrases": [item.model_dump() for item in phrases]})
+
+
 OPERATIONS = {
     "composition_inspect":inspect, "composition_migrate":migration, "composition_diff":difference,
-    "pattern_inspect":pattern_inspect, "vocal_take_retain":retain_vocal_take,
+    "pattern_inspect":pattern_inspect, "vocal_take_retain":retain_vocal_take, "vocal_take_select":select_vocal_take,
     **{action: operation_for(action) for action in EDIT_ACTIONS},
 }

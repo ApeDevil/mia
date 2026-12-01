@@ -114,6 +114,31 @@ def test_capture_and_render_retained_take_without_cache_or_engine(tmp_path, monk
     assert set(used["retained_sources"].values()) == {retained["id"], retained["wav_sha256"]}
     with pytest.raises(ValueError, match="does not match"):
         vocal.synthesize(p.voices[0], selected.model_copy(update={"text":"Anders."}), project=p)
+    # Add a second project-owned performance with the same intent and distinct PCM.
+    alternate_pcm = -original
+    encoded_wave = io.BytesIO()
+    sf.write(encoded_wave, alternate_pcm, 48000, format="WAV", subtype="FLOAT")
+    alternate_wav = encoded_wave.getvalue()
+    alternate_info = {key: value for key, value in retained.items() if key != "id"}
+    alternate_info.update(wav_sha256=vocal_takes.digest(alternate_wav),
+                          audio_sha256=vocal_takes.digest(alternate_pcm.astype("<f4").tobytes()))
+    encoded_metadata = vocal_takes.canonical(alternate_info)
+    alternate = vocal_takes.digest(encoded_metadata)
+    for digest, suffix, blob in ((alternate_info["wav_sha256"], "wav", alternate_wav),
+                                 (alternate, "json", encoded_metadata)):
+        vocal_takes.put(paths.resolve(vocal_takes.reference(digest, suffix), p), blob)
+    choices, = dispatch("production_review", {"project_id": pid})["retained"]
+    assert set(choices["choices"]) == {retained["id"], alternate}
+    assert choices["take"] is None
+    applied = dispatch("vocal_take_select", {"project_id": pid, "phrase_id": "test",
+                                            "revision": changed["revision"], "take": alternate})
+    assert applied["project"]["vocal_tracks"][0]["phrases"][0]["retained_take"] == alternate
+    updated = studio.load(pid)
+    listened, _ = vocal.synthesize(updated.voices[0], updated.tracks[0].phrases[0], project=updated)
+    np.testing.assert_array_equal(listened, alternate_pcm)
+    with pytest.raises(ValueError, match="Project changed"):
+        dispatch("vocal_take_select", {"project_id": pid, "phrase_id": "test",
+                                      "revision": changed["revision"], "take": retained["id"]})
     wav = paths.resolve(vocal_takes.reference(retained["wav_sha256"], "wav"), p)
     wav.write_bytes(b"invalid")
     with pytest.raises(ValueError, match="WAV checksum"):

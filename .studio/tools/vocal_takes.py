@@ -65,15 +65,22 @@ def retain(project, record, wav_sha256):
     return {"id": identity, **metadata}
 
 
+def metadata(project, take):
+    encoded = paths.resolve(reference(take, "json"), project).read_bytes()
+    if digest(encoded) != take:
+        raise ValueError("Retained vocal take metadata checksum mismatch")
+    info = json.loads(encoded)
+    if not isinstance(info, dict) or info.get("format") != 1:
+        raise ValueError("Unknown retained vocal take format")
+    return info
+
+
 def load(project, take, intent):
     if project is None:
         raise ValueError("A retained vocal take requires project context")
     metadata_ref = reference(take, "json")
-    encoded = paths.resolve(metadata_ref, project).read_bytes()
-    if digest(encoded) != take:
-        raise ValueError("Retained vocal take metadata checksum mismatch")
-    info = json.loads(encoded)
-    if info.get("format") != 1 or info.get("intent_sha256") != intent:
+    info = metadata(project, take)
+    if info.get("intent_sha256") != intent:
         raise ValueError("Retained vocal take does not match the current voice, words or performance")
     audio_ref = reference(info["wav_sha256"], "wav")
     wav = paths.resolve(audio_ref, project).read_bytes()

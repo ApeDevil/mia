@@ -24,9 +24,7 @@ Fundamental frequency, pitch confidence, perceptual adjectives and integrated lo
 
 ## Interface and tooling
 
-The left rail selects the workspace, the center holds the task, and the right column preserves sound inspection across workspaces. The bottom monitor provides one player with audible playback only on request, low initial volume, seek, stop and a sound-preview position trace. Lab exposes engine-affecting parameters and a read-only source chain. Studio profiles choose supported module shortcuts. Native session files open with `.studio/tools/open-ardour ID`. General score editing, real-time synthesis, editable routing graphs and a DAW editing round trip are future work.
-
-The preliminary stack was reviewed against [Svelte's package registry](https://www.npmjs.com/package/svelte) (MIT), [Tailwind CSS repository](https://github.com/tailwindlabs/tailwindcss) (MIT), [FastAPI metadata](https://github.com/fastapi/fastapi/blob/master/pyproject.toml) (MIT), [WaveSurfer.js](https://github.com/katspaugh/wavesurfer.js) (BSD-3-Clause) and [Svelte Flow](https://www.npmjs.com/package/@xyflow/svelte) (MIT). Their respective release evidence showed Svelte 5.57.3, Tailwind 4.3.5, FastAPI 0.165.0, WaveSurfer 8.1.1 and Svelte Flow 2.0.2 at review. Native browser controls and SVG cover the Alpha interaction scope with the existing locked Python runtime and zero new packages.
+The loopback interface and CLI share Core operations. The six workspace destinations, Arrangement-first Studio, revision-bound transport, and contextual panels follow the [creative workspace UI architecture](creative-workspace.md).
 
 ## Operations
 

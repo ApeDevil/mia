@@ -270,14 +270,18 @@ def normalize(pcm, source_rate):
     return converted
 
 
+def performance_intent(voice, request):
+    """Identify a performance independently of the workstation runtime."""
+    return vocal_takes.digest(vocal_takes.canonical([1, voice.renderer, voice.profile, request, RATE]))
+
+
 def synthesize(voice, phrase, *, use_cache=True, tempo=None, project=None):
     import scipy
 
     engine = renderer(voice)
     engine.validate(voice, phrase)
     request = engine.settings(voice, phrase, tempo=tempo)
-    # This identifies the intended performance independently of the workstation runtime.
-    intent = vocal_takes.digest(vocal_takes.canonical([1, voice.renderer, voice.profile, request, RATE]))
+    intent = performance_intent(voice, request)
     retained_sources = {}
     retained = None
     output = None

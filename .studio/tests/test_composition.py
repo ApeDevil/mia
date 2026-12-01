@@ -185,3 +185,15 @@ def test_single_bus_composition_can_pass_analysis(migrated, monkeypatch):
     assert result["passed"]
     assert result["files"]["bus-electronic.wav"]["expected_silence"]
     assert not result["files"]["bus-electronic.wav"]["non_silent"]
+
+
+def test_track_mix_changes_are_revisioned_and_undoable(migrated):
+    track = migrated["project"]["tracks"][0]
+    updated = change("track_mix_edit", migrated, track_id=track["id"],
+                     changes={"gain_db": -9, "effects": {"reverb": .23}})
+    changed = updated["project"]["tracks"][0]
+    assert changed["gain_db"] == -9
+    assert changed["effects"] == {**track["effects"], "reverb": .23}
+    assert updated["project"]["clips"] == migrated["project"]["clips"]
+    restored = change("composition_undo", updated)
+    assert restored["project"]["tracks"][0] == track

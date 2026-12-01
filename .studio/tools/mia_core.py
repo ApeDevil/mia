@@ -24,16 +24,17 @@ PROFILES = {
 }
 
 
-def entity(s, measured=False):
+def entity(s, measured=False, cached=False, *, palette=None, versions=None):
+    palette = palette or sound.primitives()
     value = s.model_dump()
     value.update(revision=sound.digest(value), entity_type="sound-object",
-                 owner="Shared", engine="Faust", parameter_schema=sound.primitives()["parameters"])
-    if measured:
-        value["preview"] = sound.preview(s)
+                 owner="Shared", engine="Faust", parameter_schema=palette["parameters"])
+    if measured or cached:
+        value["preview"] = sound.preview(s, render=measured, palette=palette, versions=versions)
     return value
 
 
-def library(query="", morphology="", kind="sound-object", sort="name", band=None, owner=""):
+def library(query="", morphology="", kind="sound-object", sort="name", band=None, owner="", measure=True):
     if band is not None and (type(band) is not int or not 0 <= band < len(sound.BANDS)-1):
         raise ValueError("Unknown frequency band")
     def matches(item):
@@ -41,12 +42,17 @@ def library(query="", morphology="", kind="sound-object", sort="name", band=None
                                             ("id", "name", "tags", "primitive", "source", "owner", "license", "rights", "engine", "clearance")).casefold()
 
     if kind == "sound-object":
-        items = [entity(s, True) for s in sound.sounds().values()
+        measured = measure or band is not None or sort == "centroid"
+        palette = sound.primitives()
+        versions = sound.preview_versions()
+        items = [entity(s, measured, cached=not measured, palette=palette, versions=versions)
+                 for s in sound.sounds(palette).values()
                  if (not morphology or morphology == s.morphology) and matches({**s.model_dump(), "owner": "Shared", "engine": "Faust"})]
         for item in items:
             item.pop("parameter_schema")
-            item["preview"].pop("source")
-            item["preview"]["profile"].pop("spectrogram_db", None)
+            if item["preview"]:
+                item["preview"].pop("source")
+                item["preview"]["profile"].pop("spectrogram_db", None)
     elif kind == "sample":
         items = [{**a, "owner": "Shared" if a["path"].startswith("shared:") else a["owner"],
                   "entity_type": "sample"} for a in assets() if matches(a)]
@@ -259,11 +265,20 @@ def run_job(project_id, wait=False):
     job = "mia-" + uuid.uuid4().hex[:16]
     folder = job_root() / job
     folder.mkdir(parents=True)
-    sound.atomic_json(folder / "job.json", {"id": job, "project": p.id, "revision": p.revision,
-                                           "source": studio.sha(paths.locate(p.id))})
+    record = {"id": job, "project": p.id, "revision": p.revision,
+              "source": studio.sha(paths.locate(p.id))}
+    sound.atomic_json(folder / "job.json", record)
     with (folder / "output.log").open("wb") as fd:
-        process = subprocess.Popen([str(paths.ROOT / "music"), "mia-worker", p.id, job],
-                         stdin=subprocess.DEVNULL, stdout=fd, stderr=fd, start_new_session=True)
+        try:
+            process = subprocess.Popen([str(paths.ROOT / "music"), "mia-worker", p.id, job],
+                                       stdin=subprocess.DEVNULL, stdout=fd, stderr=fd, start_new_session=True)
+        except OSError as error:
+            sound.atomic_json(folder / "result.json", {"state": "failed", "error": str(error)})
+            return job_status(job)
+    started = process_start(process.pid)
+    if started is not None:
+        sound.atomic_json(folder / "job.json", {**record, "worker_pid": process.pid, "worker_start": started},
+                          replace=True)
     def reap():
         code = process.wait()
         outcome = folder / "result.json"
@@ -277,14 +292,30 @@ def run_job(project_id, wait=False):
     return job_status(job)
 
 
+def process_start(pid):
+    """Linux process identity, including PID reuse and terminated children."""
+    if type(pid) is not int or pid < 2:
+        return None
+    try:
+        # The command name may contain spaces and parentheses.
+        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+        return fields[19] if fields[0] != "Z" else None
+    except (OSError, IndexError):
+        return None
+
+
 def job_status(job):
     folder = job_root() / paths.identifier(job)
     result = json.loads((folder / "job.json").read_text())
     outcome = folder / "result.json"
     if outcome.exists():
         result.update(json.loads(outcome.read_text()))
-    else:
+    elif result.get("worker_start") and process_start(result.get("worker_pid")) == result["worker_start"]:
         result["state"] = "running"
+    elif result.get("worker_start"):
+        result.update(state="failed", error="Worker stopped without writing a result. Check the job log and retry.")
+    else:
+        result.update(state="unknown", error="No completed result or verifiable worker record.")
     return result
 
 
@@ -317,12 +348,20 @@ def worker(project_id, job):
 
 
 
-def recent_sounds():
+def library_summary():
     sounds_by_id = sound.sounds()
     variants = sorted(paths.resolve("shared:Sounds").glob("variant-*.json"),
                       key=lambda path: path.stat().st_mtime, reverse=True)
-    return [{"id": file.stem, "name": sounds_by_id[file.stem].name}
-            for file in variants[:5] if file.stem in sounds_by_id]
+    return {
+        "count": len(sounds_by_id),
+        "generator_count": len({item.primitive for item in sounds_by_id.values()}),
+        "recent": [{"id": file.stem, "name": sounds_by_id[file.stem].name}
+                   for file in variants[:5] if file.stem in sounds_by_id],
+    }
+
+
+def recent_sounds():
+    return library_summary()["recent"]
 
 
 def dispatch(operation, args):
@@ -330,7 +369,8 @@ def dispatch(operation, args):
         return entity(sound.get_sound(sound_id), True)
 
     operations = {
-        "library": library, "coverage": coverage, "projects": projects, "project": project_info,
+        "library": library, "coverage": coverage, "library_summary": library_summary,
+        "projects": projects, "project": project_info,
         "create": workspace.create_project, "assets": assets, "sound": inspect,
         "preview": lambda sound_id, changes: sound.preview(sound.get_sound(sound_id), changes),
         "variant": lambda sound_id, name, changes, revision: entity(
@@ -340,6 +380,8 @@ def dispatch(operation, args):
         "profiles": lambda: PROFILES, "recent_sounds": recent_sounds,
     }
     from .composition_ops import OPERATIONS
+    from .mia_review import production_review, project_catalog
+    operations.update(production_review=production_review, project_catalog=project_catalog)
     operations.update(OPERATIONS)
     from .vocal import capabilities
     from .voice_library import audition

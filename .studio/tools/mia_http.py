@@ -10,23 +10,38 @@ import tomllib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
-from . import mia_core as core, mia_sound as sound, paths, studio
+from . import mia_core as core, mia_sound as sound, mia_review, paths, studio
 
-STATIC = {"/": "index.html", "/app.js": "app.js", "/composition.js": "composition.js", "/style.css": "style.css"}
+STATIC = {"/": "index.html", "/app.js": "app.js", "/composition.js": "composition.js", "/style.css": "style.css",
+          "/ui.js": "ui.js", "/transport.js": "transport.js", "/workspace.js": "workspace.js"}
 EVIDENCE = {"overview.png", "piano-roll.png", "analysis.json", "rights.json",
             "render.json", "reproducibility.json"}
 
 
-def project_review(project):
-    folder = paths.repdir(project)
-    page = paths.resolve("project:Review/index.html", project).read_text()
-    for file in paths.audio_files(project):
+def project_review(project, run=None):
+    folder = mia_review.review_path(project, run)
+    page = mia_review.review_file(project, "index.html", run).read_text()
+    files = paths.audio_files(project)
+    route = {}
+    if run:
+        outputs = mia_review.manifest(project, run).get("outputs") or {}
+        files = []
+        for relative in outputs:
+            parts = relative.split("/")
+            if len(parts) != 2:
+                continue
+            try:
+                files.append(mia_review.archived_audio(project, run, *parts))
+            except (ValueError, FileNotFoundError):
+                continue
+        route["archive"] = run
+    for file in files:
         link = quote(os.path.relpath(file, folder))
-        replacement = "/audio?" + urlencode({"project": project.id, "group": file.parent.name, "name": file.name})
+        replacement = "/audio?" + urlencode({"project": project.id, "group": file.parent.name, "name": file.name, **route})
         page = page.replace('="' + link + '"', '="' + html.escape(replacement, quote=True) + '"')
     for name in EVIDENCE | {project.id + ".mid"}:
         current = quote(os.path.relpath(paths.midi_dir(project) / name, folder)) if name.endswith(".mid") else name
-        replacement = "/evidence?" + urlencode({"project": project.id, "name": name})
+        replacement = "/evidence?" + urlencode({"project": project.id, "name": name, **route})
         page = page.replace('="' + current + '"', '="' + html.escape(replacement, quote=True) + '"')
     return page.encode()
 
@@ -50,6 +65,10 @@ def media(query):
     if "preview" in query:
         return sound.cache_location(query["preview"][0]) / "audio.wav"
     project = studio.load(query["project"][0])
+    if "take" in query:
+        return mia_review.retained_audio(project, query["take"][0], query.get("performance", [None])[0])
+    if "archive" in query:
+        return mia_review.archived_audio(project, query["archive"][0], query["group"][0], query["name"][0])
     if "run" in query:
         job = core.job_status(query["run"][0])
         if job["project"] != project.id or job["state"] not in {"passed", "review"}:
@@ -140,6 +159,8 @@ def serve(port):
             try:
                 if url.path in STATIC:
                     self.file(paths.resolve("studio:mia-ui/" + STATIC[url.path]))
+                elif url.path == "/mia-logo.svg":
+                    self.file(paths.resolve("studio:docs/brand/mia-harmonic-ribbon.svg"))
                 elif url.path == "/api/session":
                     self.response(200, {"token": token, "version": version})
                 elif url.path == "/audio":
@@ -147,16 +168,18 @@ def serve(port):
                 elif url.path in {"/review", "/evidence"}:
                     query = parse_qs(url.query)
                     project = studio.load(query["project"][0])
+                    run = query.get("archive", [None])[0]
                     if url.path == "/review":
-                        data = project_review(project)
+                        data = project_review(project, run)
                         self.response_headers(200, "text/html; charset=utf-8", len(data))
                         self.wfile.write(data)
                     else:
                         name = query["name"][0]
                         if name in EVIDENCE:
-                            self.file(paths.resolve(f"project:Review/{name}", project))
+                            self.file(mia_review.review_file(project, name, run))
                         elif name == project.id + ".mid":
-                            self.file(paths.resolve(f"project:Composition/MIDI/{name}", project))
+                            self.file(paths.resolve(f"project:Renders/Runs/{paths.identifier(run)}/MIDI/{name}" if run
+                                                    else f"project:Composition/MIDI/{name}", project))
                         else:
                             self.response(404, {"error": "Unknown review evidence"})
                 else:
