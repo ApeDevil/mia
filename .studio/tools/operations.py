@@ -1,0 +1,249 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The registry of shared Core operations: the single source of truth for dispatch and discovery.
+
+Every name the browser, the CLI or an agent can call is declared here exactly once, with its purpose,
+its effect on authoritative state, its availability and the extent of its typed contract. Dispatch looks
+operations up in this registry, so the advertised inventory cannot drift from what actually runs.
+
+An argument model is a validation gate: a call that violates it is rejected before the operation runs,
+and the original arguments are then passed unchanged, so domain code keeps its own deeper checks. A
+contract is "complete" only when both argument and result models exist and are verified by tests.
+"""
+from dataclasses import dataclass, field
+from enum import Enum
+from functools import cache
+from importlib import import_module
+from typing import Any
+
+from pydantic import BaseModel, ValidationError
+
+
+class Effect(str, Enum):
+    READ = "read"            # Returns existing state without changing it.
+    DERIVE = "derive"        # Computes derived information; may fill a disposable cache.
+    MUTATE = "mutate"        # Changes authoritative project state through a revision-checked transaction.
+    CREATE = "create"        # Creates new owned resources or records without editing an existing score.
+    RENDER = "render"        # Produces audio through the production or preview engines.
+
+
+class Availability(str, Enum):
+    CORE = "core"                              # Works in every installation.
+    OPTIONAL_VOICES = "optional-voice-runtime"  # Needs an optional, separately installed voice engine.
+
+
+@dataclass(frozen=True)
+class Operation:
+    name: str
+    target: str                       # "module:function" relative to the tools package.
+    purpose: str
+    effect: Effect
+    availability: Availability = Availability.CORE
+    arguments: type[BaseModel] | None = None
+    result: type[BaseModel] | None = None
+    bind: dict[str, Any] = field(default_factory=dict)  # Fixed keyword arguments, e.g. a composition action.
+
+    @property
+    def contract(self):
+        if self.arguments and self.result:
+            return "complete"
+        return "arguments" if self.arguments else "untyped"
+
+    def function(self):
+        module, _, attribute = self.target.partition(":")
+        return getattr(import_module(f"tools.{module}"), attribute)
+
+    def describe(self, schemas=False):
+        value = {"name": self.name, "purpose": self.purpose, "effect": self.effect.value,
+                 "availability": self.availability.value, "contract": self.contract}
+        if schemas:
+            value["arguments_schema"] = self.arguments.model_json_schema() if self.arguments else None
+            value["result_schema"] = self.result.model_json_schema() if self.result else None
+        return value
+
+    def invoke(self, args):
+        if not isinstance(args, dict):
+            raise ValueError(f"Arguments for {self.name} must be a JSON object")
+        if self.arguments is not None:
+            try:
+                self.arguments.model_validate(args)
+            except ValidationError as error:
+                raise ValueError(f"Invalid arguments for {self.name}: {error.errors(include_url=False)}") from None
+        return self.function()(**self.bind, **args)
+
+
+def _composition(name, purpose, effect=Effect.MUTATE):
+    from . import composition_contracts as contracts
+    return Operation(name, "composition_ops:mutate", purpose, effect, bind={"action": name},
+                     arguments=contracts.ARGUMENTS.get(name),
+                     result=contracts.CompositionState if name in contracts.ARGUMENTS else None)
+
+
+def _declarations():
+    from . import composition_contracts as contracts
+    from . import intelligence_contracts as mi
+    R, D, M, C, X = Effect.READ, Effect.DERIVE, Effect.MUTATE, Effect.CREATE, Effect.RENDER
+    o = Operation
+    yield from [
+        # Catalogue and discovery
+        o("operations", "operations:catalog", "List every Core operation with purpose, effect, availability and contract coverage.", R,
+          arguments=mi.CatalogArguments, result=mi.Catalog),
+        o("operation_describe", "operations:describe", "Describe one operation, including its validated argument and result schemas.", R,
+          arguments=mi.DescribeArguments, result=mi.OperationDescription),
+        # Library and sounds
+        o("library", "mia_core:library", "Search the shared catalogue of sounds, samples, instruments, voices, recordings or primitives.", R),
+        o("library_summary", "mia_core:library_summary", "Summarize the sound library and recently saved variants.", R),
+        o("recent_sounds", "mia_core:recent_sounds", "List recently saved sound variants.", R),
+        o("coverage", "mia_core:coverage", "Count measured sound coverage by morphology, generator and frequency band.", D),
+        o("assets", "mia_core:assets", "List shared and project-local registered assets with provenance.", R),
+        o("profiles", "mia_core:profile_catalog", "List workspace profiles that order destinations for different creative practices.", R),
+        o("sound", "mia_core:sound_inspect", "Inspect a legacy Sound Object with its measured preview.", D),
+        o("preview", "mia_core:sound_preview", "Render a disposable preview of a legacy Sound Object with parameter changes.", X),
+        o("variant", "mia_core:sound_variant", "Save an immutable variant of a legacy Sound Object from an exact source revision.", C),
+        o("sweep", "mia_core:experiment", "Run and retain a bounded parameter sweep of a legacy Sound Object.", X),
+        o("experiments", "mia_core:experiments", "List retained sound sweeps.", R),
+        # Projects, rendering and review
+        o("projects", "mia_core:projects", "List discovered projects by stable identity.", R),
+        o("project", "mia_core:project_info", "Inspect one project with render state, assets, sessions and acceptance.", R),
+        o("create", "workspace:create_project", "Create an empty draft project.", C),
+        o("add_sound", "mia_core:add_sound", "Add a legacy Sound Object as a sampler track in a legacy draft.", M),
+        o("graph_sample_assign", "mia_core:graph_sample_assign", "Materialize a graph Sound Object as a sampler track in a legacy draft.", M),
+        o("render", "mia_core:run_job", "Start an isolated production render job for the current project revision.", X),
+        o("jobs", "mia_core:jobs", "List recent render jobs.", R),
+        o("job", "mia_core:job_status", "Read one render job's state and result.", R),
+        o("masters", "workspace:list_masters", "List human-accepted masters with integrity checks.", R),
+        o("production_review", "mia_review:production_review", "Read render evidence, analysis and retained performances for Review.", R),
+        o("project_catalog", "mia_review:project_catalog", "Summarize every project for Home and Projects.", R),
+        o("stem_monitor_manifest", "stem_monitor:manifest", "Describe verified, frame-aligned track stems of one render for monitoring.", R),
+        # Composition: inspection, history and migration
+        o("composition_inspect", "composition_ops:inspect", "Read the authored manifest and its exact source digest.", R,
+          arguments=contracts.ProjectArguments, result=contracts.CompositionState),
+        o("composition_diff", "composition_ops:difference", "Compare two retained composition snapshots semantically.", R,
+          arguments=contracts.DiffArguments, result=contracts.SemanticDiff),
+        o("composition_migrate", "composition_ops:migration", "Preview, or apply with its token, the explicit migration of a legacy score to v2.", M,
+          arguments=contracts.MigrationArguments),
+        o("pattern_inspect", "composition_ops:pattern_inspect", "Read one Pattern revision.", R,
+          arguments=contracts.PatternInspectArguments, result=contracts.PatternState),
+        _composition("pattern_create", "Create an empty Pattern family."),
+        _composition("pattern_edit", "Create a new Pattern revision with changed name, length or description."),
+        _composition("pattern_duplicate", "Copy a Pattern revision into a new independent family with new Event identities."),
+        _composition("event_add", "Add an Event in a new Pattern revision."),
+        _composition("event_edit", "Change an Event in a new Pattern revision, preserving its identity."),
+        _composition("event_duplicate", "Copy an Event with a new identity in a new Pattern revision."),
+        _composition("event_remove", "Remove an Event in a new Pattern revision."),
+        _composition("clip_place", "Place a Pattern revision on a Track."),
+        _composition("clip_move", "Move a Clip in time or to another Track."),
+        _composition("clip_duplicate", "Copy a Clip with a new identity."),
+        _composition("clip_remove", "Remove a Clip."),
+        _composition("clip_resize", "Change a Clip's start, source window or length."),
+        _composition("clip_update", "Pin a Clip to another revision of its Pattern."),
+        _composition("clip_update_many", "Pin several Clips of one Pattern to an exact revision."),
+        _composition("clip_unique", "Give a Clip an independent copy of its Pattern."),
+        _composition("composition_undo", "Restore the previous snapshot as a new validated revision."),
+        _composition("composition_redo", "Restore the next snapshot as a new validated revision."),
+        _composition("track_mix_edit", "Change a Track's saved gain, balance, routing or effects."),
+        _composition("instrument_track_assign", "Assign an Instrument to an instrumental Track."),
+        _composition("instrument_track_create", "Create an instrumental Track for an Instrument."),
+        o("graph_instrument_create", "graph_instruments:graph_instrument_create", "Create a sampler Instrument from a graph Sound Object in a v2 score.", M),
+        o("graph_instrument_replace", "graph_instruments:graph_instrument_replace", "Replace an Instrument's graph source for all Tracks or make a Track variation.", M),
+        o("graph_instrument_revisions", "graph_instruments:graph_instrument_revisions", "List graph revisions usable for an Instrument.", R),
+        # Vocal authoring
+        _composition("voice_add", "Add a Voice to the score."),
+        _composition("vocal_part_create", "Create a vocal performer Track with its first phrase."),
+        _composition("vocal_voice_assign", "Assign a compatible Voice to a vocal Track."),
+        _composition("vocal_track_add", "Add a vocal Track."),
+        _composition("vocal_track_edit", "Change a vocal Track."),
+        _composition("vocal_track_remove", "Remove a vocal Track."),
+        _composition("vocal_phrase_add", "Add a phrase to a vocal Track."),
+        _composition("vocal_phrase_edit", "Change a vocal phrase."),
+        _composition("vocal_phrase_duplicate", "Copy a vocal phrase to another position."),
+        _composition("vocal_phrase_remove", "Remove a vocal phrase."),
+        _composition("vocal_note_add", "Add a sung note aligned to a syllable."),
+        _composition("vocal_note_edit", "Change a sung note."),
+        _composition("vocal_note_remove", "Remove a sung note."),
+        _composition("vocal_lyrics_add", "Add shared lyrics with stable syllables."),
+        _composition("vocal_lyrics_edit", "Change shared lyrics."),
+        _composition("vocal_lyrics_remove", "Remove shared lyrics."),
+        _composition("vocal_ensemble_add", "Group vocal Tracks as an ensemble."),
+        _composition("vocal_ensemble_edit", "Change an ensemble."),
+        _composition("vocal_ensemble_remove", "Remove an ensemble."),
+        o("vocal_capabilities", "vocal:capabilities", "Report which optional voice engines and models are installed.", R),
+        o("voice_audition", "voice_library:audition", "Render a fixed engineering phrase with a Voice.", X, Availability.OPTIONAL_VOICES),
+        o("vocal_phrase_audition", "vocal_authoring:audition_phrase", "Render a disposable phrase audition and optionally retain it.", X, Availability.OPTIONAL_VOICES),
+        o("vocal_take_inspect", "vocal_authoring:inspect_take", "Describe a retained take's provenance without synthesis.", R),
+        o("vocal_take_retain", "composition_ops:retain_vocal_take", "Retain an exact rendered take in project History.", C),
+        o("vocal_take_select", "composition_ops:select_vocal_take", "Choose a compatible retained take for production.", M),
+        # Recorded audio
+        o("audio_list", "audio_assets:list_audio", "List a project's recordings and derived Samples.", R),
+        o("audio_waveform", "audio_analysis:audio_waveform", "Read min and max waveform buckets for an exact source interval.", D),
+        o("audio_measure", "audio_analysis:audio_measure", "Measure a bounded source window and list transient candidates.", D),
+        o("audio_transform", "audio_recipes:materialize_audio", "Audition, or save as a new Sample, an ordered offline recipe.", C),
+        o("audio_segments", "audio_segments:audio_segments", "Read markers, slices and confirmed source tempo for one recording.", R),
+        o("audio_segments_edit", "audio_segments:audio_segments_edit", "Edit markers, slices or source tempo for one recording.", M),
+        o("audio_slice_sample", "audio_segments:audio_slice_sample", "Materialize a retained slice as a derived Sample.", C),
+        o("audio_instrument_create", "audio_instruments:audio_instrument_create", "Create a sampler Instrument from a recording or Sample.", M),
+        o("audio_instrument_replace", "audio_instruments:audio_instrument_replace", "Replace a recorded Instrument's source for all Tracks or one Track.", M),
+        _composition("audio_track_create", "Create an Audio Track."),
+        _composition("audio_clip_add", "Place an Audio Clip, optionally on a new Audio Track."),
+        _composition("audio_clip_edit", "Change an Audio Clip's placement, trim, gain, repeats or fades."),
+        _composition("audio_clip_remove", "Remove an Audio Clip."),
+        _composition("audio_clip_duplicate", "Copy an Audio Clip."),
+        _composition("audio_clip_split", "Split an Audio Clip at a source frame."),
+        # Sound graphs
+        o("graph_registry", "sound_graph_compile:registry", "List typed graph node primitives and their ports.", R),
+        o("graph_compile", "sound_graph_compile:compile_graph", "Validate and compile a Sound Graph to Faust.", D),
+        o("graph_render", "sound_graph_render:render_graph", "Render a bounded offline preview of a Sound Graph.", X),
+        o("graph_list", "sound_graph_store:graph_list", "List Sound Graphs owned by a project or Shared.", R),
+        o("graph_inspect", "sound_graph_store:graph_inspect", "Read one Sound Graph revision.", R),
+        o("graph_save", "sound_graph_store:graph_save", "Save a new immutable Sound Graph revision.", C),
+        o("graph_fork", "sound_graph_store:graph_fork", "Copy a Sound Graph into a new owned family.", C),
+        o("graph_sounds", "mia_core:graph_sound_list", "List graph Sound Objects available to a project.", R),
+        o("graph_sound_inspect", "sound_graph_resources:graph_sound_inspect", "Inspect a graph Sound Object with its pinned graph revision.", R),
+        o("graph_sound_preview", "sound_graph_resources:graph_sound_preview", "Render a graph Sound Object preview.", X),
+        o("graph_sound_save", "sound_graph_resources:graph_sound_save", "Save a graph Sound Object pinned to a graph revision.", C),
+        o("graph_preset_list", "sound_graph_resources:graph_preset_list", "List Presets compatible with a graph.", R),
+        o("graph_preset_save", "sound_graph_resources:graph_preset_save", "Save a Preset for a graph revision.", C),
+        o("graph_sweep", "sound_graph_resources:graph_sweep", "Run and retain a bounded parameter sweep of a graph Sound Object.", X),
+        # Musical Intelligence
+        o("analysis_methods", "analysis:methods", "List analysis methods with versions, categories, inputs and applicability.", R,
+          arguments=mi.NoArguments, result=mi.MethodCatalog),
+        o("knowledge_collections", "music_theory.knowledge:collections", "List musical knowledge collections with versions, traditions and sources.", R,
+          arguments=mi.NoArguments, result=mi.KnowledgeCatalog),
+        o("musical_view", "musical_view:inspect_view", "Read the identity-preserving musical view of a project with its layered digests.", D,
+          arguments=mi.ViewArguments, result=mi.MusicalViewResult),
+        o("analysis_run", "analysis:run", "Run one analysis method on an exact musical scope and return a typed Observation.", D,
+          arguments=mi.AnalysisArguments, result=mi.ObservationResult),
+        o("analysis_inspect", "analysis:inspect", "Read a cached or pinned Observation and whether its inputs are still current.", R,
+          arguments=mi.ObservationArguments, result=mi.ObservationResult),
+        o("analysis_pin", "analysis:pin", "Retain an Observation immutably as project Review evidence.", C,
+          arguments=mi.ObservationArguments, result=mi.ObservationResult),
+    ]
+
+
+@cache
+def registry():
+    table = {}
+    for operation in _declarations():
+        if operation.name in table:
+            raise RuntimeError(f"Duplicate operation declaration: {operation.name}")
+        table[operation.name] = operation
+    return table
+
+
+def get(name):
+    if not isinstance(name, str) or name not in registry():
+        raise ValueError(f"Unknown Mia operation {name}")
+    return registry()[name]
+
+
+def catalog(effect=None, contract=None):
+    items = [operation.describe() for operation in registry().values()]
+    if effect is not None:
+        items = [item for item in items if item["effect"] == effect]
+    if contract is not None:
+        items = [item for item in items if item["contract"] == contract]
+    coverage = {kind: sum(item["contract"] == kind for item in items) for kind in ("complete", "arguments", "untyped")}
+    return {"count": len(items), "coverage": coverage, "operations": sorted(items, key=lambda item: item["name"])}
+
+
+def describe(name):
+    return get(name).describe(schemas=True)

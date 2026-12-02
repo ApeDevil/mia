@@ -1,0 +1,221 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Analysis methods, typed Observations, their disposable cache, pinning and staleness.
+
+An Observation's identity is the digest of what it depends on: method and version, parameters, scope,
+knowledge collection references and the digests of the musical-view facets the method reads. The
+source revision is provenance, not identity, so an edit that does not touch a method's facets (a mix
+change, a rename, a velocity change for a duration-weighted key estimate) leaves the observation current.
+
+Observations are never written into the score. The cache under .studio/.cache/mia/observations is
+disposable; `analysis_pin` retains an exact copy in the project's Review/Analysis folder.
+"""
+import json
+from dataclasses import dataclass, field
+from typing import Callable
+
+from pydantic import BaseModel, ConfigDict, ValidationError
+
+from . import paths
+from .intelligence_contracts import Observation, Scope
+from .mia_sound import atomic_json, canonical, digest
+from .musical_view import build, facets, select, source_bytes
+
+
+class Parameters(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+@dataclass(frozen=True)
+class Method:
+    id: str
+    version: int
+    category: str
+    level: str
+    purpose: str
+    facets: tuple[str, ...]
+    applicability: str
+    compute: Callable                      # (view, rows, parameters) -> Outcome
+    parameters: type[BaseModel] = Parameters
+    knowledge: Callable = lambda parameters: ()   # parameters -> collection ids
+    score: dict | None = None
+
+    def describe(self):
+        return {"id": self.id, "version": self.version, "category": self.category, "level": self.level,
+                "purpose": self.purpose, "facets": list(self.facets),
+                "knowledge": sorted(set(self.knowledge(self.parameters()))) if self._defaults_valid() else [],
+                "applicability": self.applicability, "score": self.score,
+                "parameters_schema": self.parameters.model_json_schema()}
+
+    def _defaults_valid(self):
+        try:
+            self.parameters()
+            return True
+        except ValidationError:
+            return False
+
+
+@dataclass
+class Outcome:
+    status: str
+    result: object = None
+    assumptions: list = field(default_factory=list)
+    reason: str | None = None
+
+
+_METHODS = {}
+
+
+def register(method):
+    if method.id in _METHODS:
+        raise RuntimeError(f"Duplicate analysis method {method.id}")
+    _METHODS[method.id] = method
+    return method
+
+
+def registry():
+    from . import analysis_symbolic  # noqa: F401  Registers the symbolic methods.
+    return _METHODS
+
+
+def get_method(identifier):
+    table = registry()
+    if identifier not in table:
+        raise ValueError(f"Unknown analysis method {identifier}")
+    return table[identifier]
+
+
+def methods():
+    return {"methods": [m.describe() for m in sorted(registry().values(), key=lambda m: m.id)]}
+
+
+def knowledge_references(ids):
+    from .music_theory.knowledge import reference
+    return [reference(i) for i in sorted(set(ids))]
+
+
+def cache_file(observation_id):
+    if len(observation_id) != 64 or any(c not in "0123456789abcdef" for c in observation_id):
+        raise ValueError("Invalid observation identity")
+    return paths.resolve(f"studio:.cache/mia/observations/{observation_id}.json")
+
+
+def pinned_file(project_id, observation_id):
+    cache_file(observation_id)
+    return paths.resolve(f"project:Review/Analysis/{observation_id}.json", project_id)
+
+
+def _scope(scope):
+    try:
+        return Scope.model_validate(scope or {}).model_dump(exclude_none=True, mode="json")
+    except ValidationError as error:
+        raise ValueError(f"Invalid scope: {error.errors(include_url=False)}") from None
+
+
+def _parameters(selected, parameters):
+    try:
+        return selected.parameters.model_validate(parameters or {})
+    except ValidationError as error:
+        raise ValueError(f"Invalid parameters for {selected.id}: {error.errors(include_url=False)}") from None
+
+
+def identity(selected, scope, parameters, knowledge, dependencies):
+    return digest({"method": [selected.id, selected.version], "scope": scope,
+                   "parameters": parameters, "knowledge": knowledge, "facets": dependencies})
+
+
+def run(project_id, method, revision=None, scope=None, parameters=None, *, view=None):
+    """Run one method on an exact revision (the current one when omitted)."""
+    selected = get_method(method)
+    scope = _scope(scope)
+    typed = _parameters(selected, parameters)
+    params = typed.model_dump(mode="json")
+    if view is None:
+        raw, sha = source_bytes(project_id, revision)
+        view = build(raw, sha)
+    rows = select(view, scope)
+    knowledge = knowledge_references(selected.knowledge(typed))
+    dependencies = facets(view, rows, selected.facets)
+    observation_id = identity(selected, scope, params, knowledge, dependencies)
+    file = cache_file(observation_id)
+    if file.exists():
+        cached = Observation.model_validate_json(file.read_bytes())
+        return {"observation": cached.model_dump(mode="json"), "cache": "hit", "pinned": False,
+                "currency": {"status": "current", "revision": view["source"]["revision"], "changed": [], "reason": None}}
+    outcome = selected.compute(view, rows, typed)
+    observation = Observation(
+        id=observation_id, method={"id": selected.id, "version": selected.version}, category=selected.category,
+        status=outcome.status, scope=scope, parameters=params,
+        source={k: view["source"][k] for k in ("project_id", "revision", "project_revision")},
+        dependencies={"facets": dependencies, "knowledge": knowledge}, assumptions=outcome.assumptions,
+        score=selected.score, result=outcome.result, reason=outcome.reason)
+    value = observation.model_dump(mode="json")
+    canonical(value)  # Rejects NaN or infinities before anything is cached.
+    try:
+        atomic_json(file, value)
+    except FileExistsError:
+        pass  # A concurrent identical computation already cached the same content-addressed record.
+    return {"observation": value, "cache": "miss", "pinned": False,
+            "currency": {"status": "current", "revision": view["source"]["revision"], "changed": [], "reason": None}}
+
+
+def currency(observation, project_id):
+    """Compare an observation's dependencies with the current revision of its project."""
+    raw, sha = source_bytes(project_id)
+    view = build(raw, sha)
+    try:
+        selected = get_method(observation.method.id)
+    except ValueError:
+        return {"status": "unresolved", "revision": sha, "changed": [], "reason": "The method is no longer available"}
+    if selected.version != observation.method.version:
+        return {"status": "stale", "revision": sha, "changed": ["method"], "reason": "The method version changed"}
+    try:
+        rows = select(view, observation.scope)
+    except ValueError as error:
+        return {"status": "unresolved", "revision": sha, "changed": ["selection"], "reason": str(error)}
+    now = facets(view, rows, list(observation.dependencies.facets))
+    changed = sorted(name for name, value in observation.dependencies.facets.items() if now[name] != value)
+    try:
+        typed = selected.parameters.model_validate(observation.parameters)
+        current_knowledge = {k["id"]: k["digest"] for k in knowledge_references(selected.knowledge(typed))}
+    except (ValidationError, ValueError) as error:
+        return {"status": "unresolved", "revision": sha, "changed": ["knowledge"], "reason": str(error)}
+    changed += sorted(f"knowledge:{k.id}" for k in observation.dependencies.knowledge if current_knowledge.get(k.id) != k.digest)
+    return {"status": "stale" if changed else "current", "revision": sha, "changed": changed,
+            "reason": "Inputs changed since this observation was computed" if changed else None}
+
+
+def _load(project_id, observation_id):
+    pinned = pinned_file(project_id, observation_id)
+    for file, source in ((pinned, "pinned"), (cache_file(observation_id), "hit")):
+        if file.exists():
+            observation = Observation.model_validate_json(file.read_bytes())
+            if observation.id != observation_id or observation.source.project_id != _project_id(project_id):
+                raise ValueError("Observation record does not belong to this project or identity")
+            return observation, source, file is pinned
+    raise ValueError("Unknown observation; run the analysis again")
+
+
+def _project_id(project_id):
+    return json.loads(paths.locate(project_id).read_bytes())["id"]
+
+
+def inspect(project_id, observation_id):
+    observation, source, pinned = _load(project_id, observation_id)
+    return {"observation": observation.model_dump(mode="json"), "cache": source, "pinned": pinned,
+            "currency": currency(observation, project_id)}
+
+
+def pin(project_id, observation_id):
+    """Retain an observation as immutable project Review evidence. Pinning never edits the score."""
+    observation, _, _ = _load(project_id, observation_id)
+    target = pinned_file(project_id, observation_id)
+    value = observation.model_dump(mode="json")
+    if target.exists():
+        if json.loads(target.read_bytes()) != value:
+            raise ValueError("A different pinned observation already uses this identity")
+    else:
+        try:
+            atomic_json(target, value)
+        except FileExistsError:
+            pass
+    return {"observation": value, "cache": "pinned", "pinned": True, "currency": currency(observation, project_id)}
