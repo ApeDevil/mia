@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Musical Intelligence browser check. Run against a disposable workspace whose only project is the
-// synthetic MI-SYNTH fixture (tests/mi_support.py), rendered once at its initial revision:
+// synthetic MI-SYNTH fixture (install with tests/browser/install_mi_synth.py), rendered once at its initial revision:
 //   MIA_UI_URL=http://127.0.0.1:8791/ MIA_VIEWPORT=1280x720 node verify-understanding.cjs
 // The check applies one alternative, so reinstall the fixture before each run.
 const fs = require('node:fs');
