@@ -227,6 +227,8 @@ def _declarations():
           arguments=mi.ObservationArguments, result=mi.ObservationResult),
         o("analysis_pin", "analysis:pin", "Retain an Observation immutably as project Review evidence.", C,
           arguments=mi.ObservationArguments, result=mi.ObservationResult),
+        o("realization", "analysis_acoustic:realization", "Compare authored intent with a render of the same revision where the score makes a method applicable.", D,
+          arguments=mi.RealizationArguments, result=mi.ObservationResult),
         o("proposal_generate", "proposals:generate", "Generate bounded, explained motif variations of selected material as an inert Proposal.", C,
           arguments=mi.ProposalGenerateArguments, result=mi.ProposalResult),
         o("proposal_list", "proposals:list_proposals", "List a project's Proposals with their decision history.", R,

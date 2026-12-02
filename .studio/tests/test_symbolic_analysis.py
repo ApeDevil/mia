@@ -168,7 +168,8 @@ def test_symbolic_methods_run_through_core_with_typed_observations(tmp_path, mon
     for method in [m["id"] for m in dispatch("analysis_methods", {})["methods"]]:
         result = dispatch("analysis_run", {"project_id": PROJECT, "method": method, "scope": QUERY if method == "motif-recurrence" else {}})
         ObservationResult.model_validate(result)
-        assert result["observation"]["status"] in {"ok", "no_qualifying_result", "not_applicable"}, method
+        expected = {"unavailable"} if method == "realization" else {"ok", "no_qualifying_result", "not_applicable"}
+        assert result["observation"]["status"] in expected, method  # No render exists for the acoustic method.
     # The search space is a dependency: changing material outside the query makes a recurrence stale.
     observation = dispatch("analysis_run", {"project_id": PROJECT, "method": "motif-recurrence", "scope": QUERY})["observation"]
     revision = dispatch("composition_inspect", {"project_id": PROJECT})["revision"]

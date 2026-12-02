@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from . import paths
 from .intelligence_contracts import Observation, Scope
 from .mia_sound import atomic_json, canonical, digest
-from .musical_view import build, facets, select, source_bytes
+from .musical_view import FACETS, build, facets, select, source_bytes
 
 
 class Parameters(BaseModel):
@@ -39,6 +39,8 @@ class Method:
     knowledge: Callable = lambda parameters: ()   # parameters -> collection ids
     # Material the method reads beyond the scope (e.g. a motif search space): (view, parameters) -> rows.
     context: Callable = lambda view, parameters: []
+    # Inputs outside the musical view, e.g. a render: (view, parameters) -> {facet name: digest}.
+    extra: Callable = lambda view, parameters: {}
     score: dict | None = None
 
     def describe(self):
@@ -75,7 +77,7 @@ def register(method):
 
 
 def registry():
-    from . import analysis_motif, analysis_symbolic  # noqa: F401  Registers the methods.
+    from . import analysis_acoustic, analysis_motif, analysis_symbolic  # noqa: F401  Registers the methods.
     return _METHODS
 
 
@@ -148,7 +150,7 @@ def run(project_id, method, revision=None, scope=None, parameters=None, *, view=
         view = build(raw, sha)
     rows = select(view, scope)
     knowledge = knowledge_references(selected.knowledge(typed))
-    dependencies = facets(view, read_rows(view, rows, selected, typed), selected.facets)
+    dependencies = {**facets(view, read_rows(view, rows, selected, typed), selected.facets), **selected.extra(view, typed)}
     observation_id = identity(selected, scope, params, knowledge, dependencies)
     file = cache_file(observation_id)
     if file.exists():
@@ -188,7 +190,8 @@ def currency(observation, project_id):
         return {"status": "unresolved", "revision": sha, "changed": ["selection"], "reason": str(error)}
     try:
         typed = selected.parameters.model_validate(observation.parameters)
-        now = facets(view, read_rows(view, rows, selected, typed), list(observation.dependencies.facets))
+        now = {**facets(view, read_rows(view, rows, selected, typed), [f for f in observation.dependencies.facets if f in FACETS]),
+               **selected.extra(view, typed)}
     except (ValidationError, ValueError) as error:
         return {"status": "unresolved", "revision": sha, "changed": ["selection"], "reason": str(error)}
     changed = sorted(name for name, value in observation.dependencies.facets.items() if now[name] != value)

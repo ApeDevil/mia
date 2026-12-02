@@ -365,3 +365,10 @@ class ProposalRejectArguments(ProposalArguments):
     decision: Decision
     kind: Literal["rejected", "withdrawn"] = "rejected"
     reason: StrictStr | None = Field(default=None, max_length=500)
+
+
+class RealizationArguments(Arguments):
+    project_id: StrictStr
+    revision: Sha256 | None = None
+    scope: Scope | None = None
+    parameters: dict[str, Any] = {}
