@@ -387,6 +387,9 @@ def mutate(project_id, revision, action, **args):
             changed = edit(value, action, args)
             journal["undo"].append(digest)
             journal["redo"].clear()
+        for key in ("undo","redo"):
+            journal[key] = journal[key][-MAX_HISTORY:]
+        value["journal"] = journal
         value["revision"] = project.revision + 1
         # Anchor and compare the canonical shape that will be persisted.
         canonical = ProjectV2.model_validate(value)
@@ -399,8 +402,6 @@ def mutate(project_id, revision, action, **args):
             raise ValueError("Composition edit made no change")
         summary = action.replace("_", " ") + ": " + ", ".join(dict.fromkeys(change["type"].replace("_"," ") for change in changes))
         journal["recent"] = [*journal["recent"], summary][-MAX_HISTORY:]
-        for key in ("undo","redo"):
-            journal[key] = journal[key][-MAX_HISTORY:]
         value["journal"] = journal
         updated = ProjectV2.model_validate(value)
         updated.journal.anchor = anchor(updated.model_dump())

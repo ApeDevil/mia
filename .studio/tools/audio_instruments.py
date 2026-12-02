@@ -49,10 +49,13 @@ def materialize(project, asset_id, expected, mapping):
     return {"engine": "sfizz", "path": path_ref, "assets": [identity], "sample_pitch": mapping.model_dump()}
 
 
-def audio_instrument_create(project_id, revision, asset_id, expected, sample_pitch):
+def audio_instrument_create(project_id, revision, asset_id, expected, sample_pitch, name=None, track_id=None):
     project = checked_project(project_id, revision)
     instrument = materialize(project, asset_id, expected, TypeAdapter(SamplePitch).validate_python(sample_pitch))
-    return composition_ops.mutate(project_id, revision, "graph_instrument_create", instrument=instrument)
+    if name is not None:
+        instrument["name"] = name
+    return composition_ops.mutate(project_id, revision, "graph_instrument_create",
+                                  instrument=instrument, assign_track=track_id)
 
 
 

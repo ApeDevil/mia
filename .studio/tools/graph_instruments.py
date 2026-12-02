@@ -161,6 +161,9 @@ def edit_instruments(value, action, args):
     if action == "graph_instrument_create":
         instrument = {"id": new_id(), **args["instrument"]}
         instruments.append(instrument)
+        if args.get("assign_track") is not None:
+            track = one(tracks, args["assign_track"], "instrumental track")
+            track["instrument"] = instrument["id"]
         return instrument
     instrument = one(instruments, args["instrument_id"], "instrument")
     if action == "instrument_track_assign":

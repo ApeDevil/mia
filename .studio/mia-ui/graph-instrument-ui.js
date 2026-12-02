@@ -30,7 +30,7 @@ export function instrumentControls(detail,trackId,choice,selection){
         <label>Tune (cents) <input name="tune_cents" type="number" min="-100" max="100" step="any" value="0" required></label>
       </fieldset><button>Create Instrument</button></form>`:button('Browse Sound Objects','graph-library')}
     ${!instrument?'':`<div class="tools">${field('Instrument','graph_instrument_picker',instruments.map(item=>
-      [item.id,detail.assets.find(asset=>asset.id===item.assets[0]&&['graph-sound','recorded-sampler'].includes(asset.origin_kind))?.name||item.id]),instrument.id)}
+      [item.id,item.name||detail.assets.find(asset=>asset.id===item.assets[0]&&['graph-sound','recorded-sampler'].includes(asset.origin_kind))?.name||item.id]),instrument.id)}
       <small>${usage.length?escape(usage.map(item=>item.name).join(', ')):'Unassigned'}</small></div>
       <form class="tools" data-instrument-form="assign" data-instrument="${escape(instrument.id)}">
         ${field('Assign to track','track_id',trackOptions,track?.id||'',true)}<button>Assign Instrument</button></form>

@@ -33,14 +33,14 @@
       "additionalProperties": false,
       "properties": {
         "highpass": {
-          "default": 30,
+          "default": 30.0,
           "maximum": 10000,
           "minimum": 10,
           "title": "Highpass",
           "type": "number"
         },
         "lowpass": {
-          "default": 18000,
+          "default": 18000.0,
           "maximum": 20000,
           "minimum": 50,
           "title": "Lowpass",
@@ -70,6 +70,20 @@
         "id": {
           "title": "Id",
           "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
         },
         "engine": {
           "enum": [

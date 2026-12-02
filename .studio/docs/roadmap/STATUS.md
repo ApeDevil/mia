@@ -2,9 +2,9 @@
 
 ## 0.6.0-alpha · Sampling & Remixing review
 
-The local sampling checkpoint adds project-owned Recording import, Sample Lab, non-destructive recipes, v2 Audio Clips and recorded-sample Instruments. Core, CLI and Studio use the same source, revision and execution contracts. The CPU workflow defines a mandatory source-only recorded-audio pipeline alongside the five existing required checks. The application version stays at the published 0.5.0-alpha designation pending release consolidation. [Recorded audio architecture](../architecture/recorded-audio.md)
+The local sampling checkpoint adds project-owned recording import, source-frame markers, retained slices, repeat audition, and non-destructive recipes. Local CPU tests qualify pitch shifting and time stretching on stereo engineering fixtures. Native v2 Audio Clips and audio-derived Instruments use the existing production, Mixer and Review pipeline. The sampled Instrument browser gate covers creation and assignment, replacement and exact stem restoration through undo, redo and reload. The application version remains 0.5.0-alpha pending release review. [Recorded audio architecture](../architecture/recorded-audio.md)
 
-Review remains open for advanced region and marker workflows, acoustic labeling, longer-arrangement resource behavior, screen readers and physical listening. Source separation and the MP-006 study are deferred. Ardour uses the verified stem projection. This checkpoint awaits human review and hosted release validation.
+Ardour uses the verified stem projection. Manual source tempo and sampler root entry are available. General acoustic pitch and tempo estimation, waveform grid authoring, editable Ardour regions and optional separation remain open. Local reference production evidence awaits human listening. This checkpoint awaits human review and hosted release validation.
 
 ## 0.5.0-alpha · Parametric Sound Architecture
 

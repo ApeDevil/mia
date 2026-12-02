@@ -3,9 +3,9 @@ import {escape} from "/ui.js";
 
 const number=(name,label,value)=>`<label>${label} <input required name="${name}" type="number" step="1" min="0" value="${value}"></label>`;
 const text=(name,label)=>`<label>${label} <input required name="${name}"></label>`;
-const commands=['trim','reverse','gain','fade-in','fade-out','resample','channels','repeat'];
+const commands=['trim','reverse','gain','fade-in','fade-out','resample','channels','repeat','pitch-shift','time-stretch'];
 const defaults={trim:{start:0,end:1},reverse:{},gain:{db:-3},'fade-in':{frames:240},
-  'fade-out':{frames:240},resample:{rate:48000},channels:{channels:2},repeat:{count:2,crossfade_frames:0}};
+  'fade-out':{frames:240},resample:{rate:48000},channels:{channels:2},repeat:{count:2,crossfade_frames:0},'pitch-shift':{semitones:3},'time-stretch':{speed:.8}};
 
 export async function mountSampleLab(root, {op, token, projects, project, assetId, chooseProject, audition, openStudio, chart}) {
   root.innerHTML=`<label>Project <select name="owner"><option value="">Select a project</option>${projects.map(p=>
@@ -13,19 +13,38 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     <p role="status" class="muted" data-message></p><div data-sample-body></div>`;
   const message=root.querySelector('[data-message]'), body=root.querySelector('[data-sample-body]');
   const owner=root.querySelector('[name=owner]');
-  let asset, wave, measured, recipe=[], selection, file, busy=false, gesture;
+  let asset, wave, measured, recipe=[], selection, file, busy=false, gesture, segments, selectedSlice, selectedMarker;
+  let candidates=[], previewGeneration=0;
+  let repeats=2;
+  const preview=async(spec,label)=>{
+    const generation=++previewGeneration;
+    const result=await op('audio_transform',{...args(),recipe:spec});
+    if(!root.isConnected||generation!==previewGeneration)return false;
+    audition(label,result.audio);
+    return true;
+  };
+  const segmentEdit=async(action,changes)=>{
+    segments=await op('audio_segments_edit',{...args(),revision:segments.revision,action,changes});
+  };
+  const recipeForSelection=(steps=[])=>({start:selection[0],end:selection[1],steps});
+
   const args=()=>({project_id:owner.value,asset_id:asset.id,expected:asset.sha256});
   const send=async(task)=>{
     if(busy)return;
     busy=true;
+    const controls=[owner,...body.querySelectorAll('input:not(:disabled), select:not(:disabled), button:not(:disabled)')]
+      .filter(control=>control.dataset.sample!=='cancel-preview');
+    for(const control of controls)control.disabled=true;
     message.textContent='Working…';
-    try{message.textContent=await task()||'';}catch(error){message.textContent=error.message;}finally{busy=false;}
+    try{message.textContent=await task()||'';}catch(error){message.textContent=error.message;}
+    finally{busy=false;for(const control of controls)control.disabled=false;}
   };
   const handlers={
     async load(id) {
       asset=id?await op('audio_list',{project_id:owner.value}).then(rows=>rows.find(a=>a.id===id)):null;
       wave=null; measured=null; recipe=[]; selection=asset?[0,asset.frames]:null;
-      if(asset?.rights.use)wave=await op('audio_waveform',args());
+      segments=null; selectedSlice=null; selectedMarker=null; candidates=[];
+      if(asset?.rights.use)[wave,segments]=await Promise.all([op('audio_waveform',args()),op('audio_segments',args())]);
       await draw();
     },
     async import(values,form) {
@@ -52,6 +71,38 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     async analyze(values) {
       const start=Number(values.start),end=Math.min(Number(values.end),start+asset.sample_rate*8);
       measured=await op('audio_measure',{...args(),start,end,sensitivity:Number(values.sensitivity)});
+      candidates=measured.candidate_frames.slice(0,32).filter(frame=>!segments.markers.some(marker=>marker.frame===frame));
+      await draw();
+    },
+    async marker(values) {
+      let frame=Number(values.frame);
+      if(values.snap==='candidate'){
+        if(!candidates.length)throw Error('Generate transient candidates before using candidate snap.');
+        frame=candidates.reduce((nearest,next)=>Math.abs(next-frame)<Math.abs(nearest-frame)?next:nearest);
+      }
+      const existing=values.id||null;
+      await segmentEdit(existing?'marker_edit':'marker_add',{...(existing?{id:existing}:{}),frame,name:values.name});
+      selectedMarker=existing||segments.markers.at(-1).id;
+      await draw();
+    },
+    async slice(values) {
+      await segmentEdit('slice_save',{name:values.name,start:Number(values.first),end:Number(values.last),
+        ...(values.predecessor?{predecessor:values.predecessor}:{})});
+      selectedSlice=segments.slices.at(-1);
+      selection=[selectedSlice.start,selectedSlice.end];
+      await draw();
+      return 'Retained slice saved.';
+    },
+    async tempo(values) {
+      await segmentEdit('confirm_tempo',{tempo:values.tempo?Number(values.tempo):null});
+      await draw();
+    },
+    async loop(values) {
+      const interval=[Number(values.first),Number(values.last)], count=Number(values.repeats);
+      const played=await preview({start:interval[0],end:interval[1],steps:[{op:'repeat',count}]},'Repeated selection');
+      if(!played)return 'Preview cancelled.';
+      selection=interval;
+      repeats=count;
       await draw();
     },
     async step(values) {
@@ -61,23 +112,40 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       await draw();
     },
     async transform(values) {
-      const request={...args(),recipe:{start:selection[0],end:selection[1],steps:recipe}};
-      const result=await op('audio_transform',{...request,...(values.name?{name:values.name}:{})});
-      if(values.name){await handlers.load(result.id);return 'Saved a new immutable sample.';}
-      audition('Processed selection',result.audio);
+      const spec=recipeForSelection(recipe);
+      if(values.name){
+        const result=await op('audio_transform',{...args(),recipe:spec,name:values.name});
+        await handlers.load(result.id);
+        return 'Saved a new immutable sample.';
+      }
+      if(!await preview(spec,'Processed selection'))return 'Preview cancelled.';
     },
     async place(values) {
       const detail=await op('composition_inspect',{project_id:owner.value});
       const direction=values.track?{track:values.track}:{new_track:asset.name};
       await op('audio_clip_add',{project_id:owner.value,revision:detail.revision,...direction,asset:asset.id,
-        sha256:asset.sha256,source_rate:asset.sample_rate,source_start:selection[0],source_end:selection[1],start:Number(values.beat)});
-      await openStudio();
+        sha256:asset.sha256,source_rate:asset.sample_rate,source_start:selection[0],source_end:selection[1],start:Number(values.beat),repeats:Number(values.repeats)});
+      if(root.isConnected)await openStudio();
     },
     async instrument(values) {
       const detail=await op('composition_inspect',{project_id:owner.value});
       const pitch=values.mode==='native'?{mode:'native'}:{mode:'chromatic',root_key:Number(values.root_key),tune_cents:Number(values.tune_cents)};
-      await op('audio_instrument_create',{...args(),revision:detail.revision,sample_pitch:pitch});
-      return 'Instrument created. Assign it to an instrumental track in Studio.';
+      let target=args();
+      if(selectedSlice&&selection[0]===selectedSlice.start&&selection[1]===selectedSlice.end){
+        const sample=await op('audio_slice_sample',{...target,slice_id:selectedSlice.id});
+        target={project_id:owner.value,asset_id:sample.id,expected:sample.sha256};
+      }
+      await op('audio_instrument_create',{...target,revision:detail.revision,sample_pitch:pitch,name:values.name,
+        ...(values.track_id?{track_id:values.track_id}:{})});
+      await draw();
+      return values.track_id?'Instrument created and assigned.':'Instrument created. Assign it to an instrumental track in Studio.';
+    },
+    async replaceClip(values) {
+      const detail=await op('composition_inspect',{project_id:owner.value});
+      await op('audio_clip_edit',{project_id:owner.value,revision:detail.revision,clip_id:values.clip,
+        changes:{asset:asset.id,sha256:asset.sha256,source_rate:asset.sample_rate,
+          source_start:selection[0],source_end:selection[1]}});
+      return 'Audio Clip source replaced with the pinned selection.';
     },
     async replace(values) {
       const detail=await op('composition_inspect',{project_id:owner.value});
@@ -89,8 +157,8 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
   };
   async function draw() {
     if(!owner.value){body.innerHTML='<p class="empty">Select a project to work with recorded audio.</p>';return;}
-    const rows=await op('audio_list',{project_id:owner.value});
-    const detail=await op('composition_inspect',{project_id:owner.value});
+    const [rows,detail]=await Promise.all([op('audio_list',{project_id:owner.value}),op('composition_inspect',{project_id:owner.value})]);
+    if(!root.isConnected)return;
     const protectedProject=detail.protected;
     const writable=!protectedProject&&detail.project.schema_version===2;
     const form=(action,content,label)=>`<form class="tools" data-sample-form="${action}">${content}<button>${label}</button></form>`;
@@ -112,7 +180,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       <p>${asset.frames} frames · ${asset.sample_rate} Hz · ${asset.channels===1?'mono':'stereo'} · ${escape(asset.license)}</p>
       <details><summary>Provenance and permissions</summary><dl>${Object.entries(asset.rights).map(([field,value])=>
         `<dt>${escape(field.replaceAll('_',' '))}</dt><dd>${escape(String(value))}</dd>`).join('')}</dl></details>
-      ${wave?waveMarkup(wave,selection,measured?.candidate_frames||[]):''}
+      ${wave?waveMarkup(wave,selection,candidates,segments.markers):''}
       ${ready?form('region',number('start','Start frame',selection[0])+number('end','End frame',selection[1]),'Zoom to region'):''}
       ${ready?`<div class="tools"><button type="button" data-sample="play">Audition source</button>
         <button type="button" data-sample="selection">Audition selection</button>
@@ -122,20 +190,28 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
          <label>Transient sensitivity <input type="number" name="sensitivity" min=".01" max=".95" step=".01" value=".12"></label>`,'Measure first 8 seconds of region'):''}
       ${measured?`<p>Peak ${measured.peak.map(x=>x.toFixed(3)).join(' / ')} · RMS ${measured.rms.map(x=>x.toFixed(3)).join(' / ')} · spectral centroid ${measured.centroid?.toFixed(0)??'unavailable'} Hz</p>
         <p>Transient candidates (frames) ${measured.candidate_frames.slice(0,32).join(', ')||'none'}.</p>${chart({profile:measured},'spectrogram')}${chart({profile:measured},'spectrum')}`:''}</section>`);
+    if(ready)body.insertAdjacentHTML('beforeend',segmentMarkup({segments,selectedSlice,selectedMarker,candidates,
+      selection,asset,form,repeats,protectedProject,rows}));
     if(allowed&&!protectedProject)body.insertAdjacentHTML('beforeend',`<section class="surface"><h2>Recipe</h2>
       <ol>${recipe.map((step,i)=>`<li>${escape(JSON.stringify(step))} <button type="button" data-sample="remove-step" data-index="${i}">Remove step</button></li>`).join('')}</ol>
       ${form('step',`<label>Operation <select name="operation">${commands.map(c=>`<option>${c}</option>`).join('')}</select></label><span data-step-parameters></span>`,'Add step')}
-      ${form('transform','<label>Sample name <input name="name" maxlength="120" placeholder="Leave empty to audition"></label>','Run recipe')}</section>`);
+      ${form('transform','<label>Sample name <input name="name" maxlength="120" placeholder="Leave empty to audition"></label>', 'Run recipe')}
+      <button type="button" data-sample="cancel-preview">Cancel preview</button></section>`);
     if(!writable&&ready)body.insertAdjacentHTML('beforeend','<p>Use an editable v2 project to place audio in Studio.</p>');
     const sampleInstruments=detail.project.instruments.filter(item=>item.engine==='sfizz'&&item.sample_pitch&&item.assets.length===1);
+    const trackChoices=detail.project.tracks.map(t=>`<option value="${escape(t.id)}">${escape(t.name)}</option>`).join('');
     const destinations=sampleInstruments.flatMap(item=>[
-      [item.id,`All tracks using ${item.id}`],
+      [item.id,`All tracks using ${item.name||item.id}`],
       ...detail.project.tracks.filter(t=>t.instrument===item.id).map(t=>[`${item.id}:${t.id}`,`Variation for ${t.name}`]),
     ]);
     if(writable&&ready)body.insertAdjacentHTML('beforeend',`<section class="surface"><h2>Use in Studio</h2>
       ${form('place',`<label>Audio track <select name="track"><option value="">New audio track</option>${(detail.project.audio_tracks||[]).map(t=>`<option value="${escape(t.id)}">${escape(t.name)}</option>`).join('')}</select></label>
-      <label>Start beat <input name="beat" type="number" min="0" step="any" value="0" required></label>`,'Place region')}
-      ${form('instrument',`<label>Pitch mapping <select name="mode"><option value="native">Native pitch</option><option value="chromatic">Chromatic</option></select></label><label>Root MIDI key <input name="root_key" type="number" min="0" max="127" value="60" required></label><label>Tune in cents <input name="tune_cents" type="number" step="any" min="-100" max="100" value="0" required></label>`,'Create one-sample Instrument')}
+      <label>Start beat <input name="beat" type="number" min="0" step="any" value="0" required></label>
+      <label>Production repeats <input name="repeats" type="number" min="1" max="16" value="1" required></label>`,'Place region')}
+      ${(detail.project.audio_clips||[]).length?form('replaceClip',`<label>Audio Clip to replace <select name="clip" required><option value="">Choose a Clip</option>
+        ${detail.project.audio_clips.map(c=>`<option value="${escape(c.id)}">${escape(detail.project.audio_tracks.find(t=>t.id===c.track)?.name||c.id)} · beat ${c.start}</option>`).join('')}</select></label>`,'Replace Clip source') : ''}
+      ${form('instrument',`<label>Instrument name <input name="name" maxlength="120" value="${escape(selectedSlice?.name||asset.name)}" required></label>
+      <label>Assign to <select name="track_id"><option value="">Create without assignment</option>${trackChoices}</select></label><label>Pitch mapping <select name="mode"><option value="native">Native pitch</option><option value="chromatic">Chromatic</option></select></label><label>Root MIDI key <input name="root_key" type="number" min="0" max="127" value="60" required></label><label>Tune in cents <input name="tune_cents" type="number" step="any" min="-100" max="100" value="0" required></label>`,'Create one-sample Instrument')}
       ${destinations.length?form('replace',`<label>Instrument replacement scope <select name="destination" required><option value="">Choose destination</option>
          ${destinations.map(([id,label])=>`<option value="${escape(id)}">${escape(label)}</option>`).join('')}</select></label>`,'Apply sample replacement'):''}</section>`);
     stepInputs('trim');
@@ -143,7 +219,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
   function stepInputs(command) {
     const area=root.querySelector('[data-step-parameters]');
     if(area)area.innerHTML=Object.entries(defaults[command]).map(([key,value])=>
-      `<label>${key.replaceAll('_',' ')} <input required name="${key}" value="${value}" type="number" step="${key==='db'?'any':'1'}"></label>`).join('');
+      `<label>${key.replaceAll('_',' ')} <input required name="${key}" value="${value}" type="number" step="${['db','semitones','speed'].includes(key)?'any':'1'}"></label>`).join('');
   }
   root.addEventListener('change',event=>{
     if(event.target===owner)send(async()=>{chooseProject(owner.value||null);asset=null;file=null;await draw();});
@@ -154,14 +230,50 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     const action=event.target.dataset.sampleForm;
     if(!action)return;
     event.preventDefault();event.stopPropagation();
-    send(()=>handlers[action](Object.fromEntries(new FormData(event.target)),event.target));
+    const values=Object.fromEntries(new FormData(event.target));
+    send(()=>handlers[action](values,event.target));
   });
   root.addEventListener('click',event=>{
     const command=event.target.closest('[data-sample]');
+    if(command?.dataset.sample==='cancel-preview'){
+      previewGeneration++;
+      message.textContent='Preview cancelled.';
+      return;
+    }
+    if(busy)return;
+    const marker=segments?.markers.find(item=>item.id===command?.dataset.value);
+    const slice=segments?.slices.find(item=>item.id===command?.dataset.value);
+    if(command?.dataset.sample==='choose-marker')send(async()=>{selectedMarker=marker.id;await draw();});
+    if(command?.dataset.sample==='visit-marker')send(async()=>{
+      const half=Math.max(1,Math.floor((wave.end-wave.start)/2));
+      await handlers.region({start:Math.max(0,marker.frame-half),end:Math.min(asset.frames,marker.frame+half)});
+    });
+    if(command?.dataset.sample==='remove-marker')send(async()=>{
+      await segmentEdit('marker_remove',{id:marker.id});selectedMarker=null;await draw();
+    });
+    if(command?.dataset.sample==='accept')send(async()=>{
+      const frame=Number(command.dataset.value);
+      await segmentEdit('marker_add',{frame,name:'Transient'});
+      candidates=candidates.filter(item=>item!==frame);
+      selectedMarker=segments.markers.at(-1).id;
+      await draw();
+    });
+    if(command?.dataset.sample==='reject')send(async()=>{
+      candidates=candidates.filter(item=>item!==Number(command.dataset.value));await draw();
+    });
+    if(command?.dataset.sample==='open-derived')send(()=>handlers.load(command.dataset.value));
+    if(command?.dataset.sample==='play-slice')send(()=>preview({start:slice.start,end:slice.end},slice.name));
+    if(command?.dataset.sample==='choose-slice')send(async()=>{
+      selectedSlice=slice;selection=[slice.start,slice.end];await draw();
+    });
+    if(command?.dataset.sample==='marker-slice')send(()=>{
+      const index=Number(command.dataset.value);
+      const points=[...new Set([0,...segments.markers.map(m=>m.frame),asset.frames])].sort((a,b)=>a-b);
+      return handlers.slice({name:`Slice ${points[index]}–${points[index+1]}`,first:points[index],last:points[index+1]});
+    });
     if(command?.dataset.sample==='play')audition(asset.name,{project:owner.value,audio_asset:asset.id});
     if(command?.dataset.sample==='selection')send(async()=>{
-      const result=await op('audio_transform',{...args(),recipe:{start:selection[0],end:selection[1]}});
-      audition('Source selection',result.audio);
+      await preview(recipeForSelection(),'Source selection');
     });
     if(command?.dataset.sample==='fit')send(()=>handlers.region({start:0,end:asset.frames}));
     if(command?.dataset.sample==='remove-step')send(async()=>{recipe.splice(Number(command.dataset.index),1);await draw();});
@@ -208,14 +320,15 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
   await send(()=>assetId&&owner.value?handlers.load(assetId):draw());
 }
 
-function waveMarkup(wave, selection, markers) {
+function waveMarkup(wave, selection, candidates, markers) {
   const x=frame=>(frame-wave.start)*600/(wave.end-wave.start);
   return wave.channels.map((channel,index)=>`<figure><figcaption>Channel ${index+1}</figcaption>
     <svg class="chart" data-wave viewBox="0 0 600 78" role="img" aria-label="Peak envelopes from frame ${wave.start} to ${wave.end}">
     <rect data-wave-selection x="${x(selection[0])}" width="${x(selection[1])-x(selection[0])}" y="0" height="78" fill="#39685e" opacity=".5"/>
     <path d="M0 39H600" stroke="currentColor" opacity=".3"/>
     <path d="${channel.map(([min,max],i)=>`M${x(wave.edges[i])} ${39-37*min}V${39-37*max}`).join('')}" stroke="#a8e4bf" stroke-width="2"/>
-    <path d="${markers.filter(m=>m>=wave.start&&m<wave.end).map(m=>`M${x(m)} 3V15`).join('')}" stroke="#eebd81" stroke-width="2"/>
+    <path d="${candidates.filter(m=>m>=wave.start&&m<wave.end).map(m=>`M${x(m)} 3V15`).join('')}" stroke="#eebd81" stroke-width="2"/>
+    <path d="${markers.filter(m=>m.frame>=wave.start&&m.frame<=wave.end).map(m=>`M${x(m.frame)} 0V78`).join('')}" stroke="#77c8ef" stroke-width="2"/>
     </svg></figure>`).join('');
 }
 
@@ -275,4 +388,40 @@ export function drawClipWaveforms(root, project, operation) {
     }
   }
   return ()=>observer.disconnect();
+}
+
+function segmentMarkup({segments,selectedSlice,selectedMarker,candidates,selection,asset,form,repeats,protectedProject,rows}) {
+  const marker=segments.markers.find(item=>item.id===selectedMarker);
+  const markerName=marker?.name||'';
+  const derived=selectedSlice&&rows.find(item=>item.name===selectedSlice.name&&item.source_asset===asset.id&&
+    item.recipe?.start===selectedSlice.start&&item.recipe.end===selectedSlice.end&&item.recipe.steps.length===0);
+  const frames=[...new Set([0,...segments.markers.map(m=>m.frame),asset.frames])].sort((a,b)=>a-b);
+  const button=(label,action,value='')=>`<button type="button" data-sample="${action}" data-value="${escape(String(value))}">${escape(label)}</button>`;
+  const duration=(start,end)=>((end-start)/asset.sample_rate).toFixed(3);
+  return `<section class="surface"><h2>Markers and slices</h2>
+    <div class="tools">${segments.markers.map(m=>button((m.name||'Marker')+' · '+m.frame,'choose-marker',m.id)).join('')}</div>
+    ${marker?`<p>Selected marker at frame ${marker.frame}</p><div class="tools">${button('Go to marker','visit-marker',marker.id)}
+      ${protectedProject?'':button('Remove marker','remove-marker',marker.id)}</div>`:''}
+    ${protectedProject?'':form('marker',number('frame','Marker frame',marker?.frame??selection[0])+
+      `<label>Marker name <input name="name" maxlength="120" value="${escape(markerName)}"></label>
+       <label>Snap <select name="snap"><option value="">Exact frame</option><option value="candidate">Nearest candidate</option></select></label>
+       ${marker?`<label><input type="checkbox" name="id" value="${escape(marker.id)}"> Move selected marker</label>`:''}`,
+       'Save marker')}
+    ${protectedProject?'':candidates.map(frame=>`<div class="tools"><span>Candidate at frame ${frame}</span>${button('Accept candidate','accept',frame)}${button('Reject candidate','reject',frame)}</div>`).join('')}
+    <div class="tools">${segments.slices.map(region=>button(region.name+' · '+duration(region.start,region.end)+' s','choose-slice',region.id)).join('')}</div>
+    ${selectedSlice?`<p>${escape(selectedSlice.name)} · frames ${selectedSlice.start}–${selectedSlice.end} · ${duration(selectedSlice.start,selectedSlice.end)} s</p>
+      <details><summary>Slice provenance</summary><p>${escape(asset.id)} · ${escape(asset.sha256)}${selectedSlice.predecessor?' · Parent '+escape(selectedSlice.predecessor):''}</p></details>
+      ${button('Audition slice','play-slice',selectedSlice.id)}${derived?button('Open derived Sample','open-derived',derived.id):''}`:''}
+    ${protectedProject?'':form('slice',`<label>Slice name <input name="name" maxlength="120" required></label>`+
+      number('first','Slice first frame',selection[0])+number('last','Slice end frame',selection[1])+
+      (selectedSlice?`<label><input type="checkbox" name="predecessor" value="${escape(selectedSlice.id)}"> Variation of selected slice</label>`:''),'Retain slice')}
+    ${!protectedProject&&segments.markers.length?`<details><summary>Extract between markers</summary><div class="tools">
+      ${frames.slice(0,-1).map((frame,i)=>button(`Retain ${frame}–${frames[i+1]}`,'marker-slice',i)).join('')}</div></details>`:''}
+    </section>
+    <section class="surface"><h2>Loop audition</h2>
+      ${asset.rights.modify?form('loop',number('first','Loop first frame',selection[0])+number('last','Loop end frame',selection[1])+
+        `<label>Audition repeats <input name="repeats" type="number" min="2" max="16" required value="${repeats}"></label>`,'Audition loop'):''}
+      ${protectedProject?'':form('tempo',`<label>Confirmed source BPM <input name="tempo" type="number" min="20" max="400" step="any" value="${segments.confirmed_tempo??''}"></label>`,'Save source tempo')}
+      ${segments.confirmed_tempo?`<p>Confirmed ${segments.confirmed_tempo} BPM · ${((selection[1]-selection[0])/asset.sample_rate*segments.confirmed_tempo/60).toFixed(3)} beats in the selected region</p>`:''}
+    </section>`;
 }

@@ -58,7 +58,17 @@ class Trim(Strict):
     end: Frame
 
 
-Step = Annotated[Reverse|Gain|Fade|Resample|Channels|Repeat|Trim, Field(discriminator="op")]
+class PitchShift(Strict):
+    op: Literal["pitch-shift"]
+    semitones: float = Field(ge=-12, le=12, strict=True)
+
+
+class TimeStretch(Strict):
+    op: Literal["time-stretch"]
+    speed: float = Field(ge=0.5, le=2, strict=True)
+
+
+Step = Annotated[Reverse|Gain|Fade|Resample|Channels|Repeat|Trim|PitchShift|TimeStretch, Field(discriminator="op")]
 
 
 class Recipe(Strict):
@@ -77,6 +87,17 @@ def convert_rate(signal, rate, target):
         return signal
     factor=gcd(rate,target)
     return resample_poly(signal,target//factor,rate//factor,axis=0)
+
+
+
+def phase_transform(signal, rate, step):
+    from librosa.effects import pitch_shift, time_stretch
+
+    if not 2048 <= len(signal) <= 20 * rate:
+        raise ValueError("Pitch and time transformations require 2048 frames to 20 seconds")
+    if isinstance(step, PitchShift):
+        return pitch_shift(signal.T, sr=rate, n_steps=step.semitones, res_type="soxr_hq").T
+    return time_stretch(signal.T, rate=step.speed).T
 
 
 def execute(signal, rate, steps):
@@ -103,6 +124,8 @@ def execute(signal, rate, steps):
             check_size((len(signal)*step.rate+rate-1)//rate,step.rate,signal.shape[1])
             signal=convert_rate(signal,rate,step.rate)
             rate=step.rate
+        elif isinstance(step, (PitchShift, TimeStretch)):
+            signal = phase_transform(signal, rate, step)
         elif isinstance(step,Repeat):
             frames=len(signal)
             overlap=step.crossfade_frames
@@ -152,6 +175,9 @@ def materialize_audio(project_id, asset_id, expected, recipe, name=None):
     metadata = {"source_asset": asset_id, "source_sha256": expected, "recipe": recipe.model_dump(),
                 "method": METHOD, "dependencies": {key: version(key) for key in ("numpy", "scipy", "soundfile")},
                 "libsndfile": sf.__libsndfile_version__}
+    if any(isinstance(step, (PitchShift, TimeStretch)) for step in recipe.steps):
+        metadata["method"] = "mia-audio-recipe-v1/librosa-phase-vocoder-v1"
+        metadata["dependencies"].update({key: version(key) for key in ("librosa", "soxr", "numba")})
     if name is None:
         key = digest([project.id, metadata])
         folder = preview_folder(key)

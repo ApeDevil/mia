@@ -250,3 +250,120 @@ def test_mixed_audio_instrument_and_voice_render(project):
     assert np.max(np.abs(voice_stem[start_frame:])) > .01
     assert studio.compile_project(p)["tracks"] == len(legacy.tracks)
     assert studio.analyze(p)["passed"]
+
+
+def test_markers_slices_and_transient_qualification(project):
+    signal = np.zeros((48_000, 2), dtype=np.float64)
+    onsets = [2400, 9600, 24_000]
+    for onset in onsets:
+        signal[onset, :] = [.5, -.23]
+    audio = io.BytesIO()
+    sf.write(audio, signal, 48_000, format="WAV", subtype="PCM_24")
+    data = audio.getvalue()
+    record = audio_assets.import_recording(PROJECT, "onsets.wav", io.BytesIO(data), len(data), RIGHTS)
+    args = resource(record)
+    found = mia_core.dispatch("audio_measure", args)["candidate_frames"]
+    assert found == onsets
+    state = mia_core.dispatch("audio_segments", args)
+
+    def edit(current, action, changes):
+        return mia_core.dispatch("audio_segments_edit", {
+            **args, "revision": current["revision"], "action": action, "changes": changes,
+        })
+
+    marked = edit(state, "marker_add", {"frame": found[0], "name": "Transient"})
+    with pytest.raises(ValueError, match="changed"):
+        edit(state, "marker_add", {"frame": 42})
+    marker_id = marked["markers"][0]["id"]
+    moved = edit(marked, "marker_edit", {"id": marker_id, "frame": 2399})
+    with pytest.raises(ValueError, match="exceeds"):
+        edit(moved, "marker_edit", {"id": marker_id, "frame": 50_000})
+    sliced = edit(moved, "slice_save", {"name": "Strike", "start": 2399, "end": 9600})
+    region = sliced["slices"][0]
+    variation = edit(sliced, "slice_save", {"name": "Tighter", "start": 2400, "end": 7200,
+                                          "predecessor": region["id"]})
+    final = edit(variation, "confirm_tempo", {"tempo": 120})
+    assert edit(final, "marker_remove", {"id": marker_id})["markers"] == []
+    sample = mia_core.dispatch("audio_slice_sample", {**args, "slice_id": region["id"]})
+    pcm, rate = sf.read(paths.resolve(sample["path"], PROJECT), always_2d=True)
+    np.testing.assert_allclose(pcm, signal[2399:9600], atol=2**-23)
+    assert rate == 48_000
+    assert paths.resolve(record["original"], PROJECT).read_bytes() == data
+
+
+def test_independent_pitch_and_time_preserve_stereo(project):
+    record, _ = recording()
+    args = resource(record)
+    for recipe, frames, expected in [
+        ({"op": "pitch-shift", "semitones": 12}, 48_000, [466, 754]),
+        ({"op": "time-stretch", "speed": .8}, 60_000, [233, 377]),
+    ]:
+        spec = {"start": 0, "end": 48_000, "steps": [recipe]}
+        result = mia_core.dispatch("audio_transform", {**args, "recipe": spec, "name": recipe["op"]})
+        pcm, rate = sf.read(paths.resolve(result["path"], PROJECT), always_2d=True)
+        assert pcm.shape == (frames, 2) and rate == 48_000
+        assert np.isfinite(pcm).all() and np.max(np.abs(pcm)) <= 1
+        center = pcm[5000:-5000]
+        spectrum = np.fft.rfft(center * np.hanning(len(center))[:, None], axis=0)
+        estimate = np.argmax(abs(spectrum), axis=0) * rate / len(center)
+        np.testing.assert_allclose(estimate, expected, atol=3)
+        repeated = mia_core.dispatch("audio_transform", {**args, "recipe": spec})
+        assert repeated["sha256"] == result["sha256"]
+
+
+def test_recipe_baseline_exact_channel_fades_and_loops():
+    from tools.audio_recipes import Recipe, execute
+
+    signal = np.column_stack((np.linspace(-.4, .4, 20), np.linspace(.2, .5, 20)))
+    recipe = Recipe(start=0, end=20, steps=[
+        {"op": "trim", "start": 2, "end": 18}, {"op": "reverse"}, {"op": "gain", "db": -6},
+        {"op": "channels", "channels": 1}, {"op": "channels", "channels": 2},
+        {"op": "fade-in", "frames": 2}, {"op": "fade-out", "frames": 2},
+        {"op": "repeat", "count": 3},
+    ])
+    result, rate = execute(signal, 48_000, recipe.steps)
+    expected = signal[2:18][::-1].mean(axis=1) * 10**(-6/20)
+    expected[[0, -1]] = 0
+    assert rate == 48_000 and result.shape == (48, 2)
+    np.testing.assert_allclose(result[:, 0], np.tile(expected, 3))
+    np.testing.assert_array_equal(result[:, 0], result[:, 1])
+    with pytest.raises(ValueError, match="full scale"):
+        execute(signal, 48_000, Recipe(start=0, end=20, steps=[{"op":"gain","db":24}]).steps)
+
+
+def test_audio_clip_replace_overlap_and_restore(project):
+    record, _ = recording()
+    sample = mia_core.dispatch("audio_transform", {**resource(record), "name": "Inverted time",
+        "recipe": {"start": 0, "end": 48_000, "steps": [{"op": "reverse"}]}})
+    clip = place(project, record, source_start=0, source_end=48_000, start=1.25)["changed"]
+    original = studio.load(PROJECT)
+    dry = studio.raw_track(original, original.tracks[0], 10)
+    operate("audio_clip_duplicate", project, clip_id=clip["id"])
+    doubled = studio.load(PROJECT)
+    np.testing.assert_array_equal(studio.raw_track(doubled, doubled.tracks[0], 10), 2*dry)
+    operate("audio_clip_edit", project, clip_id=clip["id"], changes={
+        "asset": sample["id"], "sha256": sample["sha256"], "source_rate": sample["sample_rate"],
+    })
+    replaced = studio.load(PROJECT)
+    changed = studio.raw_track(replaced, replaced.tracks[0], 10)
+    assert not np.array_equal(changed, 2*dry)
+    operate("composition_undo", project)
+    restored = studio.load(PROJECT)
+    np.testing.assert_array_equal(studio.raw_track(restored, restored.tracks[0], 10), 2*dry)
+    operate("composition_redo", project)
+    restored = studio.load(PROJECT)
+    np.testing.assert_array_equal(studio.raw_track(restored, restored.tracks[0], 10), changed)
+
+
+def test_audio_edits_continue_after_reaching_history_limit(project):
+    record, _ = recording()
+    clip = place(project, record, source_start=0, source_end=100, start=1.5)["changed"]
+    for index in range(34):
+        operate("audio_clip_edit", project, clip_id=clip["id"], changes={"start": 2.5 if index % 2 == 0 else 1.5})
+    current = studio.load_source(PROJECT)
+    assert len(current.journal.undo) == 32
+    assert len(list(paths.history_dir(current).rglob("*.json"))) >= 34
+    operated = operate("composition_undo", project)
+    assert operated["project"]["audio_clips"][0]["start"] == 2.5
+    redone = operate("composition_redo", project)
+    assert redone["project"]["audio_clips"][0]["start"] == 1.5

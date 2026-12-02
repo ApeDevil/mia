@@ -474,6 +474,10 @@ def dispatch(operation, args):
         from .audio_analysis import audio_measure, audio_waveform
         from .audio_recipes import materialize_audio
 
+        from .audio_segments import audio_segments, audio_segments_edit, audio_slice_sample
+
+        operations.update(audio_segments=audio_segments, audio_segments_edit=audio_segments_edit,
+                          audio_slice_sample=audio_slice_sample)
         operations.update(audio_list=list_audio, audio_waveform=audio_waveform, audio_measure=audio_measure,
                           audio_transform=materialize_audio, audio_instrument_create=audio_instrument_create,
                           audio_instrument_replace=audio_instrument_replace)

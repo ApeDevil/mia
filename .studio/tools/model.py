@@ -67,6 +67,7 @@ def sampler_region(mapping: SamplePitch | None) -> str:
 
 class Instrument(Strict):
     id: str
+    name: str | None = Field(default=None, min_length=1, max_length=120, exclude_if=lambda value: value is None)
     engine: Literal['sfizz','faust','surge']
     path: str
     voices: int=Field(default=16,ge=1,le=64)
