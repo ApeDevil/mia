@@ -37,6 +37,8 @@ class Method:
     compute: Callable                      # (view, rows, parameters) -> Outcome
     parameters: type[BaseModel] = Parameters
     knowledge: Callable = lambda parameters: ()   # parameters -> collection ids
+    # Material the method reads beyond the scope (e.g. a motif search space): (view, parameters) -> rows.
+    context: Callable = lambda view, parameters: []
     score: dict | None = None
 
     def describe(self):
@@ -73,7 +75,7 @@ def register(method):
 
 
 def registry():
-    from . import analysis_symbolic  # noqa: F401  Registers the symbolic methods.
+    from . import analysis_motif, analysis_symbolic  # noqa: F401  Registers the methods.
     return _METHODS
 
 
@@ -118,6 +120,18 @@ def _parameters(selected, parameters):
         raise ValueError(f"Invalid parameters for {selected.id}: {error.errors(include_url=False)}") from None
 
 
+def read_rows(view, rows, selected, typed):
+    """Scope rows followed by any additional context rows, each occurrence once, in a stable order."""
+    from .musical_view import ref_key
+    seen, result = set(), []
+    for row in [*rows, *selected.context(view, typed)]:
+        key = ref_key(row["ref"])
+        if key not in seen:
+            seen.add(key)
+            result.append(row)
+    return result
+
+
 def identity(selected, scope, parameters, knowledge, dependencies):
     return digest({"method": [selected.id, selected.version], "scope": scope,
                    "parameters": parameters, "knowledge": knowledge, "facets": dependencies})
@@ -134,7 +148,7 @@ def run(project_id, method, revision=None, scope=None, parameters=None, *, view=
         view = build(raw, sha)
     rows = select(view, scope)
     knowledge = knowledge_references(selected.knowledge(typed))
-    dependencies = facets(view, rows, selected.facets)
+    dependencies = facets(view, read_rows(view, rows, selected, typed), selected.facets)
     observation_id = identity(selected, scope, params, knowledge, dependencies)
     file = cache_file(observation_id)
     if file.exists():
@@ -172,10 +186,13 @@ def currency(observation, project_id):
         rows = select(view, observation.scope)
     except ValueError as error:
         return {"status": "unresolved", "revision": sha, "changed": ["selection"], "reason": str(error)}
-    now = facets(view, rows, list(observation.dependencies.facets))
-    changed = sorted(name for name, value in observation.dependencies.facets.items() if now[name] != value)
     try:
         typed = selected.parameters.model_validate(observation.parameters)
+        now = facets(view, read_rows(view, rows, selected, typed), list(observation.dependencies.facets))
+    except (ValidationError, ValueError) as error:
+        return {"status": "unresolved", "revision": sha, "changed": ["selection"], "reason": str(error)}
+    changed = sorted(name for name, value in observation.dependencies.facets.items() if now[name] != value)
+    try:
         current_knowledge = {k["id"]: k["digest"] for k in knowledge_references(selected.knowledge(typed))}
     except (ValidationError, ValueError) as error:
         return {"status": "unresolved", "revision": sha, "changed": ["knowledge"], "reason": str(error)}

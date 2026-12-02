@@ -26,6 +26,12 @@ def manifest():
     transposed = [(b, d, k + 5) for b, d, k in MOTIF]                 # Exact transposition up a fourth.
     augmented = [(b * 2, d * 2, k) for b, d, k in MOTIF]              # Rhythmic augmentation, same pitches.
     distractor = [(0, .5, 62), (.5, .5, 63), (1, .5, 70), (1.5, .5, 58), (2, 1, 66)]
+    # Planted variants on their own Track: diatonic step up in D natural minor, register displacement,
+    # order-preserving rhythmic variation and a partial match (last note replaced).
+    variants = ([(b, d, k) for (b, d, _), k in zip(MOTIF, (64, 67, 65, 64, 70))]
+                + [(b + 4, d, k) for (b, d, _), k in zip(MOTIF, (62, 77, 64, 62, 57))]
+                + [(8 + b, d, k) for (b, d), (_, _, k) in zip(((0, 1), (1, .5), (1.5, .5), (2, 1), (3, .5)), MOTIF)]
+                + [(b + 12, d, k) for (b, d, _), k in zip(MOTIF, (62, 65, 64, 62, 72))])
     bass = [(0, 4, 38), (4, 4, 43), (8, 4, 45), (12, 4, 38)]
     drums = [(b, .25, 36 if b % 2 == 0 else 38) for b in [x * .5 for x in range(32)]]
     pad = [(0, 8, 62), (0, 8, 65), (0, 8, 69), (8, 8, 67), (8, 8, 70), (8, 8, 62)]
@@ -34,6 +40,7 @@ def manifest():
         {"id": "answer", "revision": 1, "name": "Answer", "duration": 4, "events": events("t", transposed)},
         {"id": "broad", "revision": 1, "name": "Broad", "duration": 8, "events": events("g", augmented)},
         {"id": "other", "revision": 1, "name": "Other", "duration": 4, "events": events("x", distractor)},
+        {"id": "variants", "revision": 1, "name": "Variants", "duration": 16, "events": events("v", variants)},
         {"id": "bassline", "revision": 1, "name": "Bass line", "duration": 16, "events": events("b", bass)},
         {"id": "beat", "revision": 1, "name": "Beat", "duration": 16, "events": events("d", drums, "trigger")},
         {"id": "pad", "revision": 1, "name": "Pad", "duration": 16, "events": events("p", pad, velocity=60)},
@@ -44,6 +51,7 @@ def manifest():
         {"id": "c-answer", "pattern": "answer", "pattern_revision": 1, "track": "lead", "start": 4, "duration": 4},
         {"id": "c-other", "pattern": "other", "pattern_revision": 1, "track": "lead", "start": 8, "duration": 4},
         {"id": "c-broad", "pattern": "broad", "pattern_revision": 1, "track": "lead", "start": 20, "duration": 8},
+        {"id": "c-variants", "pattern": "variants", "pattern_revision": 1, "track": "alt", "start": 0, "duration": 16},
         {"id": "c-bass", "pattern": "bassline", "pattern_revision": 1, "track": "low", "start": 0, "duration": 16},
         {"id": "c-bass-2", "pattern": "bassline", "pattern_revision": 1, "track": "low", "start": 16, "duration": 16},
         {"id": "c-beat", "pattern": "beat", "pattern_revision": 1, "track": "kit", "start": 0, "duration": 16},
@@ -60,7 +68,7 @@ def manifest():
         "harmony": ["Dm", "Gm", "A7", "Dm", "Dm", "Gm", "A7", "Dm"],
         "instruments": [{"id": "mi-sine", "engine": "faust", "path": "project:Assets/sine.dsp", "voices": 4},
                         {"id": "mi-noise", "engine": "faust", "path": "project:Assets/noise.dsp", "voices": 4}],
-        "tracks": [track("lead", "Lead", "mi-sine"), track("low", "Low", "mi-sine"),
+        "tracks": [track("lead", "Lead", "mi-sine"), track("alt", "Alternate", "mi-sine"), track("low", "Low", "mi-sine"),
                    track("kit", "Kit", "mi-noise"), track("keys", "Keys", "mi-sine")],
         "patterns": patterns, "clips": clips,
         "journal": {"undo": [], "redo": [], "recent": [], "anchor": None},
