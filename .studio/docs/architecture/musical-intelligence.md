@@ -1,0 +1,140 @@
+# Musical Intelligence architecture
+
+Status: development for 0.7.0-alpha. Not released. The published application version is unchanged.
+
+Musical Intelligence lets a person or an agent ask what is in a score, where material recurs, how a render realizes the score, and what bounded variations of selected material would sound like. Mia owns both the authored score and the renderer, so it starts from the score and uses audio only to check realization.
+
+It does not judge quality, does not compose on its own, and never changes the score without an explicit, revision-checked decision. Every result says how it was obtained, from which exact revision, and whether that revision is still current.
+
+## Boundaries
+
+- The authoritative score stays `Composition/project.json` (v2). Analysis results, Proposals and previews are derived or retained evidence and never a second score.
+- No language models, neural models, transcription, tempo maps or non-4/4 meter in this milestone. No MCP server. No upload of private material to external services.
+- MP-001 and MP-002 stay read-only. Mutation and proposal-application tests use synthetic fixtures or disposable copies.
+- `music21` and `partitura` are optional research oracles in a separate environment and never part of startup. `mir_eval` is a pinned test-only dependency (see Verification).
+
+## Operation registry
+
+`tools/operations.py` is the one registry for Core operations. `mia_core.dispatch`, the CLI (`./music mia OP JSON`) and the loopback UI all use it. Each entry has a name, a purpose, an effect (`read`, `derive`, `mutate`, `create`, `render`), availability and, where available, typed argument and result contracts.
+
+- `operations` lists every operation with its contract coverage. `operation_describe` returns the JSON schemas of one operation.
+- Coverage is reported, not hidden. On this branch 127 operations are registered: 43 have complete contracts, 2 have argument contracts only, and 82 legacy operations are untyped. Untyped operations still work exactly as before.
+
+## Knowledge core
+
+`tools/music_theory/` holds the small vocabulary that analysis needs: pitch and interval arithmetic, pitch-class sets, a chord-symbol grammar with round-trip tests, and key profiles. Musical knowledge that is data, not code, lives in versioned collections under `Shared/Knowledge/collections/`:
+
+| Collection | Contents |
+|---|---|
+| `western-tonal-scales` | Nine diatonic and minor scales as semitone steps |
+| `western-tonal-chord-qualities` | Fourteen chord qualities as interval sets |
+| `key-profiles` | Krumhansl–Kessler (1982) and Temperley–Kostka–Payne (2007) profiles with citations |
+
+Each collection names its tradition, assumptions, sources, licence and verification, and has a content digest. Observations record the digests they used, so a changed collection makes dependent results stale. `knowledge_collections` lists them.
+
+## Musical view and identity
+
+`musical_view` is a read-only, identity-preserving projection of one exact revision (current or retained in `History/Composition/`). Every occurrence carries a reference that survives edits:
+
+- `pattern-event`: Track, Clip, Pattern, Pattern revision and Event. `pattern_revision` is provenance only; identity is Clip plus Event, so re-pinning a Clip does not make every result stale.
+- `vocal-note`: Track, phrase, note, syllable and lyrics.
+- `legacy-note`: Track and note index (v1 scores; read only).
+
+Audio Clips appear as placements only. The view computes layered digests (facets): `selection`, `pitch`, `timing`, `velocity`, `sections`, `tempo`, `track_context`, `legacy_tonal`, `annotations` and `audio`. A scope selects Tracks, a section, a beat window or explicit occurrences.
+
+## Observations
+
+`analysis_run` runs one method on one scope of one revision and returns an Observation (`tools/intelligence_contracts.py`). Its identity is a digest of method and version, scope, parameters, knowledge digests and the facet digests the method reads. Identical inputs return the cached record (`studio:.cache/mia/observations/`). `analysis_pin` retains it immutably as project Review evidence (`Review/Analysis/`).
+
+**Category** is semantic: `authored` (asserted by a person), `measured` (read from audio by a declared estimator), `derived` (a deterministic consequence of authored data), `estimated` (a ranked hypothesis about authored data), `interpretation` (stored judgement; Mia never computes one), `proposal` and `decision`.
+
+**Status** separates valid answers from non-answers: `ok` and the valid negative `no_qualifying_result`, versus `not_applicable`, `insufficient_evidence`, `ambiguous`, `unsupported` and `unavailable` (the method could not run, for example without a render of this revision). A missing render is never reported as a negative result.
+
+**Scores** are never probabilities. Each estimated method documents what its score means and what it may be compared with, normally only candidates within one Observation.
+
+**Currency** is layered. `analysis_inspect` compares the stored facet and knowledge digests with the current revision and reports `current`, `stale` (with the facets that changed) or `unresolved` (the selection no longer exists). A new revision that does not touch the inputs leaves a result current.
+
+### Methods
+
+| Method | Category | Level | Question |
+|---|---|---|---|
+| `pitch-class-distribution` | derived | meso | Duration-weighted and counted pitch-class content |
+| `key-candidates` | estimated | meso | Ranked major and minor keys by profile correlation |
+| `chord-candidates` | estimated | meso | Ranked root and quality templates per span |
+| `harmony-comparison` | estimated | meso | Authored harmony labels against chord estimates of the sounding material |
+| `harmonic-rhythm` | derived | macro | Where and how often authored harmony changes |
+| `melodic-intervals` | derived | micro | Successive intervals, contour, steps and leaps |
+| `register` | derived | micro | Range, median and octave distribution |
+| `rhythm-profile` | derived | micro | Durations, inter-onset intervals, metric positions, syncopation |
+| `dynamics` | derived | micro | Authored velocity range per Track and section |
+| `section-profile` | derived | macro | Activity, density, texture and register per section |
+| `section-similarity` | derived | macro | Pairwise section similarity with each component reported |
+| `motif-recurrence` | derived | meso | Where selected material recurs (point-set matching) |
+| `motif-discovery` | estimated | meso | Repeated compact point patterns per Track (windowed SIA) |
+| `realization` | measured | acoustic | How a render of the same revision realizes pitch and onsets |
+
+`analysis_methods` returns each method's parameters schema, inputs, knowledge and applicability. Tonal methods exclude triggers and Tracks authored as unpitched. Tracks without authored pitchedness are included with a recorded assumption unless `unknown_pitchedness` is `exclude`.
+
+### Motif recurrence
+
+The query is a set of occurrences. Matches are classified in priority order: exact, transposed, diatonic transposition (only with an explicit scale context), register displacement, augmentation or diminution, order-preserving rhythmic variation, and partial (at least 75 % of the points and at least `minimum_points`). Each match reports its occurrences, whether it overlaps the query, and how it is reused: `structural-reuse` (the same Pattern revision placed again), `same-pattern-family` or `independent`. Trivial queries are flagged and large searches are truncated explicitly.
+
+## Annotations and track context
+
+Two additive v2 fields hold authored musical assertions. Both are omitted when empty, so unchanged projects keep their exact bytes, and neither affects rendering.
+
+- `track_context`: per Track, `roles` (melody, bass, harmony, percussion and others) and `pitchedness` (`pitched`, `unpitched`, `mixed`, `unknown`) as separate facts. Set with `track_context_set`.
+- `annotations`: kinds `key`, `chord`, `motif`, `phrase`, `cadence`, `form` and `comment`. A target cites occurrences, a Pattern revision, a beat span or a section. Provenance is `human`, `legacy-migration` or `accepted-observation` (which keeps the Observation ID). Edit with `annotation_add`, `annotation_edit` and `annotation_remove`.
+
+An annotation cites material and never copies it. Occurrence targets store a fingerprint when asserted. `annotation_status` reports each annotation as `current`, `changed` (the cited material's pitch or timing changed) or `unresolved` (cited material no longer exists). Mia never retargets an annotation; the author reconfirms, edits or removes it.
+
+Legacy `key` and `harmony` text stays readable and unchanged. `annotation_migrate_legacy` previews typed annotations with a token and applies them only with that token, in one revision. Labels that do not parse are reported and kept as text. Legacy harmony has no timing, so each label is given an equal span and that assumption is recorded on every migrated annotation.
+
+## Atomic edits
+
+- `pattern_derive` creates a new revision of a Pattern family (`mode: revision`) or an independent Pattern (`mode: family`) from a complete event list, preserving Event identities that survive.
+- `composition_apply` runs up to 64 steps of the existing editing operations as one transaction: one revision, one undo entry, one semantic diff. A step can reference a field returned by an earlier step with `{"$ref": [step, "field"]}`. With `identity_seed`, new identities are deterministic, which lets a dry run predict the exact result.
+
+## Proposals
+
+A Proposal is an inert, immutable record of alternatives for selected Pattern notes. `proposal_generate` applies bounded transformations (chromatic and diatonic transposition, chromatic and diatonic inversion, retrograde, augmentation, diminution, rhythmic displacement, and chains of up to four), checks constraints (scale, key range, register shift, span, event count, duration), and computes each offered alternative's exact predicted diff and revision with a dry run. Excluded alternatives keep their reason. The rationale states that Mia makes no claim that any alternative is better.
+
+Storage is project-owned and private: `Experiments/Proposals/<id>/proposal.json` (written once), `decisions/` (append-only), and `intents/`. The Proposal ID is a digest of the source revision and the request, so repeating a request returns the same Proposal.
+
+- **Preview.** `proposal_preview` renders an alternative or the original in a separate process, in a detached copy of the workspace under `studio:.cache/mia/proposal-previews/`. Project Assets and Shared are hard-linked into the copy. The project is never touched.
+- **Apply.** `proposal_apply` requires the exact current revision, an offered alternative and a decision naming who decided and through which channel (`browser`, `cli`, `agent`). An agent cannot mark a decision as human-confirmed. The apply writes an intent, runs the predicted batch, verifies that the actual diff and revision equal the prediction, and records the decision. A Proposal is applied at most once.
+- **Recovery.** If a process stops between commit and decision, the next access records the decision as recovered when the expected revision exists, and as abandoned otherwise.
+- **Staleness.** A Proposal whose source revision is no longer current is stale and cannot be applied. Applied content is recognized by its authored digest, so undo followed by redo shows it as current again.
+- **Authentication.** Decisions are local, self-reported attestations. Mia records `none: local, self-reported attestation` and does not verify identity.
+
+## Acoustic realization
+
+`realization` compares the score with one render of the same revision. If no finished render is bound to that exact revision, the result is `unavailable` with the reason; it is never a negative finding.
+
+- **Pitch** (monophonic pitched Tracks): pYIN voicing with YIN f0 in a window per note, guarded by 40 ms after the attack and 120 ms after the previous note's release, with a 60 ms minimum. Deviation is reported in cents against 12-TET at A4 = 440 Hz, after subtracting the estimator's own deviation measured on a pure tone at the same frequency.
+- **Onsets** (triggers and unpitched Tracks): spectral-flux onset detection with a 50 ms tolerance. The estimator's latency, measured on impulses, is reported beside the raw offsets.
+- **Sections**: RMS energy per section.
+- Skips are explicit: vocal Tracks, polyphonic material for pitch, mixed or unpitched Tracks for pitch, and missing stems. Tempo is the authored tempo; none is estimated from audio.
+
+## Studio
+
+Musical Intelligence adds no navigation destination. In Studio:
+
+- The inspector has an **Understanding** disclosure for the selected Clip, Pattern, Track, section or project. It runs key candidates, register, melodic intervals and rhythm profile on that scope, and shows category, status, score meaning, assumptions and evidence, the source revision, and currency. A result from an earlier revision offers a currency check.
+- The Editor adds Understanding for the selected Pattern placement, **Find related material** (motif recurrence of the placed Pattern), and **Alternatives**: original and each alternative as a pitch-time plot, rationale, constraint results, predicted change, a detached audio preview, and Apply or Reject with a named decider and explicit confirmation.
+- The arrangement can show related passages as an overlay row. It is off by default and shows only results computed from the current revision.
+- Review has a **Realization** panel that names the score revision and the render revision.
+
+## Privacy and retention
+
+Observations, Proposals, decisions and previews of a private project stay in that project or in the ignored studio cache. They are not part of public commits. Public tests use only the original synthetic `MI-SYNTH` fixture in `tests/mi_support.py`. Private evaluation findings are retained outside the public source history.
+
+## Verification
+
+- `tests/test_musical_intelligence.py`, `test_symbolic_analysis.py`, `test_transactions.py`, `test_proposals.py` and `test_realization.py` cover the registry, view identity, every method on planted ground truth, staleness, annotations, atomic batches, proposal decisions and recovery, and realization against deliberately detuned and delayed renders.
+- `tests/browser/verify-understanding.cjs` drives Studio on a disposable `MI-SYNTH` workspace at 1280 × 720, 1920 × 1080 and 2560 × 1440, including a detached preview rendered through the subprocess path.
+- `mir_eval` cross-checks are test-only and skip when it is absent; it is never imported by the runtime.
+
+## Deferred
+
+Language-model interpretation, transcription, tempo and meter estimation, tempo maps, non-4/4 meter, pitch spelling, voice-leading rules, harmonization and bass-line generators, and promotion of Patterns or annotations to Shared remain future work. Performance timing is still baked into authored beats.

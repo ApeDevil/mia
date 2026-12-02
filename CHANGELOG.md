@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased · 0.7.0-alpha Musical Intelligence (in development)
+
+- Added an operation registry with purpose, effect and contract coverage for every Core operation, plus `operations` and `operation_describe`.
+- Added versioned, sourced Knowledge collections for scales, chord qualities and key profiles.
+- Added an identity-preserving musical view and typed Observations with semantic categories, explicit statuses, documented scores and layered currency.
+- Added 14 analysis methods at micro, meso, macro and acoustic levels, including point-set motif recurrence and discovery and render realization.
+- Added optional v2 `annotations` and `track_context`, annotation status, and a previewed legacy key and harmony migration.
+- Added `pattern_derive` and atomic `composition_apply`.
+- Added inert Proposals for bounded motif variation with constraints, predicted diffs, detached preview, explicit attested decisions, recovery and duplicate protection.
+- Added Understanding, related material, Alternatives, an optional arrangement overlay and a Review Realization panel to Studio.
+- Added pinned, test-only `mir_eval` cross-checks outside the runtime environment.
+
 ## 0.6.0-alpha · Sampling & Remixing
 
 - Added authorized project-local recording import with exact original bytes, channel-preserving PCM and rights records.

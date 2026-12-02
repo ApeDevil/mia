@@ -1,5 +1,13 @@
 # Mia development status
 
+## Unreleased · 0.7.0-alpha Musical Intelligence (in development)
+
+This branch adds an operation registry with explicit contract coverage, versioned Knowledge collections, an identity-preserving musical view, typed Observations with semantic categories and statuses, 14 symbolic and acoustic analysis methods, authored annotations and track context, atomic multi-step edits, and an inert Proposal loop for bounded motif variation with detached preview and explicit decisions. Studio shows contextual Understanding, related material, Alternatives, an optional arrangement overlay and a Review Realization panel. See the [Musical Intelligence architecture](../architecture/musical-intelligence.md).
+
+Checks on this branch ran in a headless Linux cloud container, not on the workstation: the full suite, the six mandatory CPU fixtures, `mir_eval` oracle tests installed explicitly, and a Chromium check at 1280 × 720, 1920 × 1080 and 2560 × 1440 on a disposable synthetic workspace. The container lacks eSpeak NG, so two vocal tests skip there. Hosted CI, native sfizz, Ardour and workstation browser checks have not run for this branch. Private reference projects were evaluated read only; their findings are retained privately. The published application version is unchanged and nothing is released.
+
+Open: harmonization and bass-line generators, pitch spelling, voice-leading checks, tempo and meter estimation, and Pattern or annotation promotion to Shared. 82 legacy operations remain untyped in the registry.
+
 ## 0.6.0-alpha · Sampling & Remixing
 
 Mia imports authorized local recordings into project-owned media and preserves their exact originals. Sample Lab provides frame-accurate markers, retained slices, repeat audition and offline transforms. Native v2 Audio Clips and audio-derived Instruments use the shared production, Mixer and Review pipeline. The sampled Instrument workflow preserves exact input dependencies through assignment, replacement, undo and redo. CPU fixtures cover stereo import, transformation and actual production rendering. [Recorded audio architecture](../architecture/recorded-audio.md)
@@ -23,7 +31,7 @@ Screen-reader and physical audio-device qualification remain open. Multi-event e
 
 ## Published releases
 
-**0.3.0-alpha** is the current [published baseline](https://github.com/ApeDevil/mia/tree/v0.3.0-alpha). It added optional headless German singing, independent ensembles, German and English speech, shared lyrics and exact retained takes. Optional voices remain independent of Core setup and have separate rights and attribution. Native sfizz loads samples in RAM to avoid offline loader contention. See the [vocal architecture](../architecture/vocals.md), [ensemble architecture](../architecture/vocal-ensembles.md) and [voice qualification](../architecture/vocal-qualification.md).
+**0.6.0-alpha** is the current published baseline; its sections above describe each release since 0.3.0-alpha. **0.3.0-alpha** ([tag](https://github.com/ApeDevil/mia/tree/v0.3.0-alpha)) added optional headless German singing, independent ensembles, German and English speech, shared lyrics and exact retained takes. Optional voices remain independent of Core setup and have separate rights and attribution. Native sfizz loads samples in RAM to avoid offline loader contention. See the [vocal architecture](../architecture/vocals.md), [ensemble architecture](../architecture/vocal-ensembles.md) and [voice qualification](../architecture/vocal-qualification.md).
 
 **0.2.0-alpha release.** Studio and the CLI now share an authoritative Pattern and Clip model with stable Event identities, explicit legacy migration, semantic history and bounded undo/redo. The [composition architecture](../architecture/composition.md) documents the operation contracts and verified runtime paths. The [release tag](https://github.com/ApeDevil/mia/tree/v0.2.0-alpha) identifies the hosted-validated release. CPU CI requires the original fixture and persisted v2 equivalence tests. Native sfizz, browser and Ardour checks are separate. Private production evidence stays in the workstation.
 

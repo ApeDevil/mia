@@ -1,5 +1,7 @@
 # Composition foundations and a proposal for Mia 0.2.0
 
+Status note (0.7.0 development): harmony, motif and phrase annotations are now stored as typed v2 `annotations`, and analysis is a separate derived layer. See [Musical Intelligence](../architecture/musical-intelligence.md). Performance timing still has no separate record.
+
 ## What Mia stores and renders today
 
 `Composition/project.json` owns the work, arrangement and production IDs. An arrangement has one tempo, 4/4 meter, quarter-note beat positions, contiguous sections and track-local lists of events positioned in arrangement time. Every playable event currently uses `Note` with a beat, positive duration, MIDI key and velocity. Notes have no individual IDs. A MIDI key can be a trigger for an unpitched instrument, as the procedural fixture demonstrates. The `harmony` list is authored context and does not drive the renderer.

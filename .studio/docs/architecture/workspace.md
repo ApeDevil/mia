@@ -20,7 +20,7 @@ Create Samples, Instruments, Synthesis, Presets, Effects, Patterns, Templates or
 
 To intentionally promote a local resource: preserve a project history snapshot; choose its Shared location; move its files and sole registry record while preserving the asset ID, source, license, checksum and derivative relationships; update dependent project references and relative SFZ paths; refresh dependency manifests; validate and audit every affected project; document the move in project history. Never retain two active registry entries for the same ID. If sound content changes, create a derivative ID with parent lineage instead of pretending the unchanged asset moved. No automatic asset promotion is performed.
 
-Knowledge contains reusable musical understanding with evidence and attribution. Project-specific lessons begin in Notes or Review; promote a distilled reusable explanation deliberately. Technical operating instructions remain in .studio/docs. This migration does not create a comprehensive knowledge database.
+Knowledge contains reusable musical understanding with evidence and attribution. `Shared/Knowledge/collections/` holds versioned, sourced collections (scales, chord qualities, key profiles) that analysis cites by digest. Patterns are currently project-owned; no promotion path to Shared exists yet. Project-specific lessons begin in Notes or Review; promote a distilled reusable explanation deliberately. Technical operating instructions remain in .studio/docs. This migration does not create a comprehensive knowledge database.
 
 ## Master acceptance and release
 
