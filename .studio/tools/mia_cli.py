@@ -18,6 +18,11 @@ def run(argv):
         project, job = args
         worker(project, job)
         return
+    if command == "mia-proposal-preview":
+        from .proposals import preview_worker
+        project, proposal, alternative = args
+        preview_worker(project, proposal, alternative)
+        return
     if command == "audio-import":
         from pathlib import Path
         from .audio_assets import import_recording

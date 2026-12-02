@@ -31,7 +31,9 @@ vocal_phrase_remove vocal_take_inspect vocal_take_retain vocal_take_select vocal
 vocal_track_remove vocal_voice_assign voice_add voice_audition""".split())
 
 INTELLIGENCE = {"operations", "operation_describe", "analysis_methods", "knowledge_collections", "musical_view",
-                "analysis_run", "analysis_inspect", "analysis_pin"}
+                "analysis_run", "analysis_inspect", "analysis_pin", "composition_apply", "pattern_derive", "annotation_add",
+                "annotation_edit", "annotation_remove", "track_context_set", "annotation_status", "proposal_generate",
+                "proposal_list", "proposal_inspect", "proposal_preview", "proposal_apply", "proposal_reject"}
 
 
 def test_operation_registry_matches_dispatcher_and_clients():

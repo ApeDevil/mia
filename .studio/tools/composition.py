@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints, model_validator
 
+from .annotation_model import Annotation, TrackContextEntry
 from .audio_tracks import AudioClip, AudioExecutionTrack, AudioTrack, beat_frame
 from .model import Note, Project, Strict, Track, TrackContext
 from .vocal import VocalEnsemble, VocalLyrics, VocalTrack, Voice, resolve_phrase, validate_request
@@ -128,6 +129,9 @@ class ProjectV2(Project):
 
     audio_tracks: list[AudioTrack] = Field(default_factory=list, max_length=32, exclude_if=lambda value: not value)
     audio_clips: list[AudioClip] = Field(default_factory=list, max_length=512, exclude_if=lambda value: not value)
+    # Additive Musical Intelligence context (0.7): authored assertions, never engine input.
+    track_context: list[TrackContextEntry] = Field(default_factory=list, max_length=128, exclude_if=lambda value: not value)
+    annotations: list[Annotation] = Field(default_factory=list, max_length=2048, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def relationships(self):
@@ -156,6 +160,11 @@ class ProjectV2(Project):
                 raise ValueError("Audio clip refers to an unknown track or exceeds the arrangement")
             if clip.fade_in + clip.fade_out > frames:
                 raise ValueError("Audio clip fades overlap or exceed the rendered clip")
+        unique([item.id for item in self.annotations], "annotation")
+        unique([item.track for item in self.track_context], "track context")
+        tracks = {t.id for t in (*self.tracks, *self.vocal_tracks, *self.audio_tracks)}
+        if {item.track for item in self.track_context} - tracks:
+            raise ValueError("Track context refers to an unknown track")
         unique([v.id for v in self.voices], "voice")
         unique([phrase.id for t in self.vocal_tracks for phrase in t.phrases], "vocal phrase")
         unique([item.id for item in self.vocal_lyrics], "vocal lyric")
@@ -211,7 +220,8 @@ def execution(project):
     if not isinstance(project, ProjectV2):
         return project
     notes = project_events(project.patterns, project.clips, project.tracks, project.beats, project.instruments)
-    payload = project.model_dump(exclude={"patterns", "clips", "journal", "voices", "vocal_tracks", "vocal_lyrics", "vocal_ensembles", "audio_tracks", "audio_clips"})
+    payload = project.model_dump(exclude={"patterns", "clips", "journal", "voices", "vocal_tracks", "vocal_lyrics", "vocal_ensembles",
+                                          "audio_tracks", "audio_clips", "track_context", "annotations"})
     payload["schema_version"] = 1
     payload["tracks"] = [
         {**track.model_dump(), "notes": [item[3] for item in notes[track.id]]}

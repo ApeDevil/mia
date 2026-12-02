@@ -110,8 +110,17 @@ def compute_keys(view, rows, parameters):
         comparison.update(rank=position + 1, correlation=ranked[position]["correlation"],
                           agrees_with_top=position == 0)
     margin = round(ranked[0]["correlation"] - ranked[1]["correlation"], 6)
+    typed = []
+    for item in view["authored_context"]["annotations"]:
+        if item["kind"] != "key" or item["value"]["mode"] not in {"major", "minor"}:
+            continue
+        from .music_theory.pitch import parse_spelling
+        tonic = parse_spelling(item["value"]["tonic"]).pitch_class
+        rank = next(i + 1 for i, c in enumerate(ranked) if c["tonic_pitch_class"] == tonic and c["mode"] == item["value"]["mode"])
+        typed.append({"annotation": item["id"], "key": f"{item['value']['tonic']} {item['value']['mode']}",
+                      "target": item["target"], "rank": rank})
     result = {"candidates": ranked[:parameters.top], "margin": margin, "authored": comparison,
-              "weights": weights}
+              "annotations": typed, "weights": weights}
     if margin < parameters.ambiguity_margin:
         return Outcome("ambiguous", result, assumptions,
                        f"The top two keys differ by {margin} correlation, below the margin {parameters.ambiguity_margin}")
@@ -121,7 +130,7 @@ def compute_keys(view, rows, parameters):
 register(Method(
     id="key-candidates", version=1, category="estimated", level="meso",
     purpose="Rank the 24 major and minor keys by correlating duration-weighted pitch-class content with a published key profile, and compare with the authored key text.",
-    facets=("selection", "pitch", "timing", "track_context", "legacy_tonal"), compute=compute_keys,
+    facets=("selection", "pitch", "timing", "track_context", "legacy_tonal", "annotations"), compute=compute_keys,
     parameters=KeyParameters, knowledge=lambda p: ("key-profiles",),
     applicability="Tonal material in the major/minor system; modal, atonal or very short material gives weak or ambiguous rankings.",
     score={"name": "correlation", "range": [-1, 1], "probability": False,
@@ -290,6 +299,22 @@ def windows(view, segmentation, size):
         step = end / len(labels)
         return [(step * i, step * (i + 1), labels[i]) for i in range(len(labels))], (
             f"Legacy harmony has no authored timing; its {len(labels)} labels were aligned to equal spans of {_n(step)} beats")
+    if segmentation == "annotations":
+        spans = []
+        sections = {item["id"]: item for item in view["sections"]}
+        for item in view["authored_context"]["annotations"]:
+            target = item["target"]
+            if item["kind"] != "chord" or target["type"] not in {"span", "section"}:
+                continue
+            if target["type"] == "section":
+                if target["section"] not in sections:
+                    continue
+                target = {"start": sections[target["section"]]["start"], "end": sections[target["section"]]["end"]}
+            spans.append((beat(target["start"]), beat(target["end"]), item["value"]["symbol"]))
+        spans.sort(key=lambda span: (span[0], span[1]))
+        if not spans:
+            return [], "The score has no chord annotations on spans or sections"
+        return spans, "Authored chord annotations define the spans; Track filters of annotations are not applied"
     if segmentation == "sections":
         return [(beat(s["start"]), beat(s["end"]), None) for s in view["sections"]], None
     size = beat(size)
@@ -313,7 +338,7 @@ def sounding(rows, low, high):
 
 
 class ChordParameters(Tonal):
-    segmentation: Literal["bars", "beats", "sections", "authored-harmony"] = "bars"
+    segmentation: Literal["bars", "beats", "sections", "authored-harmony", "annotations"] = "bars"
     span: float = Field(default=4, gt=0, le=64, description="Span in beats for 'beats'; 'bars' uses 4")
     ambiguity_margin: float = Field(default=.05, ge=0, le=1)
     top: int = Field(default=3, ge=1, le=168)
@@ -368,15 +393,20 @@ register(Method(
 
 class HarmonyParameters(Tonal):
     ambiguity_margin: float = Field(default=.05, ge=0, le=1)
+    source: Literal["auto", "legacy", "annotations"] = Field(
+        default="auto", description="Authored harmony to compare: typed chord annotations when present ('auto'), or legacy text")
 
 
 def compute_harmony(view, rows, parameters):
     """Compare each authored harmony label with the sounding material of its span. Never corrects either."""
     from .music_theory.chords import parse_chord
-    labels = view["authored_context"]["harmony"]
-    if not labels:
+    typed = any(a["kind"] == "chord" for a in view["authored_context"]["annotations"])
+    source = parameters.source if parameters.source != "auto" else ("annotations" if typed else "legacy")
+    if source == "legacy" and not view["authored_context"]["harmony"]:
         return Outcome("not_applicable", None, [], "The score has no authored harmony labels")
-    chord_parameters = ChordParameters(segmentation="authored-harmony", top=168, exclude_tracks=parameters.exclude_tracks,
+    if source == "annotations" and not typed:
+        return Outcome("not_applicable", None, [], "The score has no chord annotations")
+    chord_parameters = ChordParameters(segmentation="authored-harmony" if source == "legacy" else "annotations", top=168, exclude_tracks=parameters.exclude_tracks,
                                        unknown_pitchedness=parameters.unknown_pitchedness,
                                        ambiguity_margin=parameters.ambiguity_margin)
     spans, assumptions = chord_spans(view, rows, chord_parameters)
@@ -403,15 +433,15 @@ def compute_harmony(view, rows, parameters):
                 item["comparison"] = "ambiguous"
         tally[item["comparison"]] += 1
         result.append(item)
-    return Outcome("ok", {"spans": result, "counts": dict(sorted(tally.items()))}, assumptions)
+    return Outcome("ok", {"source": source, "spans": result, "counts": dict(sorted(tally.items()))}, assumptions)
 
 
 register(Method(
     id="harmony-comparison", version=1, category="estimated", level="meso",
     purpose="Compare authored harmony labels with chord estimates of the material sounding in their spans, with the evidence for each disagreement.",
-    facets=("selection", "pitch", "timing", "track_context", "legacy_tonal"), compute=compute_harmony,
+    facets=("selection", "pitch", "timing", "track_context", "legacy_tonal", "annotations"), compute=compute_harmony,
     parameters=HarmonyParameters, knowledge=lambda p: ("western-tonal-chord-qualities",), score=CHORD_SCORE,
-    applicability="Scores with authored harmony labels. Label timing is assumed to divide the arrangement equally."))
+    applicability="Scores with typed chord annotations, or legacy harmony labels whose timing is assumed to divide the arrangement equally."))
 
 
 def compute_harmonic_rhythm(view, rows, parameters):

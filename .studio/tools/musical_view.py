@@ -63,7 +63,10 @@ def track_contexts(value, tracks):
 
 def build(raw, revision):
     """Derive the musical view from exact manifest bytes."""
-    project = read_project(raw)
+    return from_project(read_project(raw), revision)
+
+
+def from_project(project, revision):
     value = project.model_dump()
     occurrences, tracks, audio = [], [], []
     if isinstance(project, ProjectV2):

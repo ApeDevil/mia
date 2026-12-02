@@ -231,6 +231,7 @@ class BatchStep(Arguments):
 
 class ApplyArguments(RevisionArguments):
     steps: list[BatchStep] = Field(min_length=1, max_length=MAX_BATCH_STEPS)
+    identity_seed: Sha256 | None = Field(default=None, description="Makes new identities deterministic; used by Proposals")
 
 
 class TrackContextSet(RevisionArguments):

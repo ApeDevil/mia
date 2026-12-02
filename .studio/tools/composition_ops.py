@@ -6,7 +6,8 @@ import json
 import os
 import re
 import tempfile
-from uuid import uuid4
+from contextvars import ContextVar
+from uuid import UUID, uuid4, uuid5
 
 from . import vocal_authoring
 from . import mia_sound, paths, studio
@@ -20,8 +21,45 @@ def checksum(data):
     return hashlib.sha256(data).hexdigest()
 
 
+# State of the composition transaction being built: Pattern families created in it, and an optional
+# seed that makes new identities deterministic (used so a Proposal's predicted diff equals its actual diff).
+_TRANSACTION = ContextVar("composition_transaction", default=None)
+SEEDED = UUID("6d1a3c52-6f0e-4c58-9b8f-0d1f7b0c5a11")
+
+
 def entity_id():
+    state = _TRANSACTION.get()
+    if state is not None and state["seed"] is not None:
+        state["counter"] += 1
+        return uuid5(SEEDED, f"{state['seed']}:{state['counter']}").hex
     return uuid4().hex
+
+
+def _fresh():
+    state = _TRANSACTION.get()
+    return state["fresh"] if state is not None else set()
+
+
+def _annotated():
+    state = _TRANSACTION.get()
+    return state["annotated"] if state is not None else set()
+
+
+def next_revision(value, original):
+    """The Pattern revision a transaction writes for `original`, and whether it amends a pending one.
+
+    Every revision written by one transaction is the new project revision. A second change to a
+    family in the same transaction amends that pending revision (or a family created in it) instead
+    of allocating another identity."""
+    target = value["revision"] + 1
+    if original["revision"] == target or original["id"] in _fresh():
+        return original, True
+    if any(p["id"] == original["id"] and p["revision"] == target for p in value["patterns"]):
+        raise ValueError(f"Pattern {original['id']} already has a new revision in this transaction; edit that revision")
+    import copy
+    pattern = copy.deepcopy(original)
+    pattern["revision"] = target
+    return pattern, False
 
 
 def history_path(project, digest):
@@ -223,6 +261,7 @@ def edit(value, action, args):
         args = choose_fields(args, ["name","duration","description"])
         pattern = {"id":entity_id(), "revision":1, "events":[], **args}
         patterns.append(pattern)
+        _fresh().add(pattern["id"])
         return pattern
     if action == "clip_place":
         args = choose_fields(args, ["pattern","pattern_revision","track","start","source_start","duration"])
@@ -265,32 +304,87 @@ def edit(value, action, args):
             original = pattern_version(value, clip["pattern"], clip["pattern_revision"])
             pattern = duplicate_pattern(original, args.get("name"))
             patterns.append(pattern)
+            _fresh().add(pattern["id"])
             clip.update(pattern=pattern["id"], pattern_revision=1)
         return clip
 
+    if action in {"annotation_add", "annotation_edit", "annotation_remove", "track_context_set"}:
+        from .annotations import edit_annotations
+        return edit_annotations(value, action, args, new_id=entity_id, one=one, fields=choose_fields, annotated=_annotated())
+    if action == "pattern_derive":
+        return derive_pattern(value, args)
     original = pattern_version(value, args["pattern_id"], args.get("pattern_revision"))
     if action == "pattern_duplicate":
         pattern = duplicate_pattern(original, args.get("name"))
+        _fresh().add(pattern["id"])
+        patterns.append(pattern)
+        return pattern
+    # Production revisions advance on undo as well, avoiding reuse after branching.
+    pattern, pending = next_revision(value, original)
+    if action == "pattern_edit":
+        pattern.update(choose_fields(args["changes"], ["name","duration","description"]))
+    elif action == "event_add":
+        pattern["events"].append({"id":entity_id(), **choose_fields(args["event"], ["beat","duration","kind","key","velocity"])})
     else:
-        pattern = copy.deepcopy(original)
-        # Production revisions advance on undo as well, avoiding reuse after branching.
-        pattern["revision"] = value["revision"] + 1
-        if action == "pattern_edit":
-            pattern.update(choose_fields(args["changes"], ["name","duration","description"]))
-        elif action == "event_add":
-            pattern["events"].append({"id":entity_id(), **choose_fields(args["event"], ["beat","duration","kind","key","velocity"])})
+        event = one(pattern["events"], args["event_id"], "event")
+        if action == "event_remove":
+            pattern["events"].remove(event)
         else:
-            event = one(pattern["events"], args["event_id"], "event")
-            if action == "event_remove":
-                pattern["events"].remove(event)
+            change = choose_fields(args.get("changes", {}), ["beat","duration","kind","key","velocity"])
+            if action == "event_duplicate":
+                pattern["events"].append({**event, **change, "id":entity_id()})
             else:
-                change = choose_fields(args.get("changes", {}), ["beat","duration","kind","key","velocity"])
-                if action == "event_duplicate":
-                    pattern["events"].append({**event, **change, "id":entity_id()})
-                else:
-                    event.update(change)
-    patterns.append(pattern)
+                event.update(change)
+    if not pending:
+        patterns.append(pattern)
     return pattern
+
+
+EVENT_FIELDS = ("kind", "beat", "duration", "key", "velocity")
+
+
+def derive_pattern(value, args):
+    """Write a complete Event list as a new revision of a family, or as a new independent family.
+
+    In 'revision' mode surviving Events keep their identities and new Events get new ones. In 'family'
+    mode every Event gets a new identity (Event identities are unique across Patterns) and the result
+    maps source Event identities to the new ones."""
+    args = choose_fields(args, ["pattern_id", "pattern_revision", "mode", "events", "duration", "name", "description"])
+    original = pattern_version(value, args["pattern_id"], args.get("pattern_revision"))
+    if args["mode"] not in {"revision", "family"}:
+        raise ValueError("Derivation mode must be 'revision' or 'family'")
+    existing = {event["id"] for event in original["events"]}
+    kept = [event["id"] for event in args["events"] if event.get("id") is not None]
+    if len(set(kept)) != len(kept):
+        raise ValueError("A source Event identity may be preserved only once")
+    if set(kept) - existing:
+        raise ValueError("Preserved Event identities must belong to the source Pattern revision")
+    mapping = {}
+    events = []
+    for event in args["events"]:
+        source = event.get("id")
+        identity = source if (args["mode"] == "revision" and source is not None) else entity_id()
+        if source is not None:
+            mapping[source] = identity
+        events.append({"id": identity, **{field: event[field] for field in EVENT_FIELDS}})
+    if args["mode"] == "revision":
+        pattern, pending = next_revision(value, original)
+        pattern["events"] = events
+    else:
+        pattern, pending = {"id": entity_id(), "revision": 1, "name": original.get("name"),
+                            "duration": original["duration"], "events": events}, False
+        if original.get("description") is not None:
+            pattern["description"] = original["description"]
+        _fresh().add(pattern["id"])
+    for field in ("duration", "name", "description"):
+        if args.get(field) is not None:
+            pattern[field] = args[field]
+    if pattern.get("name") is None:
+        pattern.pop("name", None)
+    if not pending:
+        value["patterns"].append(pattern)
+    return {**pattern, "derived_from": {"pattern": original["id"], "pattern_revision": original["revision"],
+                                        "mode": args["mode"], "event_map": mapping}}
 
 
 def duplicate_pattern(original, name=None):
@@ -338,6 +432,9 @@ def semantic_changes(old, new):
     compare("vocal_track",old.get("vocal_tracks",[]),new.get("vocal_tracks",[]))
     compare("vocal_lyrics",old.get("vocal_lyrics",[]),new.get("vocal_lyrics",[]))
     compare("vocal_ensemble",old.get("vocal_ensembles",[]),new.get("vocal_ensembles",[]))
+    compare("track_context",[{"id":item["track"], **item} for item in old.get("track_context",[])],
+            [{"id":item["track"], **item} for item in new.get("track_context",[])])
+    compare("annotation",old.get("annotations",[]),new.get("annotations",[]))
     return result
 
 
@@ -355,6 +452,14 @@ def difference(project_id, before=None, after=None):
 
 
 def mutate(project_id, revision, action, **args):
+    if action in {"composition_undo", "composition_redo"}:
+        return _transact(project_id, revision, action, None)
+    return _transact(project_id, revision, action, lambda value: edit(value, action, args))
+
+
+def _transact(project_id, revision, action, apply, *, seed=None, summary=None, dry_run=False):
+    """One revision-checked transaction: lock, verify the exact source digest, apply, validate, snapshot
+    the previous bytes into History and replace the manifest atomically. Nothing is written on error."""
     spec = paths.locate(project_id)
     with (spec.parent / ".mia-edit.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -372,45 +477,120 @@ def mutate(project_id, revision, action, **args):
         if not maintained:
             journal = {"undo":[],"redo":[],"recent":[],"anchor":None}
         digest = checksum(raw)
-        if action in {"composition_undo","composition_redo"}:
-            direction = action.removeprefix("composition_")
-            if not journal[direction]:
-                raise ValueError(f"No {direction} for this revision; reload after external edits")
-            target = load_snapshot(project, journal[direction].pop())
-            if not isinstance(target, ProjectV2):
-                raise ValueError("Undo cannot cross migration")
-            value = target.model_dump()
-            inverse = "redo" if direction == "undo" else "undo"
-            journal[inverse].append(digest)
-            changed = None
-        else:
-            changed = edit(value, action, args)
-            journal["undo"].append(digest)
-            journal["redo"].clear()
-        for key in ("undo","redo"):
-            journal[key] = journal[key][-MAX_HISTORY:]
-        value["journal"] = journal
-        value["revision"] = project.revision + 1
-        # Anchor and compare the canonical shape that will be persisted.
-        canonical = ProjectV2.model_validate(value)
+        state = {"seed": seed, "counter": 0, "fresh": set(), "annotated": set()}
+        token = _TRANSACTION.set(state)
+        try:
+            if apply is None:
+                direction = action.removeprefix("composition_")
+                if not journal[direction]:
+                    raise ValueError(f"No {direction} for this revision; reload after external edits")
+                target = load_snapshot(project, journal[direction].pop())
+                if not isinstance(target, ProjectV2):
+                    raise ValueError("Undo cannot cross migration")
+                value = target.model_dump()
+                inverse = "redo" if direction == "undo" else "undo"
+                journal[inverse].append(digest)
+                changed = None
+            else:
+                changed = apply(value)
+                journal["undo"].append(digest)
+                journal["redo"].clear()
+            for key in ("undo","redo"):
+                journal[key] = journal[key][-MAX_HISTORY:]
+            value["journal"] = journal
+            value["revision"] = project.revision + 1
+            # Anchor and compare the canonical shape that will be persisted.
+            canonical = ProjectV2.model_validate(value)
+            if state["annotated"]:
+                from .annotations import seal
+                canonical = seal(canonical, state["annotated"])
+        finally:
+            _TRANSACTION.reset(token)
         invalidated = []
-        if action in vocal_authoring.PART_OPERATIONS | vocal_authoring.PHRASE_OPERATIONS | {"vocal_track_edit", "vocal_lyrics_edit"}:
+        actions = {action} if apply is None or action != "composition_apply" else set(summary or ())
+        if actions & (vocal_authoring.PART_OPERATIONS | vocal_authoring.PHRASE_OPERATIONS | {"vocal_track_edit", "vocal_lyrics_edit"}):
             invalidated = vocal_authoring.clear_changed_selections(project, canonical)
         value = canonical.model_dump()
         changes = semantic_changes(old, value)
         if not changes:
             raise ValueError("Composition edit made no change")
-        summary = action.replace("_", " ") + ": " + ", ".join(dict.fromkeys(change["type"].replace("_"," ") for change in changes))
-        journal["recent"] = [*journal["recent"], summary][-MAX_HISTORY:]
+        label = action.replace("_", " ")
+        if summary:
+            label += f" ({len(summary)} steps)"
+        recent = label + ": " + ", ".join(dict.fromkeys(change["type"].replace("_"," ") for change in changes))
+        journal["recent"] = [*journal["recent"], recent][-MAX_HISTORY:]
         value["journal"] = journal
         updated = ProjectV2.model_validate(value)
         updated.journal.anchor = anchor(updated.model_dump())
         check_render_inputs(updated)
+        if dry_run:
+            # A detached result for previews and predicted diffs; nothing is written.
+            return {"project": updated.model_dump(), "changed": changed, "diff": changes, "anchor": updated.journal.anchor,
+                    "manifest": mia_sound.canonical(updated.model_dump()) + b"\n"}
         snapshot(project, raw)
         if spec.read_bytes() != raw:
             raise ValueError("Project changed during edit")
         mia_sound.atomic_json(spec, updated.model_dump(), replace=True)
         return {**inspect(project_id), "changed":changed, "diff":changes, "invalidated_takes":invalidated}
+
+
+def resolve_references(args, results, index):
+    """Replace {"$ref": [step, "field.path"]} with a scalar returned by an earlier step of the batch."""
+    if isinstance(args, dict):
+        if set(args) == {"$ref"}:
+            reference = args["$ref"]
+            if (not isinstance(reference, list) or len(reference) != 2 or type(reference[0]) is not int
+                    or not isinstance(reference[1], str)):
+                raise ValueError('A reference must be {"$ref": [earlier step index, "field.path"]}')
+            step, path = reference
+            if not 0 <= step < index:
+                raise ValueError("A reference may only name an earlier step")
+            target = results[step]
+            for part in path.split("."):
+                if isinstance(target, dict) and part in target:
+                    target = target[part]
+                elif isinstance(target, list) and part.isdigit() and int(part) < len(target):
+                    target = target[int(part)]
+                else:
+                    raise ValueError(f"Unresolved reference to step {step} field {path}")
+            if isinstance(target, bool) or not isinstance(target, (str, int)):
+                raise ValueError(f"Reference to step {step} field {path} is not an identity or revision")
+            return target
+        return {key: resolve_references(item, results, index) for key, item in args.items()}
+    if isinstance(args, list):
+        return [resolve_references(item, results, index) for item in args]
+    return args
+
+
+def apply_batch(project_id, revision, steps, identity_seed=None, *, dry_run=False):
+    """Apply a bounded list of semantic edits as one revision, one undo entry and one combined diff."""
+    from .composition_contracts import ARGUMENTS, BATCH_ACTIONS, MAX_BATCH_STEPS
+    from pydantic import ValidationError
+
+    if not isinstance(steps, list) or not 1 <= len(steps) <= MAX_BATCH_STEPS:
+        raise ValueError(f"A batch has 1 to {MAX_BATCH_STEPS} steps")
+
+    def run(value):
+        results = []
+        for index, step in enumerate(steps):
+            action = step.get("action") if isinstance(step, dict) else None
+            label = f"Step {index + 1} ({action})"
+            if action not in BATCH_ACTIONS:
+                raise ValueError(f"{label}: not an action a batch may contain")
+            try:
+                args = resolve_references(step.get("args", {}), results, index)
+                if not isinstance(args, dict) or {"project_id", "revision"} & set(args):
+                    raise ValueError("Step arguments are an object without project_id or revision")
+                ARGUMENTS[action].model_validate({"project_id": project_id, "revision": revision, **args})
+                results.append(edit(value, action, args))
+            except ValidationError as error:
+                raise ValueError(f"{label}: invalid arguments {error.errors(include_url=False)}") from None
+            except (ValueError, KeyError, TypeError) as error:
+                raise ValueError(f"{label}: {error}") from None
+        return results
+
+    return _transact(project_id, revision, "composition_apply", run, seed=identity_seed,
+                     summary=[step.get("action") for step in steps if isinstance(step, dict)], dry_run=dry_run)
 
 
 EDIT_ACTIONS = {
@@ -420,6 +600,7 @@ EDIT_ACTIONS = {
     "pattern_create", "pattern_edit", "pattern_duplicate", "clip_place", "clip_move",
     "clip_duplicate", "clip_remove", "clip_resize", "clip_update", "clip_update_many", "clip_unique", "event_add",
     "event_edit", "event_remove", "event_duplicate", "composition_undo", "composition_redo",
+    "pattern_derive", "annotation_add", "annotation_edit", "annotation_remove", "track_context_set",
 } | audio_tracks.OPERATIONS
 
 def operation_for(action):
@@ -474,7 +655,7 @@ def select_vocal_take(project_id, revision, phrase_id, take):
 
 OPERATIONS = {
     "composition_inspect":inspect, "composition_migrate":migration, "composition_diff":difference,
-    "pattern_inspect":pattern_inspect, "vocal_take_retain":retain_vocal_take, "vocal_take_select":select_vocal_take,
+    "pattern_inspect":pattern_inspect, "composition_apply":apply_batch, "vocal_take_retain":retain_vocal_take, "vocal_take_select":select_vocal_take,
     "vocal_phrase_audition": vocal_authoring.audition_phrase,
     "vocal_take_inspect": vocal_authoring.inspect_take,
     **{action: operation_for(action) for action in EDIT_ACTIONS | vocal_authoring.PART_OPERATIONS | vocal_authoring.PHRASE_OPERATIONS},

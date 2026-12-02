@@ -16,7 +16,7 @@ results that do not answer the question: `not_applicable`, `insufficient_evidenc
 `unsupported` and `unavailable` (the method could not run, e.g. a missing render). Scores are never
 probabilities; each method documents its score meaning and what scores are comparable with.
 """
-from typing import Any, Literal
+from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
 
@@ -194,3 +194,174 @@ class KnowledgeCollection(Record):
 
 class KnowledgeCatalog(Record):
     collections: list[KnowledgeCollection]
+
+
+class LegacyAnnotationArguments(Arguments):
+    project_id: StrictStr
+    revision: Sha256
+    preview_token: Sha256 | None = None
+    apply: StrictBool = False
+
+
+class ProjectRevisionArguments(Arguments):
+    project_id: StrictStr
+    revision: Sha256 | None = None
+
+
+class AnnotationState(Record):
+    id: StrictStr
+    kind: StrictStr
+    status: Literal["current", "changed", "unresolved"]
+    reason: StrictStr | None
+    occurrences: list[dict[str, Any]]
+
+
+class AnnotationStatus(Record):
+    revision: Sha256
+    annotations: list[AnnotationState]
+
+
+# ---- Proposals ----------------------------------------------------------------------------------
+
+class ChromaticTransposition(Arguments):
+    kind: Literal["chromatic-transposition"]
+    semitones: int = Field(ge=-48, le=48, strict=True)
+
+
+class DiatonicTransposition(Arguments):
+    kind: Literal["diatonic-transposition"]
+    steps: int = Field(ge=-28, le=28, strict=True)
+
+
+class Inversion(Arguments):
+    kind: Literal["inversion"]
+    mode: Literal["chromatic", "diatonic"] = "chromatic"
+    axis: int | None = Field(default=None, ge=0, le=127, strict=True, description="MIDI key; the first selected note when omitted")
+
+
+class Retrograde(Arguments):
+    kind: Literal["retrograde"]
+
+
+class Augmentation(Arguments):
+    kind: Literal["augmentation"]
+    factor: Literal[1.5, 2, 3, 4] = 2
+
+
+class Diminution(Arguments):
+    kind: Literal["diminution"]
+    factor: Literal[0.25, 0.5, 0.75] = 0.5
+
+
+class RhythmicDisplacement(Arguments):
+    kind: Literal["rhythmic-displacement"]
+    beats: Number = Field(ge=-16, le=16)
+
+
+Simple = Annotated[Union[ChromaticTransposition, DiatonicTransposition, Inversion, Retrograde, Augmentation,
+                         Diminution, RhythmicDisplacement], Field(discriminator="kind")]
+
+
+class Chain(Arguments):
+    kind: Literal["chain"]
+    steps: list[Simple] = Field(min_length=2, max_length=4)
+
+
+Transformation = Annotated[Union[ChromaticTransposition, DiatonicTransposition, Inversion, Retrograde, Augmentation,
+                                 Diminution, RhythmicDisplacement, Chain], Field(discriminator="kind")]
+
+
+class ScaleConstraint(Arguments):
+    tonic_pitch_class: int = Field(ge=0, le=11, strict=True)
+    scale: StrictStr
+
+
+class Constraints(Arguments):
+    scale: ScaleConstraint | None = None
+    key_range: tuple[int, int] | None = None
+    register_shift: int | None = Field(default=None, ge=0, le=48, description="Largest change of the median key")
+    span: int | None = Field(default=None, ge=0, le=127, description="Largest pitch span in semitones")
+    event_count: tuple[int, int] | None = None
+    duration: Number | None = Field(default=None, gt=0, description="Largest extent in beats")
+
+
+class Placement(Arguments):
+    track: Identifier
+    start: Number = Field(ge=0)
+
+
+class Application(Arguments):
+    mode: Literal["family", "revision"] = "family"
+    update_clips: list[Identifier] | None = Field(default=None, max_length=128)
+    placement: Placement | None = None
+    name: StrictStr | None = None
+
+
+class ProposalGenerateArguments(Arguments):
+    project_id: StrictStr
+    revision: Sha256
+    pattern_id: Identifier
+    pattern_revision: int | None = Field(default=None, ge=1)
+    event_ids: list[Identifier] | None = Field(default=None, min_length=2, max_length=256)
+    transformations: list[Transformation] = Field(min_length=1, max_length=12)
+    constraints: Constraints | None = None
+    application: Application | None = None
+
+
+class ProposalResult(Record):
+    proposal: dict[str, Any]
+    decisions: list[dict[str, Any]]
+    applicability: dict[str, Any]
+    previews: dict[str, Any]
+
+
+class ProjectOnlyArguments(Arguments):
+    project_id: StrictStr
+
+
+class ProposalList(Record):
+    proposals: list[dict[str, Any]]
+
+
+class ProposalArguments(Arguments):
+    project_id: StrictStr
+    proposal_id: Sha256
+
+
+class ProposalPreviewArguments(ProposalArguments):
+    alternative_id: Identifier
+    wait: StrictBool = False
+
+
+class PreviewState(Record):
+    model_config = ConfigDict(extra="allow")
+    state: Literal["running", "rendered", "failed"]
+    alternative: StrictStr
+
+
+class Decision(Arguments):
+    decided_by: StrictStr = Field(min_length=1, max_length=120)
+    channel: Literal["browser", "cli", "agent"]
+    human_confirmed: StrictBool = False
+    statement: StrictStr | None = Field(default=None, max_length=500)
+
+
+class ProposalApplyArguments(ProposalArguments):
+    alternative_id: Identifier
+    revision: Sha256
+    decision: Decision
+
+
+class ProposalApplyResult(Record):
+    model_config = ConfigDict(extra="allow")
+    revision: Sha256
+    project: dict[str, Any]
+    already_applied: StrictBool
+    decision: dict[str, Any]
+    proposal: dict[str, Any]
+
+
+class ProposalRejectArguments(ProposalArguments):
+    decision: Decision
+    kind: Literal["rejected", "withdrawn"] = "rejected"
+    reason: StrictStr | None = Field(default=None, max_length=500)
