@@ -1,10 +1,10 @@
 # Mia development status
 
-## 0.6.0-alpha · Sampling & Remixing review
+## 0.6.0-alpha · Sampling & Remixing
 
-The local sampling checkpoint adds project-owned recording import, source-frame markers, retained slices, repeat audition, and non-destructive recipes. Local CPU tests qualify pitch shifting and time stretching on stereo engineering fixtures. Native v2 Audio Clips and audio-derived Instruments use the existing production, Mixer and Review pipeline. The sampled Instrument browser gate covers creation and assignment, replacement and exact stem restoration through undo, redo and reload. The application version remains 0.5.0-alpha pending release review. [Recorded audio architecture](../architecture/recorded-audio.md)
+Mia imports authorized local recordings into project-owned media and preserves their exact originals. Sample Lab provides frame-accurate markers, retained slices, repeat audition and offline transforms. Native v2 Audio Clips and audio-derived Instruments use the shared production, Mixer and Review pipeline. The sampled Instrument workflow preserves exact input dependencies through assignment, replacement, undo and redo. CPU fixtures cover stereo import, transformation and actual production rendering. [Recorded audio architecture](../architecture/recorded-audio.md)
 
-Ardour uses the verified stem projection. Manual source tempo and sampler root entry are available. General acoustic pitch and tempo estimation, waveform grid authoring, editable Ardour regions and optional separation remain open. Local reference production evidence awaits human listening. This checkpoint awaits human review and hosted release validation.
+Ardour export uses aligned track stems. General pitch and tempo estimation, source separation, editable Ardour Audio Clip regions, advanced beat warping and tempo maps remain open. Screen-reader and physical audio-device qualification remain open. Stem monitoring retains its 256 MiB decoded-audio limit. Sound Graph synthesis retains its mono and offline constraints. Voice engines and models remain optional and retain their existing qualification and attribution requirements. Artistic listening and acceptance remain human decisions. [Voice licensing](../governance/voice-licensing.md)
 
 ## 0.5.0-alpha · Parametric Sound Architecture
 

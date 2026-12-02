@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0-alpha · Sampling & Remixing
+
+- Added authorized project-local recording import with exact original bytes, channel-preserving PCM and rights records.
+- Added source-frame markers, transient candidates, retained slices, loop audition and immutable offline recipes.
+- Added native v2 Audio Clips and Audio Tracks with pinned PCM, exact arrangement placement and the shared production pipeline.
+- Added named recording-derived Instruments, direct v2 assignment and revision-checked source replacement.
+- Kept the latest 32 undo positions available across further score edits while retaining historical snapshots and dependencies.
+- Added a mandatory recorded-audio CPU fixture. Ardour export uses aligned track stems.
+
 ## 0.5.0-alpha · Parametric Sound Architecture
 
 - Added typed, revisioned mono Sound Graphs with bounded offline Faust execution and measured profiles.

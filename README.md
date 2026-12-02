@@ -6,8 +6,10 @@ Music · Intelligence · Art
 
 Mia is a local-first, open-source, programmable studio for exploring sound, shaping it with parameters, arranging musical material, and producing audio. Its ontology connects signals, sound objects, instruments, arrangements, productions and accepted masters. The browser, CLI, Codex and Claude Code use the same file-based project model and Python operations.
 
-## Mia 0.5.0-alpha · Parametric Sound Architecture
+## Mia 0.6.0-alpha · Sampling & Remixing
 
+- **Sample Lab** imports authorized local WAV, FLAC and MP3, preserves exact originals and rights, and supports waveform selection, markers, retained slices, looping and offline transformation recipes. Open recordings from **Library → Recorded audio**.
+- **Sampling in Studio** uses named sampled Instruments and native v2 Audio Clips. The same source can be triggered by a Pattern or placed as audio. Rendered Audio Tracks participate in Mixer, Review and stem-based Ardour export.
 - **Core and Library** expose 44 legacy procedural sounds and 12 graph-based references with exact source revisions and measured descriptors.
 - **Atlas and Matrix** explore recorded measurements on switchable axes and compare authored sound shapes across frequency bands.
 - **Sound Lab** constructs typed Sound Graphs, exposes parameters in Shape, and auditions Faust previews. Save Sound Objects, apply compatible Presets, and retain bounded parameter sweeps.
@@ -15,7 +17,7 @@ Mia is a local-first, open-source, programmable studio for exploring sound, shap
 - **Voices** lists the six qualified profiles and supports local auditions. Optional runtimes provide German and English speech, German singing and independent ensembles. Project History can retain exact vocal takes for offline replay.
 - **Masters** shows recordings that have received explicit human acceptance.
 
-The pipeline runs on CPU with DawDreamer, Faust, sfizz, Surge XT, Pedalboard and FFmpeg. Project JSON is authoritative. Native Ardour sessions are separate editable projections. Read the [ontology](.studio/docs/ontology/sound-and-music.md) and [architecture](.studio/docs/architecture/mia.md).
+The pipeline runs on CPU with DawDreamer, Faust, sfizz, Surge XT, Pedalboard and FFmpeg. Project JSON is authoritative. Native Ardour sessions are separate editable projections. Read the [recorded audio guide](.studio/docs/architecture/recorded-audio.md), [ontology](.studio/docs/ontology/sound-and-music.md) and [architecture](.studio/docs/architecture/mia.md).
 
 ## Set up and launch on Ubuntu
 

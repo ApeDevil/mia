@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from tools import audio_assets, mia_core, paths, studio
+from tools import audio_assets, audio_recipes, composition_ops, mia_core, paths, studio
 from tools.composition import execution
 
 PROJECT = "AUDIO-FIXTURE"
@@ -358,12 +358,61 @@ def test_audio_clip_replace_overlap_and_restore(project):
 def test_audio_edits_continue_after_reaching_history_limit(project):
     record, _ = recording()
     clip = place(project, record, source_start=0, source_end=100, start=1.5)["changed"]
+    authored = [(studio.sha(project), project.read_bytes())]
     for index in range(34):
         operate("audio_clip_edit", project, clip_id=clip["id"], changes={"start": 2.5 if index % 2 == 0 else 1.5})
+        authored.append((studio.sha(project), project.read_bytes()))
     current = studio.load_source(PROJECT)
-    assert len(current.journal.undo) == 32
-    assert len(list(paths.history_dir(current).rglob("*.json"))) >= 34
-    operated = operate("composition_undo", project)
-    assert operated["project"]["audio_clips"][0]["start"] == 2.5
-    redone = operate("composition_redo", project)
-    assert redone["project"]["audio_clips"][0]["start"] == 1.5
+    assert current.journal.undo == [digest for digest, _ in authored[-33:-1]]
+    for digest, raw in authored[:-1]:
+        assert composition_ops.history_path(current, digest).read_bytes() == raw
+    for _ in range(32):
+        operate("composition_undo", project)
+    boundary = studio.load_source(PROJECT)
+    assert not boundary.journal.undo and len(boundary.journal.redo) == 32
+    assert boundary.audio_clips[0].sha256 == record["sha256"]
+    with pytest.raises(ValueError, match="No undo"):
+        operate("composition_undo", project)
+    for _ in range(32):
+        operate("composition_redo", project)
+    assert studio.load_source(PROJECT).audio_clips[0].start == 1.5
+    with pytest.raises(ValueError, match="No redo"):
+        operate("composition_redo", project)
+    operate("composition_undo", project)
+    stale, _ = authored[-1]
+    raw = project.read_bytes()
+    with pytest.raises(ValueError, match="Project changed"):
+        mia_core.dispatch("audio_clip_edit", {"project_id": PROJECT, "revision": stale,
+                          "clip_id": clip["id"], "changes": {"start": 3.5}})
+    with pytest.raises(ValueError, match="exceeds the arrangement"):
+        operate("audio_clip_edit", project, clip_id=clip["id"], changes={"start": 1000})
+    assert project.read_bytes() == raw
+    operate("audio_clip_edit", project, clip_id=clip["id"], changes={"start": 3.5})
+    reloaded = studio.load_source(PROJECT)
+    assert reloaded.audio_clips[0].start == 3.5
+    assert reloaded.audio_clips[0].sha256 == record["sha256"]
+    assert not reloaded.journal.redo
+    with pytest.raises(ValueError, match="No redo"):
+        operate("composition_redo", project)
+    assert studio.validate(execution(reloaded))["source_checksums"][record["original"]] == record["original_sha256"]
+
+
+def test_mono_import_and_damaged_preview_cache(project, monkeypatch, tmp_path):
+    monkeypatch.setattr(audio_recipes, "preview_folder", lambda key: tmp_path / "previews" / key)
+    original = io.BytesIO()
+    sf.write(original, np.array([-.25, .125, .375, -.125]), 44_100, format="WAV", subtype="PCM_24")
+    data = original.getvalue()
+    record = audio_assets.import_recording(PROJECT, "mono.wav", io.BytesIO(data), len(data), RIGHTS)
+    assert record["channels"] == 1 and record["sample_rate"] == 44_100
+    assert paths.resolve(record["original"], PROJECT).read_bytes() == data
+    operation = {**resource(record), "recipe": {"start": 1, "end": 3, "steps": [{"op": "reverse"}]}}
+    result = mia_core.dispatch("audio_transform", operation)
+    cache = audio_recipes.preview_file(PROJECT, result["preview_key"])
+    pcm, rate = sf.read(cache, always_2d=True)
+    assert rate == 44_100 and pcm.shape == (2, 1)
+    np.testing.assert_array_equal(pcm[:, 0], [.375, .125])
+    cache.write_bytes(b"damaged")
+    with pytest.raises(ValueError, match="damaged"):
+        audio_recipes.preview_file(PROJECT, result["preview_key"])
+    assert mia_core.dispatch("audio_transform", operation) == result
+    assert studio.sha(cache) == result["sha256"]
