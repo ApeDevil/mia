@@ -227,5 +227,14 @@ def test_detached_preview_renders_without_touching_the_project(workspace):
     assert (folder / preview["audio"]).stat().st_size > 1000
     assert spec.read_bytes() == raw and not (workspace / "Renders").exists()
     assert proposals.preview_worker(PROJECT, proposal, "original")["state"] == "rendered"
+    # The loopback adapter serves only the rendered preview of an alternative of this project's Proposal.
+    assert proposals.preview_audio(PROJECT, proposal, "alt-1") == (folder / preview["audio"]).resolve()
+    with pytest.raises(ValueError):
+        proposals.preview_audio(PROJECT, proposal, "alt-9")
+    (folder.parent / "original/result.json").unlink()  # A started preview without a result is still running.
+    (folder.parent / "original/started").touch()
+    assert dispatch("proposal_inspect", {"project_id": PROJECT, "proposal_id": proposal})["previews"]["original"]["state"] == "running"
+    with pytest.raises(FileNotFoundError):
+        proposals.preview_audio(PROJECT, proposal, "original")
     with pytest.raises(ValueError, match="offered alternative"):
         dispatch("proposal_preview", {"project_id": PROJECT, "proposal_id": proposal, "alternative_id": "alt-9"})

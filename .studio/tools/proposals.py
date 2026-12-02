@@ -407,6 +407,8 @@ def previews(project_id, proposal_id):
             status = item / "result.json"
             if status.exists():
                 result[item.name] = json.loads(status.read_bytes())
+            elif (item / "started").exists():
+                result[item.name] = {"state": "running", "alternative": item.name}
     return result
 
 
@@ -532,6 +534,21 @@ def preview_root(proposal_id):
     return paths.resolve(f"studio:.cache/mia/proposal-previews/{proposal_id}")
 
 
+def preview_audio(project_id, proposal_id, alternative_id):
+    """The rendered preview of one alternative of a Proposal owned by this project."""
+    record = load(project_id, proposal_id)
+    if alternative_id != "original" and not any(a["id"] == alternative_id for a in record["alternatives"]):
+        raise ValueError("Unknown alternative")
+    target = preview_root(record["id"]) / paths.identifier(alternative_id)
+    status = json.loads((target / "result.json").read_bytes())
+    if status.get("state") != "rendered":
+        raise ValueError("The preview is not rendered")
+    audio = (target / status["audio"]).resolve()
+    if not audio.is_relative_to(target.resolve()) or audio.suffix not in {".mp3", ".wav", ".flac"}:
+        raise ValueError("Unknown preview audio")
+    return audio
+
+
 def preview(project_id, proposal_id, alternative_id, wait=False):
     """Render an alternative (or 'original') in a detached copy of the project; the project is untouched."""
     import subprocess
@@ -591,14 +608,16 @@ def preview_worker(project_id, proposal_id, alternative_id):
         project_dir = root / "Projects" / source_dir.name
         (project_dir / "Composition").mkdir(parents=True)
         (project_dir / "Composition/project.json").write_bytes(raw)
+        def link(src, dst):
+            try:
+                os.link(src, dst)
+            except OSError:
+                shutil.copy2(src, dst)
         if (source_dir / "Assets").exists():
-            def link(src, dst):
-                try:
-                    os.link(src, dst)
-                except OSError:
-                    shutil.copy2(src, dst)
             shutil.copytree(source_dir / "Assets", project_dir / "Assets", copy_function=link, symlinks=True)
-        (root / "Shared").symlink_to(paths.ROOT / "Shared", target_is_directory=True)
+        # Hard-linked, not symlinked: workspace-relative references must resolve inside the detached root.
+        if (paths.ROOT / "Shared").exists():
+            shutil.copytree(paths.ROOT / "Shared", root / "Shared", copy_function=link, symlinks=True)
         (root / ".studio").symlink_to(paths.STUDIO, target_is_directory=True)
         paths.ROOT = studio.ROOT = root
         paths.STUDIO = studio.STUDIO = root / ".studio"

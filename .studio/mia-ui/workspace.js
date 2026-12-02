@@ -87,7 +87,7 @@ export function mixer(detail, review) {
     ${!tracks.length?'<p class="empty">Add musical tracks to see their mix settings.</p>':''}</section>`;
 }
 
-export function reviewMarkup(detail, production, jobs, jobRows) {
+export function reviewMarkup(detail, production, jobs, jobRows, realization='') {
   const p=detail.project;
   const renderCards=production.renders.map(r=>{
     const reportQuery=new URLSearchParams({project:p.id,...(r.run?{archive:r.run}:{})});
@@ -106,6 +106,7 @@ export function reviewMarkup(detail, production, jobs, jobRows) {
     <p class="quiet">Creative r${p.revision} · ${detail.acceptance.length?'Acceptance recorded':'Pending artistic acceptance'}</p></div>
     ${detail.renderable?button('Render candidate','render-project','','primary'):''}</section>
     <section><h2>Render candidates</h2><div class="review-candidates">${renderCards||'<p class="empty">There are no recorded render candidates.</p>'}</div></section>
+    ${realization}
     <section class="surface"><h2>Production activity</h2><div id="jobs">${jobRows(jobs,[{id:p.id,title:p.title}])}</div></section>
     <section class="surface"><h2>Retained vocal takes</h2>
       ${production.retained.length?production.retained.map(t=>`<details class="take-record"><summary>${escape(t.track)} · ${escape(t.voice)}
