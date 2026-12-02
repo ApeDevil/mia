@@ -45,11 +45,11 @@ export function projectDetails(detail, className='') {
   const p=detail.project;
   return `<section class="surface ${className}"><div class="section-heading"><div><p class="eyebrow">${escape(p.id)} · ${labelType(p.project_type)}</p><h2>${escape(p.title)}</h2></div>
     <span class="badge">${detail.acceptance.length?'Acceptance recorded':'Pending artistic acceptance'}</span></div>
-    <div class="project-facts"><span>${p.tempo} BPM</span><span>${escape(p.key)}</span><span>${p.tracks.length} instrumental · ${p.vocal_tracks?.length||0} vocal</span><span>Creative r${p.revision}</span></div>
+    <div class="project-facts"><span>${p.tempo} BPM</span><span>${escape(p.key)}</span><span>${p.tracks.length} instrumental · ${p.vocal_tracks?.length||0} vocal${p.audio_tracks?.length?' · '+p.audio_tracks.length+' audio':''}</span><span>Creative r${p.revision}</span></div>
     <div class="notes">${notesHTML(detail.description)||'<p class="quiet">No project notes.</p>'}</div>
     <div class="tools">${button('Open Studio','open-studio',p.id,'primary')}${button('Open Review','studio-mode','Review')}
     ${detail.candidate?button('Audition candidate','project-play','Masters|'+detail.candidate):''}</div>
-    <details><summary>Sources, sessions and technical provenance</summary>${json({instruments:p.instruments,assets:detail.assets.filter(a=>p.instruments.some(i=>i.assets.includes(a.id))),sessions:detail.sessions,experiments:detail.experiments})}</details></section>`;
+    <details><summary>Sources, sessions and technical provenance</summary>${json({instruments:p.instruments,assets:detail.assets.filter(a=>p.instruments.some(i=>i.assets.includes(a.id))||(p.audio_clips||[]).some(c=>c.asset===a.id)),sessions:detail.sessions,experiments:detail.experiments})}</details></section>`;
 }
 
 function mixForm(track, inheritedBus) {
@@ -68,14 +68,14 @@ function mixForm(track, inheritedBus) {
 }
 
 export function mixer(detail, review) {
-  const p=detail.project, tracks=[...p.tracks,...(p.vocal_tracks||[])];
+  const p=detail.project, tracks=[...p.tracks,...(p.vocal_tracks||[]),...(p.audio_tracks||[])];
   const render=review.renders.find(r=>r.run==null)||review.renders.find(r=>r.current);
   const stem=id=>render?.audio.find(file=>file.group==='Stems'&&file.name===id+'.wav');
   const channel=(track,bus=false)=>{
     const file=stem(track.id);
     const group=(p.vocal_ensembles||[]).find(item=>item.parts.some(part=>part.track===track.id));
     return `<article class="channel"><div class="section-heading">${icon(bus?'mixer':track.voice?'voice':'instrument')}
-      <span class="badge">${bus?'Bus':track.voice?'Vocal':'Instrumental'}</span></div>
+      <span class="badge">${bus?'Bus':track.voice?'Vocal':track.instrument?'Instrumental':'Audio'}</span></div>
       <h3>${escape(track.name)}</h3><p class="quiet">${escape(track.bus||'Master sum')}</p>
       ${bus?'':p.schema_version===2&&!detail.protected?mixForm(track,group?.bus):`<dl class="facts"><div><dt>Production gain</dt><dd>${track.gain_db} dB</dd></div><div><dt>Pan</dt><dd>${track.pan}</dd></div></dl>
         <details><summary>Production effects</summary>${json(track.effects)}</details>`}

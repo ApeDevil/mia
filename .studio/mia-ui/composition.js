@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {icon, button, json, preference, remember} from "/ui.js";
-import {clamp, pitchName, roll, snapBeat} from "/musical-edit.js";
+import {audioClipBeats, clamp, pitchName, roll, snapBeat} from "/musical-edit.js";
 import {vocalPhraseMarkup} from "/vocal-editor.js";
 
 // UI selection is ephemeral. Every edit is sent to the shared Core.
 export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, voices, vocalAudition}) {
-  const selection = {project:null, clip:null, pattern:null, revision:null, event:null, track:null, context:"track", snap:preference("snap","0"), zoom:0, rollZoom:48, pitchOffset:0, time:false, phrase:null, vocalNote:null, section:null};
+  const selection = {project:null, audioClip:null, clip:null, pattern:null, revision:null, event:null, track:null, context:"track", snap:preference("snap","0"), zoom:0, rollZoom:48, pitchOffset:0, time:false, phrase:null, vocalNote:null, section:null};
   let preview, saving=false;
 
   function btn(label, action, value="") {
@@ -15,7 +15,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
   function state(detail) {
     const p=detail.project;
     if(selection.project!==p.id){
-      Object.assign(selection,{project:p.id,clip:null,pattern:null,revision:null,event:null,track:null,context:"track",phrase:null,vocalNote:null,section:null,zoom:0,rollZoom:48,pitchOffset:0});
+      Object.assign(selection,{project:p.id,audioClip:null,clip:null,pattern:null,revision:null,event:null,track:null,context:"track",phrase:null,vocalNote:null,section:null,zoom:0,rollZoom:48,pitchOffset:0});
       preview=null;
     }
     const clip=p.clips?.find(c=>c.id===selection.clip);
@@ -60,9 +60,9 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       ${icon(kind==='vocal'?'voice':kind==='rhythmic'?'rhythm':'instrument')}<span><strong>${escape(track.name)}</strong><small>${escape(source)} · ${escape(track.bus)}</small></span></button>
       <div class="track-lane" data-track="${escape(track.id)}" data-track-kind="${kind}">${material}</div></div>`;
     function block(item,kind,label,content,row=0) {
-      return `<button type="button" class="music-block ${kind}" data-action="composition" data-command="${kind==='vocal'?'phrase':'clip'}" data-value="${escape(item.id)}"
-        aria-pressed="${item.id===(kind==='vocal'?selection.phrase:clip?.id)}" title="${escape(label)}" style="--at:${percent(item.start)}%;--length:${percent(item.duration)}%;grid-row:${row+1}">
-        <span>${escape(label)}</span>${content}${kind!=='vocal'&&!detail.protected?
+      return `<button type="button" class="music-block ${kind}" data-action="composition" data-command="${kind==='vocal'?'phrase':kind==='audio'?'audioClip':'clip'}" data-value="${escape(item.id)}"
+        aria-pressed="${item.id===(kind==='vocal'?selection.phrase:kind==='audio'?selection.audioClip:clip?.id)}" title="${escape(label)}" style="--at:${percent(item.start)}%;--length:${percent(item.duration)}%;grid-row:${row+1}">
+        <span>${escape(label)}</span>${content}${!['vocal','audio'].includes(kind)&&!detail.protected?
           '<span class="musical-edge start" data-edge="start" aria-hidden="true"></span><span class="musical-edge end" data-edge="end" aria-hidden="true"></span>':''}</button>`;
     }
     const rows=p.tracks.map(track=>{
@@ -87,6 +87,14 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       rows.push(lane({...track,bus:group?.bus||track.bus},track.phrases.map(phrase=>block(phrase,'vocal',
         (phrase.text??lyric.get(phrase.lyrics)??phrase.id)+(phrase.retained_take?' · retained':''),
         `<small>${escape(voices.get(track.voice))} · ${escape(phrase.delivery)}</small>`)).join(''),'vocal',[voices.get(track.voice),role].filter(Boolean).join(' · ')));
+    }
+    for(const track of p.audio_tracks||[]) {
+      const clips=(p.audio_clips||[]).filter(c=>c.track===track.id).map(c=>({...c,
+        duration:audioClipBeats(c,p)}));
+      rows.push(lane(track,lanes(clips).map(({clip:c,row})=>block(c,'audio','Audio Clip',
+        `<canvas class="clip-wave" data-audio-wave="${escape(c.id)}" width="160" height="25" aria-hidden="true"></canvas>
+        <small>${c.repeats>1?'×'+c.repeats+' · ':''}${c.source_end-c.source_start} source frames</small>`,row)).join(''),
+        'audio','Recording'));
     }
     return `<div class="arrangement-scroll" id="arrangement-scroll" tabindex="0" aria-label="Arrangement timeline">
       <div class="arrangement-grid" style="--timeline-width:${pixels?pixels+'px':'0px'};--beat-grid:${percent(4)}%">
@@ -197,7 +205,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
 
   function inspector(detail) {
     const {p,clip,pattern,event}=state(detail);
-    const tracks=[...p.tracks,...(p.vocal_tracks||[])];
+    const tracks=[...p.tracks,...(p.vocal_tracks||[]),...(p.audio_tracks||[])];
     const track=tracks.find(t=>t.id===selection.track);
     const instrument=track&&p.instruments.find(i=>i.id===track.instrument);
     const group=track&&p.vocal_ensembles?.find(item=>item.parts.some(part=>part.track===track.id));
@@ -216,6 +224,19 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
         fields([['Voice',voice?.name],['Length',phrase.duration+' beats'],['Language',phrase.language],
           ['Retained take',phrase.retained_take?.slice(0,12)||'None selected']])+button('Open phrase editor','open-detail')+
         disclose({id:phrase.id,take:phrase.retained_take,voice:voice?.id});
+    }
+    const audio=p.audio_clips?.find(c=>c.id===selection.audioClip);
+    if(selection.context==='audioClip'&&audio) {
+      const f=(label,name)=>field(label,name,audio[name],name==='gain_db'?-72:0);
+      return header(track?.name||'Audio Clip','Audio Clip')+
+        fields([['Source rate',audio.source_rate+' Hz'],['Pinned checksum',audio.sha256.slice(0,12)]])+
+        button('Open source in Sample Lab','sample-source',audio.asset)+
+        (detail.protected?'':form('audio_clip_edit',f('Start beat','start')+f('First source frame','source_start')+
+          f('End source frame','source_end')+f('Repeats','repeats')+f('Gain dB','gain_db')+
+          f('Fade-in frames at 48 kHz','fade_in')+f('Fade-out frames at 48 kHz','fade_out'),'Apply audio edit')+
+          form('audio_clip_duplicate',field('Copy at beat','start',audio.start),'Duplicate Audio Clip')+
+          form('audio_clip_split',field('Split at source frame','source_frame',Math.floor((audio.source_start+audio.source_end)/2)),'Split Audio Clip')+
+          btn('Remove Audio Clip','audio_clip_remove'))+disclose(audio);
     }
     if(selection.context==='clip'&&clip) {
       return header(source.name,'Pattern clip')+fields([['Placement',`Beat ${clip.start} · ${clip.duration} beats`],['Track',track?.name],
@@ -240,8 +261,8 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     if(selection.context==='pattern'&&pattern)return header(pattern.name,'Pattern')+
       fields([['Revision','r'+pattern.revision],['Length',pattern.duration+' beats'],['Events',pattern.events.length]])+
       button('Open Pattern editor','open-detail')+disclose({id:pattern.id,revision:pattern.revision});
-    if(track)return header(track.name,track.voice?'Vocal track':'Instrumental track')+
-      fields([['Source',instrument?.name||p.voices?.find(v=>v.id===track.voice)?.name||track.instrument],['Bus',group?group.name+' → '+group.bus:track.bus],['Gain',track.gain_db+' dB'],['Pan',track.pan]])+disclose(track);
+    if(track)return header(track.name,track.voice?'Vocal track':track.instrument?'Instrumental track':'Audio track')+
+      fields([['Source',instrument?.name||p.voices?.find(v=>v.id===track.voice)?.name||track.instrument||'Recorded audio'],['Bus',group?group.name+' → '+group.bus:track.bus],['Gain',track.gain_db+' dB'],['Pan',track.pan]])+disclose(track);
     return header(p.title,'Project')+fields([['Tempo',p.tempo+' BPM'],['Key',p.key],['Meter',p.meter],
       ['Tracks',`${p.tracks.length} instrumental · ${p.vocal_tracks?.length||0} vocal`],['Creative revision',p.revision],
       ['Render',detail.rendered_revision==null?'No candidate':`r${detail.rendered_revision}${detail.render_stale?' · outdated':''}`]])+
@@ -259,7 +280,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     let action=button.dataset.command;
     const value=button.dataset.value;
     const {p,pattern,clip,event}=state(detail);
-    if(["pattern","clip","event","track","phrase","section","jump_section"].includes(action)) {
+    if(["pattern","clip","audioClip","event","track","phrase","section","jump_section"].includes(action)) {
       selection.context=action==="jump_section"?"section":action;
     }
     if(action.startsWith("roll_")||action.startsWith("pitch_")){
@@ -299,6 +320,8 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     } else if(action==="clip"){
       const chosen=p.clips.find(c=>c.id===value);
       Object.assign(selection,{clip:value,track:chosen.track,pattern:chosen.pattern,revision:chosen.pattern_revision,event:null});
+    } else if(action==="audioClip"){
+      Object.assign(selection,{audioClip:value,track:p.audio_clips.find(c=>c.id===value)?.track});
     } else if(action==="event"){
       selection.event=value;
     } else if(action==="track"){
@@ -324,10 +347,11 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       if(useLatest)action="clip_update";
       const args=action.startsWith("clip_")?{clip_id:clip.id}:action.startsWith("pattern_")||action.startsWith("event_")?
         {pattern_id:pattern.id,pattern_revision:pattern.revision,...(action.startsWith("event_")?{event_id:event.id}:{})}:{};
+      if(action==="audio_clip_remove")args.clip_id=selection.audioClip;
       if(action==="clip_update")args.pattern_revision=useLatest?Math.max(...p.patterns.filter(item=>item.id===clip.pattern).map(item=>item.revision)):pattern.revision;
       await mutation(action,args,detail);
     }
-    await redraw(["pattern","clip","event","track","phrase","vocal_note","section","jump_section"].includes(action)?"selection":undefined);
+    await redraw(["pattern","clip","audioClip","event","track","phrase","vocal_note","section","jump_section"].includes(action)?"selection":undefined);
     if(["event","vocal_note"].includes(action)&&button.matches?.(".piano-event"))
       document.querySelector('.piano-event[aria-pressed=true]')?.focus({preventScroll:true});
   }
@@ -355,7 +379,11 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     const snap=beat=>{const unit=Number(selection.snap);return unit?Math.round(Number(beat)/unit)*unit:Number(beat);};
     const base=pattern?{pattern_id:pattern.id,pattern_revision:pattern.revision}:{};
     const eventFields={kind:values.kind,beat:snap(values.beat),duration:Number(values.duration),key:Number(values.key),velocity:Number(values.velocity)};
+    const audio={clip_id:selection.audioClip};
     const payload={
+      audio_clip_edit:()=>({...audio,changes:Object.fromEntries(Object.entries(values).map(([key,value])=>[key,Number(value)]))}),
+      audio_clip_duplicate:()=>({...audio,start:Number(values.start)}),
+      audio_clip_split:()=>({...audio,source_frame:Number(values.source_frame)}),
       pattern_create:()=>({name:values.name,duration:Number(values.duration)}),
       pattern_edit:()=>({...base,changes:{name:values.name}}),
       clip_place:()=>({pattern:pattern.id,pattern_revision:pattern.revision,track:values.track,start:snap(values.start),

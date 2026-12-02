@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {beatAt, clamp, musicalDrag, pitchName, snapBeat} from '/musical-edit.js';
+import {audioClipBeats, beatAt, clamp, musicalDrag, pitchName, snapBeat} from '/musical-edit.js';
 import {vocalPhrase} from '/vocal-editor.js';
 
 export function setupStudioGestures({composition, currentDetail, notice}) {
@@ -33,6 +33,13 @@ export function setupStudioGestures({composition, currentDetail, notice}) {
       return position(lane,p.beats,start,drag.phrase.duration,'Vocal phrase',{start});
     }
     const lane=edge?origin:target?.closest('.track-lane[data-track]');
+    if(type==='audio'){
+      if(!lane||!p.audio_tracks?.some(track=>track.id===lane.dataset.track))return;
+      const {clip}=drag, delta=beatAt(origin,event.clientX,p.beats)-initial;
+      const start=clamp(snapBeat(clip.start+delta,snap),0,p.beats-clip.duration);
+      return position(lane,p.beats,start,clip.duration,event.shiftKey?'Copy Audio Clip':'Move Audio Clip',
+        {start,track:lane.dataset.track});
+    }
     if(!lane||!p.tracks.some(track=>track.id===lane.dataset.track))return;
     if(type==='place'){
       const {pattern}=drag;
@@ -62,7 +69,7 @@ export function setupStudioGestures({composition, currentDetail, notice}) {
   function begin(event) {
     const detail=currentDetail();
     if(!detail||detail.protected||detail.project.schema_version!==2)return;
-    const node=event.target.closest('[data-command="event"].piano-event,[data-command="vocal_note"].piano-event,[data-command="phrase"].music-block,[data-command="clip"].music-block,#resource-panel [data-command="pattern"]');
+    const node=event.target.closest('[data-command="event"].piano-event,[data-command="vocal_note"].piano-event,[data-command="phrase"].music-block,[data-command="clip"].music-block,[data-command="audioClip"].music-block,#resource-panel [data-command="pattern"]');
     if(!node)return;
     const edge=event.target.closest('[data-edge]')?.dataset.edge;
     const id=node.dataset.value, p=detail.project;
@@ -92,6 +99,13 @@ export function setupStudioGestures({composition, currentDetail, notice}) {
       if(pattern)return {type:'place',detail,pattern};
       return;
     }
+    if(node.dataset.command==='audioClip'){
+      const authored=p.audio_clips?.find(item=>item.id===id);
+      if(!authored)return;
+      const origin=node.closest('.track-lane');
+      return {type:'audio',detail,origin,initial:beatAt(origin,event.clientX,p.beats),clip:{...authored,
+        duration:audioClipBeats(authored,p)}};
+    }
     const clip=p.clips.find(item=>item.id===id);
     const origin=node.closest('.track-lane');
     if(clip)return {type:'clip',detail,edge,origin,clip,initial:beatAt(origin,event.clientX,p.beats)};
@@ -119,6 +133,8 @@ export function setupStudioGestures({composition, currentDetail, notice}) {
         return composition.gesture(detail,copy?'event_duplicate':'event_edit',{changes:change},note.id);
       }
       if(!copy&&Object.entries(change).every(([key,value])=>clip[key]===value))return;
+      if(type==='audio')return composition.gesture(detail,copy?'audio_clip_duplicate':'audio_clip_edit',
+        {clip_id:clip.id,...(copy?change:{changes:change})});
       return composition.gesture(detail,edge?'clip_resize':copy?'clip_duplicate':'clip_move',{clip_id:clip.id,changes:change});
     }});
 

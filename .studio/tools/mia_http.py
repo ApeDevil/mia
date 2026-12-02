@@ -9,11 +9,11 @@ import re
 import secrets
 import tomllib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, quote, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 from . import mia_core as core, mia_sound as sound, mia_review, paths, studio
 
-STATIC = {"/graph-instrument-ui.js": "graph-instrument-ui.js", "/sound-lab.js": "sound-lab.js", "/": "index.html", "/app.js": "app.js", "/composition.js": "composition.js", "/style.css": "style.css",
+STATIC = {"/sample-lab.js": "sample-lab.js", "/graph-instrument-ui.js": "graph-instrument-ui.js", "/sound-lab.js": "sound-lab.js", "/": "index.html", "/app.js": "app.js", "/composition.js": "composition.js", "/style.css": "style.css",
           "/ui.js": "ui.js", "/transport.js": "transport.js", "/workspace.js": "workspace.js", "/musical-edit.js": "musical-edit.js", "/studio-gestures.js": "studio-gestures.js", "/vocal-editor.js": "vocal-editor.js", "/stem-monitor.js": "stem-monitor.js"}
 EVIDENCE = {"overview.png", "piano-roll.png", "analysis.json", "rights.json",
             "render.json", "reproducibility.json"}
@@ -48,6 +48,13 @@ def project_review(project, run=None):
 
 
 def media(query):
+    if "audio_asset" in query:
+        from .audio_assets import owned_project, verified
+        project=owned_project(query["project"][0])
+        return verified(project,query["audio_asset"][0],permission="use")[1]
+    if "audio_preview" in query:
+        from .audio_recipes import preview_file
+        return preview_file(query["project"][0],query["audio_preview"][0])
     if "master" in query:
         import pathlib
         identity = query["master"][0]
@@ -197,24 +204,47 @@ def serve(port):
                     self.response(404, {"error": "Unknown route"})
             except (ValueError, KeyError, FileNotFoundError):
                 self.response(404, {"error": "Artifact unavailable"})
+            except TimeoutError:
+                self.response(408, {"error": "Timed out receiving the complete recording"})
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
         def do_POST(self):
             if not self.valid_host():
                 return
-            if (self.path != "/api/operation" or self.headers.get("Origin") != origin
+            route=urlsplit(self.path)
+            if (route.path not in {"/api/operation","/api/audio-import"} or self.headers.get("Origin") != origin
                     or not secrets.compare_digest(self.headers.get("X-Mia-Token", ""), token)):
                 self.response(403, {"error": "Operation requires the local Mia interface"})
                 return
             try:
                 count = int(self.headers["Content-Length"])
+                if route.path=="/api/audio-import":
+                    from .audio_assets import import_recording
+                    metadata=self.headers.get("X-Mia-Audio-Metadata","")
+                    if self.headers.get_content_type()!="application/octet-stream" or not 0<len(metadata)<=8192:
+                        raise ValueError("Expected bounded audio metadata and a local file body")
+                    if not upload_lock.acquire(blocking=False):
+                        self.response(409,{"error":"Another recording is being imported"})
+                        return
+                    try:
+                        self.connection.settimeout(8)
+                        document=json.loads(unquote(metadata))
+                        project=parse_qs(route.query)["project"][0]
+                        result=import_recording(project,document["filename"],self.rfile,count,
+                                                document["rights"],document.get("name"))
+                        self.response(200,{"result":result})
+                    finally:
+                        upload_lock.release()
+                    return
                 if not 0 < count <= 65536 or self.headers.get_content_type() != "application/json":
                     raise ValueError("Expected a bounded JSON request")
                 value = json.loads(self.rfile.read(count))
                 self.response(200, {"result": core.dispatch(value["operation"], value["arguments"])})
             except (ValueError, TypeError, KeyError, FileNotFoundError, FileExistsError) as error:
                 self.response(400, {"error": str(error)})
+            except TimeoutError:
+                self.response(408, {"error": "Timed out receiving the complete recording"})
             except (BrokenPipeError, ConnectionResetError):
                 pass
             except Exception as error:
@@ -224,9 +254,12 @@ def serve(port):
     # Audio streaming runs concurrently with UI calls. Serialize Faust compilation and edits.
     from threading import Lock
     dispatch_lock = Lock()
+    upload_lock = Lock()
     original = Handler.do_POST
 
     def serialized(self):
+        if urlsplit(self.path).path=="/api/audio-import":
+            return original(self)
         with dispatch_lock:
             original(self)
 

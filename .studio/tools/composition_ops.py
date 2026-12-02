@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from . import vocal_authoring
 from . import mia_sound, paths, studio
+from . import audio_tracks
 from .composition import ProjectV2, execution, migrate_projection, read_project
 
 MAX_HISTORY = 32
@@ -82,7 +83,7 @@ def assert_editable(project):
 
 def check_render_inputs(project):
     projected = execution(project)
-    if projected.tracks or any(asset.startswith("graph-sample-")
+    if projected.tracks or any(asset.startswith(("graph-sample-", "audio-sampler-"))
                                for instrument in projected.instruments for asset in instrument.assets):
         studio.validate(projected, allow_empty=True)
     # Empty declared lanes remain drafts, but their instrument references and
@@ -172,6 +173,8 @@ def edit(value, action, args):
     if action in {"graph_instrument_create", "graph_instrument_replace", "instrument_track_assign", "instrument_track_create"}:
         from .graph_instruments import edit_instruments
         return edit_instruments(value, action, args)
+    if action in audio_tracks.OPERATIONS:
+        return audio_tracks.edit(value, action, args, new_id=entity_id, one=one, fields=choose_fields)
     patterns, clips = value["patterns"], value["clips"]
     if action in vocal_authoring.PART_OPERATIONS | vocal_authoring.PHRASE_OPERATIONS:
         return vocal_authoring.edit(value, action, args, new_id=entity_id, one=one, fields=choose_fields)
@@ -208,7 +211,7 @@ def edit(value, action, args):
                 item.update(choose_fields(args["changes"], fields))
             return item
     if action == "track_mix_edit":
-        track = one([*value["tracks"], *value.get("vocal_tracks", [])], args["track_id"], "production track")
+        track = one([*value["tracks"], *value.get("vocal_tracks", []), *value.get("audio_tracks", [])], args["track_id"], "production track")
         changes = choose_fields(args["changes"], ["gain_db", "pan", "bus", "effects"])
         if "effects" in changes:
             changes = {**changes, "effects": {**track["effects"], **choose_fields(
@@ -329,6 +332,8 @@ def semantic_changes(old, new):
     compare("clip",old.get("clips",[]),new.get("clips",[]))
     compare("track",old.get("tracks",[]),new.get("tracks",[]))
     compare("instrument",old.get("instruments",[]),new.get("instruments",[]))
+    compare("audio_track",old.get("audio_tracks",[]),new.get("audio_tracks",[]))
+    compare("audio_clip",old.get("audio_clips",[]),new.get("audio_clips",[]))
     compare("voice",old.get("voices",[]),new.get("voices",[]))
     compare("vocal_track",old.get("vocal_tracks",[]),new.get("vocal_tracks",[]))
     compare("vocal_lyrics",old.get("vocal_lyrics",[]),new.get("vocal_lyrics",[]))
@@ -414,7 +419,7 @@ EDIT_ACTIONS = {
     "pattern_create", "pattern_edit", "pattern_duplicate", "clip_place", "clip_move",
     "clip_duplicate", "clip_remove", "clip_resize", "clip_update", "clip_update_many", "clip_unique", "event_add",
     "event_edit", "event_remove", "event_duplicate", "composition_undo", "composition_redo",
-}
+} | audio_tracks.OPERATIONS
 
 def operation_for(action):
     def operate(**args):

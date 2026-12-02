@@ -4,7 +4,8 @@ import argparse, hashlib, html, importlib.metadata, json, os, platform, shutil, 
 from pathlib import Path
 import numpy as np
 import soundfile as sf
-from .model import Project, sampler_region
+from .model import Project, Track, sampler_region
+from .audio_tracks import AudioExecutionTrack, dependencies
 from .composition import execution, read_project
 from .vocal import VocalTrack
 from . import paths
@@ -56,6 +57,9 @@ def validate(p, *, allow_empty=False):
             a=assets[aid];file=safe_path(a['path'],p)
             if not file.exists() or sha(file)!=a['sha256']:raise ValueError('Missing or changed asset '+a['path'])
             checked[a['path']]=a['sha256']
+            if a.get("origin_kind") == "recorded-sampler":
+                from .audio_instruments import dependencies as sampler_dependencies
+                checked.update(sampler_dependencies(p, i, a))
             if a.get("origin_kind") == "graph-sound":
                 from .mia_sound import digest
 
@@ -76,7 +80,14 @@ def validate(p, *, allow_empty=False):
                     if (i.sample_pitch is None or i.sample_pitch.model_dump() != a.get("sample_pitch")):
                         raise ValueError(f"Graph sample pitch mapping differs for {aid}")
                     checked[asset_ref] = sha(paths.resolve(asset_ref, p))
-    return {'valid':True,'project':p.id,'notes':sum(len(t.notes) for t in p.tracks if not isinstance(t, VocalTrack)),'source_checksums':checked}
+    for track in p.tracks:
+        if isinstance(track, AudioExecutionTrack):
+            for clip in track.clips:
+                for record, _ in dependencies(p, clip):
+                    checked[record["path"]] = record["sha256"]
+                    if "original" in record:
+                        checked[record["original"]] = record["original_sha256"]
+    return {'valid':True,'project':p.id,'notes':sum(len(t.notes) for t in p.tracks if isinstance(t, Track)),'source_checksums':checked}
 
 def compile_project(p):
     import mido
@@ -84,7 +95,7 @@ def compile_project(p):
     full=mido.MidiFile(type=1,ticks_per_beat=960)
     meta=mido.MidiTrack([mido.MetaMessage('set_tempo',tempo=mido.bpm2tempo(p.tempo)),mido.MetaMessage('time_signature',numerator=4,denominator=4)])
     full.tracks.append(meta)
-    instrument_tracks = [t for t in p.tracks if not isinstance(t, VocalTrack)]
+    instrument_tracks = [t for t in p.tracks if isinstance(t, Track)]
     for index,t in enumerate(instrument_tracks):
         track=mido.MidiTrack([mido.MetaMessage('track_name',name=t.name.encode('ascii','replace').decode())]);events=[]
         ch=index if index<9 else index+1
@@ -108,6 +119,9 @@ def render_frames(engine, duration, sample_rate):
 
 
 def raw_track(p,t,duration, *, vocal_evidence=None, use_vocal_cache=True):
+    if isinstance(t, AudioExecutionTrack):
+        from .audio_tracks import render_track
+        return render_track(p, t, duration)
     if isinstance(t, VocalTrack):
         from .vocal import render_track
 
@@ -201,7 +215,7 @@ def render_project(p,stems=True):
         manifest["monitor_layout"] = {
             "origin_frames": 0,
             "tracks": [{"id": t.id, "name": t.name, "bus": t.bus,
-                        "kind": "vocal" if isinstance(t, VocalTrack) else "instrumental"} for t in p.tracks],
+                        "kind": "audio" if isinstance(t, AudioExecutionTrack) else "vocal" if isinstance(t, VocalTrack) else "instrumental"} for t in p.tracks],
         }
     if vocal_evidence:
         manifest['vocals'] = vocal_evidence
@@ -215,6 +229,9 @@ def render_project(p,stems=True):
 def check_render(p):
     manifest=json.loads((repdir(p)/'render.json').read_text())
     if manifest['project_revision']!=p.revision:raise ValueError('Render revision is stale')
+    if (any(isinstance(t, AudioExecutionTrack) for t in p.tracks)
+            or any(a.startswith("audio-sampler-") for i in p.instruments for a in i.assets)):
+        validate(p)
     for path,expected in manifest.get('relocated_source_checksums',manifest['source_checksums']).items():
         if path.startswith(('Projects/','Shared/','shared:','project:')) and sha(safe_path(path,p))!=expected:
             raise ValueError('Render source changed: '+path)
@@ -235,10 +252,13 @@ def analyze(p):
     for s in p.sections:
         x=master[round(s.start*60/p.tempo*sr):round(s.end*60/p.tempo*sr)]
         sections.append({'section':s.name,'rms_dbfs':float(20*np.log10(max(float(np.sqrt(np.mean(x**2))),1e-12)))})
-    musical={t.id:{'notes':len(t.notes),'pitch_range':[min(n.pitch for n in t.notes),max(n.pitch for n in t.notes)],'velocity_range':[min(n.velocity for n in t.notes),max(n.velocity for n in t.notes)],'unique_velocities':len({n.velocity for n in t.notes}),'active_sections':[s.name for s in p.sections if any(s.start<=n.beat<s.end for n in t.notes)]} for t in p.tracks if not isinstance(t, VocalTrack)}
+    musical={t.id:{'notes':len(t.notes),'pitch_range':[min(n.pitch for n in t.notes),max(n.pitch for n in t.notes)],'velocity_range':[min(n.velocity for n in t.notes),max(n.velocity for n in t.notes)],'unique_velocities':len({n.velocity for n in t.notes}),'active_sections':[s.name for s in p.sections if any(s.start<=n.beat<s.end for n in t.notes)]} for t in p.tracks if isinstance(t, Track)}
     for t in p.tracks:
         if isinstance(t, VocalTrack):
             musical[t.id] = {'phrases': len(t.phrases), 'voice': t.voice, 'languages': sorted({phrase.language for phrase in t.phrases})}
+            continue
+        if isinstance(t, AudioExecutionTrack):
+            musical[t.id] = {"audio_clips": len(t.clips), "source_assets": sorted({clip.asset for clip in t.clips})}
             continue
         ordered=sorted(t.notes,key=lambda n:n.beat)
         overlap=0;active=[];maximum=0
@@ -276,7 +296,8 @@ def plots(p,x):
     axs[1].specgram(x.mean(axis=1),NFFT=2048,Fs=sr,noverlap=1024,cmap='magma',vmin=-110,vmax=-25);axs[1].set(ylim=(0,10000),ylabel='Frequency / Hz',title='Spectrogram')
     for idx,t in enumerate(p.tracks):
         for s in p.sections:
-            starts = (phrase.start for phrase in t.phrases) if isinstance(t, VocalTrack) else (n.beat for n in t.notes)
+            material = t.phrases if isinstance(t, VocalTrack) else t.clips if isinstance(t, AudioExecutionTrack) else t.notes
+            starts = (n.beat if isinstance(t, Track) else n.start for n in material)
             count=sum(s.start<=start<s.end for start in starts)
             if count:axs[2].broken_barh([(s.start*60/p.tempo,(s.end-s.start)*60/p.tempo)],(idx-.4,.8),facecolors=plt.cm.viridis(.25+.7*min(1,count/100)))
     axs[2].set(yticks=range(len(p.tracks)),yticklabels=[t.name for t in p.tracks],title='Arrangement — active tracks',xlabel='Seconds')
@@ -289,6 +310,11 @@ def plots(p,x):
             for phrase in t.phrases:
                 ax.broken_barh([(phrase.start,phrase.duration)], (0,1), facecolors='#69d6c5')
             ax.set_yticks([])
+        elif isinstance(t, AudioExecutionTrack):
+            for clip in t.clips:
+                span = clip.frames(p.sample_rate) / p.sample_rate * p.tempo / 60
+                ax.broken_barh([(clip.start, span)], (0, 1), facecolors='#69d6c5')
+            ax.set_yticks([])
         else:
             for n in t.notes:ax.broken_barh([(n.beat,n.duration)],(n.pitch-.4,.8),facecolors=plt.cm.viridis(n.velocity/127))
         for s in p.sections:ax.axvline(s.start,lw=.5,alpha=.3)
@@ -296,8 +322,13 @@ def plots(p,x):
     np.atleast_1d(axs)[-1].set_xlabel('Quarter-note beats');fig.savefig(folder/'piano-roll.png',dpi=110);plt.close(fig)
 
 def audit(p):
-    validation=validate(p);assets=list(registry(p).values());used={a for i in p.instruments for a in i.assets};selected=[a for a in assets if a['id'] in used]
+    validation=validate(p);assets=list(registry(p).values());used={a for i in p.instruments for a in i.assets}
+    recorded = {record["id"] for track in p.tracks if isinstance(track, AudioExecutionTrack)
+                for clip in track.clips for record, _ in dependencies(p, clip)}
+    selected=[a for a in assets if a['id'] in used | recorded]
     def cleared(asset):
+        if asset.get("rights"):
+            return False  # Local declarations do not establish distribution clearance.
         if asset['clearance'] == 'verified-license':
             return asset['license'] in ['CC0-1.0', 'CC-BY-4.0']
         if asset['clearance'] == 'original-procedural' and asset['license'] == 'original-workspace-use':
@@ -312,6 +343,8 @@ def audit(p):
         return False
     unknown=[a['id'] for a in selected if not cleared(a)]
     r={'project':p.id,'source_material_cleared':not unknown,'blocked_assets':unknown,'assets':selected,'original_material':'Composition and Faust instruments authored for this project; no artist imitation, voice clone or commercial recording samples.','creative_license':'Not assigned; rights reserved where applicable, human authorship/ownership and release terms require review.','software_license':'GPL-3.0-or-later; upstream notices retained separately','release_approved':False,'release_blockers':['Human listening and release approval pending','Creative rights holder and distribution license not yet designated']+unknown}
+    if recorded or any(a.get("origin_kind") == "recorded-sampler" for a in selected):
+        r['original_material'] = 'Project composition with privately registered recorded audio.'
     if any(isinstance(track, VocalTrack) for track in p.tracks):
         voices = {voice.id: voice for voice in p.voices}
         used_renderers = {voices[t.voice].renderer for t in p.tracks if isinstance(t, VocalTrack)}
@@ -338,6 +371,11 @@ def reproduce(p):
             trial_duration = max(duration, first.duration*60/p.tempo)
             a=processed_track(p,short,trial_duration,use_vocal_cache=False)
             b=processed_track(p,short,trial_duration,use_vocal_cache=False)
+        elif isinstance(t, AudioExecutionTrack):
+            first = min(t.clips, key=lambda clip: clip.start)
+            short.clips = [first.model_copy(update={"start": 0})]
+            trial_duration = max(duration, first.frames(p.sample_rate) / p.sample_rate)
+            a=processed_track(p,short,trial_duration);b=processed_track(p,short,trial_duration)
         else:
             short.notes=[n for n in t.notes if n.beat*60/p.tempo<10]
             if not short.notes:
@@ -356,6 +394,8 @@ def report(p):
     from urllib.parse import quote
     def link(file):return quote(os.path.relpath(file,dest))
     def material(track):
+        if isinstance(track, AudioExecutionTrack):
+            return f"{len(track.clips)} audio clips"
         return f"{len(track.phrases)} phrases" if isinstance(track,VocalTrack) else f"{len(track.notes)} notes"
     cards=''.join(f'<article><h3>{html.escape(t.name)}</h3><audio controls preload="none" src="{link(audio_path(p,t.id+'.wav'))}"></audio><p>{material(t)} · {t.bus} · {t.gain_db} dB</p></article>' for t in p.tracks)
     sections=''.join(f'<tr><td>{html.escape(s.name)}</td><td>{int(s.start/4)+1}–{int(s.end/4)}</td><td>{s.start*60/p.tempo:.0f}–{s.end*60/p.tempo:.0f}s</td></tr>' for s in p.sections)
@@ -369,7 +409,7 @@ def doctor():
     return {'platform':platform.platform(),'python':sys.version,'cpu_count':os.cpu_count(),'disk_free_gib':shutil.disk_usage(ROOT).free/2**30,'versions':{n:importlib.metadata.version(n) for n in names},'executables':{n:shutil.which(n) for n in ['ffmpeg','faust','rubberband','ardour','audacity','git','git-lfs']},'sfizz':bool(list((STUDIO/'.local/sfizz-build').rglob('libsfizz.so'))),'surge':(STUDIO/'.local/plugins/Surge XT.vst3').exists(),'audio_device_required':False}
 
 def main():
-    if len(sys.argv) > 1 and sys.argv[1] in {'ui','mia','library','sound','experiment','mia-worker'}:
+    if len(sys.argv) > 1 and sys.argv[1] in {'ui','mia','library','sound','experiment','mia-worker','audio-import'}:
         from .mia_cli import run
         run(sys.argv[1:])
         return

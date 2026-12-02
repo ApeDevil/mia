@@ -336,3 +336,28 @@ th { color:var(--quiet); font-weight:600 }
 
 .graph-instruments .tools { margin-block:8px; }
 .graph-instrument-source dd { overflow-wrap:anywhere; }
+
+.music-block.audio {
+  background: #254741;
+  border-color: #80c4b1;
+}
+
+#sample-lab figure {
+  margin: 1rem 0;
+}
+
+#sample-lab .chart {
+  max-width: 56rem;
+  display: block;
+}
+
+#sample-lab [data-wave] {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.clip-wave {
+  width: 100%;
+  height: 1.15rem;
+  display: block;
+}

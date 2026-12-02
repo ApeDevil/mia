@@ -64,3 +64,7 @@ Use [vocal ensembles](vocal-ensembles.md) for authoring and retaining parts. Con
 ## Studio monitoring and CLI contracts
 
 `./music mia stem_monitor_manifest '{"project_id":"PROJECT","run":null}'` describes verified track audio for an archived render. It returns the render source, format, per-stem SHA-256 and estimated decoded bytes, along with the 256 MiB selection budget. Web Audio playback is browser-local. `track_mix_edit` persists a production change with the exact source revision and requires a new production render. See the [Mixer limits and operation](creative-workspace.md#synchronized-stem-monitoring).
+
+## Recorded audio operations
+
+The browser streams authorized local audio to the project-scoped import endpoint. The CLI opens a caller-selected local file and streams it to the same Core intake. All further selection, analysis, transformations and score edits use the existing JSON operation contract. [Recorded audio operations and limits](recorded-audio.md)

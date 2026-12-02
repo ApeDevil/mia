@@ -1,3 +1,4 @@
+import {drawClipWaveforms, mountSampleLab} from "/sample-lab.js";
 import {graphInstrumentAsset, instrumentControls, instrumentRequest} from "/graph-instrument-ui.js";
 import {createSoundLab} from "/sound-lab.js";
 import {loadStemSet, monitorMarkup} from "/stem-monitor.js";
@@ -12,7 +13,7 @@ const view=$('view'), inspector=$('inspector');
 const navGroups=[['Workspace',[['Home','home'],['Projects','folder'],['Studio','arrangement']]],
   ['Resources',[['Library','library'],['Lab','lab']]],['Collection',[['Masters','master']]]];
 const tabs=navGroups.flatMap(([,items])=>items.map(([name])=>name));
-const parentTab=tab=>['Atlas','Matrix'].includes(tab)?'Library':['Experiments','Construct'].includes(tab)?'Lab':tab;
+const parentTab=tab=>['Atlas','Matrix'].includes(tab)?'Library':['Experiments','Construct','Sample'].includes(tab)?'Lab':tab;
 const state={tab:'Home',project:preference('recent-projects',[])[0]||null,recent:preference('recent-projects',[]),
   selected:null,query:'',morphology:'',kind:'sound-object',definition:'',sort:'name',band:'',x:'centroid',y:'attack',
   zoom:1,dx:0,dy:0,libraryView:'Grid',directoryFormat:preference('project-format','grid'),projectSort:'name',
@@ -291,7 +292,8 @@ function route(tab,mode=state.mode) {
   const parent=parentTab(tab);
   const section=parent==='Studio'?mode:tab===parent?'':tab;
   return '#'+routeName(parent)+new URLSearchParams({...(section?{view:section}:{}),
-    ...(state.project&&(['Projects','Studio'].includes(parent)||parent==='Library'&&state.kind==='pattern')?{project:state.project}:{}),
+    ...(state.project&&(['Projects','Studio'].includes(parent)||tab==='Sample'||parent==='Library'&&['pattern','recording'].includes(state.kind))?{project:state.project}:{}),
+    ...(tab==='Sample'&&state.sampleSource?{asset:state.sampleSource}:{}),
     ...(parent==='Library'&&state.kind!=='sound-object'?{kind:state.kind}:{}),
     ...(parent==='Library'&&state.libraryView==='List'?{layout:'List'}:{})}).toString().replace(/^(.+)/,'?$1');
 }
@@ -301,13 +303,14 @@ function readRoute(){
   const parent=tabs.find(item=>routeName(item)===name)||'Home';
   let tab=parent;
   if(parent==='Library'&&['Atlas','Matrix'].includes(args.get('view')))tab=args.get('view');
-  if(parent==='Lab'&&['Experiments','Construct'].includes(args.get('view')))tab=args.get('view');
+  if(parent==='Lab'&&['Experiments','Construct','Sample'].includes(args.get('view')))tab=args.get('view');
   if(parent==='Library'){
     if(args.has('kind'))state.kind=resourceKinds.some(([id])=>id===args.get('kind'))?args.get('kind'):'sound-object';
     else state.kind='sound-object';
     state.libraryView=args.get('layout')==='List'?'List':'Grid';
   }
   if(args.get('project'))chooseProject(args.get('project'));
+  if(tab==='Sample')state.sampleSource=args.get('asset');
   if(parent==='Studio')state.mode=studioModes.includes(args.get('view'))?args.get('view'):'Arrangement';
   return renderWorkspace(tab);
 }
@@ -317,7 +320,7 @@ function navigate(tab, mode=state.mode, replace=false) {
   return readRoute();
 }
 const studioModes=['Arrangement','Editor','Mixer','Review'];
-const resourceKinds=[['sound-object','Sounds'],['instrument','Instruments'],['sample','Samples'],['voice','Voices'],['pattern','Patterns'],['primitive','Primitives']];
+const resourceKinds=[['sound-object','Sounds'],['instrument','Instruments'],['sample','Samples'],['recording','Recorded audio'],['voice','Voices'],['pattern','Patterns'],['primitive','Primitives']];
 function subnav(entries,current,action){
   return `<div class="workspace-tabs" role="group" aria-label="Workspace views">${entries.map(([value,label])=>
     `<button type="button" aria-pressed="${value===current}" data-action="${action}" data-value="${escape(value)}">${escape(label)}</button>`).join('')}</div>`;
@@ -388,12 +391,15 @@ function studioFrame(projects, detail, production){
       <div class="section-heading"><h2>Detail editor</h2>${button('Close','panel','editor')}</div>
       <div id="detail-content">${composition.editor(detail)+studioInstruments(detail)}</div></section></div></div>`;
 }
+let stopClipWaveforms;
 async function renderWorkspace(tab) {
   state.tab=tab;
   if(tab==='Atlas'||tab==='Matrix')state.kind='sound-object';
   const parent=parentTab(tab), wasStudio=$('arrangement-scroll'), scroll=wasStudio&&[wasStudio.scrollLeft,wasStudio.scrollTop];
   const previousRoll=view.querySelector('.piano-scroll'), rollScroll=previousRoll&&[previousRoll.scrollLeft,previousRoll.scrollTop];
   const turn=++state.turn;
+  stopClipWaveforms?.();
+  stopClipWaveforms=null;
   $('nav').innerHTML=navGroups.map(([group,members])=>`<div class="nav-group"><p class="nav-caption">${group}</p>
     ${members.map(([id,glyph])=>`<button type="button" data-action="nav" data-value="${id}" title="${id}" aria-label="${id}" ${parent===id?'aria-current="page"':''}>${icon(glyph)}<span class="nav-caption">${id}</span></button>`).join('')}</div>`).join('');
   view.className=tab==='Studio'?'studio-view':'';
@@ -407,8 +413,19 @@ async function renderWorkspace(tab) {
     if(parent==='Library'){
       area.innerHTML=title('Library')+subnav(resourceKinds,state.kind,'resource-kind')+
         (state.kind==='sound-object'?subnav([['Grid','Grid'],['List','List'],['Atlas','Atlas'],['Matrix','Matrix']],tab==='Library'?state.libraryView:tab,'sound-view'):'')+
-        (state.kind==='pattern'?'':libraryControls())+'<div id="library-content"><p class="loading">Loading resources…</p></div>';
-      if(state.kind==='pattern'){
+        (['pattern','recording'].includes(state.kind)?'':libraryControls())+'<div id="library-content"><p class="loading">Loading resources…</p></div>';
+      if(state.kind==='recording'){
+        const projects=await op('projects');if(turn!==state.turn)return;
+        state.projects=projects;
+        if(!projects.some(p=>p.id===state.project))state.project=projects[0]?.id||null;
+        const rows=state.project?await op('library',{kind:'recording',project_id:state.project}):[];
+        if(turn!==state.turn)return;
+        $('library-content').innerHTML=projectSelect(projects,state.project)+(rows.length?rows.map(item=>
+          `<div class="record"><div>${icon('library')}<span><strong>${escape(item.name)}</strong>
+            <small>${item.category} · ${(item.frames/item.sample_rate).toFixed(2)} s · ${item.channels===1?'mono':'stereo'} · ${escape(item.rights.review_status)}</small>
+            </span></div>${button('Open in Sample Lab','sample-source',item.id)}</div>`).join('')
+            :'<p class="empty">This project has no registered recordings or derived samples.</p>');
+      }else if(state.kind==='pattern'){
         const projects=await op('projects');if(turn!==state.turn)return;
         state.projects=projects;
         if(!projects.some(p=>p.id===state.project))state.project=projects[0]?.id||null;
@@ -420,8 +437,13 @@ async function renderWorkspace(tab) {
               :'<p class="empty">This project has no reusable Patterns.</p>');
       }else await loadLibrary(turn);
     }else if(parent==='Lab'){
-      const controls=title('Lab')+subnav([['Lab','Shape'],['Construct','Construct'],['Experiments','Experiments']],tab,'nav');
-      if(tab==='Construct'||tab==='Lab'){
+      const controls=title('Lab')+subnav([['Lab','Shape'],['Construct','Construct'],['Sample','Sample'],['Experiments','Experiments']],tab,'nav');
+      if(tab==='Sample'){
+        area.innerHTML=controls+'<div id="sample-lab"></div>';
+        const projects=await op('projects');if(turn!==state.turn)return;
+        await mountSampleLab($('sample-lab'),{op,token:session,projects,project:state.project,assetId:state.sampleSource,
+          chooseProject,audition:(name,args)=>audition(name,audioURL(args)),openStudio:()=>navigate('Studio','Arrangement'),chart});
+      }else if(tab==='Construct'||tab==='Lab'){
         const showGraph=tab==='Construct'||graphLab.active();
         area.innerHTML=controls+(showGraph?'<div id="sound-graph-lab"><p class="loading">Loading sound graphs…</p></div>':lab());
         if(tab==='Lab'&&showGraph&&state.selected)
@@ -464,6 +486,7 @@ async function renderWorkspace(tab) {
       renderStudioSelection();renderPanels();contextBar();
       const timeline=$('arrangement-scroll');if(timeline&&scroll) [timeline.scrollLeft,timeline.scrollTop]=scroll;
       const roll=view.querySelector('.piano-scroll');if(roll&&rollScroll)[roll.scrollLeft,roll.scrollTop]=rollScroll;
+      stopClipWaveforms=drawClipWaveforms(area,detail.project,op);
       transport.refresh();
     }else if(tab==='Masters'){
       const masters=await op('masters');if(turn!==state.turn)return;state.masters=masters;
@@ -579,6 +602,7 @@ const actions = {
   'experiment-play':value=>{const [id,i]=value.split(':');const exp=state.experiments.find(e=>e.id===id);const v=exp.variants[i];audition(exp.source.name+' · '+v.changes[exp.parameter],v.audio?audioURL(v.audio):previewURL(v.preview),v.preview);},
   panel:key=>togglePanel(key),
   'studio-mode':mode=>navigate('Studio',mode),
+  'sample-source':id=>{state.sampleSource=id;return navigate('Sample');},
   'resource-kind':kind=>{state.kind=kind;return navigate('Library');},
   'sound-view':mode=>{state.libraryView=mode==='List'?'List':'Grid';return navigate(['Atlas','Matrix'].includes(mode)?mode:'Library');},
   voices:()=>{state.kind='voice';return navigate('Library');},
@@ -598,7 +622,7 @@ const actions = {
   'monitor-apply':async id=>{
     const detail=state.detail;
     if(stemState.manifest?.source!==detail.revision)throw Error('Apply monitor gain only from a render of the current composition.');
-    const track=[...detail.project.tracks,...(detail.project.vocal_tracks||[])].find(track=>track.id===id);
+    const track=[...detail.project.tracks,...(detail.project.vocal_tracks||[]),...(detail.project.audio_tracks||[])].find(track=>track.id===id);
     const delta=stemState.settings[id]?.db||0;
     if(!delta){notice('Monitor gain is already at 0 dB.');return;}
     await op('track_mix_edit',{project_id:state.project,revision:detail.revision,track_id:id,

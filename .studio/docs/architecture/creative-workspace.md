@@ -68,3 +68,7 @@ Monitor changes stay in memory. An explicit gain-delta action on a current rende
 ## Graph Sound Objects in Studio
 
 Use **Sample instruments** in Studio Editor to create a sampler from the selected graph Sound Object and to assign it to a compatible v2 track. The track inspector opens the relevant instrument context. Its source disclosure shows the graph revision, sample checksum and track usage. Use an explicit shared replacement or make a separate Instrument for one track. Library and Lab retain the active project, and the original graph and project history stay accessible. See the [Sampler Instrument workflow](sound-graphs.md#sample-instrument-handoff).
+
+## Recorded material in Lab and Studio
+
+Lab includes Sample for project-owned audio. Library → Recorded audio and Audio Clip inspection open that same workspace. Source frame controls and drag selection edit the current view, while a named recipe saves a new Sample. Studio Audio Clips commit through the same revision checks as musical gestures. Audio Tracks are ordinary production lanes for mixing and monitoring. [Recorded audio architecture](recorded-audio.md)

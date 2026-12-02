@@ -1,5 +1,11 @@
 # Mia development status
 
+## 0.6.0-alpha · Sampling & Remixing review
+
+The local sampling checkpoint adds project-owned Recording import, Sample Lab, non-destructive recipes, v2 Audio Clips and recorded-sample Instruments. Core, CLI and Studio use the same source, revision and execution contracts. The CPU workflow defines a mandatory source-only recorded-audio pipeline alongside the five existing required checks. The application version stays at the published 0.5.0-alpha designation pending release consolidation. [Recorded audio architecture](../architecture/recorded-audio.md)
+
+Review remains open for advanced region and marker workflows, acoustic labeling, longer-arrangement resource behavior, screen readers and physical listening. Source separation and the MP-006 study are deferred. Ardour uses the verified stem projection. This checkpoint awaits human review and hosted release validation.
+
 ## 0.5.0-alpha · Parametric Sound Architecture
 
 This version adds typed Faust sound graphs, project-owned revisions, Construct and Shape workflows, pinned Sound Objects, Presets, retained bounded sweeps and 12 measured procedural references. In an existing v2 score, Studio can create and assign a graph sampler, replace a shared Instrument's source or make an independent Instrument for one track. Asset bundles retain the exact graph, WAV and provenance through undo and redo. Legacy sampler workflows remain available.
