@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from . import mia_core as core, mia_sound as sound, mia_review, paths, studio
 
-STATIC = {"/": "index.html", "/app.js": "app.js", "/composition.js": "composition.js", "/style.css": "style.css",
+STATIC = {"/graph-instrument-ui.js": "graph-instrument-ui.js", "/sound-lab.js": "sound-lab.js", "/": "index.html", "/app.js": "app.js", "/composition.js": "composition.js", "/style.css": "style.css",
           "/ui.js": "ui.js", "/transport.js": "transport.js", "/workspace.js": "workspace.js", "/musical-edit.js": "musical-edit.js", "/studio-gestures.js": "studio-gestures.js", "/vocal-editor.js": "vocal-editor.js", "/stem-monitor.js": "stem-monitor.js"}
 EVIDENCE = {"overview.png", "piano-roll.png", "analysis.json", "rights.json",
             "render.json", "reproducibility.json"}
@@ -63,6 +63,12 @@ def media(query):
         from .voice_library import preview_path
 
         return preview_path(query["voice_preview"][0])
+    if "graph_experiment" in query:
+        from .sound_graph_resources import experiment_audio
+        return experiment_audio(query["project"][0], query["graph_experiment"][0], int(query["index"][0]))
+    if "graph_preview" in query:
+        from .sound_graph_render import audio_file
+        return audio_file(query["graph_preview"][0])
     if "preview" in query:
         return sound.cache_location(query["preview"][0]) / "audio.wav"
     project = studio.load(query["project"][0])

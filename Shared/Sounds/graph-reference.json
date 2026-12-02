@@ -1,0 +1,182 @@
+[
+  {
+    "id": "graph-sub-floor",
+    "name": "Sub Floor",
+    "graph_id": "graph-sub-floor",
+    "graph_revision": "56845dadff1d3958699d0b25ba7c07c56328b6f6517276d84dc3b3a96a085975",
+    "morphology": "attack-decay",
+    "purpose": "A deep rounded decay for sparse low registers.",
+    "tags": [
+      "sine",
+      "envelope"
+    ],
+    "origin": "original-procedural",
+    "rights": "original-workspace-use"
+  },
+  {
+    "id": "graph-fig-pluck",
+    "name": "Fig Pluck",
+    "graph_id": "graph-fig-pluck",
+    "graph_revision": "d59559c4c666d356612e2df40db2bb7b8484aedc4e1bc1fcdcc1b0c57f75b717",
+    "morphology": "attack-decay",
+    "purpose": "A soft triangular attack for sparse pitched patterns.",
+    "tags": [
+      "triangle",
+      "envelope"
+    ],
+    "origin": "original-procedural",
+    "rights": "original-workspace-use"
+  },
+  {
+    "id": "graph-brass-pin",
+    "name": "Brass Pin",
+    "graph_id": "graph-brass-pin",
+    "graph_revision": "38a003f10ce1ede4adc15030bd2e9538f8c26ec60f558ef3cb762db88d0becff",
+    "morphology": "attack-decay",
+    "purpose": "A narrow pulse for a dry bright attack.",
+    "tags": [
+      "pulse",
+      "envelope"
+    ],
+    "origin": "original-procedural",
+    "rights": "original-workspace-use"
+  },
+  {
+    "id": "graph-paper-snap",
+    "name": "Paper Snap",
+    "graph_id": "graph-paper-snap",
+    "graph_revision": "c5e056c7119c6243fa79225bd1823fecc1c0b8820ee373f2967a7b94948f48eb",
+    "morphology": "impulse",
+    "purpose": "A short high-passed burst for syncopated transients.",
+    "tags": [
+      "noise",
+      "high-pass",
+      "percussion"
+    ],
+    "origin": "original-procedural",
+    "rights": "original-workspace-use"
+  },
+  {
+    "id": "graph-dust-brush",
+    "name": "Dust Brush",
+    "graph_id": "graph-dust-brush",
+    "graph_revision": "dee1f40e8ab2a231d19913c1f40564e2240457b6febb6eab86f8e4b7fdc949db",
+    "morphology": "attack-decay",
+    "purpose": "A low-filtered granulated strike for a softened rhythmic layer.",
+    "tags": [
+      "noise",
+      "low-pass",
+      "percussion"
+    ],
+    "origin": "original-procedural",
+    "rights": "original-workspace-use"
+  },
+  {
+    "id": "graph-wind-lift",
+    "name": "Wind Lift",
+    "graph_id": "graph-wind-lift",
+    "graph_revision": "3289cad8fcdbe363f8bcfb6a344016d9e4405db31b598158ed92817a0a2d7f83",
+    "morphology": "swelling",
+    "purpose": "A slow noise swell for a transition into a new section.",
+    "tags": [
+      "noise",
+      "low-pass",
+      "percussion"
+    ],
+    "origin": "original-procedural",
+    "rights": "original-workspace-use"
+  },
+  {
+    "id": "graph-lantern-drone",
+    "name": "Lantern Drone",
+    "graph_id": "graph-lantern-drone",
+    "graph_revision": "24406e4b1e071b3c44a9684573a071f43cc6e2b831506a80fc8d7ac8cc45edb6",
+    "morphology": "evolving",
+    "purpose": "A low, slowly breathing parallel drone.",
+    "tags": [
+      "parallel",
+      "modulation",
+      "triangle",
+      "sine"
+    ],
+    "origin": "original-procedural",
+    "rights": "original-workspace-use"
+  },
+  {
+    "id": "graph-glint-layer",
+    "name": "Glint Layer",
+    "graph_id": "graph-glint-layer",
+    "graph_revision": "4dd41d0a0c787d1a276403aa4b7317428ac562407118548519cf748b303ccad8",
+    "morphology": "evolving",
+    "purpose": "A shifting high layer for a held chord or upper register.",
+    "tags": [
+      "parallel",
+      "modulation",
+      "sine",
+      "triangle"
+    ],
+    "origin": "original-procedural",
+    "rights": "original-workspace-use"
+  },
+  {
+    "id": "graph-friction-pair",
+    "name": "Friction Pair",
+    "graph_id": "graph-friction-pair",
+    "graph_revision": "31b6892e92a5086825279e5f17e7c88800a17f4c95b3bf138d78433981152514",
+    "morphology": "evolving",
+    "purpose": "A close detuned pair that adds tension under a stable harmony.",
+    "tags": [
+      "parallel",
+      "modulation",
+      "saw",
+      "square"
+    ],
+    "origin": "original-procedural",
+    "rights": "original-workspace-use"
+  },
+  {
+    "id": "graph-low-punch",
+    "name": "Low Punch",
+    "graph_id": "graph-low-punch",
+    "graph_revision": "1d5acda8a6f86e093dfc5d4aaa8ad94c25feb0f363acbc597c9684fbd6964196",
+    "morphology": "attack-decay",
+    "purpose": "A falling sine pitch with a short amplitude tail for a low percussion accent.",
+    "tags": [
+      "sine",
+      "transient",
+      "pitch-envelope"
+    ],
+    "origin": "original-procedural",
+    "rights": "original-workspace-use"
+  },
+  {
+    "id": "graph-rising-wire",
+    "name": "Rising Wire",
+    "graph_id": "graph-rising-wire",
+    "graph_revision": "8389dbd8955276f19cc8d6b134a23ba31b79b93f4e3daa1851f627f17b8d26d9",
+    "morphology": "swelling",
+    "purpose": "An upward tonal gesture with a delayed amplitude crest.",
+    "tags": [
+      "triangle",
+      "ramp",
+      "transition"
+    ],
+    "origin": "original-procedural",
+    "rights": "original-workspace-use"
+  },
+  {
+    "id": "graph-beacon-pulse",
+    "name": "Beacon Pulse",
+    "graph_id": "graph-beacon-pulse",
+    "graph_revision": "aeb16d7a56cacb1b27751300f41a03553a07163a93870f3c5a8834ef37f6e9a1",
+    "morphology": "pulsating",
+    "purpose": "A regular tremolo useful as a sustained rhythmic marker.",
+    "tags": [
+      "tremolo",
+      "sine",
+      "pulse"
+    ],
+    "origin": "original-procedural",
+    "rights": "original-workspace-use"
+  }
+]

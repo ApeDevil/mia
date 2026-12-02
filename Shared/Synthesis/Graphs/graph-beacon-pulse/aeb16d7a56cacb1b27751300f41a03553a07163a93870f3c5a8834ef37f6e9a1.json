@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "registry_version": 1,
+  "sample_rate": 48000,
+  "duration": 1.7,
+  "nodes": [
+    {
+      "id": "level",
+      "primitive": "amplitude",
+      "parameters": {
+        "level": 0.19
+      }
+    },
+    {
+      "id": "lfo",
+      "primitive": "lfo",
+      "parameters": {
+        "rate": 7.5
+      }
+    },
+    {
+      "id": "tone",
+      "primitive": "sine",
+      "parameters": {
+        "frequency": 147.0
+      }
+    }
+  ],
+  "connections": [
+    {
+      "source": {
+        "node": "tone",
+        "port": "out"
+      },
+      "target": {
+        "node": "level",
+        "port": "input"
+      }
+    }
+  ],
+  "modulation": [
+    {
+      "source": {
+        "node": "lfo",
+        "port": "out"
+      },
+      "node": "level",
+      "parameter": "level",
+      "depth": 0.13,
+      "offset": 0.0
+    }
+  ],
+  "exposed": [
+    {
+      "id": "pitch",
+      "label": "Pitch",
+      "node": "tone",
+      "parameter": "frequency"
+    },
+    {
+      "id": "rate",
+      "label": "Pulse rate",
+      "node": "lfo",
+      "parameter": "rate"
+    }
+  ],
+  "output": {
+    "node": "level",
+    "port": "out"
+  }
+}

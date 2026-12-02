@@ -23,8 +23,8 @@ def load_source(name):
 def load(name):
     return execution(load_source(name))
 
-def validate(p):
-    if not p.tracks:raise ValueError("Draft project has no tracks; add creative material before rendering")
+def validate(p, *, allow_empty=False):
+    if not p.tracks and not allow_empty:raise ValueError("Draft project has no tracks; add creative material before rendering")
     assets=registry(p)
     checked={}
     for i in p.instruments:
@@ -56,6 +56,26 @@ def validate(p):
             a=assets[aid];file=safe_path(a['path'],p)
             if not file.exists() or sha(file)!=a['sha256']:raise ValueError('Missing or changed asset '+a['path'])
             checked[a['path']]=a['sha256']
+            if a.get("origin_kind") == "graph-sound":
+                from .mia_sound import digest
+
+                graph_ref = a["graph_snapshot"]
+                snapshot = paths.resolve(graph_ref, p)
+                if (sha(snapshot) != a["graph_snapshot_sha256"]
+                        or digest(json.loads(snapshot.read_text())) != a["execution_revision"]
+                        or hashlib.sha256(a["generation"].encode()).hexdigest() != a["dsp_sha256"]):
+                    raise ValueError(f"Graph sampler provenance differs for {aid}")
+                checked[graph_ref] = a["graph_snapshot_sha256"]
+                if aid.startswith("graph-sample-"):
+                    asset_ref = paths.graph_sample_reference(aid, "asset.json")
+                    if path != paths.resolve(paths.graph_sample_reference(aid, "sound.sfz"), p):
+                        raise ValueError(f"Graph sampler mapping differs for {aid}")
+                    if digest({key: value for key, value in a.items()
+                               if key not in {"id", "path", "graph_snapshot","graph_snapshot_sha256"}}) != aid.removeprefix("graph-sample-"):
+                        raise ValueError(f"Graph sample registration checksum differs for {aid}")
+                    if (i.sample_pitch is None or i.sample_pitch.model_dump() != a.get("sample_pitch")):
+                        raise ValueError(f"Graph sample pitch mapping differs for {aid}")
+                    checked[asset_ref] = sha(paths.resolve(asset_ref, p))
     return {'valid':True,'project':p.id,'notes':sum(len(t.notes) for t in p.tracks if not isinstance(t, VocalTrack)),'source_checksums':checked}
 
 def compile_project(p):

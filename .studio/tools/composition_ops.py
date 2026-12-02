@@ -82,8 +82,9 @@ def assert_editable(project):
 
 def check_render_inputs(project):
     projected = execution(project)
-    if projected.tracks:
-        studio.validate(projected)
+    if projected.tracks or any(asset.startswith("graph-sample-")
+                               for instrument in projected.instruments for asset in instrument.assets):
+        studio.validate(projected, allow_empty=True)
     # Empty declared lanes remain drafts, but their instrument references and
     # source files must already be usable.
     for instrument in project.instruments:
@@ -168,6 +169,9 @@ def edit(value, action, args):
     """Apply a single semantic command to a detached manifest value."""
     import copy
 
+    if action in {"graph_instrument_create", "graph_instrument_replace", "instrument_track_assign", "instrument_track_create"}:
+        from .graph_instruments import edit_instruments
+        return edit_instruments(value, action, args)
     patterns, clips = value["patterns"], value["clips"]
     if action in vocal_authoring.PART_OPERATIONS | vocal_authoring.PHRASE_OPERATIONS:
         return vocal_authoring.edit(value, action, args, new_id=entity_id, one=one, fields=choose_fields)
@@ -324,6 +328,7 @@ def semantic_changes(old, new):
     compare("pattern",latest(old).values(),latest(new).values(),pattern_changes)
     compare("clip",old.get("clips",[]),new.get("clips",[]))
     compare("track",old.get("tracks",[]),new.get("tracks",[]))
+    compare("instrument",old.get("instruments",[]),new.get("instruments",[]))
     compare("voice",old.get("voices",[]),new.get("voices",[]))
     compare("vocal_track",old.get("vocal_tracks",[]),new.get("vocal_tracks",[]))
     compare("vocal_lyrics",old.get("vocal_lyrics",[]),new.get("vocal_lyrics",[]))
@@ -403,7 +408,7 @@ def mutate(project_id, revision, action, **args):
 
 
 EDIT_ACTIONS = {
-    "track_mix_edit", "voice_add", "vocal_track_add", "vocal_track_edit", "vocal_track_remove",
+    "instrument_track_assign", "instrument_track_create", "track_mix_edit", "voice_add", "vocal_track_add", "vocal_track_edit", "vocal_track_remove",
     "vocal_lyrics_add", "vocal_lyrics_edit", "vocal_lyrics_remove",
     "vocal_ensemble_add", "vocal_ensemble_edit", "vocal_ensemble_remove",
     "pattern_create", "pattern_edit", "pattern_duplicate", "clip_place", "clip_move",

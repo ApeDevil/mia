@@ -302,3 +302,37 @@ th { color:var(--quiet); font-weight:600 }
 .stem-knob { display:grid; grid-template-columns:1fr auto; align-items:center; gap:4px; padding:4px 0; font-size:12px; }
 .stem-knob input { grid-column:1/-1; width:100%; }
 .stem-monitor .channel meter { display:block; width:100%; margin-top:5px; }
+
+/* Sound construction uses the same workspace panels and transport as Studio. */
+#sound-graph-lab { display:grid; gap:12px; }
+.graph-head form, .graph-head .tools { margin-block:6px; }
+.graph-workbench { display:grid; gap:12px; grid-template-columns:minmax(152px, .75fr) minmax(0, 3fr) minmax(160px, .9fr); }
+.graph-workbench form { display:grid; gap:6px; margin-block:8px; }
+.graph-workbench label, .graph-parameter label { display:grid; gap:3px; }
+.graph-workbench input, .graph-workbench select { max-width:100%; min-width:0; }
+.graph-workbench summary { cursor:pointer; font-weight:600; }
+.graph-center { min-width:0; }
+.graph-scroll { overflow:auto; max-height:460px; min-height:270px; margin-top:8px; border:1px solid var(--border,#38454a); }
+.graph-space { position:relative; }
+.graph-canvas { position:absolute; width:960px; height:520px; transform-origin:0 0; background:radial-gradient(#37464a 1px,transparent 1px) 0 0/19px 19px; }
+.graph-canvas canvas { position:absolute; inset:0; pointer-events:none; }
+.graph-node { position:absolute; display:grid; gap:2px; text-align:left; width:152px; min-height:39px; touch-action:none; }
+.graph-node small { color:#b0beb9; }
+.graph-node[aria-pressed="true"] { border-color:#a8e4bf; }
+.graph-node.modulator { border-left:3px solid #eebb7c; }
+.graph-node.generator { border-left:3px solid #80c9a6; }
+.graph-node.processor { border-left:3px solid #bca3d8; }
+.graph-parameter { display:grid; gap:4px; margin:9px 0; }
+.graph-parameter .tools { gap:3px; }
+.graph-connections { list-style:none; padding:0; }
+.graph-connections li { display:grid; gap:3px; margin-block:6px; font-size:.8rem; overflow-wrap:anywhere; }
+.graph-shape { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:8px; }
+.graph-shape h2 { grid-column:1/-1; }
+.graph-charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
+@media (max-width:1000px) {
+  .graph-workbench { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+  .graph-center { grid-column:1/-1; grid-row:1; }
+}
+
+.graph-instruments .tools { margin-block:8px; }
+.graph-instrument-source dd { overflow-wrap:anywhere; }

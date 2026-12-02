@@ -10,7 +10,7 @@ A declared empty v2 Track may remain editable. It is omitted from the execution 
 
 ## Migration
 
-Start a draft using Projects or `project create` and add its sampler or instrument tracks while it still uses v1. Draft track and asset setup is outside the v2 history boundary. Get the current source hash through `composition_inspect`, then invoke:
+Use this procedure for an existing v1 score or the legacy draft sampler workflow. Direct v2 graph sample Instrument creation, assignment and replacement use the normal composition history boundary. Get the current source hash through `composition_inspect` before using the migration commands below. [Sampler operation contracts](sound-graphs.md#sample-instrument-handoff)
 
 ```bash
 ./music mia composition_inspect '{"project_id":"MY-DRAFT"}'
@@ -76,3 +76,5 @@ Run `(cd .studio && .venv/bin/python -m pytest -q)`. To repeat the automated bro
 ## Studio editing in 0.4.0-alpha
 
 Graphical operations and CLI calls use the same validated Core edit contracts. Moving or resizing a Clip preserves its identity and pinned Pattern revision. Editing Pattern Events creates a new revision. Shared editing surfaces carry stable Event IDs and the exact source hash. The current edit is rejected if the score changed between read and write. Undo and redo create validated revisions through the existing history machinery. Legacy scores remain readable and require explicit migration before v2 editing.
+
+Graph sampler Instrument creation, Track assignment, and explicit shared or independent replacement are semantic composition changes. The journal stores instrument differences by stable ID. A restored score refers to the same immutable sample bundle as its earlier snapshot. The resolver validates referenced assets without depending on the current graph head.

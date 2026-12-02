@@ -1,0 +1,212 @@
+{
+  "$defs": {
+    "Connection": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/Port"
+        },
+        "target": {
+          "$ref": "#/$defs/Port"
+        }
+      },
+      "required": [
+        "source",
+        "target"
+      ],
+      "title": "Connection",
+      "type": "object"
+    },
+    "ExposedParameter": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]{0,47}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 48,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "node": {
+          "pattern": "^[a-z][a-z0-9-]{0,47}$",
+          "title": "Node",
+          "type": "string"
+        },
+        "parameter": {
+          "pattern": "^[a-z][a-z0-9-]{0,47}$",
+          "title": "Parameter",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "node",
+        "parameter"
+      ],
+      "title": "ExposedParameter",
+      "type": "object"
+    },
+    "Modulation": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/Port"
+        },
+        "node": {
+          "pattern": "^[a-z][a-z0-9-]{0,47}$",
+          "title": "Node",
+          "type": "string"
+        },
+        "parameter": {
+          "pattern": "^[a-z][a-z0-9-]{0,47}$",
+          "title": "Parameter",
+          "type": "string"
+        },
+        "depth": {
+          "title": "Depth",
+          "type": "number"
+        },
+        "offset": {
+          "default": 0.0,
+          "title": "Offset",
+          "type": "number"
+        }
+      },
+      "required": [
+        "source",
+        "node",
+        "parameter",
+        "depth"
+      ],
+      "title": "Modulation",
+      "type": "object"
+    },
+    "Node": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z][a-z0-9-]{0,47}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "primitive": {
+          "pattern": "^[a-z][a-z0-9-]{0,47}$",
+          "title": "Primitive",
+          "type": "string"
+        },
+        "parameters": {
+          "maxProperties": 12,
+          "patternProperties": {
+            "^[a-z][a-z0-9-]{0,47}$": {
+              "type": "number"
+            }
+          },
+          "title": "Parameters",
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "primitive"
+      ],
+      "title": "Node",
+      "type": "object"
+    },
+    "Port": {
+      "additionalProperties": false,
+      "properties": {
+        "node": {
+          "pattern": "^[a-z][a-z0-9-]{0,47}$",
+          "title": "Node",
+          "type": "string"
+        },
+        "port": {
+          "default": "out",
+          "pattern": "^[a-z][a-z0-9-]{0,47}$",
+          "title": "Port",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node"
+      ],
+      "title": "Port",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "registry_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Registry Version",
+      "type": "integer"
+    },
+    "sample_rate": {
+      "const": 48000,
+      "default": 48000,
+      "title": "Sample Rate",
+      "type": "integer"
+    },
+    "duration": {
+      "maximum": 8,
+      "minimum": 0.125,
+      "title": "Duration",
+      "type": "number"
+    },
+    "nodes": {
+      "items": {
+        "$ref": "#/$defs/Node"
+      },
+      "maxItems": 32,
+      "minItems": 1,
+      "title": "Nodes",
+      "type": "array"
+    },
+    "connections": {
+      "items": {
+        "$ref": "#/$defs/Connection"
+      },
+      "maxItems": 64,
+      "title": "Connections",
+      "type": "array"
+    },
+    "modulation": {
+      "items": {
+        "$ref": "#/$defs/Modulation"
+      },
+      "maxItems": 64,
+      "title": "Modulation",
+      "type": "array"
+    },
+    "exposed": {
+      "items": {
+        "$ref": "#/$defs/ExposedParameter"
+      },
+      "maxItems": 24,
+      "title": "Exposed",
+      "type": "array"
+    },
+    "output": {
+      "$ref": "#/$defs/Port"
+    }
+  },
+  "required": [
+    "duration",
+    "nodes",
+    "output"
+  ],
+  "title": "SoundGraph",
+  "type": "object"
+}

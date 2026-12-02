@@ -34,25 +34,33 @@ def entity(s, measured=False, cached=False, *, palette=None, versions=None):
     return value
 
 
-def library(query="", morphology="", kind="sound-object", sort="name", band=None, owner="", measure=True):
+def library(query="", morphology="", kind="sound-object", sort="name", band=None, owner="", measure=True,
+            project_id=None, definition=""):
     if band is not None and (type(band) is not int or not 0 <= band < len(sound.BANDS)-1):
         raise ValueError("Unknown frequency band")
     def matches(item):
         return query.casefold() in " ".join(str(item.get(k, "")) for k in
-                                            ("id", "name", "tags", "primitive", "source", "owner", "license", "rights", "engine", "clearance")).casefold()
+                                            ("id", "name", "tags", "primitive", "source", "owner", "license", "rights", "engine", "clearance", "purpose")).casefold()
 
     if kind == "sound-object":
         measured = measure or band is not None or sort == "centroid"
         palette = sound.primitives()
         versions = sound.preview_versions()
+        from .sound_graph_resources import catalog_graph_sounds
+        if definition not in {"", "legacy", "graph"}:
+            raise ValueError("Unknown sound definition type")
         items = [entity(s, measured, cached=not measured, palette=palette, versions=versions)
                  for s in sound.sounds(palette).values()
-                 if (not morphology or morphology == s.morphology) and matches({**s.model_dump(), "owner": "Shared", "engine": "Faust"})]
+                 if definition != "graph" and (not morphology or morphology == s.morphology)
+                 and matches({**s.model_dump(), "owner": "Shared", "engine": "Faust"})]
         for item in items:
             item.pop("parameter_schema")
             if item["preview"]:
                 item["preview"].pop("source")
                 item["preview"]["profile"].pop("spectrogram_db", None)
+        if definition != "legacy":
+            items.extend(item for item in catalog_graph_sounds(project_id, measured)
+                         if (not morphology or morphology == item["morphology"]) and matches(item))
     elif kind == "sample":
         items = [{**a, "owner": "Shared" if a["path"].startswith("shared:") else a["owner"],
                   "entity_type": "sample"} for a in assets() if matches(a)]
@@ -73,9 +81,9 @@ def library(query="", morphology="", kind="sound-object", sort="name", band=None
     if owner:
         items = [item for item in items if item["owner"] == owner]
     if band is not None and kind == "sound-object":
-        items = [item for item in items if item["preview"]["profile"]["band_energy"][band] >= .2]
+        items = [item for item in items if item["preview"] and item["preview"]["profile"]["band_energy"][band] >= .2]
     if sort == "centroid" and kind == "sound-object":
-        return sorted(items, key=lambda i: i["preview"]["profile"]["centroid"])
+        return sorted(items, key=lambda i: i["preview"]["profile"]["centroid"] if i["preview"] else float("inf"))
     return sorted(items, key=lambda i: i["name"].casefold())
 
 
@@ -89,7 +97,7 @@ def assets():
 
 def coverage():
     items = library()
-    energy = [sum(p["preview"]["profile"]["band_energy"][i] > .05 for p in items)
+    energy = [sum(p["preview"] is not None and p["preview"]["profile"]["band_energy"][i] > .05 for p in items)
               for i in range(len(sound.BANDS) - 1)]
     return {"count": len(items), "morphology": Counter(p["morphology"] for p in items),
             "generators": Counter(p["primitive"] for p in items),
@@ -189,24 +197,32 @@ def projects():
             for p in map(studio.load, paths.discover())]
 
 
-def add_sound(project_id, revision, sound_id, notes, sample_pitch=None):
-    """Add a playable sampler track to a project draft using an exact source revision."""
+def _sampler_target(project_id, revision):
     spec = paths.locate(project_id)
-    if studio.load_source(project_id).schema_version == 2:
-        raise ValueError("Add sampler tracks before migrating; v2 asset changes are outside composition history")
-    if studio.load(project_id).id in {"MP-001", "MP-002"}:
+    project = studio.load_source(project_id)
+    if project.id in {"MP-001", "MP-002"}:
         raise ValueError("MP-001 and MP-002 are preserved references. Use a separate project.")
+    if project.schema_version == 2:
+        raise ValueError("Add or replace sampler assets before explicit v2 migration.")
+    if studio.sha(spec) != revision:
+        raise ValueError("Project changed. Reload before saving.")
+    return spec
+
+
+def _sampler_notes(notes):
     if not isinstance(notes, list) or not 1 <= len(notes) <= 128:
         raise ValueError("Provide one to 128 notes")
-    mapping = TypeAdapter(SamplePitch).validate_python(sample_pitch) if sample_pitch is not None else None
-    s = sound.get_sound(sound_id)
-    take = sound.preview(s)
-    root = spec.parent.parent
+    return notes
+
+
+def _save_sample_track(project_id, spec, revision, name, notes, mapping, audio, provenance,
+                       *, replace_track=None, graph=None):
+    """Reuse the legacy sampler transaction for both legacy and graph previews."""
+    root = paths.project_dir(spec)
     with (spec.parent / ".mia-edit.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if studio.sha(spec) != revision:
-            raise ValueError("Project changed. Reload before saving.")
-        p = studio.load(project_id)
+        _sampler_target(project_id, revision)
+        project = studio.load(project_id)
         key = "mia-" + uuid.uuid4().hex[:16]
         folder = root / "Assets" / key
         registry = root / "Assets/assets.json"
@@ -215,29 +231,43 @@ def add_sound(project_id, revision, sound_id, notes, sample_pitch=None):
                       "path": f"project:Assets/{key}/sound.sfz", "assets": [key]}
         if mapping is not None:
             instrument["sample_pitch"] = mapping.model_dump()
-        track = {"id": key + "-track", "name": s.name, "instrument": instrument["id"],
-                 "bus": "electronic", "gain_db": -4, "pan": 0, "notes": notes}
-        changed = p.model_dump()
+        changed = project.model_dump()
         changed["revision"] += 1
         changed["instruments"].append(instrument)
-        changed["tracks"].append(track)
+        if replace_track is None:
+            changed["tracks"].append({
+                "id": key + "-track", "name": name, "instrument": instrument["id"],
+                "bus": "electronic", "gain_db": -4, "pan": 0, "notes": notes,
+            })
+        else:
+            lane = next((track for track in changed["tracks"] if track["id"] == replace_track), None)
+            old_instrument = next((item for item in project.instruments
+                                   if lane and item.id == lane["instrument"]), None)
+            if old_instrument is None or not any(
+                asset["id"] in old_instrument.assets and asset.get("origin_kind") == "graph-sound"
+                for asset in previous
+            ):
+                raise ValueError("Choose an existing track with a project-owned graph sampler.")
+            lane["instrument"] = instrument["id"]
         revised = studio.Project.model_validate(changed)
-        snapshot = root / "History/Mia" / f"r{p.revision}-{revision[:12]}.json"
+        snapshot = root / "History/Mia" / f"r{project.revision}-{revision[:12]}.json"
         if not snapshot.exists():
-            sound.atomic_json(snapshot, p.model_dump())
+            sound.atomic_json(snapshot, project.model_dump())
         folder.mkdir(parents=True)
         registered = False
         try:
             wav = folder / "sound.wav"
-            shutil.copyfile(sound.cache_location(take["key"]) / "audio.wav", wav)
-            if studio.sha(wav) != take["sha256"]:
+            shutil.copyfile(audio, wav)
+            if studio.sha(wav) != provenance["sha256"]:
                 raise ValueError("Preview checksum mismatch")
             (folder / "sound.sfz").write_text(sampler_region(mapping) + "\n")
-            record = {"id": key, "name": s.name, "category": "sample",
-                      "path": f"project:Assets/{key}/sound.wav", "sha256": take["sha256"],
-                      "license": "original-workspace-use", "clearance": "original-procedural",
-                      "source": s.id, "source_revision": sound.digest(s.model_dump()),
-                      "parent": s.parent, "generation": take["source"], "engine": take["engine"]}
+            record = {"id":key, "name":name, "category":"sample",
+                      "path":f"project:Assets/{key}/sound.wav", **provenance}
+            if graph is not None:
+                saved_graph = folder / "graph.json"
+                sound.atomic_json(saved_graph, graph)
+                record.update(graph_snapshot=paths.reference(saved_graph, project),
+                              graph_snapshot_sha256=studio.sha(saved_graph))
             sound.atomic_json(registry, previous + [record], replace=True)
             registered = True
             studio.validate(revised)
@@ -253,6 +283,50 @@ def add_sound(project_id, revision, sound_id, notes, sample_pitch=None):
             shutil.rmtree(folder)
             raise
     return project_info(project_id)
+
+
+def add_sound(project_id, revision, sound_id, notes, sample_pitch=None):
+    """Add a legacy Sound Object as a playable sample in a project draft."""
+    spec = _sampler_target(project_id, revision)
+    _sampler_notes(notes)
+    mapping = TypeAdapter(SamplePitch).validate_python(sample_pitch) if sample_pitch is not None else None
+    resource = sound.get_sound(sound_id)
+    take = sound.preview(resource)
+    provenance = {
+        "sha256":take["sha256"], "license":"original-workspace-use", "clearance":"original-procedural",
+        "source":resource.id, "source_revision":sound.digest(resource.model_dump()),
+        "parent":resource.parent, "generation":take["source"], "engine":take["engine"],
+    }
+    return _save_sample_track(project_id, spec, revision, resource.name, notes, mapping,
+                              sound.cache_location(take["key"]) / "audio.wav", provenance)
+
+
+def graph_sample_assign(project_id, revision, sound_id, sample_pitch, owner_id=None, notes=None, replace_track=None):
+    """Materialize exact graph audio with an explicit sampler mapping."""
+    from .sound_graph_render import audio_file
+    from .sound_graph_resources import graph_sound_inspect
+
+    spec = _sampler_target(project_id, revision)
+    if owner_id is not None and paths.locate(owner_id) != spec:
+        raise ValueError("Private graph Sound Objects must stay within their owner project.")
+    if replace_track is None:
+        _sampler_notes(notes)
+    elif notes is not None:
+        raise ValueError("Replacement preserves existing notes. Omit notes for this operation.")
+    mapping = TypeAdapter(SamplePitch).validate_python(sample_pitch)
+    resource = graph_sound_inspect(sound_id, owner_id)
+    take = resource["preview"]
+    if take["state"] != "audio":
+        raise ValueError("A silent graph cannot become a sample instrument.")
+    provenance = {
+        "sha256":take["sha256"], "license":resource["rights"], "clearance":resource["origin"],
+        "source":resource["resource_id"], "source_revision":resource["revision"], "origin_kind":"graph-sound",
+        "graph_id":resource["graph_id"], "graph_revision":resource["graph_revision"],
+        "execution_revision":take["revision"], "dsp_sha256":take["dsp_sha256"], "pcm_sha256":take["pcm_sha256"],
+        "generation":take["source"], "engine":f"DawDreamer {take['dawdreamer']} / Faust",
+    }
+    return _save_sample_track(project_id, spec, revision, resource["name"], notes, mapping,
+                              audio_file(take["key"]), provenance, replace_track=replace_track, graph=take["graph"])
 
 
 def job_root():
@@ -352,8 +426,9 @@ def library_summary():
     sounds_by_id = sound.sounds()
     variants = sorted(paths.resolve("shared:Sounds").glob("variant-*.json"),
                       key=lambda path: path.stat().st_mtime, reverse=True)
+    from .sound_graph_resources import graph_sounds
     return {
-        "count": len(sounds_by_id),
+        "count": len(sounds_by_id) + len(graph_sounds()),
         "generator_count": len({item.primitive for item in sounds_by_id.values()}),
         "recent": [{"id": file.stem, "name": sounds_by_id[file.stem].name}
                    for file in variants[:5] if file.stem in sounds_by_id],
@@ -376,7 +451,7 @@ def dispatch(operation, args):
         "variant": lambda sound_id, name, changes, revision: entity(
             sound.variant(sound.get_sound(sound_id), name, changes, revision), True),
         "experiments": experiments, "sweep": experiment, "masters": workspace.list_masters,
-        "add_sound": add_sound, "render": run_job, "jobs": jobs, "job": job_status,
+        "add_sound": add_sound, "graph_sample_assign": graph_sample_assign, "render": run_job, "jobs": jobs, "job": job_status,
         "profiles": lambda: PROFILES, "recent_sounds": recent_sounds,
     }
     from .composition_ops import OPERATIONS
@@ -385,6 +460,20 @@ def dispatch(operation, args):
     operations.update(production_review=production_review, project_catalog=project_catalog,
                       stem_monitor_manifest=stem_monitor_manifest)
     operations.update(OPERATIONS)
+    from .graph_instruments import graph_instrument_create, graph_instrument_replace, graph_instrument_revisions
+    operations.update(graph_instrument_create=graph_instrument_create, graph_instrument_replace=graph_instrument_replace,
+                      graph_instrument_revisions=graph_instrument_revisions)
+    from .sound_graph_compile import compile_graph, registry
+    from .sound_graph_render import render_graph
+    operations.update(graph_registry=registry, graph_compile=compile_graph, graph_render=render_graph)
+    from .sound_graph_store import graph_fork, graph_inspect, graph_list, graph_save
+    operations.update(graph_list=graph_list, graph_inspect=graph_inspect, graph_save=graph_save,
+                      graph_fork=graph_fork)
+    from .sound_graph_resources import (graph_preset_list, graph_preset_save, graph_sound_save, graph_sounds, graph_sound_inspect,
+                                       graph_sound_preview, graph_sweep)
+    operations.update(graph_preset_list=graph_preset_list, graph_preset_save=graph_preset_save, graph_sound_save=graph_sound_save,
+                      graph_sounds=lambda project_id=None: [value.model_dump() for value in graph_sounds(project_id).values()],
+                      graph_sound_preview=graph_sound_preview, graph_sound_inspect=graph_sound_inspect, graph_sweep=graph_sweep)
     from .vocal import capabilities
     from .voice_library import audition
     operations["vocal_capabilities"] = capabilities

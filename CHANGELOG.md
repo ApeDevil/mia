@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.4.0-alpha (release candidate)
+## 0.5.0-alpha · Parametric Sound Architecture
+
+- Added typed, revisioned mono Sound Graphs with bounded offline Faust execution and measured profiles.
+- Added Construct and Shape in Sound Lab, pinned Sound Objects, compatible Presets, retained sweeps, and 12 measured graph references alongside the 44 legacy sounds.
+- Added direct v2 sample Instrument registration, track assignment and explicit shared or independent replacement. Undo and redo retain the exact historical sample dependency.
+- Kept Shape previews and A/B audition on the exact Sound Graph revision opened from Studio.
+- Added graph render, repeatability and sampler integration checks to the mandatory CPU fixture gate.
+
+## 0.4.0-alpha · Interactive Creative Studio
 
 - Reworked navigation around Home, Projects, Library, Lab, Studio and Masters, with an arrangement-first Studio and contextual editors.
 - Added revision-checked graphical Clip and Pattern Event editing with keyboard controls and bounded undo and redo.
