@@ -60,29 +60,39 @@ def graph_sample_reference(asset_id, filename):
     return f'project:Assets/GraphSamples/{asset_id}/{filename}'
 
 
-def graph_sample_records(project):
+def recorded_sample_reference(asset_id, filename):
+    if not re.fullmatch(r'audio-sampler-[a-f0-9]{64}',asset_id):
+        raise ValueError('Invalid recorded sampler identity')
+    return f'project:Assets/AudioSamplers/{asset_id}/{filename}'
+
+
+def instrument_sample_records(project):
     if isinstance(project, (str, Path)):
         spec = project if isinstance(project, Path) else locate(project)
         groups = [instrument.get('assets',[]) for instrument in json.loads(spec.read_text()).get('instruments',[])]
     else:
         groups = [instrument.assets for instrument in project.instruments]
-    assets = {asset for group in groups for asset in group if asset.startswith('graph-sample-')}
+    assets = {asset for group in groups for asset in group if asset.startswith(('graph-sample-', 'audio-sampler-'))}
     for asset in sorted(assets):
-        file = resolve(graph_sample_reference(asset,'asset.json'),project)
+        graph = asset.startswith('graph-sample-')
+        reference = graph_sample_reference if graph else recorded_sample_reference
+        file = resolve(reference(asset,'asset.json'),project)
         try:
             record = json.loads(file.read_text())
         except FileNotFoundError as error:
-            raise ValueError(f'Missing graph sample registration for {asset}; restore its retained bundle') from error
-        if (record.get('id') != asset or record.get('origin_kind') != 'graph-sound'
-                or record.get('path') != graph_sample_reference(asset,'sound.wav')
-                or record.get('graph_snapshot') != graph_sample_reference(asset,'graph.json')):
-            raise ValueError(f'Graph sample registration differs for {asset}')
+            raise ValueError(f'Missing sample registration for {asset}; restore its retained bundle') from error
+        if (record.get('id') != asset or record.get('origin_kind') != ('graph-sound' if graph else 'recorded-sampler')
+                or record.get('path') != reference(asset,'sound.wav')
+                or graph and record.get('graph_snapshot') != reference(asset,'graph.json')):
+            raise ValueError(f'Sample registration differs for {asset}')
         yield record
 
 
 def registry(p=None):
     sources=[ROOT/'Shared/assets.json']
-    if p is not None:sources.append(project_dir(p)/'Assets/assets.json')
+    if p is not None:
+        owner = project_dir(p) / 'Assets'
+        sources.extend([owner / 'assets.json', owner / 'Audio/registry.json'])
     records={}
     for file in sources:
         if not file.exists():continue
@@ -93,7 +103,7 @@ def registry(p=None):
             if not record['path'].startswith(expected):raise ValueError('Asset registry ownership mismatch')
             records[record['id']]=record
     if p is not None:
-        for record in graph_sample_records(p):
+        for record in instrument_sample_records(p):
             if record['id'] in records:
                 raise ValueError('Duplicate asset identifier: '+record['id'])
             records[record['id']]=record

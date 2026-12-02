@@ -61,6 +61,13 @@ def library(query="", morphology="", kind="sound-object", sort="name", band=None
         if definition != "legacy":
             items.extend(item for item in catalog_graph_sounds(project_id, measured)
                          if (not morphology or morphology == item["morphology"]) and matches(item))
+    elif kind == "recording":
+        from .audio_assets import list_audio
+
+        if project_id is None:
+            raise ValueError("Select an owning project to browse its recordings")
+        items = [{**item, "owner": project_id, "entity_type": item["category"]}
+                 for item in list_audio(project_id) if matches({**item, "owner": project_id})]
     elif kind == "sample":
         items = [{**a, "owner": "Shared" if a["path"].startswith("shared:") else a["owner"],
                   "entity_type": "sample"} for a in assets() if matches(a)]
@@ -91,7 +98,8 @@ def assets():
     records = [{**a, "owner": "Shared"} for a in paths.registry().values()]
     for project_id in paths.discover():
         records.extend({**a, "owner": project_id} for a in paths.registry(project_id).values()
-                       if a["path"].startswith("project:"))
+                       if a["path"].startswith("project:")
+                       and a.get("origin_kind") not in {"recording", "audio-recipe", "recorded-sampler"})
     return records
 
 
@@ -460,6 +468,19 @@ def dispatch(operation, args):
     operations.update(production_review=production_review, project_catalog=project_catalog,
                       stem_monitor_manifest=stem_monitor_manifest)
     operations.update(OPERATIONS)
+    if isinstance(operation, str) and operation.startswith("audio_"):
+        from .audio_assets import list_audio
+        from .audio_instruments import audio_instrument_create, audio_instrument_replace
+        from .audio_analysis import audio_measure, audio_waveform
+        from .audio_recipes import materialize_audio
+
+        from .audio_segments import audio_segments, audio_segments_edit, audio_slice_sample
+
+        operations.update(audio_segments=audio_segments, audio_segments_edit=audio_segments_edit,
+                          audio_slice_sample=audio_slice_sample)
+        operations.update(audio_list=list_audio, audio_waveform=audio_waveform, audio_measure=audio_measure,
+                          audio_transform=materialize_audio, audio_instrument_create=audio_instrument_create,
+                          audio_instrument_replace=audio_instrument_replace)
     from .graph_instruments import graph_instrument_create, graph_instrument_replace, graph_instrument_revisions
     operations.update(graph_instrument_create=graph_instrument_create, graph_instrument_replace=graph_instrument_replace,
                       graph_instrument_revisions=graph_instrument_revisions)

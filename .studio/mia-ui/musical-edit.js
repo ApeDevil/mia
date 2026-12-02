@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {escape} from '/ui.js';
 
+export function audioClipBeats(clip, project) {
+  const sourceFrames=(clip.source_end-clip.source_start)*clip.repeats;
+  const outputFrames=Math.ceil(sourceFrames*project.sample_rate/clip.source_rate);
+  return outputFrames/project.sample_rate*project.tempo/60;
+}
+
 export const snapBeat = (beat, unit) => Number((unit ? Math.round(beat / unit) * unit : beat).toFixed(6));
 export const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 export const pitchName = key => ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][key % 12] + (Math.floor(key / 12) - 1);

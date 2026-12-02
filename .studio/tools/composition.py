@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints, model_validator
 
+from .audio_tracks import AudioClip, AudioExecutionTrack, AudioTrack, beat_frame
 from .model import Note, Project, Strict, Track, TrackContext
 from .vocal import VocalEnsemble, VocalLyrics, VocalTrack, Voice, resolve_phrase, validate_request
 
@@ -125,6 +126,9 @@ class ProjectV2(Project):
     vocal_lyrics: list[VocalLyrics] = Field(default_factory=list, max_length=128, exclude_if=lambda value: not value)
     vocal_ensembles: list[VocalEnsemble] = Field(default_factory=list, max_length=32, exclude_if=lambda value: not value)
 
+    audio_tracks: list[AudioTrack] = Field(default_factory=list, max_length=32, exclude_if=lambda value: not value)
+    audio_clips: list[AudioClip] = Field(default_factory=list, max_length=512, exclude_if=lambda value: not value)
+
     @model_validator(mode="after")
     def relationships(self):
         self.validate_context()
@@ -133,9 +137,25 @@ class ProjectV2(Project):
         project_events(self.patterns, self.clips, self.tracks, self.beats, self.instruments)
         ids = [self.id, self.work_id, self.arrangement_id, self.production_id]
         ids += [item.id for item in (*self.tracks, *self.instruments, *self.sections)]
-        if any(t.id in ids or t.id.startswith("bus-") or t.id in {"master", "preview", "unmastered", "premaster"} for t in self.vocal_tracks):
-            raise ValueError("Vocal track identity collides with another entity or render output")
-        unique([t.id for t in self.vocal_tracks], "vocal track")
+        production_tracks = [*self.vocal_tracks, *self.audio_tracks]
+        if any(t.id in ids or t.id.startswith("bus-") or t.id in {"master", "preview", "unmastered", "premaster"} for t in production_tracks):
+            raise ValueError("Production track identity collides with another entity or render output")
+        unique([t.id for t in production_tracks], "audio or vocal track")
+        unique([clip.id for clip in self.audio_clips], "audio clip")
+        if {c.id for c in self.audio_clips} & {c.id for c in self.clips}:
+            raise ValueError("Audio clip identity collides with a Pattern clip")
+        for track in self.audio_tracks:
+            times = [point.beat for point in track.expression]
+            if times != sorted(set(times)) or any(t > self.beats for t in times):
+                raise ValueError("Invalid audio track automation timeline")
+        audio_ids = {t.id for t in self.audio_tracks}
+        end = beat_frame(self.beats, self.tempo, self.sample_rate)
+        for clip in self.audio_clips:
+            start, frames = clip.placement(self.tempo, self.sample_rate)
+            if clip.track not in audio_ids or start + frames > end:
+                raise ValueError("Audio clip refers to an unknown track or exceeds the arrangement")
+            if clip.fade_in + clip.fade_out > frames:
+                raise ValueError("Audio clip fades overlap or exceed the rendered clip")
         unique([v.id for v in self.voices], "voice")
         unique([phrase.id for t in self.vocal_tracks for phrase in t.phrases], "vocal phrase")
         unique([item.id for item in self.vocal_lyrics], "vocal lyric")
@@ -174,9 +194,9 @@ def read_project(data):
     return (ProjectV2 if value.get("schema_version") == 2 else Project).model_validate(value)
 
 
-class VocalExecution(Project):
+class ProductionExecution(Project):
     """Derived engine input and never an on-disk manifest schema."""
-    tracks: list[Track | VocalTrack]
+    tracks: list[Track | VocalTrack | AudioExecutionTrack]
     voices: list[Voice]
     vocal_ensembles: list[VocalEnsemble]
 
@@ -191,14 +211,14 @@ def execution(project):
     if not isinstance(project, ProjectV2):
         return project
     notes = project_events(project.patterns, project.clips, project.tracks, project.beats, project.instruments)
-    payload = project.model_dump(exclude={"patterns", "clips", "journal", "voices", "vocal_tracks", "vocal_lyrics", "vocal_ensembles"})
+    payload = project.model_dump(exclude={"patterns", "clips", "journal", "voices", "vocal_tracks", "vocal_lyrics", "vocal_ensembles", "audio_tracks", "audio_clips"})
     payload["schema_version"] = 1
     payload["tracks"] = [
         {**track.model_dump(), "notes": [item[3] for item in notes[track.id]]}
         for track in project.tracks if notes[track.id]
     ]
     instrumental = Project.model_validate(payload)
-    if not project.vocal_tracks:
+    if not (project.vocal_tracks or project.audio_clips):
         return instrumental
     lyrics = {item.id: item for item in project.vocal_lyrics}
     groups = {part.track: ensemble for ensemble in project.vocal_ensembles for part in ensemble.parts}
@@ -209,8 +229,13 @@ def execution(project):
         group = groups.get(track.id)
         mix = {"bus": group.bus, "gain_db": track.gain_db + group.gain_db} if group else {}
         vocals.append(track.model_copy(update={"phrases": phrases, **mix}))
-    return VocalExecution.model_construct(
-        **{**instrumental.__dict__, "tracks": [*instrumental.tracks, *vocals],
+    clips = defaultdict(list)
+    for clip in project.audio_clips:
+        clips[clip.track].append(clip)
+    audio = [AudioExecutionTrack(**track.model_dump(), clips=clips[track.id])
+             for track in project.audio_tracks if clips[track.id]]
+    return ProductionExecution.model_construct(
+        **{**instrumental.__dict__, "tracks": [*instrumental.tracks, *vocals, *audio],
            "voices": project.voices, "vocal_ensembles": project.vocal_ensembles}
     )
 

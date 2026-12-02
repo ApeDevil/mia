@@ -18,6 +18,23 @@ def run(argv):
         project, job = args
         worker(project, job)
         return
+    if command == "audio-import":
+        from pathlib import Path
+        from .audio_assets import import_recording
+
+        parser.add_argument("project")
+        parser.add_argument("file",type=Path)
+        parser.add_argument("rights",help="Rights JSON")
+        parser.add_argument("--name")
+        ns=parser.parse_args(args)
+        try:
+            with ns.file.open("rb") as stream:
+                result=import_recording(ns.project,ns.file.name,stream,ns.file.stat().st_size,
+                                        json.loads(ns.rights),ns.name)
+            print(json.dumps(result,indent=2))
+        except (OSError,ValueError) as error:
+            parser.exit(2,f"{error}\n")
+        return
     if command == "mia":
         parser.add_argument("operation")
         parser.add_argument("arguments", nargs="?", default="{}")
@@ -27,8 +44,9 @@ def run(argv):
         parser.add_argument("action", choices=["list", "search", "coverage"])
         parser.add_argument("query", nargs="?", default="")
         parser.add_argument("--kind", default="sound-object")
+        parser.add_argument("--project", dest="project_id")
         ns = parser.parse_args(args)
-        op, data = ("coverage", {}) if ns.action == "coverage" else ("library", {"query": ns.query, "kind": ns.kind})
+        op, data = ("coverage", {}) if ns.action == "coverage" else ("library", {"query": ns.query, "kind": ns.kind, "project_id": ns.project_id})
     elif command == "experiment":
         parser.add_argument("action", choices=["list", "run"])
         parser.add_argument("sound_id", nargs="?")

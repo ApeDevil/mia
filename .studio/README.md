@@ -68,3 +68,7 @@ Choose **Library → Voices** to view the six qualified profiles and audition th
 ```
 
 The base environment renders instrumental projects and replays retained takes without optional voice engines. See the [installation recipe](environment/optional-vocals/README.md), [license matrix](docs/governance/voice-licensing.md) and [retention operations](docs/architecture/vocal-ensembles.md).
+
+### Sampling review
+
+Open **Lab → Sample** to import authorized audio into a project and inspect, select, audition or transform a region. Use an editable v2 project to place an Audio Clip or create a sampled Instrument. The [recorded audio guide](docs/architecture/recorded-audio.md) documents exact frame semantics, retention, shared CLI operations and current limits.

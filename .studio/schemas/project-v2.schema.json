@@ -1,5 +1,144 @@
 {
   "$defs": {
+    "AudioClip": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "track": {
+          "title": "Track",
+          "type": "string"
+        },
+        "asset": {
+          "pattern": "^(recording|sample)-[0-9a-f]{64}$",
+          "title": "Asset",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "source_rate": {
+          "maximum": 96000,
+          "minimum": 8000,
+          "title": "Source Rate",
+          "type": "integer"
+        },
+        "source_start": {
+          "minimum": 0,
+          "title": "Source Start",
+          "type": "integer"
+        },
+        "source_end": {
+          "exclusiveMinimum": 0,
+          "title": "Source End",
+          "type": "integer"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        },
+        "repeats": {
+          "default": 1,
+          "maximum": 16,
+          "minimum": 1,
+          "title": "Repeats",
+          "type": "integer"
+        },
+        "gain_db": {
+          "default": 0,
+          "maximum": 12,
+          "minimum": -72,
+          "title": "Gain Db",
+          "type": "number"
+        },
+        "fade_in": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Fade In",
+          "type": "integer"
+        },
+        "fade_out": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Fade Out",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "track",
+        "asset",
+        "sha256",
+        "source_rate",
+        "source_start",
+        "source_end",
+        "start"
+      ],
+      "title": "AudioClip",
+      "type": "object"
+    },
+    "AudioTrack": {
+      "additionalProperties": false,
+      "description": "A production mix lane for recorded sound.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "bus": {
+          "enum": [
+            "classical",
+            "electronic"
+          ],
+          "title": "Bus",
+          "type": "string"
+        },
+        "gain_db": {
+          "maximum": 12,
+          "minimum": -80,
+          "title": "Gain Db",
+          "type": "number"
+        },
+        "pan": {
+          "maximum": 1,
+          "minimum": -1,
+          "title": "Pan",
+          "type": "number"
+        },
+        "effects": {
+          "$ref": "#/$defs/Effects"
+        },
+        "expression": {
+          "items": {
+            "$ref": "#/$defs/Point"
+          },
+          "title": "Expression",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "bus",
+        "gain_db",
+        "pan"
+      ],
+      "title": "AudioTrack",
+      "type": "object"
+    },
     "ChromaticSamplePitch": {
       "additionalProperties": false,
       "properties": {
@@ -204,6 +343,20 @@
         "id": {
           "title": "Id",
           "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
         },
         "engine": {
           "enum": [
@@ -1137,6 +1290,22 @@
       },
       "maxItems": 32,
       "title": "Vocal Ensembles",
+      "type": "array"
+    },
+    "audio_tracks": {
+      "items": {
+        "$ref": "#/$defs/AudioTrack"
+      },
+      "maxItems": 32,
+      "title": "Audio Tracks",
+      "type": "array"
+    },
+    "audio_clips": {
+      "items": {
+        "$ref": "#/$defs/AudioClip"
+      },
+      "maxItems": 512,
+      "title": "Audio Clips",
       "type": "array"
     }
   },

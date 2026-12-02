@@ -1,5 +1,11 @@
 # Mia development status
 
+## 0.6.0-alpha · Sampling & Remixing
+
+Mia imports authorized local recordings into project-owned media and preserves their exact originals. Sample Lab provides frame-accurate markers, retained slices, repeat audition and offline transforms. Native v2 Audio Clips and audio-derived Instruments use the shared production, Mixer and Review pipeline. The sampled Instrument workflow preserves exact input dependencies through assignment, replacement, undo and redo. CPU fixtures cover stereo import, transformation and actual production rendering. [Recorded audio architecture](../architecture/recorded-audio.md)
+
+Ardour export uses aligned track stems. General pitch and tempo estimation, source separation, editable Ardour Audio Clip regions, advanced beat warping and tempo maps remain open. Screen-reader and physical audio-device qualification remain open. Stem monitoring retains its 256 MiB decoded-audio limit. Sound Graph synthesis retains its mono and offline constraints. Voice engines and models remain optional and retain their existing qualification and attribution requirements. Artistic listening and acceptance remain human decisions. [Voice licensing](../governance/voice-licensing.md)
+
 ## 0.5.0-alpha · Parametric Sound Architecture
 
 This version adds typed Faust sound graphs, project-owned revisions, Construct and Shape workflows, pinned Sound Objects, Presets, retained bounded sweeps and 12 measured procedural references. In an existing v2 score, Studio can create and assign a graph sampler, replace a shared Instrument's source or make an independent Instrument for one track. Asset bundles retain the exact graph, WAV and provenance through undo and redo. Legacy sampler workflows remain available.
