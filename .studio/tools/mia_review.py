@@ -79,6 +79,9 @@ def production_state(project, record, analysis, source, spec=None):
         "source_revision": source_digest,
         "performance": performance,
         "dependency": identity.get("render_dependency"),
+        # Renders of one composition (any Performance or production change) share a timeline and can be compared
+        # at the same listening position.
+        "composition": identity.get("composition"),
         "validation": ("Passed" if analysis.get("passed") else "Needs review") if confirmed else None,
     }
 

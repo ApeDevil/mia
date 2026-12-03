@@ -480,6 +480,9 @@ def test_named_performances_render_distinct_audio_with_one_composition_identity(
     act("directive_add", state(), performance_id=loud_id, directive={
         "target": {"kind": "clip", "clip": "c0"}, "parameter": "timing.gate", "value": {"factor": .9}, "provenance": HUMAN})
     assert is_current(soft)
+    # Renders of different Performances share one composition and can be compared at one listening position.
+    compositions = {mia_review.production_state(project, manifests[n], {}, studio.sha(spec), spec)["composition"] for n in manifests}
+    assert len(compositions) == 1 and None not in compositions
     # The neutral render of a score with no Performance equals the historical engine input exactly.
     assert manifests[NEUTRAL]["outputs"]
 

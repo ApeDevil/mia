@@ -38,7 +38,7 @@ const paths = {
   check:'M5 12l4 4 10-10',
   lock:'M5 11h14v9h-14z M8 11V8a4 4 0 018 0v3',
   record:'M6 12a6 6 0 1 0 12 0a6 6 0 1 0 -12 0',
-  add:'M12 5v14M5 12h14',
+  add:'M12 5v14M5 12h14', expression:'M3 15c2.5 0 3-8 6-8s3 10 6 10 3.5-6 6-6',
   duplicate:'M8 8h12v12h-12z M16 8V4H4v12h4',
   split:'M12 3v18M4 7h5v10H4m16-10h-5v10h5',
   delete:'M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13',
@@ -97,6 +97,7 @@ export function setTheme(value) {
 // What an entity is decides its family colour, wherever it appears.
 export const FAMILY={pattern:'composition',rhythmic:'composition',instrumental:'composition',clip:'composition',event:'composition',
   sound:'sound',instrument:'sound',graph:'sound',vocal:'voice',voice:'voice',phrase:'voice',lyrics:'voice',
-  audio:'audio',recording:'audio',sample:'audio',slice:'audio',proposal:'intent',decision:'intent',alternative:'intent',section:'structure'};
+  audio:'audio',recording:'audio',sample:'audio',slice:'audio',proposal:'intent',decision:'intent',alternative:'intent',section:'structure',
+  performance:'composition',directive:'composition'};
 export const familyClass=kind=>FAMILY[kind]?'f-'+FAMILY[kind]:'';
 export const tagClass=color=>color?'tag-'+String(color).replace(/[^a-z]/g,''):'';

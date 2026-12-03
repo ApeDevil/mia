@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import {icon} from "/ui.js";
+
+// Performances: authored interpretations of unchanged composition material. Every change is an exact-revision
+// Core transaction; this module only stages forms and shows what the Core reports (applicability, realization).
+const MARKS = ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff"];
+const ARTICULATIONS = ["legato", "tenuto", "portato", "staccato", "staccatissimo", "accent", "marcato"];
+const LABEL = {"timing.onset": "Onset", "timing.gate": "Gate", "dynamics.level": "Dynamics", "articulation": "Articulation"};
+const OUTCOME = {applied: "good", approximated: "warning", invalid: "error", unsupported: "error", unresolved: "historical",
+  unqualified: "warning", changed: "warning", historical: "historical", superseded: "historical", inactive: "historical"};
+const TARGET = {"pattern-event": "Every placement", occurrence: "This placement", clip: "Whole Clip", section: "Section", span: "Span",
+  "vocal-phrase": "Vocal phrase", "vocal-note": "Vocal note"};
+
+export function createPerformanceUI({escape, op, redraw, notice, editor}) {
+  const statuses = new Map();   // revision:performance -> performance_status result
+  const views = new Map();      // revision:performance -> performance_view occurrences by clip:event
+  const pending = new Set();
+  let boundProject = null, busy = false;
+
+  const selected = p => (p.performances || []).find(item => item.id === p.selected_performance) || null;
+  const key = (detail, id) => detail.revision + ":" + id;
+
+  function bind(detail) {
+    if (detail.project.id === boundProject) return;
+    boundProject = detail.project.id;
+    statuses.clear(); views.clear(); pending.clear();
+  }
+
+  // Fetch derived reports once per exact revision; the redraw shows them when they arrive.
+  function load(detail, id) {
+    const k = key(detail, id);
+    if (statuses.has(k) || pending.has(k)) return;
+    pending.add(k);
+    Promise.all([
+      op("performance_status", {project_id: detail.project.id, performance_id: id, revision: detail.revision}),
+      op("performance_view", {project_id: detail.project.id, performance_id: id, revision: detail.revision}),
+    ]).then(([status, view]) => {
+      statuses.set(k, status);
+      views.set(k, new Map(view.occurrences.map(o => [o.clip + ":" + o.event, o])));
+      if (boundProject === detail.project.id) redraw("selection");
+    }).catch(error => notice(error.message, true)).finally(() => pending.delete(k));
+  }
+
+  const value = d => {
+    const v = d.value;
+    if (d.parameter === "timing.onset") return [v.beats ? `${v.beats > 0 ? "+" : ""}${v.beats} beats` : "", v.ms ? `${v.ms > 0 ? "+" : ""}${v.ms} ms` : ""].filter(Boolean).join(" ");
+    if (d.parameter === "timing.gate") return `× ${v.factor}`;
+    if (d.parameter === "dynamics.level") return v.mark || (v.db != null ? `${v.db > 0 ? "+" : ""}${v.db} dB` : `${v.steps > 0 ? "+" : ""}${v.steps} velocity`);
+    return v.name;
+  };
+
+  // ---- Toolbar: which Performance production renders, and creating one -------------------------------
+  function toolbar(detail) {
+    const p = detail.project;
+    if (p.schema_version !== 2) return "";
+    bind(detail);
+    const current = p.selected_performance || "neutral";
+    const choices = [["neutral", "Neutral (as written)"], ...(p.performances || []).map(item => [item.id, item.name])];
+    const choice = ([id, name]) => `<option value="${escape(id)}" ${id === current ? "selected" : ""}>${escape(name)}</option>`;
+    const active = selected(p);
+    return `<span class="toolbar-divider"></span><label class="performance-select" title="The Performance that production renders">
+      ${icon("expression")}<span class="sr-only">Performance</span>
+      <select id="performance-select" aria-label="Performance rendered by production" ${detail.protected ? "disabled" : ""}>${choices.map(choice).join("")}</select></label>
+      ${detail.protected ? "" : `<details class="toolbar-menu performance-menu"><summary class="icon-button" title="Performance actions" aria-label="Performance actions">${icon("add")}</summary>
+        <div class="toolbar-popover" role="group" aria-label="Performance actions">
+        <form class="tools" data-performance-form="performance_create"><label>New Performance <input name="name" maxlength="100" required placeholder="Name"></label><button>Create</button></form>
+        ${active ? `<form class="tools" data-performance-form="performance_duplicate"><label>Copy of ${escape(active.name)} <input name="name" maxlength="100" value="${escape(active.name + " copy")}"></label><button>${icon("duplicate")} Duplicate</button></form>
+        <form class="tools" data-performance-form="performance_edit"><label>Rename <input name="name" maxlength="100" required value="${escape(active.name)}"></label><button>Rename</button></form>
+        <button type="button" data-action="performance" data-value="remove">${icon("delete")} Remove ${escape(active.name)}</button>` : ""}
+        <p class="quiet">Composition stays unchanged. Selecting a Performance is saved and decides what the next render plays.</p></div></details>`}`;
+  }
+
+  // ---- Arrangement: mark Clips that the selected Performance shapes --------------------------------
+  function clipMark(detail, clip) {
+    const active = selected(detail.project);
+    if (!active) return "";
+    const count = active.directives.filter(d => d.target.clip === clip.id).length;
+    return count ? `<i class="performance-mark" title="${count} expression ${count === 1 ? "directive" : "directives"} in ${escape(active.name)}" aria-hidden="true">${icon("expression")}</i>` : "";
+  }
+  const clipLabel = (detail, clip) => {
+    const active = selected(detail.project);
+    const count = active ? active.directives.filter(d => d.target.clip === clip.id).length : 0;
+    return count ? ` · ${count} in ${active.name}` : "";
+  };
+
+  // ---- Inspector: directives that reach the selection, their realization, and authoring --------------
+  function targets(detail) {
+    const {p, clip, pattern, event} = editor().state(detail);
+    const context = editor().selection.context;
+    const section = p.sections[editor().selection.section];
+    if (context === "event" && event && clip) return [
+      {kind: "occurrence", clip: clip.id, event: event.id},
+      {kind: "pattern-event", pattern: pattern.id, pattern_revision: pattern.revision, event: event.id}];
+    if (context === "event" && event) return [{kind: "pattern-event", pattern: pattern.id, pattern_revision: pattern.revision, event: event.id}];
+    if (context === "clip" && clip) return [{kind: "clip", clip: clip.id}];
+    if (context === "section" && section) return [{kind: "section", section: section.id}];
+    return [];
+  }
+
+  function reaches(directive, detail) {
+    const {clip, pattern, event} = editor().state(detail);
+    const context = editor().selection.context;
+    const t = directive.target;
+    const section = detail.project.sections[editor().selection.section];
+    if (context === "section") return t.kind === "section" && t.section === section?.id;
+    if (context === "clip") return t.clip === clip?.id;
+    if (context === "event") return (t.kind === "occurrence" && t.clip === clip?.id && t.event === event?.id) ||
+      (t.kind === "pattern-event" && t.pattern === pattern?.id && t.event === event?.id) || (t.kind === "clip" && t.clip === clip?.id);
+    return false;
+  }
+
+  function comparison(detail, id) {
+    const {clip, event} = editor().state(detail);
+    if (editor().selection.context !== "event" || !clip || !event) return "";
+    const row = views.get(key(detail, id))?.get(clip.id + ":" + event.id);
+    if (!row) return "";
+    const changed = (a, b) => a !== b ? "changed" : "";
+    const line = (label, authored, performed) => `<tr class="${changed(authored, performed)}"><th scope="row">${label}</th><td>${escape(authored)}</td><td>${escape(performed)}</td></tr>`;
+    return `<table class="performed-compare"><caption>This placement, authored and performed</caption>
+      <thead><tr><th></th><th scope="col">Authored</th><th scope="col">Performed</th></tr></thead><tbody>
+      ${line("Beat", row.authored.beat, row.beat)}${line("Offset", "0 ms", row.offset_ms + " ms")}
+      ${line("Gate", row.authored.duration, row.duration)}${line("Velocity", row.authored.velocity, row.velocity_hd ?? row.velocity)}
+      ${line("Articulation", "none", row.articulation || "none")}${row.lane ? line("Lane", 0, row.lane) : ""}</tbody></table>`;
+  }
+
+  function authoring(detail, aims) {
+    if (!aims.length || detail.protected) return "";
+    const scope = aims.length > 1 ? `<label>Applies to <select name="scope">${aims.map((aim, i) =>
+      `<option value="${i}">${TARGET[aim.kind]}</option>`).join("")}</select></label>` : `<input type="hidden" name="scope" value="0">`;
+    const form = (parameter, fields, label) => `<form class="tools performance-form" data-performance-form="directive_add" data-parameter="${parameter}">${scope}${fields}<button>${label}</button></form>`;
+    return `<details class="performance-author"><summary>${icon("add")} Add expression</summary>
+      ${form("dynamics.level", `<label>Dynamic <select name="mark">${MARKS.map(m => `<option ${m === "mf" ? "selected" : ""}>${m}</option>`).join("")}</select></label>`, "Set dynamic")}
+      ${form("dynamics.db", `<label>Level change dB <input type="number" name="db" value="3" min="-24" max="12" step="0.5" required></label>`, "Change level")}
+      ${form("timing.onset", `<label>Onset ms <input type="number" name="ms" value="-10" min="-500" max="500" step="1" required></label>`, "Shift onset")}
+      ${form("timing.gate", `<label>Gate × <input type="number" name="factor" value="0.8" min="0.05" max="4" step="0.05" required></label>`, "Change gate")}
+      ${form("articulation", `<label>Articulation <select name="name">${ARTICULATIONS.map(a => `<option>${a}</option>`).join("")}</select></label>`, "Articulate")}
+      </details>`;
+  }
+
+  function inspector(detail) {
+    const p = detail.project;
+    if (p.schema_version !== 2) return "";
+    bind(detail);
+    const aims = targets(detail);
+    if (!aims.length) return "";
+    const active = selected(p);
+    if (!active) return `<section class="performance-panel"><h3>${icon("expression")} Performance</h3>
+      <p class="quiet">Neutral plays the score exactly as written. Create or select a Performance in the toolbar to shape this material without changing it.</p></section>`;
+    load(detail, active.id);
+    const status = statuses.get(key(detail, active.id));
+    const report = new Map((status?.directives || []).map(d => [d.directive, d]));
+    const rows = active.directives.filter(d => reaches(d, detail)).map(d => {
+      const r = report.get(d.id);
+      const state = r ? (r.applicability === "current" || r.applicability === "followed" ? r.outcome : r.applicability) : "checking";
+      const reasons = r ? [r.detail, ...r.reasons].filter(Boolean).join(" · ") : "";
+      return `<li class="directive-row"><span><strong>${LABEL[d.parameter]}</strong> ${escape(value(d))}
+        <small>${TARGET[d.target.kind]}${d.provenance.source === "agent" ? " · by " + escape(d.provenance.agent) : d.provenance.source === "proposal" ? " · from a Proposal" : ""}</small></span>
+        <span class="badge ${OUTCOME[state] || ""}" title="${escape(reasons)}">${escape(state)}</span>
+        ${detail.protected ? "" : `${r?.applicability === "changed" ? `<button type="button" data-action="performance" data-value="reconfirm:${escape(d.id)}" title="Apply to the Clip's current Pattern revision">Reconfirm</button>` : ""}
+        <button type="button" class="icon-button" data-action="performance" data-value="directive_remove:${escape(d.id)}" title="Remove directive" aria-label="Remove ${LABEL[d.parameter]} directive">${icon("delete")}</button>`}</li>`;
+    }).join("");
+    const errors = status?.errors?.length ? `<p class="notice-inline error">${icon("error")} This Performance cannot be rendered: ${escape(status.errors[0])}${status.errors.length > 1 ? ` (and ${status.errors.length - 1} more)` : ""}</p>` : "";
+    return `<section class="performance-panel"><h3>${icon("expression")} ${escape(active.name)}</h3>${errors}
+      ${rows ? `<ul class="directive-list">${rows}</ul>` : `<p class="quiet">No expression reaches this selection; it plays as written.</p>`}
+      ${comparison(detail, active.id)}${authoring(detail, aims)}</section>`;
+  }
+
+  // ---- Commands --------------------------------------------------------------------------------------
+  async function transact(detail, action, args) {
+    if (busy) throw new Error("Wait for the current edit to finish.");
+    busy = true;
+    try { return await op(action, {project_id: detail.project.id, revision: detail.revision, ...args}); }
+    finally { busy = false; }
+  }
+
+  async function select(element, detail) {
+    try { await transact(detail, "performance_select", {performance_id: element.value}); }
+    catch (error) { notice(error.message, true); }
+    await redraw();
+  }
+
+  async function command(value, detail) {
+    const active = selected(detail.project);
+    const [name, id] = value.split(":");
+    if (name === "remove" && active) {
+      await transact(detail, "performance_remove", {performance_id: active.id});
+      notice(`Removed ${active.name}. Undo restores it with its ${active.directives.length} directives.`);
+    } else if (name === "directive_remove" && active) {
+      await transact(detail, "directive_remove", {performance_id: active.id, directive_id: id});
+    } else if (name === "reconfirm" && active) {
+      await transact(detail, "directive_edit", {performance_id: active.id, directive_id: id, changes: {reconfirm: true}});
+    }
+    await redraw();
+  }
+
+  async function submit(form, detail) {
+    const values = Object.fromEntries(new FormData(form));
+    const action = form.dataset.performanceForm;
+    const active = selected(detail.project);
+    if (action === "performance_create") {
+      const created = await transact(detail, "performance_create", {name: values.name.trim()});
+      // A new Performance is selected so that authoring continues in it; the user can switch back to Neutral.
+      await op("performance_select", {project_id: detail.project.id, revision: created.revision, performance_id: created.changed.id});
+    } else if (action === "performance_duplicate") {
+      const copy = await transact(detail, "performance_duplicate", {performance_id: active.id, name: values.name.trim() || null});
+      await op("performance_select", {project_id: detail.project.id, revision: copy.revision, performance_id: copy.changed.id});
+    } else if (action === "performance_edit") {
+      await transact(detail, "performance_edit", {performance_id: active.id, changes: {name: values.name.trim()}});
+    } else if (action === "directive_add") {
+      const target = targets(detail)[Number(values.scope || 0)];
+      const parameter = form.dataset.parameter;
+      const payload = {
+        "dynamics.level": ["dynamics.level", {mark: values.mark}],
+        "dynamics.db": ["dynamics.level", {db: Number(values.db)}],
+        "timing.onset": ["timing.onset", {ms: Number(values.ms)}],
+        "timing.gate": ["timing.gate", {factor: Number(values.factor)}],
+        "articulation": ["articulation", {name: values.name}],
+      }[parameter];
+      await transact(detail, "directive_add", {performance_id: active.id,
+        directive: {target, parameter: payload[0], value: payload[1], provenance: {source: "human"}}});
+    }
+    await redraw();
+  }
+
+  return {toolbar, inspector, clipMark, clipLabel, select, command, submit};
+}

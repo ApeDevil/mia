@@ -94,11 +94,12 @@ export function reviewMarkup(detail, production, jobs, jobRows, realization='') 
   const renderCards=production.renders.map(r=>{
     const reportQuery=new URLSearchParams({project:p.id,...(r.run?{archive:r.run}:{})});
     const candidate=r.audio.find(f=>f.group==='Masters'&&f.name.endsWith('.mp3'));
-    const media=f=>button(icon('play')+' '+escape(f.name),'render-media',JSON.stringify({run:r.run,file:f,revision:r.revision,source:r.source_revision}));
+    const media=f=>button(icon('play')+' '+escape(f.name),'render-media',JSON.stringify({run:r.run,file:f,revision:r.revision,source:r.source_revision,composition:r.composition}));
+    const performed=r.performance?(r.performance==='neutral'?'Neutral performance':(p.performances||[]).find(item=>item.id===r.performance)?.name||'Removed Performance'):null;
     return `<article class="surface"><div class="section-heading"><h3>${escape(r.run||'Project candidate')}</h3>
       <span class="badge ${r.current?'good':''}">${stateLabel(r)}</span></div>
-      <p class="quiet">${revisionLabel(r)} · ${duration(r.duration)} · ${r.validation||'Validation evidence unavailable'}</p>
-      <div class="tools">${candidate?button(icon('play')+' Audition candidate','render-media',JSON.stringify({run:r.run,file:candidate,revision:r.revision,source:r.source_revision}),'primary'):''}
+      <p class="quiet">${revisionLabel(r)}${performed?' · '+escape(performed):''} · ${duration(r.duration)} · ${r.validation||'Validation evidence unavailable'}</p>
+      <div class="tools">${candidate?button(icon('play')+' Audition candidate','render-media',JSON.stringify({run:r.run,file:candidate,revision:r.revision,source:r.source_revision,composition:r.composition}),'primary'):''}
       ${r.audio.some(file=>file.group==='Stems'&&!file.name.startsWith('bus-'))?button('Monitor stems','run-monitor',r.run||'base'):''}
       ${r.report?`<a href="/review?${reportQuery}" target="_blank" rel="noopener">Production report ${icon('export')}</a>`:''}</div>
       <details><summary>Stems and audio files</summary><div class="record-list">${r.audio.map(media).join('')||'<p>No indexed audio files.</p>'}</div></details>

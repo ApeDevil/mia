@@ -96,8 +96,10 @@ export function createTransport(notice, follow, onMeters, onMediaChange) {
     tick();
   }
   function load(name,url,take,source={kind:'Audition'},compare=false) {
+    // Keep the listening position when switching between renders of one source, or between renders of one
+    // composition (for example two Performances): they share the arrangement's timeline.
     const compatible=compare&&source.kind===context?.kind&&context.project===source.project&&
-      context?.source===source.source&&source.source!=null;
+      ((context?.source===source.source&&source.source!=null)||(source.composition!=null&&context?.composition===source.composition));
     const seekTo=compatible?time():0;
     const started=++generation;
     release();
