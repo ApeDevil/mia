@@ -153,6 +153,30 @@ class CurveValue(Strict):
         return self
 
 
+class VocalPoint(Strict):
+    beat: float = Field(ge=0, le=100_000, description="Quarter-note beats from the start of the phrase or sung note")
+    value: float = Field(ge=-100, le=100)
+
+
+class VocalCurveValue(Strict):
+    points: list[VocalPoint] = Field(min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def ordered(self):
+        beats = [p.beat for p in self.points]
+        if beats != sorted(set(beats)):
+            raise ValueError("Curve points need strictly increasing beats")
+        return self
+
+
+class VibratoValue(Strict):
+    length_percent: float = Field(ge=0, le=100, description="0 removes vibrato from the note")
+    period_ms: float = Field(default=175, ge=5, le=500)
+    depth_cents: float = Field(default=25, ge=0, le=200)
+    fade_in_percent: float = Field(default=20, ge=0, le=100)
+    fade_out_percent: float = Field(default=20, ge=0, le=100)
+
+
 CURVE_TARGETS = ("clip", "span", "section")
 CURVE_RAMP_SECONDS = 0.01
 
@@ -187,7 +211,8 @@ PARAMETERS = {p.id: p for p in [
               "DiffSinger: approximated on the 480-tick grid.", capability="timing.onset"),
     Parameter("timing.gate", GateValue, "Hold shorter or longer than the authored gate.", "factor of the authored gate",
               "0.05..4", INSTRUMENTAL + VOCAL, "product of factors",
-              "Moves note-off. A shorter gate is not a staccato sample; see articulation.", capability="timing.gate"),
+              "Moves note-off. A shorter gate is not a staccato sample; see articulation. DiffSinger: the sung note "
+              "length on the 480-tick grid; a melisma must stay joined.", capability="timing.gate"),
     Parameter("dynamics.level", DynamicsValue, "Change the dynamic of the authored baseline.",
               "symbolic mark, decibels or MIDI velocity steps", "marks ppp..fff, db -24..12, steps -64..64",
               INSTRUMENTAL, "the last applicable mark replaces the authored velocity; db and steps add; clamp reported",
@@ -195,13 +220,35 @@ PARAMETERS = {p.id: p for p in [
               "Instrument's velocity law and are approximated: velocity layers and timbre do not scale like gain.",
               capability="dynamics"),
     Parameter("dynamics.curve", CurveValue, "Shape the level of Tracks over time: swells, fades and accents of a passage.",
-              "decibels at beats relative to the target start", "points 1..64, db -36..12", CURVE_TARGETS,
+              "decibels at beats relative to the target start", "points 1..64, db -36..12", CURVE_TARGETS + VOCAL,
               "decibels add where curves overlap; independent of velocity directives",
               "Applied as a gain envelope after the Instrument and before Track effects, so reverb follows it. "
-              "Level only: velocity layers and timbre do not change. Not exported to MIDI.",
+              "Level only: velocity layers and timbre do not change. Not exported to MIDI. DiffSinger: the USTX "
+              "dyn curve, which OpenUtau applies as gain to the synthesized phrase (0.1 dB steps, -23.9..12 dB).",
               interpolation="linear in decibels between points; held before the first and after the last point; 0 dB "
                             "outside the target with a 10 ms ramp at each target boundary",
               scope="Track time window", capability="dynamics.curve"),
+    Parameter("vocal.breathiness", VocalCurveValue, "Sing with more (positive) or less (negative) breath.",
+              "renderer amount -100..100 at beats relative to the phrase or note", "points 1..64, value -100..100", VOCAL,
+              "amounts add where curves overlap",
+              "DiffSinger: the USTX brec curve. OpenUtau adds amount x 0.12 dB to the breath energy the variance "
+              "model predicts and keeps the result at or below 0 dB. Needs a voicebank with a breathiness embedding.",
+              interpolation="linear between points; held before the first and after the last point; 0 outside a sung "
+                            "note target with a 10-tick ramp", scope="vocal phrase or sung note",
+              capability="vocal.breathiness"),
+    Parameter("vocal.tension", VocalCurveValue, "Sing with more (positive) or less (negative) vocal tension.",
+              "renderer amount -100..100 at beats relative to the phrase or note", "points 1..64, value -100..100", VOCAL,
+              "amounts add where curves overlap",
+              "DiffSinger: the USTX tenc curve. OpenUtau adds amount / 20 to the predicted tension and keeps it "
+              "within -10..10. Needs a voicebank with a tension embedding.",
+              interpolation="linear between points; held before the first and after the last point; 0 outside a sung "
+                            "note target with a 10-tick ramp", scope="vocal phrase or sung note",
+              capability="vocal.tension"),
+    Parameter("pitch.vibrato", VibratoValue, "Shape the vibrato of sung notes.", "percent of note, ms, cents",
+              "length 0..100, period 5..500 ms, depth 0..200 cents", VOCAL,
+              "the most specific (then latest) directive replaces the authored vibrato",
+              "DiffSinger: the OpenUtau note vibrato (length, period, depth, fade in and out).",
+              scope="per sung note", capability="pitch.vibrato"),
     Parameter("articulation", ArticulationValue, "Play with a musical articulation.", "articulation name",
               ", ".join(ARTICULATIONS), INSTRUMENTAL, "the most specific (then latest) directive replaces",
               "Applied through an Instrument keyswitch when one is declared and present in the SFZ; otherwise "
@@ -497,6 +544,8 @@ def perform(project, performance_id=SELECTED, *, strict=True, capabilities=None)
         statuses[directive.id] = {"directive": directive.id, "parameter": directive.parameter,
                                   "target": directive.target.kind, "applicability": state, "detail": detail,
                                   "occurrences": len(matched), "outcomes": defaultdict(int), "reasons": set()}
+        if directive.target.kind in VOCAL:
+            continue  # Realized against the phrase by the vocal expression package.
         if directive.parameter == "dynamics.curve":
             if state == "current":
                 curves.append(directive)
@@ -618,7 +667,7 @@ def perform(project, performance_id=SELECTED, *, strict=True, capabilities=None)
         status["outcomes"] = dict(status["outcomes"])
         status["reasons"] = sorted(status["reasons"])
         status["outcome"] = summarize(status)
-    vocal = perform_vocals(project, performance, statuses)
+    vocal = perform_vocals(project, performance, statuses, errors)
     if strict and errors:
         raise ValueError("Performance cannot be realized: " + "; ".join(errors[:6]) + (" …" if len(errors) > 6 else ""))
     out.sort(key=lambda o: (o["track"], o["start_seconds"], o["order"]))
@@ -644,10 +693,10 @@ def summarize(status):
     return "unsupported" if status["target"] in VOCAL else "unresolved"
 
 
-def perform_vocals(project, performance, statuses):
-    """Vocal directives are resolved by the vocal expression package; until then they are reported."""
+def perform_vocals(project, performance, statuses, errors=None):
+    """Vocal directives are realized per sung phrase by the vocal expression package."""
     from . import vocal_expression
-    return vocal_expression.resolve(project, performance, statuses)
+    return vocal_expression.resolve(project, performance, statuses, errors)
 
 
 def notes_for(performed, track_id):

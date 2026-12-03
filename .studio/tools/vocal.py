@@ -115,6 +115,18 @@ class Phrase(Strict):
         return plain_vocal_text(value) if value is not None else None
 
 
+class PerformedPhrase(Phrase):
+    """A phrase with the realized expression of a Performance: engine input only, never written to the score."""
+    expression: dict
+
+
+def authored_phrase(phrase):
+    """The phrase without a Performance's realized expression."""
+    if isinstance(phrase, PerformedPhrase):
+        return Phrase.model_validate(phrase.model_dump(exclude={"expression"}))
+    return phrase
+
+
 def resolve_phrase(phrase, lyric):
     if lyric.language != phrase.language:
         raise ValueError(f"Shared lyric {lyric.id} has a different language")
@@ -288,7 +300,12 @@ def synthesize(voice, phrase, *, use_cache=True, refresh=False, tempo=None, proj
     hit = False
     elapsed = 0.0
 
-    if phrase.retained_take is not None:
+    bypassed = None
+    if phrase.retained_take is not None and getattr(phrase, "expression", None):
+        # The retained take belongs to the authored phrase. A Performance that changes this phrase needs its own
+        # synthesis; the retained files are kept unchanged and other phrases keep their takes.
+        bypassed = phrase.retained_take
+    if phrase.retained_take is not None and bypassed is None:
         output, retained, retained_sources = vocal_takes.load(project, phrase.retained_take, intent)
         identity = retained["renderer"]
         key = retained["cache_key"]
@@ -335,6 +352,10 @@ def synthesize(voice, phrase, *, use_cache=True, refresh=False, tempo=None, proj
                  "synthesis_seconds":elapsed, "renderer":identity}
     if retained_sources:
         info.update(retained_take=phrase.retained_take, retained_sources=retained_sources)
+    if bypassed is not None:
+        info["retained_take_bypassed"] = {"take": bypassed, "reason": "the selected Performance changes this phrase"}
+    if getattr(phrase, "expression", None):
+        info["performance_directives"] = phrase.expression["directives"]
     return pcm, info
 
 

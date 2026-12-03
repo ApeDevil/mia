@@ -137,6 +137,41 @@ async function main() {
     check('Section Append extends the arrangement', (await revision()).project.beats === 40);
     await noHorizontalOverflow('After Section Append');
     await shot('section-append');
+
+    // Sung phrase: add a DiffSinger voice and phrase through the Core API, then shape breath in the inspector.
+    await page.evaluate(async () => {
+      const {token} = await fetch('/api/session').then(r => r.json());
+      const call = async (operation, args) => {
+        const state = await fetch('/api/operation', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Mia-Token': token},
+          body: JSON.stringify({operation: 'composition_inspect', arguments: {project_id: 'MI-SYNTH'}})}).then(r => r.json());
+        const result = await fetch('/api/operation', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Mia-Token': token},
+          body: JSON.stringify({operation, arguments: {project_id: 'MI-SYNTH', revision: state.result.revision, ...args}})}).then(r => r.json());
+        if (result.error) throw new Error(result.error);
+        return result.result;
+      };
+      const voice = (await call('voice_add', {name: 'Singer', renderer: 'diffsinger', profile: 'chiaki-v1-6'})).changed.id;
+      await call('vocal_track_add', {name: 'Voice', voice, phrases: [{id: 'ph-v', start: 32, duration: 4, language: 'de', delivery: 'sung',
+        text: 'Weg geh', melody: {syllables: [{id: 's1', text: 'Weg', ipa: ['v', 'eː', 'k']}, {id: 's2', text: 'geh', ipa: ['ɡ', 'eː']}],
+          notes: [{id: 'v1', syllable: 's1', beat: 0, duration: 1, pitch: 62}, {id: 'v2', syllable: 's2', beat: 1, duration: 1, pitch: 65}]}}]});
+    });
+    await page.reload();
+    await page.waitForFunction(() => Boolean(document.getElementById('app-version')?.textContent));
+    await page.click('#nav [data-value=Studio]');
+    await page.waitForSelector('#performance-select');
+    await page.selectOption('#performance-select', {label: 'Bright'});
+    await page.waitForFunction(() => document.querySelector('#performance-select option:checked')?.textContent === 'Bright', null, {timeout: 20000});
+    await page.click('.music-block[data-command=phrase][data-value=ph-v]');
+    await page.waitForSelector('.performance-author');
+    await page.click('.performance-author > summary');
+    await page.fill('form[data-parameter="vocal.breathiness"] [name=amount]', '40');
+    await page.click('form[data-parameter="vocal.breathiness"] button');
+    await page.waitForFunction(() => [...document.querySelectorAll('.directive-row')].some(row =>
+      row.innerText.includes('Breath') && !row.innerText.includes('checking')), null, {timeout: 20000})
+      .catch(async error => { throw new Error(error.message + ' ' + await failNotice()); });
+    const sungPanel = await page.locator('.performance-panel').innerText();
+    check('breath on a sung phrase is reported applied', sungPanel.includes('+40 @0') && sungPanel.includes('applied'), sungPanel);
+    await noHorizontalOverflow('Sung phrase inspector');
+    await shot('sung-phrase');
     check('no page errors', errors.length === 0, errors.join(' | '));
   } finally {
     await browser.close();

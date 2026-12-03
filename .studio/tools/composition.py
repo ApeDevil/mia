@@ -10,7 +10,7 @@ from .annotation_model import Annotation, TrackContextEntry
 from .audio_tracks import AudioClip, AudioExecutionTrack, AudioTrack, beat_frame
 from .model import Note, Project, Strict, Track, TrackContext
 from .performance import NEUTRAL, SELECTED, Performance, validate_performances
-from .vocal import VocalEnsemble, VocalLyrics, VocalTrack, Voice, resolve_phrase, validate_request
+from .vocal import PerformedPhrase, VocalEnsemble, VocalLyrics, VocalTrack, Voice, resolve_phrase, validate_request
 
 EntityId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")]
 Beat = Annotated[float, Field(ge=0, strict=True)]
@@ -263,6 +263,11 @@ def execution(project, performance=SELECTED):
     for track in project.vocal_tracks:
         phrases = [resolve_phrase(phrase, lyrics[phrase.lyrics]) if phrase.lyrics else phrase
                    for phrase in track.phrases]
+        expression = performed.vocal.get(track.id, {}) if performed is not None else {}
+        if expression:
+            # Realized vocal expression travels with the phrase as engine input; the score is unchanged.
+            phrases = [PerformedPhrase(**phrase.model_dump(), expression=expression[phrase.id])
+                       if phrase.id in expression else phrase for phrase in phrases]
         group = groups.get(track.id)
         mix = {"bus": group.bus, "gain_db": track.gain_db + group.gain_db} if group else {}
         vocals.append(track.model_copy(update={"phrases": phrases, **mix}))

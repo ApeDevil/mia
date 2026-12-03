@@ -15,6 +15,7 @@ from . import audio_tracks
 from pydantic import TypeAdapter
 
 from .composition import ProjectV2, Span, beat, execution, migrate_projection, read_project
+from .performance import NEUTRAL
 
 SECTION_DURATION = TypeAdapter(Span)
 
@@ -697,6 +698,9 @@ def retain_vocal_take(project_id, revision, phrase_id, wav_sha256, run=None):
                    if item["phrase"] == phrase_id), None)
     if record is None or record.get("retained_take"):
         raise ValueError("Choose a newly rendered vocal phrase with an available cached take")
+    if record.get("performance_directives"):
+        raise ValueError("This take was sung under a Performance that changes the phrase. A retained take belongs to "
+                         "the authored phrase: retain one from a render with the Performance that leaves it unchanged.")
     return vocal_takes.retain(project, record, wav_sha256, source_revision=revision,
                               settings={key: record[key] for key in ("language", "words_per_minute") if key in record})
 
@@ -712,7 +716,7 @@ def select_vocal_take(project_id, revision, phrase_id, take):
     assert_editable(project)
     if not isinstance(project, ProjectV2):
         raise ValueError("Vocal takes require a v2 composition")
-    projected = execution(project)
+    projected = execution(project, NEUTRAL)   # A retained take belongs to the authored phrase.
     track, _, _ = mia_review.vocal_performance(projected, phrase_id)
     mia_review.retained_audio(projected, phrase_id, take)
     authored_track = next(item for item in project.vocal_tracks if item.id == track.id)

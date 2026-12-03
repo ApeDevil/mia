@@ -5,7 +5,8 @@ import {icon} from "/ui.js";
 // Core transaction; this module only stages forms and shows what the Core reports (applicability, realization).
 const MARKS = ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff"];
 const ARTICULATIONS = ["legato", "tenuto", "portato", "staccato", "staccatissimo", "accent", "marcato"];
-const LABEL = {"timing.onset": "Onset", "timing.gate": "Gate", "dynamics.level": "Dynamics", "dynamics.curve": "Level curve", "articulation": "Articulation"};
+const LABEL = {"timing.onset": "Onset", "timing.gate": "Gate", "dynamics.level": "Dynamics", "dynamics.curve": "Level curve", "articulation": "Articulation",
+  "vocal.breathiness": "Breath", "vocal.tension": "Tension", "pitch.vibrato": "Vibrato"};
 const OUTCOME = {applied: "good", approximated: "warning", invalid: "error", unsupported: "error", unresolved: "historical",
   unqualified: "warning", changed: "warning", historical: "historical", superseded: "historical", inactive: "historical"};
 const TARGET = {"pattern-event": "Every placement", occurrence: "This placement", clip: "Whole Clip", section: "Section", span: "Span",
@@ -46,6 +47,8 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
     if (d.parameter === "timing.onset") return [v.beats ? `${v.beats > 0 ? "+" : ""}${v.beats} beats` : "", v.ms ? `${v.ms > 0 ? "+" : ""}${v.ms} ms` : ""].filter(Boolean).join(" ");
     if (d.parameter === "timing.gate") return `× ${v.factor}`;
     if (d.parameter === "dynamics.curve") return v.points.map(point => `${point.db > 0 ? "+" : ""}${point.db} dB @${point.beat}`).join(" → ");
+    if (d.parameter === "vocal.breathiness" || d.parameter === "vocal.tension") return v.points.map(point => `${point.value > 0 ? "+" : ""}${point.value} @${point.beat}`).join(" → ");
+    if (d.parameter === "pitch.vibrato") return v.length_percent ? `${v.depth_cents} cents, ${v.period_ms} ms, ${v.length_percent}%` : "none";
     if (d.parameter === "dynamics.level") return v.mark || (v.db != null ? `${v.db > 0 ? "+" : ""}${v.db} dB` : `${v.steps > 0 ? "+" : ""}${v.steps} velocity`);
     return v.name;
   };
@@ -95,6 +98,13 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
     if (context === "event" && event) return [{kind: "pattern-event", pattern: pattern.id, pattern_revision: pattern.revision, event: event.id}];
     if (context === "clip" && clip) return [{kind: "clip", clip: clip.id}];
     if (context === "section" && section) return [{kind: "section", section: section.id}];
+    if (context === "phrase") {
+      const {phrase: id, vocalNote, track} = editor().selection;
+      const phrase = (p.vocal_tracks || []).find(t => t.id === track)?.phrases.find(item => item.id === id);
+      if (!phrase || phrase.delivery !== "sung") return [];   // Only sung DiffSinger phrases realize expression.
+      const aim = {kind: "vocal-phrase", track, phrase: id};
+      return vocalNote ? [{kind: "vocal-note", track, phrase: id, note: vocalNote}, aim] : [aim];
+    }
     return [];
   }
 
@@ -104,6 +114,7 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
     const t = directive.target;
     const section = detail.project.sections[editor().selection.section];
     if (context === "section") return t.kind === "section" && t.section === section?.id;
+    if (context === "phrase") return t.phrase === editor().selection.phrase && (t.kind === "vocal-phrase" || !editor().selection.vocalNote || t.note === editor().selection.vocalNote);
     if (context === "clip") return t.clip === clip?.id;
     if (context === "event") return (t.kind === "occurrence" && t.clip === clip?.id && t.event === event?.id) ||
       (t.kind === "pattern-event" && t.pattern === pattern?.id && t.event === event?.id) || (t.kind === "clip" && t.clip === clip?.id);
@@ -129,6 +140,17 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
     const scope = aims.length > 1 ? `<label>Applies to <select name="scope">${aims.map((aim, i) =>
       `<option value="${i}">${TARGET[aim.kind]}</option>`).join("")}</select></label>` : `<input type="hidden" name="scope" value="0">`;
     const form = (parameter, fields, label) => `<form class="tools performance-form" data-performance-form="directive_add" data-parameter="${parameter}">${scope}${fields}<button>${label}</button></form>`;
+    if (aims[0].kind.startsWith("vocal")) return `<details class="performance-author"><summary>${icon("add")} Add expression</summary>
+      ${form("vocal.level", `<label>Level dB <input type="number" name="db" value="-3" min="-24" max="12" step="0.5" required></label>`, "Change level")}
+      ${form("vocal.breathiness", `<label>Breath <input type="number" name="amount" value="30" min="-100" max="100" step="5" required></label>`, "Set breath")}
+      ${form("vocal.tension", `<label>Tension <input type="number" name="amount" value="20" min="-100" max="100" step="5" required></label>`, "Set tension")}
+      ${form("pitch.vibrato", `<label>Vibrato depth cents <input type="number" name="depth" value="35" min="0" max="200" step="5" required></label>
+        <label>Period ms <input type="number" name="period" value="175" min="5" max="500" step="5" required></label>
+        <label>Length % <input type="number" name="length" value="60" min="0" max="100" step="5" required></label>`, "Set vibrato")}
+      ${form("timing.onset", `<label>Onset ms <input type="number" name="ms" value="-20" min="-500" max="500" step="1" required></label>`, "Shift onset")}
+      ${form("timing.gate", `<label>Gate × <input type="number" name="factor" value="0.9" min="0.05" max="4" step="0.05" required></label>`, "Change gate")}
+      <small class="quiet">Sung on the 480-tick grid by DiffSinger. A retained take stays selected for the written phrase; a phrase this Performance changes is sung again.</small>
+      </details>`;
     return `<details class="performance-author"><summary>${icon("add")} Add expression</summary>
       ${form("dynamics.level", `<label>Dynamic <select name="mark">${MARKS.map(m => `<option ${m === "mf" ? "selected" : ""}>${m}</option>`).join("")}</select></label>`, "Set dynamic")}
       ${form("dynamics.db", `<label>Level change dB <input type="number" name="db" value="3" min="-24" max="12" step="0.5" required></label>`, "Change level")}
@@ -222,14 +244,19 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
     } else if (action === "directive_add") {
       const target = targets(detail)[Number(values.scope || 0)];
       const parameter = form.dataset.parameter;
-      const payload = {
+      let payload = {
         "dynamics.level": ["dynamics.level", {mark: values.mark}],
         "dynamics.db": ["dynamics.level", {db: Number(values.db)}],
         "timing.onset": ["timing.onset", {ms: Number(values.ms)}],
         "timing.gate": ["timing.gate", {factor: Number(values.factor)}],
         "articulation": ["articulation", {name: values.name}],
-        "dynamics.curve": ["dynamics.curve", {points: [{beat: 0, db: Number(values.from)}, {beat: span(detail, target), db: Number(values.to)}]}],
+        "vocal.level": ["dynamics.curve", {points: [{beat: 0, db: Number(values.db)}]}],
+        "vocal.breathiness": ["vocal.breathiness", {points: [{beat: 0, value: Number(values.amount)}]}],
+        "vocal.tension": ["vocal.tension", {points: [{beat: 0, value: Number(values.amount)}]}],
+        "pitch.vibrato": ["pitch.vibrato", {depth_cents: Number(values.depth), period_ms: Number(values.period), length_percent: Number(values.length)}],
+        "dynamics.curve": () => ["dynamics.curve", {points: [{beat: 0, db: Number(values.from)}, {beat: span(detail, target), db: Number(values.to)}]}],
       }[parameter];
+      if (typeof payload === "function") payload = payload();
       await transact(detail, "directive_add", {performance_id: active.id,
         directive: {target, parameter: payload[0], value: payload[1], provenance: {source: "human"}}});
     }

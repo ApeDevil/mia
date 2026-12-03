@@ -251,7 +251,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       const {phrase,voice}=phraseSelection(detail);
       if(phrase)return header(phrase.delivery==='sung'?'Singing phrase':'Spoken phrase','Vocal material')+
         fields([['Voice',voice?.name],['Length',phrase.duration+' beats'],['Language',phrase.language],
-          ['Retained take',phrase.retained_take?.slice(0,12)||'None selected']])+button('Open phrase editor','open-detail')+
+          ['Retained take',phrase.retained_take?.slice(0,12)||'None selected']])+button('Open phrase editor','open-detail')+expression+
         disclose({id:phrase.id,take:phrase.retained_take,voice:voice?.id});
     }
     const audio=p.audio_clips?.find(c=>c.id===selection.audioClip);

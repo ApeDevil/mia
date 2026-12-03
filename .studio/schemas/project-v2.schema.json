@@ -358,6 +358,9 @@
             "timing.gate",
             "dynamics.level",
             "dynamics.curve",
+            "vocal.breathiness",
+            "vocal.tension",
+            "pitch.vibrato",
             "articulation"
           ],
           "title": "Parameter",

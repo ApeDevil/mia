@@ -191,10 +191,19 @@ def voice_capability(project, voice):
     renderer = voice.renderer
     result = {"target": {"kind": "voice", "id": voice.id}, "engine": renderer, "version": VERSION}
     if renderer == "diffsinger":
-        result.update(timing={"onset": "approximated (480-tick grid)", "gate": "approximated (480-tick grid)"},
-                      dynamics={"curve": "applied (USTX dyn)"},
-                      continuous={"vocal.breathiness": "applied (USTX brec)", "vocal.tension": "applied (USTX tenc)",
+        from .vocal_expression import QUALIFIED
+        qualified = QUALIFIED.get(voice.profile, set())
+        state = lambda abbr, text: text if abbr in qualified else f"unqualified for {voice.profile}"
+        # Response measured natively on Chiaki v1.6 with repeated renders (docs/architecture/performance.md).
+        result.update(timing={"onset": "applied on the 480-tick grid; consonants keep their own lead before the note",
+                              "gate": "applied on the 480-tick grid; a melisma stays joined"},
+                      dynamics={"curve": state("dyn", "applied (USTX dyn: gain after synthesis, 0.1 dB steps, -23.9..12 dB)")},
+                      continuous={"vocal.breathiness": state("brec", "applied (USTX brec); decreases measurably lower breath "
+                                                                     "and level, increases are small against run-to-run variation"),
+                                  "vocal.tension": state("tenc", "applied (USTX tenc); positive is brighter, negative darker "
+                                                                 "and markedly quieter"),
                                   "pitch.vibrato": "applied (note vibrato)"},
+                      variation="DiffSinger synthesis varies between runs; retained takes are the reproducible audio",
                       model_declared=_diffsinger_declared())
     else:
         result.update(timing={"onset": "unsupported", "gate": "unsupported"}, dynamics={"curve": "unsupported"},

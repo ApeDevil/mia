@@ -79,11 +79,18 @@ class Melody(Strict):
         return self
 
 
-def project_ustx(melody, tempo):
-    """Serialize a single derived voice part. JSON strings are valid quoted YAML scalars."""
+def project_ustx(melody, tempo, expression=None):
+    """Serialize a single derived voice part. JSON strings are valid quoted YAML scalars.
+
+    `expression` is a realized Performance for this phrase (vocal_expression.resolve): sung note position,
+    duration and vibrato overrides in ticks, and USTX curves. Without it the output is unchanged."""
+    overrides = (expression or {}).get("notes", {})
     syllables = {syllable["id"]: syllable for syllable in melody["syllables"]}
     notes = melody["notes"]
-    extent = ticks(notes[-1]["beat"]) + ticks(notes[-1]["duration"])
+    def place(note):
+        own = overrides.get(note["id"], {})
+        return own.get("position", ticks(note["beat"])), own.get("duration", ticks(note["duration"]))
+    extent = max(sum(place(note)) for note in notes)
     header = f'''name: Mia vocal phrase
 ustx_version: "0.10"
 resolution: {TICKS}
@@ -122,15 +129,28 @@ voice_parts:
             lyric = f"{lyric} [{phones}]"
         previous = identity
         vibrato = note.get("vibrato") or {"length_percent": 0, "period_ms": 175, "depth_cents": 25}
+        vibrato = {"length": vibrato["length_percent"], "period": vibrato["period_ms"], "depth": vibrato["depth_cents"],
+                   "in": 20, "out": 20}
+        vibrato.update(overrides.get(note["id"], {}).get("vibrato", {}))
+        position, duration = place(note)
         result.append(
-            f'  - position: {ticks(note["beat"])}\n    duration: {ticks(note["duration"])}\n'
+            f'  - position: {position}\n    duration: {duration}\n'
             f'    tone: {note["pitch"]}\n    lyric: {json.dumps(lyric, ensure_ascii=False)}\n'
             '    pitch:\n      data:\n      - {x: -25, y: 0, shape: io}\n'
             '      - {x: 25, y: 0, shape: io}\n      snap_first: true\n'
-            f'    vibrato: {{length: {vibrato["length_percent"]}, period: {vibrato["period_ms"]}, '
-            f'depth: {vibrato["depth_cents"]}, in: 20, out: 20, shift: 0, drift: 0, vol_link: 0}}\n'
+            f'    vibrato: {{length: {vibrato["length"]}, period: {vibrato["period"]}, '
+            f'depth: {vibrato["depth"]}, in: {vibrato["in"]}, out: {vibrato["out"]}, shift: 0, drift: 0, vol_link: 0}}\n'
         )
-    result.append("  curves: []\nwave_parts: []\n")
+    curves = (expression or {}).get("curves", {})
+    if not curves:
+        result.append("  curves: []\nwave_parts: []\n")
+        return "".join(result)
+    result.append("  curves:\n")
+    for abbr, knots in sorted(curves.items()):
+        xs = ", ".join(str(x) for x, _ in knots)
+        ys = ", ".join(str(y) for _, y in knots)
+        result.append(f"  - xs: [{xs}]\n    ys: [{ys}]\n    abbr: {abbr}\n")
+    result.append("wave_parts: []\n")
     return "".join(result)
 
 
@@ -174,6 +194,16 @@ def fingerprint_tree(root, *, exclude=()):
     return files_digest(root, tuple(entries))
 
 
+def declared_expression():
+    """Variance embeddings the installed voicebank declares (its acoustic dsconfig), or an error without one."""
+    flags = {}
+    for line in (installation() / "Chiaki/dsconfig.yaml").read_text().splitlines():
+        key, _, value = line.partition(":")
+        if key.startswith("use_") and key.endswith("_embed"):
+            flags[key[4:-6]] = value.strip().lower() == "true"
+    return {name: flags.get(name, False) for name in ("energy", "breathiness", "voicing", "tension")}
+
+
 class DiffSingerRenderer:
     def describe(self):
         try:
@@ -185,7 +215,7 @@ class DiffSingerRenderer:
                 "languages": ["de"], "profiles": [PROFILE], "delivery": ["sung"],
                 "sample_rates": [48000], "hardware": "CPU", "model_required": True,
                 "phoneme_input": True, "explicit_midi_pitch": True, "exact_duration": False,
-                "expression": ["note_vibrato"]}
+                "expression": ["note_vibrato", "note_timing", "dyn", "brec", "tenc"]}
 
     def validate(self, voice, phrase):
         if voice.profile != PROFILE or phrase.language != "de" or phrase.delivery != "sung":
@@ -202,7 +232,12 @@ class DiffSingerRenderer:
     def settings(self, voice, phrase, *, tempo):
         if tempo is None:
             raise ValueError("A sung phrase requires the composition tempo")
-        return {"melody": phrase.melody.model_dump(), "tempo": tempo, "preferences": PREFERENCES}
+        request = {"melody": phrase.melody.model_dump(), "tempo": tempo, "preferences": PREFERENCES}
+        expression = getattr(phrase, "expression", None)
+        if expression:
+            # Only renderer input; the directive list is evidence, not part of the synthesis request.
+            request["expression"] = {"notes": expression["notes"], "curves": expression["curves"]}
+        return request
 
     def fingerprint(self, voice=None):
         home = installation()
@@ -229,7 +264,7 @@ class DiffSingerRenderer:
             (bank_dir / "Chiaki").symlink_to(home / "Chiaki", target_is_directory=True)
             (bank_dir.parent / "prefs.json").write_text(json.dumps(request["preferences"]))
             score = root / "phrase.ustx"
-            score.write_text(project_ustx(request["melody"], request["tempo"]), encoding="utf-8")
+            score.write_text(project_ustx(request["melody"], request["tempo"], request.get("expression")), encoding="utf-8")
             try:
                 subprocess.run(
                     [str(home / "render"), str(score), str(root / "output.wav")],
