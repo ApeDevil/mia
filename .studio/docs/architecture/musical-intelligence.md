@@ -146,7 +146,7 @@ Observations, Proposals, decisions and previews of a private project stay in tha
 
 ## Known limitations from qualification
 
-- Equal-key overlapping notes on one Track cannot be scheduled faithfully, because MIDI note-off and the sampler are addressed by key only. Such v1 scores stay read-only; see [equal-key overlap](equal-key-overlap.md) where present.
+- Equal-key overlapping notes on one Track cannot be scheduled faithfully, because MIDI note-off and the sampler are addressed by key only. Such v1 scores stay read-only; see [equal-key overlap](equal-key-overlap.md).
 - The score-level guarantee that unrelated material is unchanged holds, but a polyphonic Faust instrument can sound different after an edit elsewhere in the same Track (deterministic voice allocation and state). This needs its own investigation.
 - A Track without declared pitchedness is treated as pitched by default, so an undeclared kick can produce a large pitch figure; the assumption is shown and `unknown_pitchedness: exclude` or authored Track context avoids it.
 - Annotation provenance has no `agent` source; agents use `accepted-observation` with a note. `annotation_status` does not yet report that a cited Pattern revision is no longer played by any Clip.

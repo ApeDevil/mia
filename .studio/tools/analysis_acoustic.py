@@ -294,10 +294,13 @@ def bound_runs(view, project):
 
 def compute_realization(view, rows, parameters):
     project, record = project_and_record(view, parameters.run)
+    others = [] if parameters.run else None
     if not record:
-        return Outcome("unavailable", None, [], "No finished render with a production manifest; render this revision first")
+        others = bound_runs(view, project) if others is None else others
+        hint = f"; named runs bound to this revision: {', '.join(others)} (pass parameters.run)" if others else ""
+        return Outcome("unavailable", None, [], "No finished render with a production manifest; render this revision first" + hint)
     if not bound(view, record):
-        others = [] if parameters.run else bound_runs(view, project)
+        others = bound_runs(view, project) if others is None else others
         hint = f"; named runs bound to this revision: {', '.join(others)} (pass parameters.run)" if others else ""
         return Outcome("unavailable", None, [], "The render was made from a different composition revision; render this revision" + hint)
     if record.get("duration", 0) > parameters.maximum_seconds:

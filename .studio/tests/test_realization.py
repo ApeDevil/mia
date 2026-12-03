@@ -154,3 +154,14 @@ def test_stale_default_render_names_bound_runs(tmp_path, monkeypatch):
     observation = realize()["observation"]
     assert observation["status"] == "unavailable" and "after-edit" in observation["reason"], observation["reason"]
     assert realize(run="after-edit")["observation"]["status"] == "ok"
+
+
+def test_missing_default_render_names_bound_runs(tmp_path, monkeypatch):
+    install(tmp_path, monkeypatch)
+    from imageio_ffmpeg import get_ffmpeg_exe
+    monkeypatch.setattr(studio, "ffmpeg", get_ffmpeg_exe)
+    monkeypatch.setattr(paths, "RUN", "only-run")
+    studio.render_project(studio.load(PROJECT))
+    monkeypatch.setattr(paths, "RUN", None)
+    observation = realize()["observation"]
+    assert observation["status"] == "unavailable" and "only-run" in observation["reason"], observation["reason"]
