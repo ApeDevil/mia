@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mia visual architecture</title>
+<style>
+/* VOICE: a working studio, calm and exact; the arrangement speaks first.
+   IDEA: Mia's own Studio, showing its proposed visual ontology on synthetic material.
+   PICTURE: a live arrangement with instrumental, vocal and recorded material in every state.
+   COLOUR and TYPE: neutral shell, five semantic families, states drawn as outline, icon and word.
+   LAYOUT: prototype first, then the reference sheets and the written proposal. */
+
+/* ---------- Layer 1 · reference values (never used by components directly) ---------- */
+:root{
+  --ref-neutral-0:#0f1113;--ref-neutral-1:#15181b;--ref-neutral-2:#1b1f23;--ref-neutral-3:#22272c;--ref-neutral-4:#2d3339;
+  --ref-neutral-5:#3c444c;--ref-neutral-6:#7d8791;--ref-neutral-7:#aab3bc;--ref-neutral-8:#e7eaed;--ref-ivory:#f4f1ea;
+  --ref-mint:#a8e4bf;--ref-brand-amber:#eebd81;
+}
+/* ---------- Layer 2 · semantic tokens (themes redefine only this layer) ---------- */
+:root,[data-theme=dark]{
+  color-scheme:dark;
+  --surface-canvas:var(--ref-neutral-0);--surface-panel:var(--ref-neutral-1);--surface-raised:var(--ref-neutral-2);
+  --surface-sunken:#121416;--surface-lane:#14171a;--surface-header:var(--ref-neutral-2);
+  --border-subtle:#262b30;--border:var(--ref-neutral-4);--border-strong:var(--ref-neutral-5);
+  --text:var(--ref-neutral-8);--text-2:var(--ref-neutral-7);--text-3:var(--ref-neutral-6);
+  --grid-beat:#ffffff0d;--grid-bar:#ffffff1f;
+  --brand:var(--ref-mint);
+  --select:var(--ref-ivory);--focus:#ffffff;--focus-halo:#000000;
+  --playhead:#f4f1ea;
+  /* semantic families: mark (edges, glyphs, waveforms), fill, fill-hi (selected), ink (text on fill) */
+  --intent-mark:#b3a1fe;--intent-fill:#362f51;--intent-fill-hi:#49406b;--intent-ink:#dbd4ff;
+  --composition-mark:#428bcc;--composition-fill:#1d3850;--composition-fill-hi:#284a6a;--composition-ink:#bcdfff;
+  --sound-mark:#4ec8b8;--sound-fill:#103e38;--sound-fill-hi:#17524b;--sound-ink:#afe8de;
+  --voice-mark:#f4a42d;--voice-fill:#492f0d;--voice-fill-hi:#614012;--voice-ink:#f5d5b0;
+  --audio-mark:#cd5e8a;--audio-fill:#4e2736;--audio-fill-hi:#673548;--audio-ink:#fdcbdb;
+  --structure-mark:#ada490;--structure-fill:#2a2824;--structure-fill-hi:#39352e;--structure-ink:#edd8ae;
+  --analysis-ink:#c9d1d9;--analysis-line:#8d98a3;
+  /* operational states: icon + word first, colour second; never used as an entity fill */
+  --state-warning:#ebdb58;--state-error:#f26a61;--state-positive:#78d694;--state-info:var(--text-2);
+  --meter-low:#6f7b86;--meter-mid:#d9dde1;--meter-hot:var(--state-warning);--meter-clip:var(--state-error);
+}
+[data-theme=light]{
+  color-scheme:light;
+  --surface-canvas:#f6f6f3;--surface-panel:#ffffff;--surface-raised:#efefeb;--surface-sunken:#ecebe6;--surface-lane:#fbfbf9;--surface-header:#f1f0ec;
+  --border-subtle:#e4e3de;--border:#d3d2cc;--border-strong:#b5b4ad;
+  --text:#1b1e21;--text-2:#4a5158;--text-3:#6c737a;--grid-beat:#0000000a;--grid-bar:#0000001c;
+  --select:#1b1e21;--focus:#0b57d0;--focus-halo:#ffffff;--playhead:#1b1e21;
+  --intent-mark:#806cc4;--intent-fill:#e8e3ff;--intent-fill-hi:#d8d2fa;--intent-ink:#3c3065;
+  --composition-mark:#005895;--composition-fill:#d4ebff;--composition-fill-hi:#bddbf9;--composition-ink:#053d67;
+  --sound-mark:#009283;--sound-fill:#cff0ea;--sound-fill-hi:#b6e2da;--sound-ink:#00493f;
+  --voice-mark:#bb6f00;--voice-fill:#fce4c8;--voice-fill-hi:#f1d2ad;--voice-ink:#573000;
+  --audio-mark:#932959;--audio-fill:#ffdce8;--audio-fill-hi:#fac8d8;--audio-ink:#5e233b;
+  --structure-mark:#7a715e;--structure-fill:#ebe7e1;--structure-fill-hi:#dbd7ce;--structure-ink:#3f3a2f;
+  --analysis-ink:#3a4148;--analysis-line:#6c737a;
+  --state-warning:#887000;--state-error:#c22826;--state-positive:#21763c;
+  --meter-low:#9aa3ab;--meter-mid:#3a4148;
+}
+/* ---------- type, space, shape ---------- */
+:root{
+  --font-ui:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-code:ui-monospace,"SFMono-Regular",Menlo,monospace;
+  --text-xs:11px;--text-sm:12px;--text-md:13px;--text-lg:15px;--text-xl:20px;--text-2xl:28px;
+  --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-6:24px;--space-8:32px;
+  --radius-sm:3px;--radius:5px;--radius-lg:8px;--track-head:184px;--row:46px;
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--surface-canvas);color:var(--text);font:14px/1.5 var(--font-ui);overflow-x:clip}
+h1,h2,h3,p{margin:0}
+.num{font-variant-numeric:tabular-nums}
+code,.id{font-family:var(--font-code);font-size:var(--text-sm)}
+button,select{font:inherit;color:var(--text);background:var(--surface-raised);border:1px solid var(--border);border-radius:var(--radius);min-height:30px;padding:3px 10px;cursor:pointer}
+button[aria-pressed=true]{background:var(--surface-canvas);border-color:var(--text-2);color:var(--text)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px;box-shadow:0 0 0 4px var(--focus-halo)}
+.ico{width:16px;height:16px;flex:none;vertical-align:-3px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.top{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:var(--space-3);padding:8px max(3vw,14px);background:var(--surface-panel);border-bottom:1px solid var(--border)}
+@media(max-width:700px){.top nav{display:none}}
+.top .brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:var(--text-lg)}
+.top .brand svg{width:46px;height:12px}
+.top nav{display:flex;overflow-x:auto;gap:2px;flex-wrap:wrap;margin-left:auto;font-size:var(--text-sm)}
+.top nav a{color:var(--text-2);text-decoration:none;padding:4px 8px;border-radius:var(--radius)}
+.top nav a:hover{color:var(--text);background:var(--surface-raised)}
+.band{padding:clamp(20px,3vw,40px) max(3vw,14px)}
+.intro{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:var(--space-6);align-items:end}
+.intro h1{font-size:clamp(26px,3.2vw,40px);line-height:1.08;letter-spacing:-.02em;text-wrap:balance}
+.intro p{color:var(--text-2);max-width:68ch;margin-top:10px}
+.decide{background:var(--surface-panel);border:1px solid var(--border);border-radius:var(--radius-lg);padding:var(--space-4)}
+.decide h2{font-size:var(--text-md);margin-bottom:6px}
+.decide ol{margin:0;padding-left:20px;font-size:var(--text-md);color:var(--text-2);display:grid;gap:4px}
+.decide b{color:var(--text)}
+h2.sec{font-size:var(--text-xl);letter-spacing:-.01em;margin-bottom:4px}
+.lede{color:var(--text-2);max-width:78ch;margin-bottom:var(--space-4)}
+
+/* ---------- prototype studio ---------- */
+.studio{border:1px solid var(--border);border-radius:var(--radius-lg);overflow:hidden;background:var(--surface-panel)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--border);background:var(--surface-raised);font-size:var(--text-sm)}
+.bar .ctx{display:flex;align-items:baseline;gap:8px;margin-right:auto}
+.bar .ctx strong{font-size:var(--text-md)}
+.bar .ctx .rev{color:var(--text-3)}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
+.seg button{border:0;border-radius:0;min-height:26px;background:transparent;color:var(--text-2);font-size:var(--text-sm);padding:2px 9px}
+.seg button[aria-pressed=true]{background:var(--surface-canvas);color:var(--text);box-shadow:inset 0 -2px 0 var(--text-2)}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:var(--text-xs);padding:1px 6px;border-radius:999px;border:1px solid var(--border);color:var(--text-2);white-space:nowrap}
+.chip.warn{color:var(--state-warning);border-color:currentColor}
+.chip.err{color:var(--state-error);border-color:currentColor}
+.chip.ok{color:var(--state-positive);border-color:currentColor}
+.work{display:grid;grid-template-columns:minmax(0,1fr) 268px}
+.arr{overflow:auto;background:var(--surface-lane);position:relative}
+.grid{position:relative;min-width:980px}
+.row{display:grid;grid-template-columns:var(--track-head) minmax(0,1fr);min-height:var(--row);border-bottom:1px solid var(--border-subtle)}
+.row.ruler{min-height:24px;position:sticky;top:0;z-index:6;background:var(--surface-header)}
+.row.sections{min-height:26px}
+.row.overlay{min-height:34px;background:var(--surface-sunken)}
+.head{position:sticky;left:0;z-index:5;display:grid;grid-template-columns:4px 22px minmax(0,1fr) auto;align-items:center;gap:6px;padding:4px 6px 4px 0;background:var(--surface-header);border-right:1px solid var(--border);font-size:var(--text-sm)}
+.head .stripe{align-self:stretch;background:var(--fam-mark)}
+.head .glyph{color:var(--fam-mark);display:grid;place-items:center}
+.head .name{display:grid;line-height:1.25}
+.head .name b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.head .name small{color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-xs)}
+.head .tag{width:9px;height:9px;border-radius:2px;background:var(--user,transparent);border:1px solid var(--border-strong)}
+.show-user .head .tag{display:block}
+.head .tag{display:none}
+.ms{display:flex;gap:2px}
+.ms button{min-height:20px;width:20px;padding:0;font-size:10px;color:var(--text-3)}
+.lane{position:relative;background-image:repeating-linear-gradient(to right,var(--grid-bar) 0 1px,transparent 1px calc(var(--bar)*1px)),repeating-linear-gradient(to right,var(--grid-beat) 0 1px,transparent 1px calc(var(--bar)*.25px))}
+.ruler .lane span{position:absolute;top:4px;font-size:var(--text-xs);color:var(--text-3);padding-left:3px}
+.sec-block{position:absolute;top:3px;bottom:3px;border-radius:var(--radius-sm);background:var(--structure-fill);color:var(--structure-ink);font-size:var(--text-xs);padding:3px 6px;border-left:2px solid var(--structure-mark);white-space:nowrap;overflow:hidden}
+
+/* families */
+.f-intent{--fam-mark:var(--intent-mark);--fam-fill:var(--intent-fill);--fam-fill-hi:var(--intent-fill-hi);--fam-ink:var(--intent-ink)}
+.f-composition{--fam-mark:var(--composition-mark);--fam-fill:var(--composition-fill);--fam-fill-hi:var(--composition-fill-hi);--fam-ink:var(--composition-ink)}
+.f-sound{--fam-mark:var(--sound-mark);--fam-fill:var(--sound-fill);--fam-fill-hi:var(--sound-fill-hi);--fam-ink:var(--sound-ink)}
+.f-voice{--fam-mark:var(--voice-mark);--fam-fill:var(--voice-fill);--fam-fill-hi:var(--voice-fill-hi);--fam-ink:var(--voice-ink)}
+.f-audio{--fam-mark:var(--audio-mark);--fam-fill:var(--audio-fill);--fam-fill-hi:var(--audio-fill-hi);--fam-ink:var(--audio-ink)}
+
+/* clips: identity = fill + mark + glyph + miniature; state = outline, overlay, icon, word */
+.clip{position:absolute;top:4px;bottom:4px;display:grid;grid-template-rows:auto minmax(0,1fr);border-radius:var(--radius);background:var(--fam-fill);color:var(--fam-ink);
+  border:1px solid color-mix(in oklab,var(--fam-mark) 55%,transparent);border-top:3px solid var(--fam-mark);overflow:hidden;cursor:pointer;text-align:left;padding:0;font-size:var(--text-xs)}
+.show-user .clip[style*="--user"]{border-top-color:var(--user)}
+.clip .t{display:flex;align-items:center;gap:4px;padding:1px 5px 0;white-space:nowrap;overflow:hidden}
+.clip .t span{overflow:hidden;text-overflow:ellipsis}
+.clip .t .ico{width:12px;height:12px}
+.clip svg.mini{width:100%;height:100%;display:block}
+.clip:hover{border-color:var(--fam-mark)}
+.clip.sel{background:var(--fam-fill-hi);outline:2px solid var(--select);outline-offset:-1px;z-index:3}
+.clip.mod{outline:2px dashed var(--select);outline-offset:1px}
+.clip.mod .t::after{content:"edited · not saved";margin-left:auto;font-style:italic;opacity:.85}
+.clip.inactive{filter:saturate(.15);opacity:.55}
+.clip.prop{background:repeating-linear-gradient(135deg,color-mix(in oklab,var(--intent-fill) 80%,transparent) 0 6px,transparent 6px 11px);
+  border:1.5px dashed var(--intent-mark);border-top:3px dashed var(--intent-mark);color:var(--intent-ink)}
+.clip.invalid{box-shadow:inset 0 0 0 2px var(--state-error)}
+.clip .flag{position:absolute;right:3px;top:2px;display:inline-flex;gap:3px;align-items:center;background:var(--surface-canvas);color:var(--state-error);border-radius:var(--radius-sm);padding:0 4px;font-size:10px}
+.clip .flag.w{color:var(--state-warning)}
+.rev{font-family:var(--font-code);font-size:10px;opacity:.85}
+.playhead{position:absolute;top:0;bottom:0;width:2px;background:var(--playhead);z-index:7;pointer-events:none}
+.ov{position:absolute;top:6px;bottom:6px;display:flex;align-items:center;gap:4px;padding:0 6px;font-size:var(--text-xs);color:var(--analysis-ink);border-radius:var(--radius-sm);white-space:nowrap;overflow:hidden}
+.ov.est{border:1px dashed var(--analysis-line)}
+.ov.meas{border:1px solid var(--analysis-line)}
+.ov.stale{border:1px dashed var(--analysis-line);background:repeating-linear-gradient(135deg,var(--grid-bar) 0 4px,transparent 4px 9px);color:var(--text-3)}
+.ov.auth{border:1px solid var(--text-2);background:var(--surface-raised);color:var(--text)}
+.ov .k{font-weight:600}
+.overlay-off .row.overlay{display:none}
+
+/* inspector */
+.insp{border-left:1px solid var(--border);padding:12px;font-size:var(--text-md);background:var(--surface-panel);display:grid;align-content:start;gap:10px}
+.insp .kind{display:flex;align-items:center;gap:6px;font-size:var(--text-xs);color:var(--fam-mark);font-weight:650}
+.insp h3{font-size:var(--text-lg)}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:var(--text-sm)}
+.facts dt{color:var(--text-3)}.facts dd{margin:0;text-align:right}
+.insp .acts{display:flex;flex-wrap:wrap;gap:6px}
+.insp .acts button{font-size:var(--text-sm);display:inline-flex;gap:5px;align-items:center}
+.insp .note{font-size:var(--text-sm);color:var(--text-2)}
+.transport{display:flex;align-items:center;gap:10px;padding:6px 10px;border-top:1px solid var(--border);background:var(--surface-raised);font-size:var(--text-sm)}
+.transport .src{display:grid;line-height:1.2}.transport .src small{color:var(--text-3);font-size:var(--text-xs)}
+.transport .t-btn{width:30px;padding:0;display:grid;place-items:center}
+.transport .pos{flex:1;height:4px;border-radius:2px;background:var(--border);position:relative}
+.transport .pos i{position:absolute;inset:0 auto 0 0;width:31%;background:var(--text-2);border-radius:2px}
+.vision-deutan .studio,.vision-deutan .sheets{filter:url(#deutan)}
+.vision-protan .studio,.vision-protan .sheets{filter:url(#protan)}
+.vision-tritan .studio,.vision-tritan .sheets{filter:url(#tritan)}
+.vision-gray .studio,.vision-gray .sheets{filter:grayscale(1)}
+
+/* reference sheets */
+.sheets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:var(--space-4)}
+.sheet{background:var(--surface-panel);border:1px solid var(--border);border-radius:var(--radius-lg);padding:var(--space-4)}
+.sheet h3{font-size:var(--text-lg);margin-bottom:2px}
+.sheet>p{color:var(--text-2);font-size:var(--text-md);margin-bottom:10px}
+table{width:100%;border-collapse:collapse;font-size:var(--text-sm)}
+th,td{text-align:left;padding:6px 6px;border-bottom:1px solid var(--border-subtle);vertical-align:top}
+th{color:var(--text-3);font-weight:600}
+.sw{display:inline-block;width:28px;height:16px;border-radius:var(--radius-sm);background:var(--fam-fill);border:1px solid var(--fam-mark);border-top-width:3px;vertical-align:-3px}
+.states{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}
+.state{display:grid;gap:4px;font-size:var(--text-xs);color:var(--text-2)}
+.state .slot{position:relative;height:46px}
+.state .clip{left:0;right:0}
+.epi{display:grid;gap:6px}
+.epi div{display:grid;grid-template-columns:150px 1fr;gap:10px;align-items:center;font-size:var(--text-sm)}
+.epi .ov{position:static;height:24px}
+.ov.prop{border:1.5px dashed var(--intent-mark);color:var(--intent-ink);background:repeating-linear-gradient(135deg,color-mix(in oklab,var(--intent-fill) 80%,transparent) 0 5px,transparent 5px 9px)}
+.ov.dec{border:1.5px solid var(--intent-mark);color:var(--intent-ink);background:var(--intent-fill)}
+.ov.der{border:1px solid var(--analysis-line);border-left-width:3px}
+.ov.int{border:1px dotted var(--analysis-line);font-style:italic}
+.figbox{background:var(--surface-sunken);border:1px solid var(--border-subtle);border-radius:var(--radius);overflow:hidden}
+.figbox svg{display:block;width:100%;height:auto}
+.icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px}
+.icons div{display:grid;justify-items:center;gap:3px;padding:8px 4px;border:1px solid var(--border-subtle);border-radius:var(--radius);font-size:var(--text-xs);color:var(--text-2)}
+.icons .ico{width:20px;height:20px;color:var(--text)}
+.typescale div{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--border-subtle);padding:5px 0;align-items:baseline}
+.typescale small{color:var(--text-3);font-size:var(--text-xs)}
+.scroll{overflow-x:auto}
+pre{background:var(--surface-sunken);border:1px solid var(--border-subtle);border-radius:var(--radius);padding:10px;font-size:var(--text-sm);overflow-x:auto;margin:0}
+.prose{max-width:860px}
+.prose h3{font-size:var(--text-lg);margin:22px 0 6px}
+.prose p,.prose li{color:var(--text-2)}
+.prose li{margin-bottom:4px}
+.prose b{color:var(--text)}
+.ba{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:var(--space-4)}
+.ba figure{margin:0}.ba img{width:100%;border:1px solid var(--border);border-radius:var(--radius)}
+.ba figcaption{font-size:var(--text-sm);color:var(--text-2);margin-top:6px}
+a{color:var(--text)}
+@media(max-width:900px){.intro{grid-template-columns:1fr}.work{grid-template-columns:1fr}.insp{border-left:0;border-top:1px solid var(--border)}:root{--track-head:150px}}
+@media(prefers-reduced-motion:no-preference){.playhead{transition:left .25s linear}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <filter id="deutan"><feColorMatrix type="matrix" values="0.367 0.861 -0.228 0 0  0.280 0.673 0.047 0 0  -0.012 0.043 0.969 0 0  0 0 0 1 0"/></filter>
+ <filter id="protan"><feColorMatrix type="matrix" values="0.152 1.053 -0.205 0 0  0.115 0.786 0.099 0 0  -0.004 -0.048 1.052 0 0  0 0 0 1 0"/></filter>
+ <filter id="tritan"><feColorMatrix type="matrix" values="1.256 -0.077 -0.179 0 0  -0.078 0.931 0.148 0 0  0.005 0.691 0.304 0 0  0 0 0 1 0"/></filter>
+ <defs>
+  <symbol id="i-pattern" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M6 14h3m2-4h3m2 3h3"/></symbol>
+  <symbol id="i-trigger" viewBox="0 0 24 24"><path d="M4 7h3v3H4zm6 0h3v3h-3zm6 0h3v3h-3zM4 14h3v3H4zm12 0h3v3h-3z"/></symbol>
+  <symbol id="i-sung" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></symbol>
+  <symbol id="i-spoken" viewBox="0 0 24 24"><path d="M4 5h16v10H10l-5 4v-4H4z"/><path d="M8 9h8M8 12h5"/></symbol>
+  <symbol id="i-audio" viewBox="0 0 24 24"><path d="M2 12h2l2-5 3 10 3-13 3 15 3-9 2 4h2"/></symbol>
+  <symbol id="i-instrument" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M7 5v8m5-8v8m5-8v8M9 13v6m6-6v6"/></symbol>
+  <symbol id="i-graph" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2.5"/><rect x="10" y="4" width="5" height="5"/><path d="M19 15.5l2.5 2.5-2.5 2.5-2.5-2.5z"/><path d="M7.5 12h3l2-3M15 6.5h4v9"/></symbol>
+  <symbol id="i-recording" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-slice" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 7.5L20 18M8.5 16.5L20 6"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 8l2-2a4 4 0 016 6l-2 2m-2 2-2 2a4 4 0 01-6-6l2-2m1 5 6-6"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 7v10m0-4c0-3 3-4 6-4h4"/></symbol>
+  <symbol id="i-observe" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6-6-6-11a6 6 0 0112 0c0 5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/></symbol>
+  <symbol id="i-decision" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4m0 3v.5"/></symbol>
+  <symbol id="i-error" viewBox="0 0 24 24"><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z"/><path d="M12 8v5m0 3v.5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l4 4 10-10"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="1"/><path d="M8 11V8a4 4 0 018 0v3"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l12 7-12 7z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12"/></symbol>
+  <symbol id="i-record" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 5l-5 5 5 5m-5-5h10a5 5 0 015 5v3"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 5l5 5-5 5m5-5H10a5 5 0 00-5 5v3"/></symbol>
+  <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-duplicate" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/></symbol>
+  <symbol id="i-split" viewBox="0 0 24 24"><path d="M12 3v18M4 7h5v10H4m16-10h-5v10h5"/></symbol>
+  <symbol id="i-delete" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+  <symbol id="i-inspect" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M15 5v14m3-10v1m0 3v1"/></symbol>
+  <symbol id="i-preview" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-render" viewBox="0 0 24 24"><path d="M4 18h16M7 15V9m4 6V5m4 10v-7m4 7v-4"/></symbol>
+  <symbol id="i-compare" viewBox="0 0 24 24"><path d="M12 3v18M5 7h4v10H5zM15 9h4v6h-4z"/></symbol>
+  <symbol id="i-apply" viewBox="0 0 24 24"><path d="M5 12l4 4 10-10M5 20h14"/></symbol>
+  <symbol id="i-master" viewBox="0 0 24 24"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2-5.5-2.9-5.5 2.9 1-6.2L3 9.6l6.2-.9z"/></symbol>
+  <symbol id="i-keys" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="1"/><path d="M6 11h1m3 0h1m3 0h1m3 0h1M7 14h10"/></symbol>
+ </defs>
+</svg>
+
+<header class="top">
+  <div class="brand"><svg viewBox="0 0 60 16" aria-hidden="true"><defs><linearGradient id="rb" x1="0" x2="1"><stop offset="0" stop-color="#a8e4bf"/><stop offset=".55" stop-color="#eeece5"/><stop offset="1" stop-color="#eebd81"/></linearGradient></defs><path d="M2 12c6 0 7-8 12-8s6 8 11 8 6-8 11-8 6 8 11 8 6-8 11-8" fill="none" stroke="url(#rb)" stroke-width="2.2" stroke-linecap="round"/></svg>Mia</div>
+  <span class="chip">Design proposal · 0.8 · for review</span>
+  <nav aria-label="Sections"><a href="#prototype">Prototype</a><a href="#ontology">Ontology</a><a href="#states">States</a><a href="#epistemic">Evidence</a><a href="#lab">Graph and Sample</a><a href="#tokens">Tokens</a><a href="#type">Type and icons</a><a href="#assessment">Assessment</a><a href="#plan">Plan</a></nav>
+</header>
+
+<section class="band intro">
+  <div>
+    <h1>Colour says what material is. Outline, icon and word say what is happening to it.</h1>
+    <p>A proposal for Mia's visual ontology, shown on synthetic material. The shell turns neutral, green stops meaning everything, and five semantic families carry identity. Selection, edits, staleness, warnings and proposals sit on top as separate layers, so a selected vocal phrase still reads as vocal and a stale analysis never looks like a fact.</p>
+  </div>
+  <div class="decide">
+    <h2>Decisions I need from you</h2>
+    <ol>
+      <li><b>Recorded audio becomes rose,</b> not slate. Slate reads as disabled and failed the colour-vision checks.</li>
+      <li><b>Composition blue and Pattern violet trade places.</b> Violet is reserved for Proposals and Decisions; Patterns, Clips and Events become blue.</li>
+      <li><b>Mint leaves the interface</b> except the logo and the local-studio dot. Selection becomes an ivory outline.</li>
+      <li><b>Custom Track colours</b> as a header tag and Clip top stripe, saved outside the score. Per project file or browser-local?</li>
+      <li><b>Light theme</b> as a second, tested theme in C1, or dark only for now.</li>
+    </ol>
+  </div>
+</section>
+
+<section class="band" id="prototype" style="padding-top:0">
+  <h2 class="sec">Arrangement prototype</h2>
+  <p class="lede">Synthetic material only. Click a Clip to select it; Tab moves focus, arrow keys move between Clips. The controls switch theme, simulate colour-vision deficiency and show custom Track colours or the analysis overlay.</p>
+  <div class="studio" id="studio">
+    <div class="bar">
+      <div class="ctx"><strong>Harbour Lights</strong><span class="num" style="color:var(--text-3)">Synthetic study · revision 14</span><span class="chip warn"><svg class="ico"><use href="#i-clock"/></svg>Render r12 · outdated</span></div>
+      <div class="seg" role="group" aria-label="Theme"><button aria-pressed="true" data-theme-set="dark">Dark</button><button aria-pressed="false" data-theme-set="light">Light</button></div>
+      <div class="seg" role="group" aria-label="Colour vision"><button aria-pressed="true" data-vision="">Normal</button><button aria-pressed="false" data-vision="deutan">Deutan</button><button aria-pressed="false" data-vision="protan">Protan</button><button aria-pressed="false" data-vision="tritan">Tritan</button><button aria-pressed="false" data-vision="gray">Grey</button></div>
+      <button aria-pressed="false" id="usercol">Track colours</button>
+      <button aria-pressed="true" id="overlay">Analysis overlay</button>
+    </div>
+    <div class="work">
+      <div class="arr"><div class="grid" id="grid"></div></div>
+      <aside class="insp" id="insp" aria-live="polite"></aside>
+    </div>
+    <div class="transport">
+      <div class="src"><small>Render r12 · stems</small><b>Harbour Lights</b></div>
+      <button class="t-btn" aria-label="Play"><svg class="ico"><use href="#i-play"/></svg></button>
+      <button class="t-btn" aria-label="Stop"><svg class="ico"><use href="#i-stop"/></svg></button>
+      <span class="num">0:21.4</span><div class="pos"><i></i></div><span class="num">1:08.0</span>
+      <span class="chip warn"><svg class="ico"><use href="#i-clock"/></svg>Playhead hidden: render is two revisions behind</span>
+    </div>
+  </div>
+</section>
+
+<section class="band sheets" id="ontology">
+  <div class="sheet" style="grid-column:1/-1">
+    <h3>Visual ontology · five families and a neutral structure</h3>
+    <p>Twenty-nine entities map to five colour families. Inside a family, glyph, shape and graphical content tell members apart. Neutral covers structure, the shell and analysis that has not become a proposal.</p>
+    <div class="scroll"><table style="min-width:640px">
+      <thead><tr><th>Family</th><th>Colour</th><th>Members</th><th>How members differ inside the family</th></tr></thead>
+      <tbody id="fam-table"></tbody>
+    </table></div>
+  </div>
+</section>
+
+<section class="band sheets" id="states" style="padding-top:0">
+  <div class="sheet" style="grid-column:1/-1">
+    <h3>Operational state matrix</h3>
+    <p>The same three Clips in every state. Read each column: the family stays visible, and every state has a non-colour cue.</p>
+    <div id="state-matrix"></div>
+  </div>
+</section>
+
+<section class="band sheets" id="epistemic" style="padding-top:0">
+  <div class="sheet">
+    <h3>Evidence scale for Musical Intelligence</h3>
+    <p>Seven claim kinds use one neutral ink and a line-weight ladder, not seven colours. Only intent (Proposal, Decision) takes a family colour. Authority decreases from top to bottom; an estimate never draws heavier than an authored fact.</p>
+    <div class="epi" id="epi"></div>
+  </div>
+  <div class="sheet">
+    <h3>What every Observation shows</h3>
+    <p>One compact line in the inspector and overlay, expandable to evidence.</p>
+    <pre>◌ Key · <b>estimated</b> · D minor  (alt: F major)
+  source  Score 3f9a…c21  r14 · current
+  method  key-profile v2 · score 0.71 (not a probability)
+  ▸ evidence · ▸ alternatives (1)</pre>
+    <p style="margin-top:10px">Currency appears as a word and an icon: <span class="chip ok"><svg class="ico"><use href="#i-check"/></svg>current</span> <span class="chip"><svg class="ico"><use href="#i-clock"/></svg>stale · score changed</span> <span class="chip"><svg class="ico"><use href="#i-clock"/></svg>historical · implementation changed</span> <span class="chip">unverified</span>. Unavailable stays a word, never an empty or red mark.</p>
+  </div>
+</section>
+
+<section class="band sheets" id="lab" style="padding-top:0">
+  <div class="sheet">
+    <h3>Sound Graph · roles by shape, signals by line</h3>
+    <p>Nodes stay teal. Generator, Processor and Modulator differ by silhouette. Audio is a solid thick line with round ports; control is a thin dashed line with diamond ports and an arrow, so compatibility reads without colour.</p>
+    <div class="figbox" id="graph-fig"></div>
+  </div>
+  <div class="sheet">
+    <h3>Sample Lab · authored versus suggested</h3>
+    <p>Recordings are rose. Machine candidates are hollow, dashed and unlabelled until accepted; authored markers are solid flags with names. The selected interval uses the ivory selection layer, slices are bracketed spans, and the loop is a top bar.</p>
+    <div class="figbox" id="wave-fig"></div>
+  </div>
+  <div class="sheet">
+    <h3>Mixer channels</h3>
+    <p>Identity sits only in the top stripe and glyph. Meters show signal level on a neutral to warning to error scale, never the Track colour. Temporary monitor controls are visibly separate from saved production values.</p>
+    <div class="figbox" id="mixer-fig"></div>
+  </div>
+  <div class="sheet">
+    <h3>Review · from score to accepted Master</h3>
+    <p>A fixed ladder with one word per step. Technical verification and artistic decision are separate rungs, and Masters stays empty until you accept a production.</p>
+    <div class="figbox" id="review-fig"></div>
+  </div>
+</section>
+
+<section class="band sheets" id="tokens" style="padding-top:0">
+  <div class="sheet">
+    <h3>Design-token architecture</h3>
+    <p>Three layers in plain CSS custom properties, no framework. Themes redefine only the semantic layer. A checked JSON mirror in the W3C Design Tokens format (2025.10) lets agents and tests read the same values.</p>
+<pre>mia-ui/tokens.css      reference → semantic → component
+  --ref-*              raw values, never used by components
+  --surface-* --text-* --border-*      shell
+  --{family}-mark|fill|fill-hi|ink     intent composition sound voice audio structure
+  --state-warning|error|positive       always with icon + word
+  --select --focus --playhead
+  --text-xs…2xl --space-1…8 --radius-*
+mia-ui/style.css       components use only semantic tokens
+docs/design/tokens.json  DTCG mirror, generated and checked
+
+tests/test_design_tokens.py
+  · no hex or rgb() outside tokens.css (JS included)
+  · text and mark contrast per theme (WCAG 4.5 / 3)
+  · family separation under deutan, protan, tritan
+  · tokens.json equals tokens.css</pre>
+  </div>
+  <div class="sheet">
+    <h3>Palette as measured</h3>
+    <p>Marks alternate lightness so the families stay apart when hue fails. Minimum OKLab distance between any two family marks, dark theme, with Machado (2009) simulation:</p>
+    <table class="num">
+      <thead><tr><th>Vision</th><th>Proposed palette</th><th>Starting palette, equal lightness</th></tr></thead>
+      <tbody>
+        <tr><td>Typical</td><td>16.3</td><td>11.4</td></tr>
+        <tr><td>Deuteranopia</td><td>10.9</td><td>1.6 (sound vs audio)</td></tr>
+        <tr><td>Protanopia</td><td>10.2</td><td>4.1</td></tr>
+        <tr><td>Tritanopia</td><td>12.2</td><td>2.9</td></tr>
+      </tbody>
+    </table>
+    <p style="margin-top:10px">All marks reach 4.5:1 on dark surfaces and at least 3.6:1 in light, above the 3:1 graphics minimum. Text on every fill reaches at least 8.5:1. Light-theme separation is re-measured in C1.</p>
+  </div>
+</section>
+
+<section class="band sheets" id="type" style="padding-top:0">
+  <div class="sheet">
+    <h3>Typography</h3>
+    <p>System UI stays. Six sizes, two weights. Numbers use tabular figures; monospace is only for IDs and hashes, which move behind disclosure.</p>
+    <div class="typescale">
+      <div><span style="font-size:20px;font-weight:650">Workspace title</span><small>20 · 650</small></div>
+      <div><span style="font-size:15px;font-weight:650">Inspector title, section</span><small>15 · 650</small></div>
+      <div><span style="font-size:13px;font-weight:600">Resource name, Track name</span><small>13 · 600</small></div>
+      <div><span style="font-size:13px">Body and instructions</span><small>13 · 400</small></div>
+      <div><span style="font-size:12px;color:var(--text-2)" class="num">120 BPM · 4/4 · −6.0 dB · 440.0 Hz · A4</span><small>12 tabular</small></div>
+      <div><span style="font-size:11px;color:var(--text-3)">Metadata, ruler, chips</span><small>11 · 400</small></div>
+    </div>
+  </div>
+  <div class="sheet">
+    <h3>Icon vocabulary</h3>
+    <p>One family: 24-unit grid, 1.7 stroke, round joins, extending Mia's existing set. Icon-only controls keep an accessible name and tooltip; ambiguous ones keep text.</p>
+    <div class="icons" id="icons"></div>
+  </div>
+</section>
+
+<section class="band" id="assessment" style="padding-top:0">
+  <div class="prose">
+    <h2 class="sec">Current interface assessment</h2>
+    <p>From the 0.7 code on main (f2edf01) and 63 screens at 1280, 1920 and 2560 from a disposable copy. Private projects were viewed read-only; only synthetic screens appear here.</p>
+    <div class="ba">
+      <figure><img src="before-1280-studio.png" alt="Current Studio arrangement at 1280 by 720 with the synthetic fixture: green-tinted shell, violet Pattern Clips, a green selected Clip"><figcaption>Before, 1280 × 720, synthetic fixture. The arrangement starts 300 px down; the selected Clip turns mint and stops reading as a Pattern.</figcaption></figure>
+      <div>
+        <h3>Problems that come from a missing shared architecture</h3>
+        <ul>
+          <li><b>Green means five things:</b> brand, selection, focus, success and links, on a green-tinted shell. 124 distinct hex values sit in style.css and about 15 more in JavaScript.</li>
+          <li><b>Selection replaces identity:</b> a selected Pattern, vocal phrase or Audio Clip all become mint.</li>
+          <li><b>Entities do not map to families:</b> sections are olive, triggers terracotta, Patterns violet, audio a teal close to the green shell. Audio Tracks use the keyboard icon.</li>
+          <li><b>Analysis overlays are light blue</b> and would collide with any blue entity. Proposals are drawn the same as other mint text.</li>
+          <li><b>No state vocabulary:</b> modified, stale, invalid and protected each use local styling or text only.</li>
+        </ul>
+        <h3>Problems in individual screens</h3>
+        <ul>
+          <li><b>Vertical space at 1280 × 720:</b> title, tabs, toolbar and section disclosure take 300 px before the first Track.</li>
+          <li><b>Track headers show hashes</b> (instrument IDs) instead of Instrument names; Audio Clips read “921600 source frames”.</li>
+          <li><b>Library cards</b> repeat Inspect and Audition 40 times and show no resource type or owner.</li>
+          <li><b>Sample Lab</b> hides recordings behind a select and shows an empty page until one is chosen.</li>
+          <li><b>Construct</b> opened with another project than the active Studio project in my run. Possible stale context, to confirm in C2.</li>
+          <li><b>Keyboard:</b> Space, Delete, Ctrl+Z and arrow nudges exist; redo by Ctrl+Y, navigation, focus traversal of Clips and a shortcut sheet do not.</li>
+          <li><b>Known from 0.7:</b> the Editor's empty column beside Alternatives and the clipped Pattern Library heading.</li>
+        </ul>
+        <h3>Worth keeping</h3>
+        <ul><li>Arrangement-first layout, persistent transport, contextual inspector, real note and waveform miniatures, the gesture lifecycle with Escape cancel, and the existing line-icon style.</li></ul>
+      </div>
+    </div>
+
+    <h3>Research that shaped this</h3>
+    <ul>
+      <li><b>DAW Track colour:</b> Bitwig, Ableton and Pro Tools treat colour as user organisation with clips following the track. Mia needs semantic identity first, so user colour becomes a secondary tag rather than the fill. <a href="https://www.bitwig.com/userguide/latest/intro_to_tracks">Bitwig tracks</a> · <a href="https://apps.avid.com/proToolsFirstHelp/version12.0/enu/Pro%20Tools%20First%20Help/sess3.tracks.14.93.html">Pro Tools colour coding</a></li>
+      <li><b>Modular patching:</b> VCV Rack has no built-in signal-type colours and users invent schemes, so Mia should encode signal type in line style and port shape, which the graph already knows. <a href="https://community.vcvrack.com/t/cable-color-convention/5302">VCV cable conventions</a></li>
+      <li><b>Accessible categorical colour:</b> OKLCH gives perceptually even lightness; Okabe-Ito and Observable's work show that lightness and blue–orange separation survive colour-vision deficiency. <a href="https://observablehq.com/blog/crafting-data-colors">Observable</a> · <a href="https://blog.logrocket.com/oklch-css-consistent-accessible-color-palettes">OKLCH palettes</a></li>
+      <li><b>Tokens:</b> the W3C Design Tokens format reached its first stable version (2025.10); a JSON mirror in that format keeps Mia's values readable by agents without adopting a build tool. <a href="https://www.designtokens.org/tr/2025.10/">DTCG 2025.10</a></li>
+      <li><b>Existing references in the workspace architecture</b> (Ableton arrangement, Bitwig inspector, FL piano roll, Synthesizer V lyrics) still hold for structure; this proposal changes the visual layer, not the layout model.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="band" id="plan" style="padding-top:0">
+  <div class="prose">
+    <h2 class="sec">Workflow improvements</h2>
+    <ul>
+      <li><b>Compact Studio header:</b> project selector moves into the context bar, mode tabs join the toolbar; the first Track starts about 120 px higher at 1280 × 720.</li>
+      <li><b>Track headers</b> show family stripe, glyph, name, Instrument or Voice name, and temporary M/S; IDs move to the inspector.</li>
+      <li><b>Clip labels</b> use musical length and source name (“Room tone · 2 bars”), with frames in the inspector.</li>
+      <li><b>Linked repeats</b> show a link glyph and the pinned revision; independent variations lose the link. An outdated pin shows a clock and “r2 · r3 exists”.</li>
+      <li><b>Library</b> cards gain type glyph, family colour and an owner chip (Shared or project); actions move to hover, focus and the inspector.</li>
+      <li><b>One interaction grammar:</b> select → inspector; Enter or double-click opens the detail editor; Escape cancels a preview and then returns to the previous context; Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y; ? opens a shortcut sheet. Shortcuts never fire inside text or numeric fields.</li>
+      <li><b>Review ladder and stale-render banner</b> replace scattered badges.</li>
+    </ul>
+
+    <h2 class="sec" style="margin-top:28px">Implementation sequence</h2>
+    <ol>
+      <li><b>C1 · Foundations.</b> tokens.css and the DTCG mirror; replace hex values in CSS and JS; state utility classes; icon additions; token tests (contrast, colour-vision separation, no stray colours). Optional light theme if you choose it.</li>
+      <li><b>C2 · Creative Workspace.</b> Shell, context bar, Home and Projects facts, Library types and owners, Arrangement headers, Clips, linked repeats, overlays, Editor fixes for the two known layout issues.</li>
+      <li><b>C3 · Specialised workspaces.</b> Sound Graph shapes and signal lines, Sample Lab markers, Mixer strips and meters, Understanding and Alternatives on the evidence scale, Review ladder, Masters.</li>
+      <li><b>C4 · Interaction.</b> Clip focus traversal, redo shortcut, Escape chain, shortcut sheet, consistent preview, apply and cancel controls.</li>
+      <li><b>C5 · Qualification.</b> Full suite against the 250-passed baseline, browser workflows at three viewports, axe checks, before and after captures, performance, private-workspace preservation, docs, squash to main and workstation sync with your approval.</li>
+    </ol>
+
+    <h2 class="sec" style="margin-top:28px">Risks and alternatives</h2>
+    <ul>
+      <li><b>Rose for audio</b> sits near error red in hue. Mitigation: error never fills an entity and always carries the octagon icon and a word. Alternative: neutral silver audio with a waveform-only identity, which tested worse.</li>
+      <li><b>Amber voice versus warning yellow.</b> Warning moves to a lemon yellow with a triangle and stays out of fills. Alternative: move voice to coral, which collides with audio.</li>
+      <li><b>Track colours stored in the score</b> would change the composition digest and invalidate renders. Proposal: a separate presentation file or browser-local storage, excluded from acoustic and analysis dependencies.</li>
+      <li><b>Scope:</b> replacing every colour touches all UI modules at once. Mitigation: token tests land first, then screens are migrated in the C2 and C3 order with browser checks after each.</li>
+      <li><b>Not in scope:</b> new composition model, mixing engine, graph engine or real-time audio.</li>
+    </ul>
+  </div>
+</section>
+
+<script>
+{
+const $=s=>document.querySelector(s), esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ic=(n,c='ico')=>`<svg class="${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const BAR=96, BARS=12;
+let seed=7; const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const notes=(n,lo=0,hi=1)=>Array.from({length:n},(_,i)=>({x:i/n+rnd()*.02,w:(.4+rnd()*.5)/n,y:lo+rnd()*(hi-lo)}));
+const motif=notes(8,.2,.8), bass=notes(6,.55,.9), pad=[{x:0,w:.48,y:.35},{x:0,w:.48,y:.5},{x:.5,w:.48,y:.3},{x:.5,w:.48,y:.45}];
+const trig=Array.from({length:16},(_,i)=>({x:i/16,w:.03,y:[.25,.55,.85][i%4===0?0:i%2?2:1]}));
+const miniNotes=(arr,reps=1)=>`<svg class="mini" viewBox="0 0 100 20" preserveAspectRatio="none">${Array.from({length:reps},(_,r)=>arr.map(n=>`<rect x="${(r+n.x)*100/reps}" y="${2+n.y*15}" width="${Math.max(.8,n.w*100/reps)}" height="2.2" rx=".6" fill="currentColor" opacity=".9"/>`).join('')).join('')}</svg>`;
+const wave=(n,amp=1)=>{let d='M0 10';for(let i=0;i<=n;i++){const a=(.25+.75*Math.abs(Math.sin(i*.37)*Math.cos(i*.11)))*amp*8*(rnd()*.6+.4);d+=`M${i*100/n} ${10-a}V${10+a}`;}return `<svg class="mini" viewBox="0 0 100 20" preserveAspectRatio="none"><path d="${d}" stroke="var(--fam-mark)" stroke-width=".55" fill="none"/></svg>`;};
+const syll=(words)=>`<svg class="mini" viewBox="0 0 100 20" preserveAspectRatio="none">${words.map((w,i)=>`<rect x="${i*100/words.length}" y="${4+(i%3)*4}" width="${80/words.length}" height="2.4" fill="currentColor"/>`).join('')}</svg>`;
+const sylText=w=>`<div style="display:flex;font-size:10px;padding:0 5px;gap:0;opacity:.95">${w.map(s=>`<span style="flex:1;overflow:hidden">${s}</span>`).join('')}</div>`;
+
+const tracks=[
+ {id:'lead',name:'Lead',sub:'Glass Keys · instrument',fam:'composition',glyph:'pattern',user:'#e0b84a',clips:[
+   {id:'c1',at:0,len:2,title:'Motif',rev:'r3',link:true,mini:()=>miniNotes(motif),kind:'Pattern Clip',pattern:'Motif',info:'Linked placement 1 of 3 · pinned r3'},
+   {id:'c2',at:2,len:2,title:'Motif',rev:'r3',link:true,mini:()=>miniNotes(motif),kind:'Pattern Clip',pattern:'Motif',info:'Linked placement 2 of 3 · pinned r3'},
+   {id:'c3',at:4,len:2,title:'Motif',rev:'r2',link:true,old:true,mini:()=>miniNotes(motif),kind:'Pattern Clip',pattern:'Motif',info:'Pinned r2 while r3 exists. Applying r3 is a separate, explicit edit.'},
+   {id:'c4',at:6,len:2,title:'Motif variation',rev:'r1',mini:()=>miniNotes(notes(9,.15,.85)),kind:'Pattern Clip',pattern:'Motif variation',info:'Independent variation: own Pattern and Event identities.'},
+   {id:'p1',at:8,len:2,title:'Alternative A',prop:true,mini:()=>miniNotes(notes(8,.2,.7)),kind:'Proposal · not applied',pattern:'Motif → Alternative A',info:'Inert preview from Proposal 4. Nothing changes until you decide.'}]},
+ {id:'bass',name:'Bass',sub:'Deep Pluck · instrument',fam:'composition',glyph:'pattern',user:'#5aa0e0',clips:[
+   {id:'c5',at:0,len:4,title:'Bass line',rev:'r1',mini:()=>miniNotes(bass,2),kind:'Pattern Clip',pattern:'Bass line',info:'Shared Pattern, 2 placements'},
+   {id:'c6',at:4,len:4,title:'Bass line',rev:'r2',mod:true,mini:()=>miniNotes(bass,2),kind:'Pattern Clip',pattern:'Bass line',info:'Dragging: preview only. Release commits one move at the exact revision; Escape discards.'},
+   {id:'c7',at:8,len:4,title:'Bass line',rev:'r1',mini:()=>miniNotes(bass,2),kind:'Pattern Clip',pattern:'Bass line',info:'Shared Pattern, linked'}]},
+ {id:'kit',name:'Kit',sub:'Brush Kit · triggers',fam:'composition',glyph:'trigger',user:'#e07a5a',muted:true,clips:[
+   {id:'c8',at:2,len:8,title:'Brush groove',rev:'r4',mini:()=>miniNotes(trig,4),kind:'Trigger Pattern Clip',pattern:'Brush groove',info:'Unpitched triggers. Track is muted in the temporary monitor; the score is unchanged.'}]},
+ {id:'narr',name:'Narrator',sub:'Speaker voice · spoken',fam:'voice',glyph:'spoken',user:'#e0b84a',clips:[
+   {id:'v1',at:0,len:3,title:'“Lights along the pier”',rev:'take 2',mini:()=>syll(['Lights','a','long','the','pier']),kind:'Spoken Phrase',pattern:'Inline text · 5 words',info:'Retained take 2 selected for production.'}]},
+ {id:'sop',name:'Soprano',sub:'Singer voice · sung',fam:'voice',glyph:'sung',user:'#c779d0',clips:[
+   {id:'v2',at:4,len:4,title:'Sung phrase',rev:'no take',sung:true,warn:'Take cleared',mini:()=>miniNotes(notes(6,.2,.7)),kind:'Sung Phrase',pattern:'Shared lyrics · 6 syllables',info:'Notes changed, so the selected take no longer matches. The take files are kept; choose or render a compatible take.'}]},
+ {id:'room',name:'Room tone',sub:'Recording · harbour-01',fam:'audio',glyph:'audio',user:'#5aa0e0',clips:[
+   {id:'a1',at:0,len:4,title:'Harbour room',rev:'0:00–0:08',mini:()=>wave(90),kind:'Audio Clip',pattern:'Recording harbour-01 · 8.0 s',info:'Pinned source interval. Original bytes are immutable.'},
+   {id:'a2',at:6,len:2,title:'Slice “clank”',rev:'slice 3',mini:()=>wave(40,.7),kind:'Audio Clip · Slice',pattern:'Slice 3 of harbour-01',info:'Authored slice. Derived Samples keep lineage.'},
+   {id:'a3',at:9,len:3,title:'Harbour tail',rev:'0:08–0:14',invalid:true,mini:()=>wave(60,.6),kind:'Audio Clip',pattern:'Recording harbour-01',info:'Source window ends after the recording. The Core refused the last edit; the score is unchanged.'}]},
+];
+const overlays=[{cls:'est',at:0,len:6,icon:'observe',k:'Key',t:'D minor · estimated · current'},
+ {cls:'stale',at:6,len:3,icon:'clock',k:'Chords',t:'stale · score changed in r14'},
+ {cls:'auth',at:9,len:3,icon:'pin',k:'Motif A',t:'annotation · ApeDevil'}];
+const sections=[['Harbour',0,4],['Tide',4,4],['Return',8,4]];
+const famInfo={composition:'Composition',voice:'Voice',audio:'Recorded audio',intent:'Intent',sound:'Sound'};
+let selected='c1';
+const all=()=>tracks.flatMap(t=>t.clips.map(c=>({...c,track:t})));
+function clipHTML(c,t){
+  const cls=['clip','f-'+(c.prop?'intent':t.fam)];
+  if(c.id===selected)cls.push('sel'); if(c.mod)cls.push('mod'); if(c.prop)cls.push('prop'); if(c.invalid)cls.push('invalid'); if(t.muted)cls.push('inactive');
+  const glyph=c.prop?'branch':t.glyph;
+  const flag=c.invalid?`<span class="flag">${ic('error')}invalid</span>`:c.warn?`<span class="flag w">${ic('warn')}${esc(c.warn)}</span>`:c.old?`<span class="flag w">${ic('clock')}r3 exists</span>`:'';
+  return `<button class="${cls.join(' ')}" data-id="${c.id}" style="left:${c.at*BAR+1}px;width:${c.len*BAR-2}px;--user:${t.user}" aria-pressed="${c.id===selected}" aria-label="${esc(c.kind+': '+c.title)}">
+   <span class="t">${ic(glyph)}${c.link?ic('link'):''}<span>${esc(c.title)}</span><span class="rev">${esc(c.rev||'')}</span></span>${c.mini()}${flag}</button>`;
+}
+function render(){
+  const lane=`style="--bar:${BAR}"`;
+  let h=`<div class="row ruler"><div class="head" style="grid-template-columns:1fr"><small style="padding-left:8px;color:var(--text-3)">Bars</small></div><div class="lane" ${lane}>${Array.from({length:BARS},(_,i)=>`<span class="num" style="left:${i*BAR}px">${i+1}</span>`).join('')}</div></div>`;
+  h+=`<div class="row sections"><div class="head" style="grid-template-columns:1fr"><small style="padding-left:8px;color:var(--text-3)">Sections</small></div><div class="lane" ${lane}>${sections.map(([n,a,l])=>`<span class="sec-block" style="left:${a*BAR+1}px;width:${l*BAR-2}px">${n}</span>`).join('')}</div></div>`;
+  for(const t of tracks){
+    h+=`<div class="row f-${t.fam}"><div class="head"><span class="stripe"></span><span class="glyph">${ic(t.glyph)}</span><span class="name"><b>${esc(t.name)}</b><small>${esc(t.sub)}</small></span><span style="display:flex;gap:4px;align-items:center"><span class="tag" style="--user:${t.user}" title="Track colour"></span><span class="ms"><button aria-pressed="${!!t.muted}" title="Mute (temporary)">M</button><button aria-pressed="false" title="Solo (temporary)">S</button></span></span></div><div class="lane" ${lane}>${t.clips.map(c=>clipHTML(c,t)).join('')}</div></div>`;
+  }
+  h+=`<div class="row overlay"><div class="head" style="grid-template-columns:22px 1fr;padding-left:6px"><span class="glyph" style="color:var(--analysis-ink)">${ic('observe')}</span><span class="name"><b>Understanding</b><small>r14 · overlay</small></span></div><div class="lane" ${lane}>${overlays.map(o=>`<span class="ov ${o.cls}" style="left:${o.at*BAR+2}px;width:${o.len*BAR-4}px">${ic(o.icon)}<span class="k">${o.k}</span>${esc(o.t)}</span>`).join('')}</div></div>`;
+  $('#grid').innerHTML=h; inspect();
+}
+function inspect(){
+  const c=all().find(x=>x.id===selected); if(!c)return; const fam=c.prop?'intent':c.track.fam;
+  const state=c.prop?'Proposal · inert':c.invalid?'Invalid edit refused':c.mod?'Editing · preview':c.warn?c.warn:c.old?'Older revision pinned':c.track.muted?'Muted in monitor':'Saved';
+  const stateIcon=c.prop?'branch':c.invalid?'error':c.warn||c.old?'warn':c.mod?'edit':'check';
+  const acts=c.prop?['Preview','Compare','Apply…']:fam==='audio'?['Open in Sample Lab','Duplicate','Split']:fam==='voice'?['Edit phrase','Audition','Choose take']:['Edit Pattern','Duplicate','Make variation'];
+  const icons={'Preview':'preview','Compare':'compare','Apply…':'apply','Open in Sample Lab':'slice','Duplicate':'duplicate','Split':'split','Edit phrase':'edit','Audition':'play','Choose take':'record','Edit Pattern':'edit','Make variation':'branch'};
+  $('#insp').className='insp f-'+fam;
+  $('#insp').innerHTML=`<div class="kind">${ic(c.prop?'branch':c.track.glyph)}${esc(c.kind)} · ${famInfo[fam]}</div><h3>${esc(c.title)}</h3>
+   <span class="chip ${c.invalid?'err':c.warn||c.old?'warn':c.prop?'':'ok'}">${ic(stateIcon)}${esc(state)}</span>
+   <dl class="facts num"><dt>Track</dt><dd>${esc(c.track.name)}</dd><dt>Source</dt><dd>${esc(c.pattern)}</dd><dt>Placement</dt><dd>bar ${c.at+1} · ${c.len} bars</dd><dt>Revision</dt><dd>${esc(c.rev||'—')}</dd></dl>
+   <p class="note">${esc(c.info)}</p><div class="acts">${acts.map(a=>`<button>${ic(icons[a])}${a}</button>`).join('')}</div>
+   <p class="note">▸ Identity and provenance &nbsp; ▸ Understanding</p>`;
+}
+$('#grid').addEventListener('click',e=>{const b=e.target.closest('.clip');if(b){selected=b.dataset.id;render();$(`.clip[data-id="${selected}"]`).focus();}});
+$('#grid').addEventListener('keydown',e=>{
+  if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)||!e.target.closest('.clip'))return; e.preventDefault();
+  const list=all(); const cur=list.find(x=>x.id===selected); let next;
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){const same=list.filter(x=>x.track===cur.track);const i=same.indexOf(same.find(x=>x.id===cur.id));next=same[i+(e.key==='ArrowRight'?1:-1)];}
+  else{const ti=tracks.indexOf(cur.track)+(e.key==='ArrowDown'?1:-1);const t=tracks[ti];if(t)next=t.clips.map(c=>({...c,track:t})).sort((a,b)=>Math.abs(a.at-cur.at)-Math.abs(b.at-cur.at))[0];}
+  if(next){selected=next.id;render();$(`.clip[data-id="${selected}"]`).focus();}
+});
+document.querySelectorAll('[data-theme-set]').forEach(b=>b.addEventListener('click',()=>{document.documentElement.dataset.theme=b.dataset.themeSet;b.parentNode.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));}));
+document.querySelectorAll('[data-vision]').forEach(b=>b.addEventListener('click',()=>{document.body.className=b.dataset.vision?'vision-'+b.dataset.vision:'';b.parentNode.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));}));
+$('#usercol').addEventListener('click',e=>{const on=e.currentTarget.getAttribute('aria-pressed')!=='true';e.currentTarget.setAttribute('aria-pressed',on);$('#studio').classList.toggle('show-user',on);});
+$('#overlay').addEventListener('click',e=>{const on=e.currentTarget.getAttribute('aria-pressed')!=='true';e.currentTarget.setAttribute('aria-pressed',on);$('#studio').classList.toggle('overlay-off',!on);});
+
+// ontology table
+const fams=[['composition','Composition','Blue','Pattern, Clip, Event, Note, trigger','Pitched Clip: note miniature. Trigger Clip: grid dots. Linked repeat: link glyph and revision. Variation: no link.'],
+ ['voice','Voice and vocal material','Amber','Voice, Lyrics, Vocal Phrase, Performance, retained take','Spoken: speech glyph and words. Sung: note glyph, notes and syllables. Take: chip with take number.'],
+ ['audio','Recorded audio','Rose','Recording, Sample, Segment, Marker, Slice, Transformation, Audio Clip','Waveform drawing. Slice: bracket glyph. Derived Sample: lineage chip. Original: lock glyph.'],
+ ['sound','Sound and Instruments','Teal','Instrument, Sound Object, Sound Graph, Generator, Processor, Modulator, Preset, Primitive','Generator circle, Processor square, Modulator diamond. Preset: tag glyph.'],
+ ['intent','Creative intent','Violet','Proposal, Alternative, Decision','Proposal: dashed hatched outline. Decision: solid outline with seal glyph. Never used for committed material.'],
+ ['structure','Structure and production · neutral','Warm grey','Project, Composition, Section, Track, Production, Render, Master Candidate, Accepted Master','Section: ruler band. Render and Master: Review ladder with words. Track takes the family of its material.']];
+$('#fam-table').innerHTML=fams.map(([k,n,c,m,d])=>`<tr><td><b>${n}</b></td><td style="white-space:nowrap"><span class="sw" style="--fam-fill:var(--${k}-fill);--fam-mark:var(--${k}-mark)"></span> ${c}</td><td>${m}</td><td>${d}</td></tr>`).join('')
+ +`<tr><td><b>Analysis · neutral ink</b></td><td>Grey line</td><td>Observation, Annotation, measurement</td><td>Line weight and dash by claim kind; see the evidence scale.</td></tr>`;
+
+// state matrix
+const sample=[['composition','pattern','Motif',()=>miniNotes(motif)],['voice','sung','Sung phrase',()=>miniNotes(notes(6,.2,.7))],['audio','audio','Harbour room',()=>wave(50)]];
+const states=[['Default',''],['Hover','hover'],['Selected','sel'],['Keyboard focus','focus'],['Editing preview','mod'],['Inactive (muted)','inactive'],['Protected (read-only)','lock'],['Stale analysis','stale'],['Warning','warn'],['Invalid','invalid'],['Rendering','run'],['Proposal','prop']];
+$('#state-matrix').innerHTML=sample.map(([fam,g,t,mini])=>`<div class="states" style="margin-bottom:10px">${states.map(([label,s])=>{
+  let cls='clip f-'+(s==='prop'?'intent':fam)+(['sel','mod','inactive','invalid','prop'].includes(s)?' '+s:'');
+  let style=s==='hover'?'border-color:var(--fam-mark)':s==='focus'?'outline:2px solid var(--focus);outline-offset:2px;box-shadow:0 0 0 4px var(--focus-halo)':'';
+  let extra=s==='lock'?`<span class="flag" style="color:var(--text-2)">${ic('lock')}read-only</span>`:s==='stale'?`<span class="flag" style="color:var(--text-2)">${ic('clock')}stale</span>`:s==='warn'?`<span class="flag w">${ic('warn')}check</span>`:s==='invalid'?`<span class="flag">${ic('error')}invalid</span>`:s==='run'?`<span style="position:absolute;left:0;bottom:0;height:3px;width:58%;background:var(--text)"></span><span class="flag" style="color:var(--text-2)">rendering 58%</span>`:'';
+  return `<div class="state"><div class="slot"><div class="${cls}" style="${style}"><span class="t">${ic(s==='prop'?'branch':g)}<span>${t}</span></span>${mini()}${extra}</div></div>${label}</div>`;}).join('')}</div>`).join('');
+
+// evidence scale
+const epi=[['dec','decision','Decision','Applied: Alternative A, r15 · by you'],['auth','pin','Authored fact','Annotation: motif A · ApeDevil'],['meas','render','Measured','Integrated loudness −16.2 LUFS'],['der','observe','Derived','Interval content from notes'],['est','observe','Estimated','Key D minor · score 0.71'],['int','observe','Interpretation','Phrase reads as an answer'],['prop','branch','Proposal','Alternative A · not applied']];
+$('#epi').innerHTML=epi.map(([c,i,k,t])=>`<div><b>${k}</b><span class="ov ${c}">${ic(i)}${t}</span></div>`).join('');
+
+// icons
+const iconList=[['play','Play'],['pause','Pause'],['stop','Stop'],['record','Record'],['undo','Undo'],['redo','Redo'],['add','Add'],['duplicate','Duplicate'],['split','Split'],['delete','Delete'],['edit','Edit'],['inspect','Inspect'],['preview','Preview'],['render','Render'],['compare','Compare'],['apply','Apply'],['pattern','Pattern'],['trigger','Triggers'],['spoken','Spoken'],['sung','Sung'],['audio','Audio'],['recording','Recording'],['slice','Slice'],['instrument','Instrument'],['graph','Sound Graph'],['link','Linked'],['branch','Proposal'],['decision','Decision'],['observe','Observation'],['pin','Annotation'],['clock','Stale'],['warn','Warning'],['error','Invalid'],['check','Verified'],['lock','Protected'],['master','Master']];
+$('#icons').innerHTML=iconList.map(([n,l])=>`<div>${ic(n)}${l}</div>`).join('');
+
+// sound graph figure
+$('#graph-fig').innerHTML=`<svg viewBox="0 0 460 190" class="f-sound" role="img" aria-label="Sound Graph: LFO modulates a filter cutoff; an oscillator feeds the filter, which feeds the output gain">
+ <defs><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4 0 8z" fill="var(--sound-ink)"/></marker></defs>
+ <path d="M118 120 H176" stroke="var(--sound-mark)" stroke-width="4" fill="none"/><path d="M276 120 H330" stroke="var(--sound-mark)" stroke-width="4" fill="none"/>
+ <path d="M226 52 V96" stroke="var(--sound-ink)" stroke-width="1.5" stroke-dasharray="4 3" fill="none" marker-end="url(#ar)"/>
+ <g><rect x="18" y="98" width="100" height="44" rx="22" fill="var(--sound-fill)" stroke="var(--sound-mark)"/><text x="68" y="118" text-anchor="middle" fill="var(--sound-ink)" font-size="12" font-weight="600">Oscillator</text><text x="68" y="133" text-anchor="middle" fill="var(--text-3)" font-size="10">generator</text></g>
+ <g><rect x="176" y="98" width="100" height="44" rx="3" fill="var(--sound-fill)" stroke="var(--sound-mark)"/><text x="226" y="118" text-anchor="middle" fill="var(--sound-ink)" font-size="12" font-weight="600">Filter</text><text x="226" y="133" text-anchor="middle" fill="var(--text-3)" font-size="10">processor</text></g>
+ <g><path d="M226 8 L270 30 L226 52 L182 30Z" fill="var(--sound-fill)" stroke="var(--sound-mark)" stroke-dasharray="3 2"/><text x="226" y="34" text-anchor="middle" fill="var(--sound-ink)" font-size="11" font-weight="600">LFO</text><text x="290" y="34" fill="var(--text-3)" font-size="10">modulator</text></g>
+ <g><rect x="330" y="98" width="100" height="44" rx="3" fill="var(--surface-raised)" stroke="var(--border-strong)"/><text x="380" y="118" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">Output gain</text><text x="380" y="133" text-anchor="middle" fill="var(--text-3)" font-size="10">output</text></g>
+ <circle cx="118" cy="120" r="5" fill="var(--sound-mark)"/><circle cx="176" cy="120" r="5" fill="var(--sound-mark)"/><circle cx="276" cy="120" r="5" fill="var(--sound-mark)"/><circle cx="330" cy="120" r="5" fill="var(--sound-mark)"/>
+ <path d="M226 92 l5 5-5 5-5-5z" fill="var(--surface-canvas)" stroke="var(--sound-ink)"/>
+ <g font-size="10" fill="var(--text-2)"><path d="M20 172 h30" stroke="var(--sound-mark)" stroke-width="4"/><text x="56" y="175">audio · round ports</text><path d="M180 172 h30" stroke="var(--sound-ink)" stroke-width="1.5" stroke-dasharray="4 3"/><text x="216" y="175">control · diamond ports · cutoff</text></g>
+</svg>`;
+// sample lab figure
+{let d='';for(let i=0;i<=200;i++){const a=(.15+.85*Math.abs(Math.sin(i*.09)*Math.cos(i*.031)))*(rnd()*.5+.5)*34;d+=`M${10+i*2.2} ${80-a}V${80+a}`;}
+ const cand=[64,118,196,262,330,398].map(x=>`<path d="M${x} 36V124" stroke="var(--audio-ink)" stroke-dasharray="3 3" opacity=".7"/><circle cx="${x}" cy="30" r="4" fill="none" stroke="var(--audio-ink)"/>`).join('');
+ const auth=[[118,'clank'],[262,'drop']].map(([x,n])=>`<path d="M${x} 36V124" stroke="var(--text)" stroke-width="1.5"/><path d="M${x} 20h38v12h-38z" fill="var(--text)"/><text x="${x+4}" y="30" font-size="10" fill="var(--surface-canvas)" font-weight="600">${n}</text>`).join('');
+ $('#wave-fig').innerHTML=`<svg viewBox="0 0 460 190" role="img" aria-label="Recording waveform with selected interval, two slices, a loop, dashed machine transient candidates and two authored markers">
+ <rect x="118" y="36" width="144" height="88" fill="var(--select)" opacity=".12"/><rect x="118" y="36" width="144" height="88" fill="none" stroke="var(--select)" stroke-width="1.5"/>
+ <path d="${d}" stroke="var(--audio-mark)" stroke-width="1.1"/>
+ <path d="M196 8h134" stroke="var(--text-2)" stroke-width="3"/><text x="336" y="12" font-size="10" fill="var(--text-2)">loop</text>
+ ${cand}${auth}
+ <path d="M330 132v8h68v-8M196 132v8h66v-8" stroke="var(--audio-mark)" stroke-width="1.5" fill="none"/><text x="334" y="154" font-size="10" fill="var(--audio-ink)">slice 3</text><text x="200" y="154" font-size="10" fill="var(--audio-ink)">slice 2</text>
+ <g font-size="10" fill="var(--text-2)"><circle cx="16" cy="176" r="4" fill="none" stroke="var(--audio-ink)"/><text x="26" y="179">candidate (machine)</text><rect x="138" y="170" width="16" height="10" fill="var(--text)"/><text x="160" y="179">authored marker</text><rect x="262" y="170" width="16" height="10" fill="var(--select)" opacity=".3" stroke="var(--select)"/><text x="284" y="179">selection</text><text x="350" y="179">original · locked</text></g></svg>`;
+}
+// mixer
+$('#mixer-fig').innerHTML=`<svg viewBox="0 0 460 190" role="img" aria-label="Four channel strips with identity stripes and level meters">${[['Lead','composition','pattern',.62],['Bass','composition','pattern',.48],['Narrator','voice','spoken',.81],['Room tone','audio','audio',.95]].map(([n,f,g,l],i)=>{const x=10+i*112;
+ return `<g><rect x="${x}" y="8" width="100" height="174" rx="5" fill="var(--surface-raised)" stroke="var(--border)"/><rect x="${x}" y="8" width="100" height="4" fill="var(--${f}-mark)"/>
+ <svg x="${x+8}" y="20" width="14" height="14" class="ico" style="color:var(--${f}-mark)"><use href="#i-${g}"/></svg><text x="${x+28}" y="31" font-size="11" fill="var(--text)" font-weight="600">${n}</text>
+ <rect x="${x+12}" y="44" width="8" height="110" fill="var(--surface-sunken)"/>
+ <rect x="${x+12}" y="${154-110*Math.min(l,.6)}" width="8" height="${110*Math.min(l,.6)}" fill="var(--meter-low)"/>
+ ${l>.6?`<rect x="${x+12}" y="${154-110*Math.min(l,.85)}" width="8" height="${110*(Math.min(l,.85)-.6)}" fill="var(--meter-mid)"/>`:''}
+ ${l>.85?`<rect x="${x+12}" y="${154-110*Math.min(l,.95)}" width="8" height="${110*(Math.min(l,.95)-.85)}" fill="var(--meter-hot)"/>`:''}
+ <text x="${x+32}" y="56" font-size="10" fill="var(--text-3)">saved</text><text x="${x+32}" y="70" font-size="11" fill="var(--text)" class="num">−6.0 dB</text>
+ <rect x="${x+30}" y="84" width="62" height="42" rx="3" fill="none" stroke="var(--border-strong)" stroke-dasharray="3 2"/><text x="${x+34}" y="98" font-size="10" fill="var(--text-3)">monitor</text><text x="${x+34}" y="114" font-size="11" fill="var(--text-2)">+0.0 · C</text>
+ <text x="${x+32}" y="172" font-size="10" fill="var(--text-3)">M  S</text></g>`;}).join('')}</svg>`;
+// review ladder
+$('#review-fig').innerHTML=`<svg viewBox="0 0 460 190" role="img" aria-label="Review ladder from current composition to accepted master">${[['Current composition','r14','check','ok'],['Retained render','r12 · 2 behind','clock','warn'],['Master candidate','none for r14','',''],['Technical verification','not run on r14','',''],['Artistic decision','yours · pending','',''],['Accepted Master','Masters is empty','master','']].map(([n,s,i,c],k)=>{const y=10+k*29;
+ const col=c==='ok'?'var(--state-positive)':c==='warn'?'var(--state-warning)':'var(--text-3)';
+ return `<g><circle cx="22" cy="${y+10}" r="7" fill="${c?col:'none'}" stroke="${col}"/>${k<5?`<path d="M22 ${y+18}v13" stroke="var(--border-strong)"/>`:''}<text x="40" y="${y+14}" font-size="12" fill="var(--text)" font-weight="600">${n}</text><text x="230" y="${y+14}" font-size="11" fill="${c?col:'var(--text-2)'}">${s}</text></g>`;}).join('')}</svg>`;
+render();
+}
+</script>
+</body>
+</html>

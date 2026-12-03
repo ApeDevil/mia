@@ -20,6 +20,39 @@ const paths = {
   clip:'M5 5h11l3 3v11H5z M16 5v4h3', export:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
   undo:'M9 5l-5 5 5 5m-5-5h10a5 5 0 015 5v3', redo:'M15 5l5 5-5 5m5-5H10a5 5 0 00-5 5v3',
   link:'M10 8l2-2a4 4 0 016 6l-2 2m-2 2-2 2a4 4 0 01-6-6l2-2m1 5 6-6',
+  // Entity, state and action glyphs shared with the design reference.
+  trigger:'M4 7h3v3H4zm6 0h3v3h-3zm6 0h3v3h-3zM4 14h3v3H4zm12 0h3v3h-3z',
+  sung:'M9 18V6l10-2v12 M4 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0 M14 16a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0',
+  spoken:'M4 5h16v10H10l-5 4v-4H4z M8 9h8M8 12h5',
+  audio:'M2 12h2l2-5 3 10 3-13 3 15 3-9 2 4h2',
+  graph:'M2.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0 M10 4h5v5h-5z M19 15.5l2.5 2.5-2.5 2.5-2.5-2.5z M7.5 12h3l2-3M15 6.5h4v9',
+  recording:'M4 12a8 8 0 1 0 16 0a8 8 0 1 0 -16 0 M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0',
+  slice:'M3 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M8.5 7.5L20 18M8.5 16.5L20 6',
+  branch:'M4 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M4 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M16 9a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M6 7v10m0-4c0-3 3-4 6-4h4',
+  observe:'M5 11a6 6 0 1 0 12 0a6 6 0 1 0 -12 0 M20 20l-4.5-4.5',
+  pin:'M12 21s-6-6-6-11a6 6 0 0112 0c0 5-6 11-6 11z M10 10a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',
+  decision:'M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z M9 12l2 2 4-4',
+  clock:'M4 12a8 8 0 1 0 16 0a8 8 0 1 0 -16 0 M12 8v4l3 2',
+  warn:'M12 4l9 16H3z M12 10v4m0 3v.5',
+  error:'M8 3h8l5 5v8l-5 5H8l-5-5V8z M12 8v5m0 3v.5',
+  check:'M5 12l4 4 10-10',
+  lock:'M5 11h14v9h-14z M8 11V8a4 4 0 018 0v3',
+  record:'M6 12a6 6 0 1 0 12 0a6 6 0 1 0 -12 0',
+  add:'M12 5v14M5 12h14',
+  duplicate:'M8 8h12v12h-12z M16 8V4H4v12h4',
+  split:'M12 3v18M4 7h5v10H4m16-10h-5v10h5',
+  delete:'M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13',
+  edit:'M4 20h4L19 9l-4-4L4 16z',
+  preview:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0',
+  render:'M4 18h16M7 15V9m4 6V5m4 10v-7m4 7v-4',
+  compare:'M12 3v18M5 7h4v10H5zM15 9h4v6h-4z',
+  apply:'M5 12l4 4 10-10M5 20h14',
+  keys:'M2 7h20v10h-20z M6 11h1m3 0h1m3 0h1m3 0h1M7 14h10',
+  sun:'M12 4V2m0 20v-2M4 12H2m20 0h-2M6.3 6.3 4.9 4.9m14.2 14.2-1.4-1.4M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4M8 12a4 4 0 108 0 4 4 0 00-8 0',
+  moon:'M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z',
+  structure:'M4 5h6v4H4z M12 5h8v4h-8z M4 15h16',
+  phrase:'M9 18V6l10-2v12 M4 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0 M14 16a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0',
+  end:'M19 5v14M5 5l10 7-10 7z', 'zoom-in':'M10 4a6 6 0 100 12 6 6 0 000-12zm10 16-5.5-5.5M7 10h6m-3-3v6', 'zoom-out':'M10 4a6 6 0 100 12 6 6 0 000-12zm10 16-5.5-5.5M7 10h6',
   mixer:'M5 4v16m7-16v16m7-16v16M3 8h4m3 8h4m3-7h4', revision:'M4 12a8 8 0 118 8m-8-8V6m0 6h6m2-4v5l3 2',
 };
 export const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name] || paths.clip}"/></svg>`;
@@ -49,3 +82,21 @@ export function preference(key, fallback) {
 export function remember(key, value) {
   try { localStorage.setItem('mia:'+key,JSON.stringify(value)); } catch {}
 }
+
+// Resolved design token for canvas drawing; components otherwise style through CSS classes.
+export function token(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue('--'+name).trim();
+}
+// Appearance is a personal preference kept in this browser; theme.js applies it before the first paint.
+export function theme() { return document.documentElement.dataset.theme==='light'?'light':'dark'; }
+export function setTheme(value) {
+  document.documentElement.dataset.theme=value==='light'?'light':'dark';
+  remember('theme',theme());
+  dispatchEvent(new CustomEvent('mia-theme',{detail:theme()}));
+}
+// What an entity is decides its family colour, wherever it appears.
+export const FAMILY={pattern:'composition',rhythmic:'composition',instrumental:'composition',clip:'composition',event:'composition',
+  sound:'sound',instrument:'sound',graph:'sound',vocal:'voice',voice:'voice',phrase:'voice',lyrics:'voice',
+  audio:'audio',recording:'audio',sample:'audio',slice:'audio',proposal:'intent',decision:'intent',alternative:'intent',section:'structure'};
+export const familyClass=kind=>FAMILY[kind]?'f-'+FAMILY[kind]:'';
+export const tagClass=color=>color?'tag-'+String(color).replace(/[^a-z]/g,''):'';

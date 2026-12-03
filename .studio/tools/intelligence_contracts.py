@@ -36,7 +36,7 @@ class NoArguments(Arguments):
 
 
 class CatalogArguments(Arguments):
-    effect: Literal["read", "derive", "mutate", "create", "render"] | None = None
+    effect: Literal["read", "derive", "mutate", "create", "render", "cache", "presentation"] | None = None
     contract: Literal["complete", "arguments", "untyped"] | None = None
 
 

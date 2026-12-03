@@ -6,7 +6,7 @@ import {vocalPayload, vocalPhrase, vocalWorkbench} from "/vocal-editor.js";
 import {setupStudioGestures} from "/studio-gestures.js";
 import {createCompositionEditor} from "/composition.js";
 import {createUnderstanding} from "/understanding.js";
-import {$,escape,button,options,json,icon,preference,remember} from "/ui.js";
+import {$,escape,button,options,json,icon,preference,remember,theme,setTheme,familyClass} from "/ui.js";
 import {createTransport} from "/transport.js";
 import {home,projectDirectory,projectDetails,projectSelect,mixer,reviewMarkup} from "/workspace.js";
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -35,13 +35,13 @@ const chart = (take, kind='waveform') => {
     const grid=take.profile.spectrogram_db;
     if(!grid)return '';
     return `<svg class="chart" viewBox="0 0 320 72" role="img" aria-label="Spectrogram, linear frequency and time">${grid.map((row,y)=>row.map((v,x)=>
-      `<rect x="${x*320/row.length}" y="${69-y*3}" width="${320/row.length+.15}" height="3" fill="hsl(${200+(v+65)*2} 56% ${10+(v+65)*.8}%)"/>`).join('')).join('')}</svg>`;
+      `<rect x="${x*320/row.length}" y="${69-y*3}" width="${320/row.length+.15}" height="3" class="heat" fill-opacity="${Math.max(.04,Math.min(1,(v+65)/65)).toFixed(2)}"/>`).join('')).join('')}</svg>`;
   }
   if (kind==='spectrum') {
     const points=take.profile.spectrum.map((v,i)=>`${i*3.35},${58-Math.max(0,55+10*Math.log10(Math.max(v,1e-12)))}`).join(' ');
-    return `<svg class="chart" viewBox="0 0 320 60" role="img" aria-label="Log frequency power, 20 Hz to 20 kHz"><polyline points="${points}" fill="none" stroke="#eebd81" stroke-width="2"/></svg>`;
+    return `<svg class="chart" viewBox="0 0 320 60" role="img" aria-label="Log frequency power, 20 Hz to 20 kHz"><polyline class="trace" points="${points}" stroke-width="2"/></svg>`;
   }
-  return `<svg class="chart" viewBox="0 0 320 48" role="img" aria-label="Peak envelope waveform"><path d="M0 24H320" stroke="#323a40"/><path d="${take.profile.waveform.map(([a,b],i)=>`M${i*2.5} ${24-a*70}V${24-b*70}`).join('')}" stroke="#a8e4bf" stroke-width="1.7"/></svg>`;
+  return `<svg class="chart" viewBox="0 0 320 48" role="img" aria-label="Peak envelope waveform"><path class="axis" d="M0 24H320"/><path d="${take.profile.waveform.map(([a,b],i)=>`M${i*2.5} ${24-a*70}V${24-b*70}`).join('')}" class="wave" stroke-width="1.7"/></svg>`;
 };
 async function op(operation, arguments_={}) {
   const {token}=await session;
@@ -94,7 +94,7 @@ async function select(id) {
     : found && found.entity_type!=='sound-object' ? found : await op('sound',{sound_id:id});
   showInspector();
   for(const el of view.querySelectorAll('[data-sound]')) el.classList.toggle('selected',el.dataset.sound===id);
-  for(const el of view.querySelectorAll('.point')) el.setAttribute('fill',el.dataset.value===id?'#eebd81':'#a8e4bf');
+  for(const el of view.querySelectorAll('.point')) el.classList.toggle('selected',el.dataset.value===id);
 }
 let libraryRequest=0;
 const libraryCache=new Map();
@@ -124,10 +124,20 @@ function libraryControls() {
     <label>Sort <select id="sort">${options([['name','Name'],['centroid','Spectral centroid']],state.sort)}</select></label>`:'';
   return `<div class="tools library-controls"><label>Search <input id="query" type="search" value="${escape(state.query)}" placeholder="Name, tag, source"></label>${more}</div>`;
 }
+// The same entity keeps its family, glyph and name in every view.
+function libraryKind(s){
+  const type=s.entity_type||s.kind||'';
+  if(/voice/.test(type))return {family:'voice',glyph:'sung',label:'Voice'};
+  if(/instrument/.test(type))return {family:'sound',glyph:'instrument',label:'Instrument'};
+  if(/graph/.test(type)||s.primitive==='graph')return {family:'sound',glyph:'graph',label:'Sound graph'};
+  if(/recording|audio|sample/.test(type))return {family:'audio',glyph:'recording',label:'Recording'};
+  if(/pattern/.test(type))return {family:'composition',glyph:'pattern',label:'Pattern'};
+  return {family:'sound',glyph:'waves',label:'Sound Object'};
+}
 function soundCard(s) {
   if(s.entity_type==='voice'){
     const range=s.validated_pitch_midi?.join('–');
-    return `<article class="card"><small>${escape(s.engine)} · ${escape(s.delivery.join(', '))} · ${escape(s.languages.join(', '))}</small>
+    return `<article class="card f-voice"><div class="card-kind"><span class="kind-chip">${icon('sung')}Voice</span></div><small>${escape(s.engine)} · ${escape(s.delivery.join(', '))} · ${escape(s.languages.join(', '))}</small>
       <h3>${escape(s.name)}</h3><p>${s.available?'Available':escape(s.availability_note)}</p>
       ${s.model_revision?`<p>Model ${escape(s.model_revision)}${range?` · tested MIDI bounds ${escape(range)}`:''}</p>`:''}
       <p>${escape(s.installation)}</p><p><a href="${escape(s.source)}" rel="noopener noreferrer">${escape(s.license)}</a>
@@ -135,7 +145,10 @@ function soundCard(s) {
       ${s.rights?`<p>${escape(s.rights.commercial_use)}</p>`:''}
       ${button('Inspect','select',s.id)}${s.available?button('Audition','voice-audition',s.id):''}</article>`;
   }
-  return `<article class="card ${s.id===state.selected?.id?'selected':''}" data-sound="${escape(s.id)}"><small>${escape(s.morphology||s.category||s.engine||s.kind||'Resource')}</small>
+  const kind=libraryKind(s);
+  return `<article class="card ${familyClass(kind.family)} ${s.id===state.selected?.id?'selected':''}" data-sound="${escape(s.id)}">
+  <div class="card-kind"><span class="kind-chip">${icon(kind.glyph)}${escape(kind.label)}</span>${s.project_id?`<span class="owner-chip">${escape(s.project_id)}</span>`:'<span class="owner-chip">Shared</span>'}</div>
+  <small>${escape(s.morphology||s.category||s.engine||'')}</small>
   <h3>${escape(s.name)}</h3>${s.preview?.profile?.waveform?chart(s.preview)+`<small>${hz(s.preview.profile.centroid)} Hz centroid</small><br>`:''}
   ${button('Inspect','select',s.id)}${s.entity_type==='sound-object'?button('Audition','play',s.id):''}</article>`;
 }
@@ -159,15 +172,15 @@ function atlas(items) {
   const gridX=axis(state.x).map(v=>{const x=posX(fraction(state.x,v));return x<60||x>610?'':`<path d="M${x} 60V345"/><text stroke="none" x="${x}" y="360" text-anchor="middle">${hz(v)}</text>`;}).join('');
   const gridY=axis(state.y).map(v=>{const y=posY(fraction(state.y,v));return y<60||y>345?'':`<path d="M60 ${y}H610"/><text stroke="none" x="54" y="${y+4}" text-anchor="end">${Number(v.toPrecision(3))}</text>`;}).join('');
   const dots=shown.map(s=>{const x=posX(fraction(state.x,s.preview.profile[state.x])), y=posY(fraction(state.y,s.preview.profile[state.y]));
-    return x<60||x>610||y<60||y>345?'':`<circle class="point" tabindex="0" role="button" aria-label="${escape(s.name)}" data-action="select" data-value="${s.id}" fill="${s.id===state.selected?.id?'#eebd81':'#a8e4bf'}" cx="${x}" cy="${y}" r="6"><title>${escape(s.name)} · ${hz(s.preview.profile[state.x])}, ${hz(s.preview.profile[state.y])}</title></circle>`;}).join('');
+    return x<60||x>610||y<60||y>345?'':`<circle class="point ${s.id===state.selected?.id?'selected':''}" tabindex="0" role="button" aria-label="${escape(s.name)}" data-action="select" data-value="${s.id}" cx="${x}" cy="${y}" r="6"><title>${escape(s.name)} · ${hz(s.preview.profile[state.x])}, ${hz(s.preview.profile[state.y])}</title></circle>`;}).join('');
   const selected=shown.find(s=>s.id===state.selected?.id);
   const neighbors=selected?shown.filter(s=>s!==selected).sort((a,b)=>dist(a)-dist(b)).slice(0,4):[];
   function dist(s){return [state.x,state.y].reduce((sum,k)=>sum+(fraction(k,s.preview.profile[k])-fraction(k,selected.preview.profile[k]))**2,0);}
   return `<div class="tools"><label>X <select id="axis-x">${options(Object.entries(dimensions),state.x)}</select></label>
   <label>Y <select id="axis-y">${options(Object.entries(dimensions),state.y)}</select></label>${button('Zoom +','zoom','1.3')}${button('Zoom −','zoom','0.77')}${button('Reset view','reset')}${button('←','pan','-35')}${button('→','pan','35')}${button('↑','pan-y','-25')}${button('↓','pan-y','25')}</div>
-  <div class="surface atlas"><svg id="atlas" viewBox="0 0 640 388" aria-label="Measured sound atlas"><g stroke="#30373b" fill="#9ca9a6" font-size="10" stroke-width=".6">${gridX}${gridY}</g>
-  <text x="60" y="43" fill="#a3a6aa" font-size="12">${dimensions[state.y]}</text>
-  <text x="337" y="382" text-anchor="middle" fill="#a3a6aa" font-size="12">${dimensions[state.x]}${log(state.x)?' · log':''}</text>${dots}</svg></div>
+  <div class="surface atlas"><svg id="atlas" viewBox="0 0 640 388" aria-label="Measured sound atlas"><g class="grid-lines" font-size="10" stroke-width=".6">${gridX}${gridY}</g>
+  <text class="axis-label" x="60" y="43" font-size="12">${dimensions[state.y]}</text>
+  <text class="axis-label" x="337" y="382" text-anchor="middle" font-size="12">${dimensions[state.x]}${log(state.x)?' · log':''}</text>${dots}</svg></div>
   <p class="muted">${shown.length} classified points · ${items.length-shown.length} unavailable for selected axes</p>
   ${neighbors.length?`<div class="tools"><span>Nearby</span>${neighbors.map(s=>button(escape(s.name),'select',s.id)).join('')}</div>`:''}`;
 }
@@ -362,7 +375,7 @@ function renderStudioSelection(){
     const replacement=editor.querySelector('.piano-scroll');
     if(offset&&replacement)[replacement.scrollLeft,replacement.scrollTop]=offset;
   }
-  for(const node of view.querySelectorAll('.music-block[data-command]')){
+  for(const node of view.querySelectorAll('.music-block[data-command],.track-head[data-command]')){
     const key=node.dataset.command;
     const value=composition.selection[key];
     node.setAttribute('aria-pressed',String(value!=null&&String(value)===node.dataset.value&&key===composition.selection.context));
@@ -372,11 +385,12 @@ function renderStudioSelection(){
 function studioFrame(projects, detail, production){
   const project=detail.project;
   const tabs=subnav(studioModes.map(value=>[value,value]),state.mode,'studio-mode');
-  const candidate=detail.candidate?button(icon('play')+' Play candidate','project-play','Masters|'+detail.candidate):'';
-  const heading=`<div class="studio-heading"><div><div class="eyebrow">${escape(project.project_type.replaceAll('-',' '))}</div><h1>${escape(project.title)}</h1></div>
-    <div class="studio-heading-actions">${projectSelect(projects,project.id)}${candidate}</div></div>
+  const candidate=detail.candidate?button(icon('play')+'<span class="label-text">Play candidate</span>','project-play','Masters|'+detail.candidate):'';
+  // One compact row: the context bar already names the project, so the title is for assistive technology only.
+  const heading=`<h1 class="sr-only">${escape(project.title)}</h1>
     <div class="studio-switcher">${tabs}<div class="tools studio-panel-actions">${state.mode==='Arrangement'?
-      `<button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}">${icon('library')} Resources</button><button type="button" id="editor-toggle" data-action="panel" data-value="editor" aria-expanded="${panels.editor}">${icon('pattern')} Detail editor</button>`:''}</div></div>`;
+      `<button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}" title="Resources">${icon('library')}<span class="label-text">Resources</span></button><button type="button" id="editor-toggle" data-action="panel" data-value="editor" aria-expanded="${panels.editor}" title="Detail editor">${icon('pattern')}<span class="label-text">Detail editor</span></button><span class="toolbar-divider"></span>`:''}
+      ${projectSelect(projects,project.id)}${candidate}</div></div>`;
   if(state.mode==='Review')return heading+`<div class="studio-page">${reviewMarkup(detail,production,(state.jobs||[]).filter(job=>job.project===state.project),jobRows,understanding.realization(detail)+understanding.evidencePanel(detail))}</div>`;
   if(state.mode==='Mixer')return heading+`<div class="studio-page"><div id="stem-controls">${monitorMarkup(stemState,detail,production)}</div>
     ${mixer(detail,production)}</div>`;
@@ -478,11 +492,14 @@ async function renderWorkspace(tab) {
         state.detail=null;
         area.innerHTML=title('Studio')+`<p class="empty">Create a project to open the Studio. ${button('Open Projects','nav','Projects')}</p>`;return;
       }
-      const [detail,production,jobs]=await Promise.all([
+      const [detail,production,jobs,presentation]=await Promise.all([
         op('project',{project_id:state.project}),
         ['Mixer','Review'].includes(state.mode)?op('production_review',{project_id:state.project}):null,
-        op('jobs')]);
+        op('jobs'),
+        // Project presentation is optional: a missing or unreadable file never blocks the score.
+        op('presentation_inspect',{project_id:state.project}).catch(()=>null)]);
       if(turn!==state.turn)return;
+      detail.presentation=presentation;
       state.detail=detail;state.production=production;state.jobs=jobs;
       area.innerHTML=studioFrame(projects,detail,production);
       renderStudioSelection();renderPanels();contextBar();
@@ -905,7 +922,19 @@ document.addEventListener('keydown',async event=>{
     cancelPointer();
     return;
   }
+  if(event.key==='Escape'&&$('shortcut-sheet')){closeShortcuts();return;}
   if(event.defaultPrevented||event.target.closest('input,textarea,select,[contenteditable=true]'))return;
+  if(event.key==='?'&&!event.ctrlKey&&!event.metaKey){event.preventDefault();openShortcuts();return;}
+  // Arrow keys move focus between Clips without changing the selection; Enter or Space selects.
+  const block=event.target.closest?.('.music-block,.section-marker');
+  if(block&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key)&&!event.altKey&&!event.shiftKey&&!event.ctrlKey&&!event.metaKey){
+    const target=neighbourBlock(block,event.key);
+    if(target){event.preventDefault();target.focus();target.scrollIntoView({block:'nearest',inline:'nearest'});}
+    return;
+  }
+  if(event.key==='Escape'&&state.tab==='Studio'&&event.target.closest('.arrangement-scroll')){
+    composition.clearSelection?.();renderStudioSelection();return;
+  }
   if(event.key===' '&&!event.target.closest('button,a,summary,.point')&&transport.toggle()){event.preventDefault();return;}
   if(state.tab!=='Studio'||!state.detail||state.detail.protected)return;
   let command;
@@ -918,13 +947,50 @@ document.addEventListener('keydown',async event=>{
     if(event.shiftKey&&state.detail.can_redo)command='composition_redo';
     else if(!event.shiftKey&&state.detail.can_undo)command='composition_undo';
   }
+  if((event.ctrlKey||event.metaKey)&&!event.shiftKey&&event.key.toLowerCase()==='y'&&state.detail.can_redo)command='composition_redo';
   if(!command)return;
   event.preventDefault();
   try{await composition.command({dataset:{command}},state.detail);}catch(error){notice(error.message,true);}
 });
 
+function neighbourBlock(block,key){
+  const lane=block.closest('.track-lane');
+  const start=node=>node.getBoundingClientRect().left;
+  const inLane=[...lane.querySelectorAll(':scope > .music-block,:scope > .section-marker')].sort((a,b)=>start(a)-start(b));
+  const index=inLane.indexOf(block);
+  if(key==='ArrowLeft')return inLane[index-1];
+  if(key==='ArrowRight')return inLane[index+1];
+  if(key==='Home')return inLane[0];
+  if(key==='End')return inLane.at(-1);
+  // Up and down: nearest block in the adjacent lane that has material.
+  const lanes=[...view.querySelectorAll('.arrangement-grid .track-lane')].filter(item=>item.querySelector('.music-block,.section-marker'));
+  const next=lanes[lanes.indexOf(lane)+(key==='ArrowUp'?-1:1)];
+  if(!next)return null;
+  const x=start(block);
+  return [...next.querySelectorAll('.music-block,.section-marker')].sort((a,b)=>Math.abs(start(a)-x)-Math.abs(start(b)-x))[0];
+}
+let shortcutReturn;
+function openShortcuts(){
+  if($('shortcut-sheet'))return;
+  shortcutReturn=document.activeElement;
+  const row=(keys,what)=>`<dt>${keys.map(k=>`<kbd>${k}</kbd>`).join(' ')}</dt><dd>${what}</dd>`;
+  document.body.insertAdjacentHTML('beforeend',`<div class="shortcut-sheet" id="shortcut-sheet" role="dialog" aria-modal="true" aria-labelledby="shortcut-title"><div>
+    <div class="section-heading"><h2 id="shortcut-title">Keyboard shortcuts</h2><button type="button" id="shortcut-close">Close</button></div>
+    <dl>${row(['Space'],'Play or pause the monitor')+row(['←','→'],'Previous or next Clip in the Track')+row(['↑','↓'],'Nearest Clip in the Track above or below')+
+      row(['Home','End'],'First or last Clip in the Track')+row(['Enter'],'Select the focused Clip')+row(['Esc'],'Cancel a drag, close this sheet, or clear the selection')+
+      row(['Delete'],'Remove the selected Clip or note')+row(['←','→','↑','↓'],'In the Pattern editor: move the focused note in time or pitch; with Shift, change length or velocity')+
+      row(['Ctrl','Z'],'Undo (a new revision)')+row(['Ctrl','Shift','Z'],'Redo')+row(['Ctrl','Y'],'Redo')+row(['?'],'Show this sheet')}</dl>
+    <p class="quiet">Edits are applied to the exact current revision; undo and redo create new validated revisions.</p></div></div>`);
+  $('shortcut-close').onclick=closeShortcuts;
+  $('shortcut-sheet').onclick=event=>{if(event.target.id==='shortcut-sheet')closeShortcuts();};
+  $('shortcut-close').focus();
+}
+function closeShortcuts(){$('shortcut-sheet')?.remove();shortcutReturn?.focus?.();}
 setInterval(()=>{if(['Home','Studio'].includes(state.tab)&&state.jobs?.some(j=>j.state==='running'))updateJobs().catch(()=>{});},1800);
 $('nav-toggle').innerHTML=icon('panels');$('inspector-toggle').innerHTML=icon('inspect');
+function showTheme(){const next=theme()==='dark'?'light':'dark';$('theme-toggle').innerHTML=icon(next==='light'?'sun':'moon');
+  $('theme-toggle').title=$('theme-toggle').ariaLabel=`Switch to ${next} appearance`;}
+showTheme();$('theme-toggle').onclick=()=>{setTheme(theme()==='dark'?'light':'dark');showTheme();renderWorkspace(state.tab).catch(()=>{});};
 $('nav-toggle').onclick=()=>togglePanel('navigation');$('inspector-toggle').onclick=()=>togglePanel('inspector');
 addEventListener('hashchange',readRoute);
 readRoute();

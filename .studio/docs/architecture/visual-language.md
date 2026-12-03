@@ -1,0 +1,98 @@
+# Visual language
+
+Mia uses a single visual language across Studio, Library, Lab, Review and Masters. **Colour tells you what something is. Outline, icon and wording tell you what is happening.** The interface stays usable without colour: every family also has a glyph and a name, and every state also has a line style, icon or word.
+
+## Tokens and themes
+
+[`mia-ui/tokens.css`](../../mia-ui/tokens.css) is the only file that holds colour values. It has three layers:
+
+- `--ref-*` contains raw values. Components never use these.
+- The semantic tokens (`--surface-*`, `--text-*`, `--border-*`, `--{family}-*`, `--state-*`, `--select`, `--focus`, `--tag-*`) are redefined by each theme.
+- Component rules in `style.css` use only semantic tokens.
+
+Dark is the default and light is the alternative. The theme toggle sits in the context bar. The chosen appearance is a personal preference stored in this browser and is applied before first paint by `theme.js`. Canvas drawings read their tokens at draw time and redraw when the theme changes. [`docs/design/tokens.json`](../design/tokens.json) is a DTCG 2025.10 mirror for design tools; the stylesheet is authoritative.
+
+`tests/test_design_tokens.py` checks the following:
+
+- No colour literal appears outside `tokens.css`.
+- Both themes share one vocabulary.
+- WCAG contrast holds for text, block labels, marks, state words, selection, focus and Track colours.
+- Entity marks stay distinguishable (OKLab ΔE ≥ 8) under deutan, protan and tritan simulation.
+- The JSON mirror matches the stylesheet.
+
+The colour-vision simulation is a qualification tool and not an interface feature.
+
+## Entity families
+
+| Family | Material | Glyph |
+| --- | --- | --- |
+| Composition (blue) | Patterns, Events, instrumental Clips and Tracks | note grid, trigger grid |
+| Sound (teal) | Sound Objects, Instruments, synthesis graphs | waves, keyboard, graph |
+| Voice (amber) | lyrics, spoken and sung phrases, Voices, ensembles | note, speech bubble |
+| Recorded audio (rose) | recordings, samples, slices, Audio Clips | waveform, recording |
+| Intent (violet) | Proposals, alternatives, Decisions | branch, seal |
+| Structure (neutral sand) | song sections | — |
+
+Each family defines `mark` (for the stripe, glyph and outline), `fill` (for the block), `fill-hi` (for a selected block) and `ink` (for text on the fill). A component chooses its family with the class `.f-composition`, `.f-sound`, `.f-voice`, `.f-audio` or `.f-intent`. In JavaScript, `familyClass(kind)` from `ui.js` maps entity kinds to these classes. Shell surfaces and controls are neutral. Mint is reserved for the logo, and primary actions use neutral high contrast. Rose is never an error, and amber is never a warning.
+
+## States
+
+| State | Cue |
+| --- | --- |
+| Selected | inset ivory outline in dark, near-black in light; the fill brightens within its family |
+| Keyboard focus | an outer ring with a contrasting halo, always distinct from selection; both can show together |
+| Linked placement | the word `linked` on the Clip label |
+| Outdated pin | a dashed border and `r1 of r3` on the label |
+| Preview, not yet applied | a dashed outline (`.musical-ghost`) |
+| Proposal | a violet dashed outline and `Proposal · not applied` |
+| Historical | a dashed neutral chip that begins with `Historical` |
+| Unverified | a neutral chip reading `Unverified (unknown)`, never a negative result |
+| Warning or error | an operational condition only, shown with an icon or the word `Error` |
+| Running | a pulsing dot, static when reduced motion is requested |
+
+## Epistemic scale
+
+Musical Intelligence shows evidence in neutral analysis ink. The category word is always shown, so you never need to remember the line styles:
+
+- **Authored** uses a solid, stronger border.
+- **Measured** uses a solid, thin border.
+- **Derived** uses a left-weighted border.
+- **Estimated** uses a dashed border.
+- **Interpretation** uses a dotted border and italics.
+- **Proposal** uses a violet dashed border.
+- **Decision** uses a violet solid border.
+
+An estimate never looks more authoritative than an authored fact. The related-material overlay uses the Derived style. In Sample Lab, machine transient candidates are short, dashed and neutral, while authored markers are solid full-height lines.
+
+## Track presentation file
+
+Organizational Track colours live in `Projects/<project>/Presentation/presentation.json` (`mia.presentation/1`). This file sits beside Composition and travels with the project. It is read and written only through `presentation_inspect` and `presentation_edit`, whose effect is `presentation`. The file has the following properties:
+
+- It is keyed by stable Track identity.
+- It holds named swatches (`red` … `grey`) that each theme resolves, not raw colours.
+- Optimistic concurrency uses its own revision counter.
+- An unknown Track identity is rejected on edit. A stored identity whose Track no longer exists is kept and reported as `unresolved`, never retargeted.
+- MP-001 and MP-002 are read-only.
+
+Writing the file never changes the composition bytes or digest. It also never adds an undo entry or changes render inputs or the musical view, which `tests/test_presentation.py` verifies. A custom colour replaces only the Track stripe and the top stripe of its Clips. The family fill, glyph and wording stay, so identity is never lost.
+
+Personal preferences stay in the browser. These are the theme, zoom, panel sizes and inspector visibility.
+
+## Typography, spacing and icons
+
+- **Type:** system UI type at 11, 12, 13, 14, 15, 18 and 22 px. Numbers in rulers, revisions, facts and meters use tabular numerals.
+- **Spacing:** 4, 8, 12 and 16 px.
+- **Radius:** 3, 5 and 7 px.
+- **Icons:** original line icons on a 24-unit grid in `ui.js`. Icon-only controls have accessible names and tooltips.
+
+## Keyboard
+
+Press `?` for the shortcut sheet.
+
+- **Arrow keys:** move focus between Clips in a Track; Up and Down move to the nearest Clip in the adjacent Track.
+- **Home and End:** go to the first or last Clip.
+- **Enter:** selects.
+- **Escape:** cancels a drag, closes the sheet, or clears the selection.
+- **Ctrl+Z:** undo. **Ctrl+Shift+Z or Ctrl+Y:** redo. Both create new validated revisions.
+
+Pattern-editor note nudges are unchanged.

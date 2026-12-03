@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mia Studio</title><link rel="icon" href="/mia-logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script>
+<script src="/theme.js"></script><link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script>
 </head>
 <body>
 <div class="shell">
@@ -11,7 +11,7 @@
     <nav id="nav" aria-label="Workspaces"></nav><div class="rail-bottom"><span class="local-dot"></span><span class="nav-caption">Local studio <small id="app-version"></small></span></div></aside>
   <div class="workspace">
     <header class="context"><button id="nav-toggle" type="button" aria-label="Toggle navigation" aria-controls="rail" title="Toggle navigation"></button><div id="context" class="context-text"></div>
-      <div id="context-actions" class="context-actions"></div><button id="inspector-toggle" type="button" aria-label="Toggle inspector" aria-controls="inspector" title="Toggle inspector"></button></header>
+      <div id="context-actions" class="context-actions"></div><button id="theme-toggle" type="button"></button><button id="inspector-toggle" type="button" aria-label="Toggle inspector" aria-controls="inspector" title="Toggle inspector"></button></header>
     <div class="panels"><main id="view" aria-label="Workspace"><p class="loading">Loading Mia…</p></main>
       <aside class="inspect" id="inspector" aria-label="Inspector" hidden></aside></div>
   </div>

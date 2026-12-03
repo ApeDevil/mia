@@ -8,6 +8,12 @@ Projects owns creative work and history; Shared owns intentionally reusable reso
 
 Use root ./music; it works from other directories via its absolute path. Commands and setup are in .studio/README.md. Create empty projects with project create --id --title --kind; do not invent music merely to fill a draft. Validate, compile, render --run NAME, analyze, audit, report and session export as documented. Run tests from .studio with .venv/bin/python -m pytest -q after substantive engine/schema changes. Use uv sync --frozen inside .studio, never silently update locks. Generated schema follows tools/model.py.
 
+## Development model
+
+Main is the evolving baseline for personal use. Develop on a branch, validate, audit outgoing changes for private material, and squash-merge completed work into main once hosted CPU CI passes. Do not create tags, numbered releases or release ceremonies, and never rewrite main's history. Review consequential architectural or usability decisions with the owner. The public source history stays free of private projects, recordings, takes, screenshots and analysis of private material.
+
+For colour, themes, states and Track presentation use .studio/docs/architecture/visual-language.md. Colour values live only in mia-ui/tokens.css. Track colours belong in the project presentation file and never in the score.
+
 ## Creative and approval boundaries
 
 Before musical changes, preserve a revision snapshot in project Experiments or History, increment revision and explain the change in Notes. Do not rerun historical composition generators over edited work. Preserve retained artifacts. Do not claim to hear audio without perception. New project assets remain local unless deliberately reusable; follow the architecture's asset-promotion procedure, keeping stable IDs, provenance and references.
@@ -44,7 +50,7 @@ Use .studio/docs/architecture/creative-workspace.md for navigation, panels, sele
 
 Interactive musical gestures stage only a preview before an exact-revision shared Core transaction. Reuse the musical coordinate and gesture layer for pitched notes, triggers and vocal notes. Preserve every retained take file when intent changes and require explicit selection of a compatible performance. Synchronized monitoring must use one render and one clock, with bounded decoding and immediate release when switching audio sources. Temporary monitor controls never write the score, and applying a production change must be explicit.
 
-Use the [Creative Workspace architecture](.studio/docs/architecture/creative-workspace.md) and shared Core operations for Studio edits. Keep monitor gain, balance, mute, solo and loops temporary. Persist production changes only through an explicit revision-checked operation. Require an outgoing-history audit, publication approval and hosted CPU CI before merging and tagging.
+Use the [Creative Workspace architecture](.studio/docs/architecture/creative-workspace.md) and shared Core operations for Studio edits. Keep monitor gain, balance, mute, solo and loops temporary. Persist production changes only through an explicit revision-checked operation. Require an outgoing-history audit and hosted CPU CI before squash-merging into main.
 
 For Mia 0.5.0-alpha, use the [sound construction contract](.studio/docs/architecture/sound-graphs.md) for parametric work. Keep node layout out of acoustic revisions and preserve exact graph references in derived resources. Existing Sound Objects keep their legacy renderer and identities. Private graphs remain project-owned unless explicitly promoted.
 Use the v2 composition transaction for graph sampler Instrument creation, assignment and replacement. Treat each project sample bundle as immutable and resolve it through the exact score or snapshot's Instrument asset IDs. Retain historical bundles for reproduction and undo. Make shared replacement versus a single-track Instrument variation explicit. Legacy sampler registries remain readable.

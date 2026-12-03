@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {$, icon, preference, remember} from '/ui.js';
+import {$, icon, preference, remember, token} from '/ui.js';
 
 export function createTransport(notice, follow, onMeters, onMediaChange) {
   const player=$('player'), seek=$('seek'), monitor=$('monitor'), volume=$('volume');
@@ -29,12 +29,12 @@ export function createTransport(notice, follow, onMeters, onMediaChange) {
     monitor.hidden=!envelope;
     if(envelope) {
       const ctx=monitor.getContext('2d');
-      ctx.clearRect(0,0,monitor.width,monitor.height);ctx.strokeStyle='#92cfaa';ctx.beginPath();
+      ctx.clearRect(0,0,monitor.width,monitor.height);ctx.strokeStyle=token('text-2');ctx.beginPath();
       envelope.forEach(([a,b],i)=>{
         const x=i*monitor.width/envelope.length;ctx.moveTo(x,14-a*33);ctx.lineTo(x,14-b*33);
       });
       ctx.stroke();
-      if(ready){ctx.fillStyle='#f0ca85';ctx.fillRect(monitor.width*at/end,0,2,monitor.height);}
+      if(ready){ctx.fillStyle=token('playhead');ctx.fillRect(monitor.width*at/end,0,2,monitor.height);}
     }
     follow(context,at);
     if(deck&&(!playing||performance.now()-lastMeterAt>=55)){

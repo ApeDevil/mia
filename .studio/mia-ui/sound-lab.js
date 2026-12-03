@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {escape, options, preference, remember} from "/ui.js";
+import {escape, options, preference, remember, token} from "/ui.js";
 
 const starter = () => ({
   duration:1, nodes:[{id:'oscillator',primitive:'sine',parameters:{}},{id:'output-gain',primitive:'gain',parameters:{}}],
@@ -61,8 +61,10 @@ export function createSoundLab(op,notice,audition,chart,resourcesChanged,useInSt
       const to=wire.target?.node||wire.node;
       const start=position(wire.source.node), end=position(to);
       const x=start.x+151, y=start.y+19, ex=end.x, ey=end.y+19;
+      // Audio connections: thick solid; control (modulation): thin dashed. Shape and line carry the meaning, not hue.
       context.setLineDash(wire.target?[]:[5,4]);
-      context.strokeStyle=wire.target?'#80c9a6':'#eebb7c';
+      context.lineWidth=wire.target?2.5:1.25;
+      context.strokeStyle=wire.target?token('sound-mark'):token('text-2');
       context.beginPath();
       context.moveTo(x,y);
       const bend=Math.max(32,Math.abs(ex-x)*.35);

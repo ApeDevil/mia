@@ -16,8 +16,10 @@ const STATUS = {
   unavailable: "Unavailable",
 };
 const CURRENCY = {
-  current: "Current", stale: "Stale", unverified: "Unverified", unresolved: "Unresolved",
+  current: "Current", stale: "Historical", unverified: "Unverified (unknown)", unresolved: "Unresolved",
 };
+// A stale Observation is historical evidence, not a fault; unverified is unknown, not negative.
+const currencyClass = status => ({current: "good", stale: "historical", unverified: "", unresolved: "warning"})[status] ?? "";
 
 export function createUnderstanding({escape, op, redraw, notice, editor}) {
   const state = detail => editor().state(detail);
@@ -81,10 +83,10 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
       const c = entry.currency;
       return c.status === "current"
         ? `<span class="badge good">Current at ${short(c.revision)}</span>`
-        : `<span class="badge warning">${CURRENCY[c.status]}: ${escape(c.changed.join(", ") || c.reason || "")}</span>`;
+        : `<span class="badge ${currencyClass(c.status)}">${CURRENCY[c.status]}: ${escape(c.changed.join(", ") || c.reason || "")}</span>`;
     }
     if (entry.revision === detail.revision) return `<span class="badge good">Current revision</span>`;
-    return `<span class="badge warning">Computed from an earlier revision</span> ${btn("Check what changed", "currency")}`;
+    return `<span class="badge historical">Historical: computed from an earlier revision</span> ${btn("Check what changed", "currency")}`;
   }
 
   function summary(observation, p) {
@@ -117,7 +119,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
     const o = item.observation;
     return `<div class="observation" data-method="${escape(o.method.id)}">
       <div class="observation-head"><strong>${escape(o.method.id)}</strong>
-        <span class="badge">${CATEGORY[o.category]}</span><span class="badge ${o.status === "ok" ? "" : "warning"}">${STATUS[o.status]}</span></div>
+        <span class="epistemic ${escape(o.category)}">${CATEGORY[o.category]}</span><span class="badge">${STATUS[o.status]}</span></div>
       <p>${summary(o, p)}</p>
       ${o.score ? `<small>${escape(o.score.meaning)}. Not a probability; comparable ${escape(o.score.comparable.toLowerCase())}.</small>` : ""}
       ${o.assumptions.length ? `<small>Assumes: ${o.assumptions.map(escape).join("; ")}</small>` : ""}
@@ -162,8 +164,8 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
     if (entry) {
       const o = entry.result.observation, r = o.result;
       body = `<p>Query: ${r ? r.query.points : 0} notes as placed at beat ${clip.start} · computed from <code>${short(entry.revision)}</code>
-        ${entry.revision === detail.revision ? '<span class="badge good">Current revision</span>' : '<span class="badge warning">Computed from an earlier revision</span>'}
-        <span class="badge">${CATEGORY[o.category]}</span></p>`;
+        ${entry.revision === detail.revision ? '<span class="badge good">Current revision</span>' : '<span class="badge historical">Historical: computed from an earlier revision</span>'}
+        <span class="epistemic ${escape(o.category)}">${CATEGORY[o.category]}</span></p>`;
       if (o.status !== "ok") body += `<p class="quiet">${escape(o.reason || STATUS[o.status])}</p>`;
       else {
         const matches = r.matches.filter(m => !m.overlaps_query);
@@ -230,7 +232,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
       const p = previewOf(id);
       if (!p) return btn("Render preview", "preview", `${record.id}:${id}`);
       if (p.state === "running") return `<span class="badge">Rendering preview…</span> ${btn("Refresh", "inspect", record.id)}`;
-      if (p.state === "failed") return `<span class="badge warning">Preview failed</span> <small>${escape(p.error)}</small>`;
+      if (p.state === "failed") return `<span class="badge error">Preview failed</span> <small>${escape(p.error)}</small>`;
       const src = "/audio?" + new URLSearchParams({project: record.project_id, proposal_preview: record.id, alternative: id});
       return `<audio controls preload="none" src="${escape(src)}"></audio><small>Rendered in a detached copy · ${p.passed ? "technical checks passed" : "technical checks did not pass"}</small>`;
     };
@@ -238,7 +240,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
     const decisions = inspected.decisions.map(d => `<li>${escape(d.kind)} by ${escape(d.attestation?.decided_by || "")} via ${escape(d.attestation?.channel || "")}${d.alternative ? " · " + escape(d.alternative) : ""}</li>`).join("");
     return `<section class="proposal" data-proposal="${escape(record.id)}">
       <p>Proposal <code>${short(record.id)}</code> from r${record.source.project_revision} · <code>${short(record.source.revision)}</code>
-        <span class="badge ${state_.state === "open" ? "" : "warning"}">${escape(status)}</span> <span class="badge">Proposal</span></p>
+        <span class="badge ${state_.state === "stale" ? "historical" : ""}">${escape(status)}</span> <span class="badge proposal">Proposal · not applied</span></p>
       <p class="quiet">${escape(record.rationale)}</p>
       <div class="alternative original"><h4>Original</h4>${staff(original, length)}${previewControls("original")}</div>
       ${record.alternatives.map(a => `<div class="alternative" data-alternative="${escape(a.id)}">
@@ -310,8 +312,8 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
       const o = r.result.observation;
       const render = o.result?.render;
       body += `<p>Score <code>${short(o.source.revision)}</code> · render ${render ? escape(render.run || "project candidate") + " of <code>" + short(render.source_revision) + "</code>" : "not available"}
-        <span class="badge">${CATEGORY[o.category]}</span><span class="badge ${o.status === "ok" ? "good" : "warning"}">${STATUS[o.status]}</span>
-        ${o.source.revision === detail.revision ? "" : '<span class="badge warning">The score changed since this comparison</span>'}</p>`;
+        <span class="epistemic ${escape(o.category)}">${CATEGORY[o.category]}</span><span class="badge">${STATUS[o.status]}</span>
+        ${o.source.revision === detail.revision ? "" : '<span class="badge historical">Historical: the score changed since this comparison</span>'}</p>`;
       if (o.status !== "ok") body += `<p>${escape(o.reason || "")}</p>`;
       if (o.result?.tracks) body += `<table class="realization"><thead><tr><th>Track</th><th>Pitch</th><th>Onsets</th></tr></thead><tbody>
         ${Object.entries(o.result.tracks).map(([track, t]) => `<tr><td>${escape(track)}</td>
@@ -332,9 +334,9 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
     if (e && !e.length) body += `<p class="quiet">No Observation has been kept as evidence yet.</p>`;
     if (e?.length) body += `<table class="evidence-list"><thead><tr><th>Method</th><th>Computed from</th><th>Currency</th></tr></thead><tbody>
       ${e.map(item => item.readable ? `<tr data-observation="${escape(item.id)}"><td>${escape(item.method.id)} v${item.method.version}
-          <span class="badge">${CATEGORY[item.category]}</span></td>
+          <span class="epistemic ${escape(item.category)}">${CATEGORY[item.category]}</span></td>
         <td>r${item.source.project_revision} · <code>${short(item.source.revision)}</code></td>
-        <td><span class="badge ${item.currency.status === "current" ? "good" : "warning"}">${item.currency.status === "stale" ? "Historical evidence" : CURRENCY[item.currency.status]}</span>
+        <td><span class="badge ${currencyClass(item.currency.status)}">${item.currency.status === "stale" ? "Historical evidence" : CURRENCY[item.currency.status]}</span>
           ${item.currency.changed.length ? escape(item.currency.changed.join(", ")) : ""}
           ${item.currency.status === "current" ? "" : `<small>${escape(item.currency.reason || "")}</small>`}</td></tr>`
         : `<tr><td colspan="3">${escape(item.id)}: unreadable record</td></tr>`).join("")}</tbody></table>`;
@@ -356,7 +358,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
     if (r && !r.annotations.length) body += `<p class="quiet">This revision has no annotations.</p>`;
     if (r?.annotations.length) body += `<table class="annotation-list"><thead><tr><th>Annotation</th><th>Status</th><th>Asserted by</th></tr></thead><tbody>
       ${r.annotations.map(a => `<tr data-annotation="${escape(a.id)}"><td>${escape(a.kind)} · ${text(a.value)} <small>${escape(a.target || "")}</small></td>
-        <td><span class="badge ${a.status === "current" ? "good" : "warning"}">${ANNOTATION_STATUS[a.status] || escape(a.status)}</span>
+        <td><span class="badge ${{current: "good", historical: "historical"}[a.status] || "warning"}">${ANNOTATION_STATUS[a.status] || escape(a.status)}</span>
           ${a.reason ? `<small>${escape(a.reason)}</small>` : ""}</td><td>${attribution(a)}</td></tr>`).join("")}</tbody></table>`;
     return `<section class="surface annotation-panel"><h2>Annotations</h2>${body}
       <div class="tools">${btn(r ? "Check again" : "Show annotations", "annotations")}</div></section>`;

@@ -26,6 +26,7 @@ class Effect(str, Enum):
     CREATE = "create"        # Creates new owned resources or records without editing an existing score.
     RENDER = "render"        # Produces audio through the production or preview engines.
     CACHE = "cache"          # Removes disposable derived files on explicit request; never project state or evidence.
+    PRESENT = "presentation"  # Changes project presentation metadata only; never the score, renders or analysis.
 
 
 class Availability(str, Enum):
@@ -88,7 +89,9 @@ def _composition(name, purpose, effect=Effect.MUTATE):
 def _declarations():
     from . import composition_contracts as contracts
     from . import intelligence_contracts as mi
+    from . import presentation
     R, D, M, C, X, K = Effect.READ, Effect.DERIVE, Effect.MUTATE, Effect.CREATE, Effect.RENDER, Effect.CACHE
+    P = Effect.PRESENT
     o = Operation
     yield from [
         # Catalogue and discovery
@@ -120,6 +123,10 @@ def _declarations():
         o("masters", "workspace:list_masters", "List human-accepted masters with integrity checks.", R),
         o("production_review", "mia_review:production_review", "Read render evidence, analysis and retained performances for Review.", R),
         o("project_catalog", "mia_review:project_catalog", "Summarize every project for Home and Projects.", R),
+        o("presentation_inspect", "presentation:presentation_inspect", "Read a project's presentation metadata, such as organizational Track colours.", R,
+          arguments=presentation.PresentationArguments, result=presentation.PresentationState),
+        o("presentation_edit", "presentation:presentation_edit", "Change organizational Track colours outside the score, without a composition revision.", P,
+          arguments=presentation.PresentationEditArguments, result=presentation.PresentationState),
         o("stem_monitor_manifest", "stem_monitor:manifest", "Describe verified, frame-aligned track stems of one render for monitoring.", R),
         # Composition: inspection, history and migration
         o("composition_inspect", "composition_ops:inspect", "Read the authored manifest and its exact source digest.", R,

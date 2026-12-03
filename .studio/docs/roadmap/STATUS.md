@@ -1,5 +1,16 @@
 # Mia development status
 
+## Development model
+
+Mia is developed for personal use. `main` is the evolving baseline. Completed work is developed on a branch, checked, audited for outgoing private material, and squash-merged into `main` after hosted CPU CI passes. Mia has no tags, numbered releases or release ceremonies. Consequential architectural or usability decisions are reviewed with the owner. The public source history still excludes private projects, recordings, takes, screenshots and analysis of private material. Version names such as "0.8" identify a body of work, not a published release.
+
+## Creative Experience (0.8)
+
+Mia has one visual language. A token stylesheet defines dark (default) and light themes, five entity families (Composition, Sound, Voice, Recorded audio, Intent) plus neutral Structure, operational states that are never confused with identity, and a neutral epistemic scale for evidence. Selection, focus, preview, proposal, historical and outdated states are carried by outline, icon and wording. Track colours are organizational and live in a project presentation file outside the score, through `presentation_inspect` and `presentation_edit`. Studio is more compact, Track headers and Clips show family glyphs, linked and outdated placements and musical lengths. Library cards show type and owner. Mixer channels, Sound Graph node shapes and connection styles, and Sample Lab markers follow the same conventions. The keyboard gains Clip focus traversal, Ctrl+Y redo and a shortcut sheet. See the [visual language](../architecture/visual-language.md).
+
+Verification of this branch is recorded in its pull request. Screen-reader and physical audio-device qualification, multi-Clip selection and a mobile layout remain open. The private workstation results stay in the private qualification workspace.
+
+
 ## 0.7.0-alpha · Musical Intelligence
 
 Mia reads music it can address exactly. An operation registry with explicit contract coverage, versioned Knowledge collections and an identity-preserving musical view support typed Observations with semantic categories, statuses, documented scores and currency against the score, knowledge and a declared implementation digest. Fourteen symbolic and acoustic methods, authored annotations with explicit attribution, track context, atomic multi-step edits and an inert Proposal loop for bounded motif variation with detached preview and explicit decisions complete the release. Studio shows contextual Understanding, related material, Alternatives, an optional arrangement overlay, and Review panels for Realization, retained evidence, annotations and preview storage. See the [Musical Intelligence architecture](../architecture/musical-intelligence.md) and [coverage](musical-intelligence-coverage.md).
@@ -29,9 +40,9 @@ Local release verification passed all 92 tests with native sfizz and the install
 
 Screen-reader and physical audio-device qualification remain open. Multi-event editing, streaming and broader monitoring scale are future work. German pronunciation and ensemble sound still await human listening. An independently licensed contrasting male singer is unqualified. Nishiren Gard remains restricted to private benchmarking, Chiaki attribution still applies, and the full artistic arrangement of *Der einsame Weg* remains unfinished. No recordings have been accepted into Masters.
 
-## Published releases
+## Earlier tagged releases
 
-**0.6.0-alpha** is the current published baseline and 0.7.0-alpha is its release candidate; its sections above describe each release since 0.3.0-alpha. **0.3.0-alpha** ([tag](https://github.com/ApeDevil/mia/tree/v0.3.0-alpha)) added optional headless German singing, independent ensembles, German and English speech, shared lyrics and exact retained takes. Optional voices remain independent of Core setup and have separate rights and attribution. Native sfizz loads samples in RAM to avoid offline loader contention. See the [vocal architecture](../architecture/vocals.md), [ensemble architecture](../architecture/vocal-ensembles.md) and [voice qualification](../architecture/vocal-qualification.md).
+Existing tags up to **0.6.0-alpha** remain as historical references. From 0.7 onward, `main` is the baseline and no further tags are created. The sections above describe each body of work since 0.3.0-alpha. **0.3.0-alpha** ([tag](https://github.com/ApeDevil/mia/tree/v0.3.0-alpha)) added optional headless German singing, independent ensembles, German and English speech, shared lyrics and exact retained takes. Optional voices remain independent of Core setup and have separate rights and attribution. Native sfizz loads samples in RAM to avoid offline loader contention. See the [vocal architecture](../architecture/vocals.md), [ensemble architecture](../architecture/vocal-ensembles.md) and [voice qualification](../architecture/vocal-qualification.md).
 
 **0.2.0-alpha release.** Studio and the CLI now share an authoritative Pattern and Clip model with stable Event identities, explicit legacy migration, semantic history and bounded undo/redo. The [composition architecture](../architecture/composition.md) documents the operation contracts and verified runtime paths. The [release tag](https://github.com/ApeDevil/mia/tree/v0.2.0-alpha) identifies the hosted-validated release. CPU CI requires the original fixture and persisted v2 equivalence tests. Native sfizz, browser and Ardour checks are separate. Private production evidence stays in the workstation.
 

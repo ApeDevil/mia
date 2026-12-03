@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {escape} from "/ui.js";
+import {escape, token as designToken} from "/ui.js";
 
 const number=(name,label,value)=>`<label>${label} <input required name="${name}" type="number" step="1" min="0" value="${value}"></label>`;
 const text=(name,label)=>`<label>${label} <input required name="${name}"></label>`;
@@ -324,11 +324,11 @@ function waveMarkup(wave, selection, candidates, markers) {
   const x=frame=>(frame-wave.start)*600/(wave.end-wave.start);
   return wave.channels.map((channel,index)=>`<figure><figcaption>Channel ${index+1}</figcaption>
     <svg class="chart" data-wave viewBox="0 0 600 78" role="img" aria-label="Peak envelopes from frame ${wave.start} to ${wave.end}">
-    <rect data-wave-selection x="${x(selection[0])}" width="${x(selection[1])-x(selection[0])}" y="0" height="78" fill="#39685e" opacity=".5"/>
+    <rect data-wave-selection x="${x(selection[0])}" width="${x(selection[1])-x(selection[0])}" y="0" height="78" class="wave-selection"/>
     <path d="M0 39H600" stroke="currentColor" opacity=".3"/>
-    <path d="${channel.map(([min,max],i)=>`M${x(wave.edges[i])} ${39-37*min}V${39-37*max}`).join('')}" stroke="#a8e4bf" stroke-width="2"/>
-    <path d="${candidates.filter(m=>m>=wave.start&&m<wave.end).map(m=>`M${x(m)} 3V15`).join('')}" stroke="#eebd81" stroke-width="2"/>
-    <path d="${markers.filter(m=>m.frame>=wave.start&&m.frame<=wave.end).map(m=>`M${x(m.frame)} 0V78`).join('')}" stroke="#77c8ef" stroke-width="2"/>
+    <path d="${channel.map(([min,max],i)=>`M${x(wave.edges[i])} ${39-37*min}V${39-37*max}`).join('')}" class="wave-trace" stroke-width="2"/>
+    <path d="${candidates.filter(m=>m>=wave.start&&m<wave.end).map(m=>`M${x(m)} 3V15`).join('')}" class="wave-candidate" stroke-width="1.5"><title>Machine transient candidates (estimates)</title></path>
+    <path d="${markers.filter(m=>m.frame>=wave.start&&m.frame<=wave.end).map(m=>`M${x(m.frame)} 0V78`).join('')}" class="wave-marker" stroke-width="2"><title>Authored markers</title></path>
     </svg></figure>`).join('');
 }
 
@@ -371,7 +371,7 @@ export function drawClipWaveforms(root, project, operation) {
       const {channels}=await clipWaves.get(key);
       if(!canvas.isConnected)return;
       const ctx=canvas.getContext('2d'), height=canvas.height/channels.length;
-      ctx.strokeStyle='#a8e4bf';
+      ctx.strokeStyle=designToken("audio-ink");
       ctx.beginPath();
       channels.forEach((channel,c)=>{
         const middle=height*(c+.5);

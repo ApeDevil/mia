@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {button, escape, icon, json, notesHTML, options} from '/ui.js';
+import {button, escape, icon, json, notesHTML, options, familyClass, tagClass} from '/ui.js';
 
 const labelType=value=>escape((value||'Project').replaceAll('-',' '));
 export const duration = seconds => Number.isFinite(seconds) ? `${Math.floor(seconds/60)}:${String(Math.floor(seconds%60)).padStart(2,'0')}` : '—';
@@ -74,7 +74,9 @@ export function mixer(detail, review) {
   const channel=(track,bus=false)=>{
     const file=stem(track.id);
     const group=(p.vocal_ensembles||[]).find(item=>item.parts.some(part=>part.track===track.id));
-    return `<article class="channel"><div class="section-heading">${icon(bus?'mixer':track.voice?'voice':'instrument')}
+    const kind=bus?'':track.voice?'vocal':track.instrument?'instrumental':'audio';
+    const tag=bus?'':tagClass(detail.presentation?.tracks?.[track.id]?.color);
+    return `<article class="channel ${familyClass(kind)} ${tag}"><div class="section-heading">${icon(bus?'mixer':{vocal:'sung',instrumental:'instrument',audio:'audio'}[kind])}
       <span class="badge">${bus?'Bus':track.voice?'Vocal':track.instrument?'Instrumental':'Audio'}</span></div>
       <h3>${escape(track.name)}</h3><p class="quiet">${escape(track.bus||'Master sum')}</p>
       ${bus?'':p.schema_version===2&&!detail.protected?mixForm(track,group?.bus):`<dl class="facts"><div><dt>Production gain</dt><dd>${track.gain_db} dB</dd></div><div><dt>Pan</dt><dd>${track.pan}</dd></div></dl>

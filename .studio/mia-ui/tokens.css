@@ -1,0 +1,91 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+   Mia design tokens. The only file in the interface that holds colour values.
+   Layers: --ref-* (raw, never used by components) -> semantic (redefined per theme) -> component rules in style.css.
+   Colour says what something is (entity family); outline, icon and wording say what is happening (state).
+   Mirror: docs/design/tokens.json (checked by tests/test_design_tokens.py). */
+:root {
+  --ref-neutral-0:#0f1113; --ref-neutral-1:#15181b; --ref-neutral-2:#1b1f23; --ref-neutral-3:#22272c; --ref-neutral-4:#2d3339;
+  --ref-neutral-5:#3c444c; --ref-neutral-6:#7d8791; --ref-neutral-7:#aab3bc; --ref-neutral-8:#e7eaed;
+  --ref-ivory:#f4f1ea; --ref-white:#ffffff; --ref-black:#000000;
+  --ref-mint:#a8e4bf;
+
+  --font-ui:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --font-code:ui-monospace,"SFMono-Regular",Menlo,monospace;
+  --text-xs:11px; --text-sm:12px; --text-md:13px; --text-base:14px; --text-lg:15px; --text-xl:18px; --text-2xl:22px;
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-6:24px; --space-8:32px;
+  --radius-sm:3px; --radius:5px; --radius-lg:7px;
+  --track-head:184px;
+}
+
+:root, [data-theme=dark] {
+  color-scheme:dark;
+  /* Shell: neutral, so entity colour is the only hue that carries identity. */
+  --surface-canvas:var(--ref-neutral-0); --surface-panel:var(--ref-neutral-1); --surface-raised:var(--ref-neutral-2);
+  --surface-hover:var(--ref-neutral-3); --surface-sunken:#121416; --surface-lane:#14171a; --surface-header:var(--ref-neutral-2);
+  --surface-overlay:#0f1113f0; --scrim:#00000073;
+  --border-subtle:#262b30; --border:var(--ref-neutral-4); --border-strong:var(--ref-neutral-5);
+  --text:var(--ref-neutral-8); --text-2:var(--ref-neutral-7); --text-3:var(--ref-neutral-6); --text-disabled:#5d666f;
+  --grid-beat:#ffffff0d; --grid-bar:#ffffff1f;
+  /* Brand is the logo only. */
+  --brand:var(--ref-mint);
+  /* Primary action: neutral high contrast, never an entity hue. */
+  --action-bg:var(--ref-neutral-8); --action-ink:var(--ref-neutral-0); --action-bg-hover:var(--ref-white);
+  --select:var(--ref-ivory); --focus:var(--ref-white); --focus-halo:var(--ref-black); --playhead:var(--ref-ivory);
+
+  /* Entity families: mark (stripe, glyph, outline), fill (block), fill-hi (selected block), ink (text on fill). */
+  --intent-mark:#b3a1fe; --intent-fill:#362f51; --intent-fill-hi:#49406b; --intent-ink:#dbd4ff;
+  --composition-mark:#428bcc; --composition-fill:#1d3850; --composition-fill-hi:#284a6a; --composition-ink:#bcdfff;
+  --sound-mark:#4ec8b8; --sound-fill:#103e38; --sound-fill-hi:#17524b; --sound-ink:#afe8de;
+  --voice-mark:#f4a42d; --voice-fill:#492f0d; --voice-fill-hi:#614012; --voice-ink:#f5d5b0;
+  --audio-mark:#cd5e8a; --audio-fill:#4e2736; --audio-fill-hi:#673548; --audio-ink:#fdcbdb;
+  --structure-mark:#ada490; --structure-fill:#2a2824; --structure-fill-hi:#39352e; --structure-ink:#edd8ae;
+  /* Evidence (Observations, measurements) is neutral ink; line style and wording carry the epistemic status. */
+  --analysis-ink:#c9d1d9; --analysis-line:#8d98a3;
+
+  /* Operational states: always with an icon and a word. */
+  --state-warning:#ebdb58; --state-error:#f26a61; --state-positive:#78d694;
+  --state-error-surface:#3a1d1b; --state-warning-surface:#33300f;
+  --meter-low:#6f7b86; --meter-mid:#d9dde1; --meter-hot:var(--state-warning); --meter-clip:var(--state-error);
+  --data-heat:#dcb978; --data-trace:var(--text-2);
+
+  /* Organizational Track colours (project presentation file). Named swatches, resolved per theme. */
+  --tag-red:#e0645c; --tag-orange:#e38a3e; --tag-yellow:#d8c24a; --tag-lime:#93c55a; --tag-cyan:#4fb6d3;
+  --tag-blue:#6f8ff0; --tag-purple:#a782e6; --tag-pink:#e07bb5; --tag-grey:#9aa3ab;
+  --shadow-pop:0 8px 24px #0000008c;
+}
+
+[data-theme=light] {
+  color-scheme:light;
+  --surface-canvas:#f6f6f3; --surface-panel:#ffffff; --surface-raised:#efefeb; --surface-hover:#e6e5e0;
+  --surface-sunken:#ecebe6; --surface-lane:#fbfbf9; --surface-header:#f1f0ec; --surface-overlay:#fffffff2; --scrim:#0000002e;
+  --border-subtle:#e4e3de; --border:#d3d2cc; --border-strong:#b5b4ad;
+  --text:#1b1e21; --text-2:#4a5158; --text-3:#6c737a; --text-disabled:#9a9fa4;
+  --grid-beat:#0000000a; --grid-bar:#0000001c;
+  --action-bg:#1b1e21; --action-ink:#ffffff; --action-bg-hover:#000000;
+  --select:#1b1e21; --focus:#0b57d0; --focus-halo:#ffffff; --playhead:#1b1e21;
+  --intent-mark:#806cc4; --intent-fill:#e8e3ff; --intent-fill-hi:#d8d2fa; --intent-ink:#3c3065;
+  --composition-mark:#005895; --composition-fill:#d4ebff; --composition-fill-hi:#bddbf9; --composition-ink:#053d67;
+  --sound-mark:#009283; --sound-fill:#cff0ea; --sound-fill-hi:#b6e2da; --sound-ink:#00493f;
+  --voice-mark:#bb6f00; --voice-fill:#fce4c8; --voice-fill-hi:#f1d2ad; --voice-ink:#573000;
+  --audio-mark:#932959; --audio-fill:#ffdce8; --audio-fill-hi:#fac8d8; --audio-ink:#5e233b;
+  --structure-mark:#7a715e; --structure-fill:#ebe7e1; --structure-fill-hi:#dbd7ce; --structure-ink:#3f3a2f;
+  --analysis-ink:#3a4148; --analysis-line:#6c737a;
+  --state-warning:#887000; --state-error:#c22826; --state-positive:#21763c;
+  --state-error-surface:#fdeceb; --state-warning-surface:#fbf6d9;
+  --meter-low:#9aa3ab; --meter-mid:#3a4148;
+  --data-heat:#8a5a00;
+  --tag-red:#c23b33; --tag-orange:#b85f12; --tag-yellow:#8f7a00; --tag-lime:#4f7d1f; --tag-cyan:#0f7894;
+  --tag-blue:#3558c4; --tag-purple:#7448b8; --tag-pink:#b23d82; --tag-grey:#6c737a;
+  --shadow-pop:0 8px 24px #0000002e;
+}
+
+/* Family scopes: components read --fam-*; one class sets which family. */
+.f-intent { --fam-mark:var(--intent-mark); --fam-fill:var(--intent-fill); --fam-fill-hi:var(--intent-fill-hi); --fam-ink:var(--intent-ink) }
+.f-composition { --fam-mark:var(--composition-mark); --fam-fill:var(--composition-fill); --fam-fill-hi:var(--composition-fill-hi); --fam-ink:var(--composition-ink) }
+.f-sound { --fam-mark:var(--sound-mark); --fam-fill:var(--sound-fill); --fam-fill-hi:var(--sound-fill-hi); --fam-ink:var(--sound-ink) }
+.f-voice { --fam-mark:var(--voice-mark); --fam-fill:var(--voice-fill); --fam-fill-hi:var(--voice-fill-hi); --fam-ink:var(--voice-ink) }
+.f-audio { --fam-mark:var(--audio-mark); --fam-fill:var(--audio-fill); --fam-fill-hi:var(--audio-fill-hi); --fam-ink:var(--audio-ink) }
+.f-structure { --fam-mark:var(--structure-mark); --fam-fill:var(--structure-fill); --fam-fill-hi:var(--structure-fill-hi); --fam-ink:var(--structure-ink) }
+.tag-red { --tag:var(--tag-red) } .tag-orange { --tag:var(--tag-orange) } .tag-yellow { --tag:var(--tag-yellow) }
+.tag-lime { --tag:var(--tag-lime) } .tag-cyan { --tag:var(--tag-cyan) } .tag-blue { --tag:var(--tag-blue) }
+.tag-purple { --tag:var(--tag-purple) } .tag-pink { --tag:var(--tag-pink) } .tag-grey { --tag:var(--tag-grey) }

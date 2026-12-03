@@ -1,5 +1,17 @@
 # Changelog
 
+`main` is the evolving baseline; entries name bodies of work rather than tagged releases.
+
+## Creative Experience (0.8)
+
+- Added design tokens with dark and light themes, a DTCG mirror and tests for stray colour values, contrast and colour-vision separation.
+- Separated entity identity (Composition, Sound, Voice, Recorded audio, Intent, Structure) from operational state; selection, focus, preview, proposal, historical and outdated states use outline, icon and wording.
+- Added the project presentation file with `presentation_inspect` and `presentation_edit` for organizational Track colours that never change the composition digest, history, renders or analysis.
+- Compacted the Studio header and arrangement toolbar; Track headers and Clips show family glyphs, linked and outdated placements and musical lengths.
+- Added Library type and owner chips, Mixer identity stripes, Sound Graph node shapes and signal line styles, and neutral Sample Lab candidate and marker styles.
+- Applied the neutral epistemic scale and historical wording to Understanding, evidence and annotations.
+- Added Clip focus traversal, Ctrl+Y redo, an Escape chain and a keyboard shortcut sheet.
+
 ## 0.7.0-alpha · Musical Intelligence
 
 - Added an operation registry with purpose, effect and contract coverage for every Core operation, plus `operations` and `operation_describe` (130 operations; 47 with complete contracts, 1 with arguments only, 82 legacy operations untyped).
