@@ -26,6 +26,10 @@ hit = noise * en.adsr(0.003, 0.03, 0.25, 0.035, gate) * gain * 0.5;
 process = hit, hit;
 effect = @(576), @(576);
 '''
+# Larger real deviations that a calibration must not hide: a sine 35 cents flat, and the noise hit 90 ms late
+# (4320 frames at 48 kHz), beyond the default 50 ms onset tolerance.
+FLAT = DETUNED.replace("pow(2, 10/1200)", "pow(2, -35/1200)")
+VERY_LATE = LATE.replace("@(576), @(576)", "@(4320), @(4320)")
 
 
 @pytest.fixture(scope="module")
@@ -34,15 +38,23 @@ def rendered(tmp_path_factory):
     tmp_path = tmp_path_factory.mktemp("realization")
     value = manifest()
     value["instruments"] += [{"id": "mi-detuned", "engine": "faust", "path": "project:Assets/detuned.dsp", "voices": 4},
-                             {"id": "mi-late", "engine": "faust", "path": "project:Assets/late.dsp", "voices": 4}]
+                             {"id": "mi-late", "engine": "faust", "path": "project:Assets/late.dsp", "voices": 4},
+                             {"id": "mi-flat", "engine": "faust", "path": "project:Assets/flat.dsp", "voices": 4},
+                             {"id": "mi-very-late", "engine": "faust", "path": "project:Assets/very-late.dsp", "voices": 4}]
     tracks = {t["id"]: t for t in value["tracks"]}
     tracks["lead"]["instrument"] = "mi-detuned"
     tracks["kit"]["instrument"] = "mi-late"
     value["tracks"].append({**tracks["kit"], "id": "kit-reference", "name": "Kit reference", "instrument": "mi-noise"})
     value["clips"].append({"id": "c-beat-ref", "pattern": "beat", "pattern_revision": 1, "track": "kit-reference", "start": 0, "duration": 16})
+    value["tracks"].append({**tracks["kit"], "id": "kit-very-late", "name": "Kit very late", "instrument": "mi-very-late"})
+    value["clips"].append({"id": "c-beat-late", "pattern": "beat", "pattern_revision": 1, "track": "kit-very-late", "start": 0, "duration": 16})
+    value["tracks"].append({**tracks["low"], "id": "low-flat", "name": "Low flat", "instrument": "mi-flat"})
+    value["clips"].append({"id": "c-bass-flat", "pattern": "bassline", "pattern_revision": 1, "track": "low-flat", "start": 0, "duration": 16})
     folder = install(tmp_path, monkeypatch, value)
     (folder / "Assets/detuned.dsp").write_text(DETUNED)
     (folder / "Assets/late.dsp").write_text(LATE)
+    (folder / "Assets/flat.dsp").write_text(FLAT)
+    (folder / "Assets/very-late.dsp").write_text(VERY_LATE)
     from imageio_ffmpeg import get_ffmpeg_exe
     monkeypatch.setattr(studio, "ffmpeg", get_ffmpeg_exe)
     studio.render_project(studio.load(PROJECT))
@@ -95,3 +107,29 @@ def test_skip_reasons_pitchedness_and_render_binding(rendered):
     assert low["pitch"] == {"skipped": "The Track is authored as unpitched"} and low["onsets"]["summary"]["authored"] == 8
     missing = dispatch("realization", {"project_id": PROJECT, "parameters": {"run": "no-such-run"}})["observation"]
     assert missing["status"] == "unavailable"
+
+
+def test_calibration_keeps_raw_values_and_does_not_hide_real_offsets(rendered):
+    tracks = realize()["observation"]["result"]["tracks"]
+    flat = tracks["low-flat"]["pitch"]
+    assert flat["summary"]["measured"] == 4 and abs(flat["summary"]["median_cents"] + 35) <= 3, flat["summary"]
+    for note in flat["notes"]:
+        # The calibration is the estimator's deviation on a pure tone at the intended pitch, reported separately.
+        assert abs(note["estimator_bias_cents"]) < 15  # Low notes: YIN is several cents off on a pure tone.
+        assert note["deviation_cents"] == pytest.approx(note["raw_cents"] - note["estimator_bias_cents"], abs=0.02)
+    late = tracks["kit"]["onsets"]
+    for event in late["events"]:
+        if event["status"] == "matched":  # Raw per-event offsets are reported; the bias only adjusts the summary.
+            assert event["offset_ms"] == pytest.approx((event["acoustic_onset_seconds"] - event["authored_seconds"]) * 1000, abs=0.02)
+    assert late["summary"]["median_offset_after_estimator_bias_ms"] == pytest.approx(
+        late["summary"]["median_offset_ms"] - late["summary"]["estimator_bias_ms"], abs=0.02)
+    # 90 ms late is beyond the 50 ms tolerance: not matched, but the offset stays visible with a warning.
+    reference = tracks["kit-reference"]["onsets"]["summary"]["median_offset_ms"]
+    very_late = tracks["kit-very-late"]["onsets"]["summary"]
+    assert very_late["matched"] <= 1 and very_late["unmatched_with_nearby_onset"] >= 0.9 * very_late["authored"]
+    assert abs(very_late["median_nearest_unclaimed_offset_ms"] - reference - 90) <= 4, very_late
+    assert "systematic offset" in very_late["warning"]
+    # A wider tolerance, chosen explicitly, measures it as a match.
+    wide = realize(onset_tolerance_ms=150)["observation"]["result"]["tracks"]["kit-very-late"]["onsets"]["summary"]
+    assert wide["recall"] >= .9 and abs(wide["median_offset_ms"] - reference - 90) <= 4
+    assert "warning" not in wide

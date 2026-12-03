@@ -30,6 +30,7 @@ from .mia_sound import digest
 RATE = 22050
 PITCH_HOP = 256
 ONSET_HOP = 64
+NEAREST_SEARCH = 0.25  # Seconds searched around an unmatched authored onset; reported, never matched.
 
 
 class RealizationParameters(Parameters):
@@ -193,15 +194,30 @@ def realize_onsets(y, rows, tempo, parameters):
         else:
             item["status"] = "unmatched"
         events.append(item)
+    # An offset larger than the tolerance must not disappear as a missed detection: report the nearest
+    # unclaimed onset within the search window so a systematic shift stays visible.
+    for item in events:
+        if item["status"] != "unmatched":
+            continue
+        nearby = [d - item["authored_seconds"] for i, d in enumerate(detected)
+                  if i not in used and abs(d - item["authored_seconds"]) <= NEAREST_SEARCH]
+        if nearby:
+            item["nearest_unclaimed_offset_ms"] = round(float(min(nearby, key=abs)) * 1000, 2)
     offsets = [e["offset_ms"] for e in events if e["status"] == "matched"]
+    nearest = [e["nearest_unclaimed_offset_ms"] for e in events if "nearest_unclaimed_offset_ms" in e]
     bias = estimator_bias_ms()
     summary = {"authored": len(events), "detected": len(detected), "matched": len(offsets),
                "recall": round(len(offsets) / len(events), 4) if events else None,
                "precision": round(len(offsets) / len(detected), 4) if len(detected) else None,
-               "estimator_bias_ms": bias}
+               "estimator_bias_ms": bias, "unmatched_with_nearby_onset": len(nearest)}
     if offsets:
         summary.update(median_offset_ms=round(float(np.median(offsets)), 2),
                        median_offset_after_estimator_bias_ms=round(float(np.median(offsets)) - bias, 2))
+    if nearest:
+        summary["median_nearest_unclaimed_offset_ms"] = round(float(np.median(nearest)), 2)
+        if len(nearest) >= max(3, len(events) // 2):
+            summary["warning"] = ("Most authored onsets have an unclaimed acoustic onset outside the tolerance; "
+                                  "this may be a systematic offset larger than the tolerance rather than missed detections")
     return {"estimator": {"name": "spectral-flux onset detection", "implementation": f"librosa {librosa.__version__}",
                           "sample_rate": RATE, "hop_seconds": ONSET_HOP / RATE, "tolerance_ms": parameters.onset_tolerance_ms},
             "summary": summary, "events": events}
@@ -241,6 +257,7 @@ TERMS = {
     "acoustic_onset_seconds": "Onset estimator position in the stem (includes instrument attack)",
     "offset_ms": "acoustic onset minus authored time: render latency + attack + estimator latency, not separable here",
     "estimator_bias_ms": "Detector offset on ideal impulses; a lower bound of estimator latency",
+    "nearest_unclaimed_offset_ms": "For an unmatched onset: the nearest unclaimed acoustic onset within 250 ms, reported so offsets beyond the tolerance stay visible; never counted as a match",
     "render_latency": "None declared: offline frame-aligned render with stems starting at frame 0",
     "deviation_cents": "Estimated pitch relative to the intended 12-TET frequency, after subtracting the estimator's bias on a pure tone",
     "raw_cents": "Estimated pitch relative to the intended frequency before that calibration",
