@@ -218,7 +218,10 @@ def _declarations():
         o("vocal_phrase_audition", "vocal_authoring:audition_phrase", "Render a disposable phrase audition and optionally retain it.", X, Availability.OPTIONAL_VOICES),
         o("vocal_take_inspect", "vocal_authoring:inspect_take", "Describe a retained take's provenance without synthesis.", R),
         o("vocal_take_retain", "composition_ops:retain_vocal_take", "Retain an exact rendered take in project History.", C),
-        o("vocal_take_select", "composition_ops:select_vocal_take", "Choose a compatible retained take for production.", M),
+        o("vocal_take_select", "composition_ops:select_vocal_take", "Choose a retained take for the phrase's effective intent under the selected (or named) Performance.", M,
+          arguments=contracts.VocalTakeSelect, result=contracts.CompositionState),
+        o("vocal_take_unselect", "composition_ops:unselect_vocal_take", "Stop using a retained take for the phrase's effective intent; every take file is kept.", M,
+          arguments=contracts.VocalTakeUnselect, result=contracts.CompositionState),
         # Recorded audio
         o("audio_list", "audio_assets:list_audio", "List a project's recordings and derived Samples.", R),
         o("audio_waveform", "audio_analysis:audio_waveform", "Read min and max waveform buckets for an exact source interval.", D),

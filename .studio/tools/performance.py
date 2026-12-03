@@ -774,6 +774,15 @@ def render_dependency(project, performance_id=SELECTED):
     if getattr(project, "schema_version", 1) == 2:
         resolved = perform(project, performance_id, strict=False).digest()
     performance = find(project, performance_id) if getattr(project, "schema_version", 1) == 2 else None
-    return digest({"composition": ids["composition"], "production": ids["production"],
-                   "instrumentation": ids["instrumentation"], "performance": performance.id if performance else NEUTRAL,
-                   "resolved": resolved})
+    dependency = {"composition": ids["composition"], "production": ids["production"],
+                  "instrumentation": ids["instrumentation"], "performance": performance.id if performance else NEUTRAL,
+                  "resolved": resolved}
+    if getattr(project, "take_selections", None):
+        # Only the takes this render actually selects (0.10): other intents' selections do not outdate it.
+        from .composition import execution
+        projected = execution(project, performance.id if performance else NEUTRAL)
+        takes = sorted((phrase.id, phrase.retained_take) for track in projected.tracks
+                       for phrase in getattr(track, "phrases", ()) if getattr(phrase, "expression", None) and phrase.retained_take)
+        if takes:
+            dependency["expressive_takes"] = takes
+    return digest(dependency)

@@ -44,7 +44,7 @@ def cache_path(key):
     return paths.resolve(f"studio:.cache/mia/vocals/{key}.wav")
 
 
-def retain(project, record, wav_sha256, *, source_revision=None, settings=None):
+def retain(project, record, wav_sha256, *, source_revision=None, settings=None, provenance=None):
     if record.get("wav_sha256") != wav_sha256:
         raise ValueError("Selected checksum does not match the rendered vocal take")
     try:
@@ -64,6 +64,10 @@ def retain(project, record, wav_sha256, *, source_revision=None, settings=None):
         metadata["source_revision"] = source_revision
     if settings:
         metadata["settings"] = settings
+    if provenance:
+        # Evidence only (0.10): the phrase and, for an expressive take, the Performance and directives it was sung
+        # with. The intent above is what binds the take; renaming or removing a Performance changes nothing here.
+        metadata["provenance"] = provenance
     encoded = canonical(metadata)
     identity = digest(encoded)
     put(paths.resolve(reference(wav_sha256, "wav"), project), wav)

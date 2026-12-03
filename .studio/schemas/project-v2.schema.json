@@ -1648,6 +1648,34 @@
       "title": "Syllable",
       "type": "object"
     },
+    "TakeSelection": {
+      "additionalProperties": false,
+      "description": "Which retained take realizes one phrase for one effective synthesis intent (Mia 0.10).\n\nThe intent is computed by Mia from the phrase, its Voice and the selected Performance's realized sung\nexpression; Performances that sing the phrase identically share the selection. The neutral (authored)\nintent is never listed here: it stays the phrase's own `retained_take`, so one intent has one authority.",
+      "properties": {
+        "phrase": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Phrase",
+          "type": "string"
+        },
+        "intent": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Intent",
+          "type": "string"
+        },
+        "take": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Take",
+          "type": "string"
+        }
+      },
+      "required": [
+        "phrase",
+        "intent",
+        "take"
+      ],
+      "title": "TakeSelection",
+      "type": "object"
+    },
     "TrackContext": {
       "additionalProperties": false,
       "properties": {
@@ -2276,6 +2304,14 @@
       ],
       "default": null,
       "title": "Selected Performance"
+    },
+    "take_selections": {
+      "items": {
+        "$ref": "#/$defs/TakeSelection"
+      },
+      "maxItems": 4096,
+      "title": "Take Selections",
+      "type": "array"
     }
   },
   "required": [

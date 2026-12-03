@@ -745,6 +745,12 @@ const actions = {
     await refreshStudio();
     notice('Selected this retained take for production.');
   },
+  'unchoose-take':async value=>{
+    const {phrase}=JSON.parse(value);
+    await op('vocal_take_unselect',{project_id:state.project,revision:state.detail.revision,phrase_id:phrase});
+    await refreshStudio();
+    notice('The phrase is sung again for this intent. Every retained take file is kept.');
+  },
   'render-media':value=>{const {run,file,revision,source,composition}=JSON.parse(value);
     transport.load(file.name,audioURL({project:state.project,...(run?{archive:run}:{}),...file}),null,
       {kind:file.group==='Masters'?'Arrangement':'Stem audition',project:state.project,revision,source,composition},true);},

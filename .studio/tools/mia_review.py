@@ -165,9 +165,11 @@ def retained_audio(project, phrase_id, take=None):
 
 
 def retained_choices(project):
+    """Retained takes per phrase: those sung for its current effective intent (selectable) and, as historical
+    evidence, those retained for the same phrase under another intent (other words, voice or expression)."""
     from . import vocal, vocal_takes
 
-    performances = {}
+    performances, by_phrase = {}, {}
     folder = paths.resolve("project:History/VocalTakes", project)
     for path in sorted(folder.glob("*.json")):
         try:
@@ -176,6 +178,9 @@ def retained_choices(project):
             continue
         if isinstance(info.get("intent_sha256"), str):
             performances.setdefault(info["intent_sha256"], []).append(path.stem)
+            phrase = (info.get("provenance") or {}).get("phrase")
+            if isinstance(phrase, str):
+                by_phrase.setdefault(phrase, []).append((path.stem, info["intent_sha256"]))
     choices = []
     for track in project.tracks:
         for phrase in getattr(track, "phrases", ()):
@@ -183,9 +188,11 @@ def retained_choices(project):
             request = vocal.renderer(voice).settings(voice, phrase, tempo=project.tempo)
             intent = vocal.performance_intent(voice, request)
             compatible = performances.get(intent, [])
-            if compatible:
+            historical = [take for take, other in by_phrase.get(phrase.id, ()) if other != intent]
+            if compatible or historical:
                 choices.append({"track": track.name, "phrase": phrase.id, "take": phrase.retained_take,
-                                "voice": voice.name, "intent": intent, "choices": compatible})
+                                "voice": voice.name, "intent": intent, "choices": compatible,
+                                "historical": historical})
     return choices
 
 

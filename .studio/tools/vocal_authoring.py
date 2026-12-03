@@ -136,8 +136,9 @@ def audition_phrase(project_id, revision, phrase_id, *, new_take=False, retain=F
     authored = read_project(raw)
     if retain:
         assert_editable(authored)
-    # Audition what the selected Performance sings; a take is retained only for the authored phrase.
-    project = execution(authored, NEUTRAL) if retain else execution(authored)
+    # Audition and retain what the selected Performance sings; an expressive take is retained for its effective
+    # intent (0.10). Retaining never selects.
+    project = execution(authored)
     track, voice, phrase = mia_review.vocal_performance(project, phrase_id)
     if new_take:
         phrase = phrase.model_copy(update={"retained_take": None})
@@ -152,10 +153,15 @@ def audition_phrase(project_id, revision, phrase_id, *, new_take=False, retain=F
         if retain:
             if source.read_bytes() != raw:
                 raise ValueError("Project changed during rendering. Reload before retaining this performance.")
+            provenance = {"phrase": phrase.id}
+            if info.get("performance_directives"):
+                from .performance import SELECTED, find
+                chosen = find(authored, SELECTED)
+                provenance.update(performance=chosen.id if chosen else None, directives=sorted(info["performance_directives"]))
             retained = vocal_takes.retain(project, info, info["wav_sha256"], source_revision=revision, settings={
                 "delivery": phrase.delivery, "language": phrase.language, "tempo": project.tempo,
                 "words_per_minute": phrase.words_per_minute if phrase.delivery != "sung" else None,
-            })
+            }, provenance=provenance)
         vocal_takes.put(preview_path(info["wav_sha256"]), wav)
         audio = {"voice_preview": info["wav_sha256"]}
     seconds = len(rendered) / vocal.RATE
@@ -172,14 +178,16 @@ def inspect_take(project_id, phrase_id, take):
     project = studio.load(project_id)
     _, voice, phrase = mia_review.vocal_performance(project, phrase_id)
     meta = vocal_takes.metadata(project, take)
-    request = vocal.renderer(voice).settings(voice, vocal.authored_phrase(phrase), tempo=project.tempo)
+    # Compatible means sung for the phrase's effective intent under the selected Performance (0.10).
+    from .composition import effective_intent
+    intent = effective_intent(voice, phrase, project.tempo)
     try:
         wav = paths.resolve(vocal_takes.reference(meta["wav_sha256"], "wav"), project)
         duration = sf.info(wav).duration
     except (KeyError, sf.LibsndfileError) as error:
         raise ValueError("The retained audio is unavailable.") from error
     return {"id": take, "selected": phrase.retained_take == take,
-            "compatible": vocal.performance_intent(voice, request) == meta["intent_sha256"],
+            "compatible": intent == meta["intent_sha256"], "provenance": meta.get("provenance"),
             "duration": duration, "source_revision": meta.get("source_revision"),
             "intent_sha256": meta["intent_sha256"], "wav_sha256": meta["wav_sha256"],
             "renderer": meta["renderer"], "settings": meta.get("settings")}

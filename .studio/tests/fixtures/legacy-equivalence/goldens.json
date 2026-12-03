@@ -1,0 +1,342 @@
+{
+ "baseline": "b8557a8462e6cf1f4ff75d6903bd90ce55aad81c",
+ "cases": {
+  "neutral": {
+   "Masters/Legacy equivalence fixture.flac": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "28d59d22bd9322708984d1b9c619b03e739ff04c4d3d0596883eb27d8dc3c7a6"
+   },
+   "Masters/Legacy equivalence fixture.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "28d59d22bd9322708984d1b9c619b03e739ff04c4d3d0596883eb27d8dc3c7a6"
+   },
+   "Mixes/premaster.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "3aa5d8ff1f650c836aae4c4c554b7afa99b1b58014bb48c05e21795e52dfa6f7"
+   },
+   "Mixes/unmastered.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "dd2bee2b7de18cd844746b2c5aa47705e7338cdbebf0189ff8b9ebabcf4bd8a8"
+   },
+   "Stems/alt.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "e29625c11f3f69176764e6f0f03b44921d717389338e7804dcf342ea5b91126c"
+   },
+   "Stems/bus-classical.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "a9f23817a6aa6c6b9facf3e9403b2a6978d7234ce9ab23b651ca97026de91e9b"
+   },
+   "Stems/bus-electronic.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "eec1fea85faaff7c1ba08408bc2ff77bfca7c3fa2377edc9ffe72599fb86b8e9"
+   },
+   "Stems/keys.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "06ad050a63e56ab7a3b7c8d70cfd0478f69d9960b5fb3c3f255a78636e7060bf"
+   },
+   "Stems/kit.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "9193898cc4bee4d520b975c2456124ad7322e27325b2effb96586d0c4158cba2"
+   },
+   "Stems/lead.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "abfc68d05ff826cfb280d604478ef9d4b225a84430f1ab143c70f1ef2d54ef39"
+   },
+   "Stems/low.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "97603f12af0864f080f85355c18f5fbb582af462c6cdd6377b27c7b7ee03962b"
+   },
+   "Stems/recorded-lane.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "6990ccf38d3586e1a3514365c21e868b8837e6bd8c15728a57bdbdf084023e66"
+   },
+   "Stems/voice-line.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "0d2766768a3a03f74bf43c85e45a033dde3a5bd8a5c2ade37ccae6b642e4d94f"
+   },
+   "mix_gain": 0.38554795897083893,
+   "raw/alt": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "adf1e36df9b4f0f4aa88c6d2cc3516ff9506f9106b96dedcecd551e7b7755f14"
+   },
+   "raw/keys": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "948faf1fcf71cc07d1b7fa5a8abadd61316ff1e1f0e5f57a0dfeb1973ecf35db"
+   },
+   "raw/kit": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "527dc4c31279267fdaa0ba51a97358a4ce804d0a41aed82ac7619603774e6d93"
+   },
+   "raw/lead": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "53b63b2a462fd5c952256a6264d9877277fe528e2830cb26fad2c06d5d427e0a"
+   },
+   "raw/low": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "a9c59192668c6de652b1473fd0f4ed1bfbbcdc038bd0e72dfa988653c6d94928"
+   },
+   "raw/recorded-lane": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "14af46c38d6384edb22e2a13efad245086eb8ae5dd226f5fe9a5297f91a4d61d"
+   },
+   "raw/voice-line": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "c1f57a95b67cfbc4f1f77568cfa439ad75422c422619c2cf9baea5fcfc05eb9b"
+   }
+  },
+  "shaped": {
+   "Masters/Legacy equivalence fixture.flac": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "0d18cef93d8207b7e8ac62403fbd8028f52a452166925d58ec38cab04cc24730"
+   },
+   "Masters/Legacy equivalence fixture.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "0d18cef93d8207b7e8ac62403fbd8028f52a452166925d58ec38cab04cc24730"
+   },
+   "Mixes/premaster.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "4cd083a769bfaed308b31c8997c114950e063504fdb4cc6fc76eb7ab2e76a995"
+   },
+   "Mixes/unmastered.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "51f8e4bfc7dcbed5b61003f3d16a619ecb6503c03691e474f7e436c983b65c1c"
+   },
+   "Stems/alt.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "e29625c11f3f69176764e6f0f03b44921d717389338e7804dcf342ea5b91126c"
+   },
+   "Stems/bus-classical.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "924998b3968085e7dfa8fd65a9c12bc399ac60ca05b45d8e2f262207b09c4ff0"
+   },
+   "Stems/bus-electronic.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "f6ab175b3715b21ce2b3f148f6aca9f445d5a1aad76754d02c1456d148aa9ad4"
+   },
+   "Stems/keys.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "06ad050a63e56ab7a3b7c8d70cfd0478f69d9960b5fb3c3f255a78636e7060bf"
+   },
+   "Stems/kit.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "9193898cc4bee4d520b975c2456124ad7322e27325b2effb96586d0c4158cba2"
+   },
+   "Stems/lead.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "c0bdb6aea96b582a124450a735aa016af720a2096995a9be9ed6ca63d655fe75"
+   },
+   "Stems/low.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "97603f12af0864f080f85355c18f5fbb582af462c6cdd6377b27c7b7ee03962b"
+   },
+   "Stems/recorded-lane.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "6990ccf38d3586e1a3514365c21e868b8837e6bd8c15728a57bdbdf084023e66"
+   },
+   "Stems/voice-line.wav": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "c8ff76457dbd32161a4a6f02d230de666e89c0bb75fa858e8931a5d3d3b7cf31"
+   },
+   "mix_gain": 0.3855479943271508,
+   "raw/alt": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "adf1e36df9b4f0f4aa88c6d2cc3516ff9506f9106b96dedcecd551e7b7755f14"
+   },
+   "raw/keys": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "948faf1fcf71cc07d1b7fa5a8abadd61316ff1e1f0e5f57a0dfeb1973ecf35db"
+   },
+   "raw/kit": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "527dc4c31279267fdaa0ba51a97358a4ce804d0a41aed82ac7619603774e6d93"
+   },
+   "raw/lead": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "53b63b2a462fd5c952256a6264d9877277fe528e2830cb26fad2c06d5d427e0a"
+   },
+   "raw/low": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "a9c59192668c6de652b1473fd0f4ed1bfbbcdc038bd0e72dfa988653c6d94928"
+   },
+   "raw/recorded-lane": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "14af46c38d6384edb22e2a13efad245086eb8ae5dd226f5fe9a5297f91a4d61d"
+   },
+   "raw/voice-line": {
+    "channel_order": "file",
+    "channels": 2,
+    "format": "float32le-interleaved",
+    "frames": 864000,
+    "sample_rate": 48000,
+    "sha256": "3e2166af41203989cd19777f8e82d7b3cdc8af63f0cf70ff7035ca498217b078"
+   }
+  }
+ },
+ "environment": {
+  "ffmpeg_sha256": "0d709a0bed1a43f24cd2c420878c63afea4580671b6949ad19ed124572f3bc3d",
+  "versions": {
+   "dawdreamer": "0.9.0",
+   "imageio-ffmpeg": "0.8.2",
+   "numpy": "2.5.5",
+   "pedalboard": "0.9.26",
+   "scipy": "1.18.1",
+   "soundfile": "0.14.0"
+  }
+ }
+}

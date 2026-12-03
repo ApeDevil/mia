@@ -116,14 +116,22 @@ class Phrase(Strict):
 
 
 class PerformedPhrase(Phrase):
-    """A phrase with the realized expression of a Performance: engine input only, never written to the score."""
+    """A phrase with the realized expression of a Performance: engine input only, never written to the score.
+
+    `retained_take` here is the take selected for this phrase's *effective* synthesis intent (a project
+    `take_selections` entry, Mia 0.10), or None. `neutral_take` is the authored phrase's own retained take,
+    carried only as evidence that it does not apply to this expression."""
     expression: dict
+    neutral_take: str | None = Field(default=None, pattern=SHA, exclude_if=lambda value: value is None)
 
 
 def authored_phrase(phrase):
-    """The phrase without a Performance's realized expression."""
+    """The phrase without a Performance's realized expression, with its own authored take."""
     if isinstance(phrase, PerformedPhrase):
-        return Phrase.model_validate(phrase.model_dump(exclude={"expression"}))
+        value = phrase.model_dump(exclude={"expression", "neutral_take", "retained_take"})
+        if phrase.neutral_take is not None:
+            value["retained_take"] = phrase.neutral_take
+        return Phrase.model_validate(value)
     return phrase
 
 
@@ -301,11 +309,12 @@ def synthesize(voice, phrase, *, use_cache=True, refresh=False, tempo=None, proj
     elapsed = 0.0
 
     bypassed = None
-    if phrase.retained_take is not None and getattr(phrase, "expression", None):
-        # The retained take belongs to the authored phrase. A Performance that changes this phrase needs its own
-        # synthesis; the retained files are kept unchanged and other phrases keep their takes.
-        bypassed = phrase.retained_take
-    if phrase.retained_take is not None and bypassed is None:
+    if getattr(phrase, "expression", None) and phrase.retained_take is None and getattr(phrase, "neutral_take", None):
+        # The authored phrase's take realizes the written phrase, not this expression. Without a take selected for
+        # the effective intent the phrase is synthesized; every retained file stays unchanged.
+        bypassed = phrase.neutral_take
+    if phrase.retained_take is not None:
+        # Exact replay of the take selected for this intent; `load` refuses a take retained for another intent.
         output, retained, retained_sources = vocal_takes.load(project, phrase.retained_take, intent)
         identity = retained["renderer"]
         key = retained["cache_key"]
@@ -356,6 +365,8 @@ def synthesize(voice, phrase, *, use_cache=True, refresh=False, tempo=None, proj
         info["retained_take_bypassed"] = {"take": bypassed, "reason": "the selected Performance changes this phrase"}
     if getattr(phrase, "expression", None):
         info["performance_directives"] = phrase.expression["directives"]
+        if retained is not None:
+            info["take_selection"] = {"intent": intent, "take": phrase.retained_take}
     return pcm, info
 
 

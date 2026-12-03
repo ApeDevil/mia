@@ -113,7 +113,8 @@ export function reviewMarkup(detail, production, jobs, jobRows, realization='') 
     <section class="surface"><h2>Production activity</h2><div id="jobs">${jobRows(jobs,[{id:p.id,title:p.title}])}</div></section>
     <section class="surface"><h2>Retained vocal takes</h2>
       ${production.retained.length?production.retained.map(t=>`<details class="take-record"><summary>${escape(t.track)} · ${escape(t.voice)}
-        <small>${t.choices.length} compatible ${t.choices.length===1?'take':'takes'}</small></summary>
+        <small>${t.choices.length} compatible ${t.choices.length===1?'take':'takes'}${t.historical&&t.historical.length?` · ${t.historical.length} retained for another intent`:''}</small></summary>
+        ${t.take&&!detail.protected?`<div class="record-actions">${button('Stop using the selected take','unchoose-take',JSON.stringify({phrase:t.phrase}))}</div>`:''}
         ${t.choices.map((take,index)=>`<div class="record"><div>${icon('voice')}<span><strong>Take ${index+1}</strong>
           <small>${escape(take.slice(0,12))}${take===t.take?' · selected for production':''}</small></span></div>
           <div class="record-actions">${button('Audition take','retained-play',JSON.stringify({phrase:t.phrase,take,intent:t.intent}))}

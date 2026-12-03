@@ -18,7 +18,7 @@ For colour, themes, states and Track presentation use .studio/docs/architecture/
 
 Before musical changes, preserve a revision snapshot in project Experiments or History, increment revision and explain the change in Notes. Do not rerun historical composition generators over edited work. Preserve retained artifacts. Do not claim to hear audio without perception. New project assets remain local unless deliberately reusable; follow the architecture's asset-promotion procedure, keeping stable IDs, provenance and references.
 
-Master promotion requires an explicit human acceptance record bound to exact revision and render checksum, passing technical analysis and cleared sources. Never manufacture acceptance or equate tests with artistic approval. Release/distribution is a separate decision. MP-001 remains pending human listening. No push, upload, publication or distribution without separate authorization. Retain the original private history separately from the public checkout. Verify scope and creative distribution rights before publication.
+Master promotion requires an explicit human acceptance record bound to exact revision and render checksum, passing technical analysis and cleared sources. Never manufacture acceptance or equate tests with artistic approval. Release/distribution is a separate decision. MP-001 remains pending human listening. No upload, publication or distribution of creative work, recordings or private data, and no external issue submission, without separate authorization. Retain the original private history separately from the public checkout. Verify scope and creative distribution rights before publication.
 
 ## Rights, validation and runtime
 
@@ -30,7 +30,7 @@ CPU production must work without DISPLAY, audio hardware, Docker or GPU. Preserv
 
 ## Branch naming
 
-Every created branch is codex/local/<short-kebab-feature> on this machine (codex/cloud/<feature> in cloud). Rename auto-named branches before first push. Repository rules determine whether a branch may be created. No remote push is currently authorized.
+Every created branch is codex/local/<short-kebab-feature> on this machine (codex/cloud/<feature> in cloud). Rename auto-named branches before first push. Repository rules determine whether a branch may be created. Audited public software development branches may be pushed to GitHub for hosted CI and squash-merging into main; every outgoing commit and blob is audited for private material first. Pushing never authorizes publishing creative work, recordings, private projects, takes, screenshots or private measurements.
 
 ## Mia Alpha
 
@@ -67,4 +67,4 @@ Annotations cite material and never copy or retarget it. Record your own annotat
 
 ## Performances
 
-For musical expression, use .studio/docs/architecture/performance.md. Keep directives in named Performances and never change Patterns, Clips or Events to express an interpretation. Neutral is the written score. Report each directive's realization outcome honestly and never clamp silently. Copy or migrate directives only explicitly. Keep retained vocal takes bound to the written phrase. Performance Proposals only add Proposal-cited directives through an explicit decision. Run workstation reference checks only with `--workstation` on disposable copies.
+For musical expression, use .studio/docs/architecture/performance.md. Keep directives in named Performances and never change Patterns, Clips or Events to express an interpretation. Neutral is the written score. Report each directive's realization outcome honestly and never clamp silently. Copy or migrate directives only explicitly. Bind each retained vocal take to the effective synthesis intent Mia computes; retain and select separately, and never delete takes when expression or Performances change. Performance Proposals only add Proposal-cited directives through an explicit decision. Run workstation reference checks only with `--workstation` on disposable copies.

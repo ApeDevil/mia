@@ -253,6 +253,15 @@ class SemanticDiff(RootModel[list[DiffEntry]]):
     pass
 
 
+class VocalTakeUnselect(RevisionArguments):
+    phrase_id: Identifier
+    performance_id: Identifier | None = Field(default=None, description="Performance whose effective intent is meant; default: the selected one, 'neutral' for the written score")
+
+
+class VocalTakeSelect(VocalTakeUnselect):
+    take: Sha256 = Field(description="A take retained in project History whose recorded intent equals the phrase's effective intent")
+
+
 class CompositionState(BaseModel):
     """The authored manifest with its exact digest; mutations add the change and its semantic diff."""
     model_config = ConfigDict(extra="forbid")

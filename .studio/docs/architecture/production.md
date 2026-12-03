@@ -1,0 +1,99 @@
+# Production architecture (0.10)
+
+A Production is how a written and performed piece becomes delivered audio: channels, groups, aux returns,
+processors, master processing, loudness and delivery. It is separate from the Composition (what is written) and
+from Performances (how it is played). This document is the contract for the 0.10 work; packages are marked
+**done**, **in progress** or **planned**, and the roadmap [STATUS](../roadmap/STATUS.md) records what was verified.
+
+## Decisions
+
+- **Complete Productions.** A named Production in the v2 manifest is self-contained, not a sparse overlay.
+  Its channels derive from Track identities. A Production never copies notes, phrases, directives or audio.
+- **Independent of Performance.** Composition, Performance, realization selections and Production are paired
+  explicitly when rendering and accepting. Editing an inactive Production or Performance keeps a render current.
+- **Legacy stays exact.** The 0.9 pipeline is the frozen *Legacy* Production. Its signal-dependent −6 dBFS
+  headroom, doubled-dry Pedalboard reverb and two-pass `loudnorm` remain unchanged and sample-identical.
+- **Explicit gain and loudness.** New Productions use an explicit master trim and report measured headroom,
+  with no silent rescaling. Normalization and delivery modes are explicit; a gain-only request never falls back
+  to dynamic processing silently. Legacy keeps `loudnorm` and records the mode it actually applied.
+- **Reverb.** New Productions use a unity-dry insert reverb or an explicit wet-only aux return with explicit wet
+  gain. Converting Legacy per-track reverb to a shared return is not assumed to be sample-identical.
+- **Balance.** The linear stereo balance law (`L *= min(1, 1 − pan)`, `R *= min(1, 1 + pan)`) is kept and
+  documented; the browser monitor must reproduce it instead of Web Audio's cross-feeding stereo panner.
+  A constant-power mono pan law is a later, optional addition. Existing stereo and duplicated-mono behavior
+  does not change silently.
+- **Where work runs.** Synthetic development, tests and CPU feasibility run in the cloud; native sfizz and voice
+  qualification, private projects and realistic benchmarks run on the workstation; hosted CI covers public
+  synthetic regression. Private projects and recordings are never transferred to cloud execution.
+
+## Packages
+
+### M0 · Guardrails (done)
+
+`tools/pcm.py` defines decoded-PCM identity: SHA-256 of 32-bit little-endian float interleaved frames with the
+declared channel order, channel count, sample rate and frame count. Container bytes are not identity: float WAVs
+carry a timestamped PEAK chunk.
+
+`tests/legacy_equivalence.py` builds one original synthetic v2 project that exercises every Legacy stage: Faust
+instrumental realizations, a sung DiffSinger phrase (deterministic test double) inside an ensemble with a bus and
+gain override, a recorded Audio Clip, Track effects, balance, Track expression, the Performance level curve and
+sung expression, both Legacy group buses, headroom, the master compressor, loudness normalization and delivery.
+Goldens in `tests/fixtures/legacy-equivalence/goldens.json` were produced by the 0.9 baseline before any 0.10
+change and are bound to an environment fingerprint (DSP wheel versions and the locked FFmpeg executable); on
+another environment the test reports itself unqualified instead of passing. Hosted CI requires it to execute.
+
+Every render records `loudness_stage` (requested and actual `loudnorm` mode, target, both passes) and
+`output_pcm` (decoded identity of every lossless output) in `render.json`; `analyze` reports the loudness stage.
+
+### M1 · Intent-keyed expressive vocal takes (done, native replay pending)
+
+A retained take is immutable evidence of one effective synthesis intent, which Mia computes from the voice,
+words, notes and sung expression. Retaining and selecting are separate. The neutral intent keeps its single
+authority, the phrase's `retained_take`; every other intent is a `take_selections` entry `{phrase, intent,
+take}` in the manifest, changed only by `vocal_take_select` and `vocal_take_unselect` with the exact revision.
+Take metadata records provenance evidence (phrase, Performance and directives). Changing expression makes a take
+historical without deleting it; restoring the expression resolves it again; removing a Performance never
+deletes audio; undo and redo restore selections. A render's dependency includes only the expressive takes it
+actually uses, so unrelated selections do not outdate it. See [Performances](performance.md).
+
+### M2 · Stage identities (planned)
+
+Each stage has a realization request key distinct from its realized PCM artifact; downstream stages reference
+exact artifact identities, implementation and runtime versions. A stochastic cache entry is not a retained take.
+Inactive Performances, inactive Productions and unrelated take selections do not invalidate a render.
+
+### M3 · Productions (planned)
+
+Create, duplicate, rename, edit, select and remove Productions; derive one from Legacy; render an alternative
+without changing the selection. A Legacy-derived Production is sample-identical at every intermediate stage.
+
+### M4 · Processors and routing (planned)
+
+A qualified processor registry (gain, filters, EQ, shelves, compressor, limiter, reverb, delay and frozen Legacy
+processors) with documented parameters, units, ranges, defaults, channels, bypass, latency, tail and runtime;
+track channels, group and aux buses, pre/post sends, ordered inserts and master; validated routing with stable
+summation order by persistent routing identity.
+
+### M5 · Stage reuse (planned)
+
+Content-addressed stage reuse with verification, atomic records and explicit reporting of reused and computed
+stages; exact passage audition; storage classes, a budget and an explicit prune of disposable artifacts only.
+
+### M6 · Mixer and Review (planned)
+
+Production selector beside the Performance selector, a Mixer for channels, groups, aux returns, master, inserts
+and sends with progressive disclosure, Review of identities, takes, dependencies and stage reuse, and
+loudness-matched A/B on one clock. Temporary monitor state stays distinct from authored production changes.
+
+After M0–M6, in order and only if they do not destabilize the foundation: mastering, automation with shared
+graphical curve editing, Ardour exchange, and Production Intelligence.
+
+## Measured facts
+
+- Pedalboard `Reverb` adds the dry signal twice relative to its parameters: Mia reverb 0 → +6.02 dB, 0.1 →
+  +5.1 dB dry. This is part of Legacy and preserved there.
+- FFmpeg `loudnorm` with `linear=true` silently falls back to dynamic mode when the target is unreachable.
+- Pedalboard `Delay` truncates seconds to whole frames.
+- Chunked processing with persistent state is bit-exact; region pre-roll is exact for filters after 0.1 s and
+  for the compressor after 0.5 s, and reverb and delay only from the start.
+- The candidate processors report zero latency on impulse tests.

@@ -368,12 +368,22 @@ def render_project(p,stems=True,performance=None):
     target=p.mastering;settings=f'loudnorm=I={target.target_lufs}:TP={target.max_true_peak}:LRA=14'
     r=ff(['-i',audio_path(p,'premaster.wav'),'-af',settings+':print_format=json','-f','null','-']);m=json.JSONDecoder().raw_decode(r.stderr[r.stderr.rfind('{'):])[0]
     opts=settings+':linear=true:'+':'.join(f'{a}={m[b]}' for a,b in [('measured_I','input_i'),('measured_TP','input_tp'),('measured_LRA','input_lra'),('measured_thresh','input_thresh'),('offset','target_offset')])
-    ff(['-i',audio_path(p,'premaster.wav'),'-af',opts,'-ar',p.sample_rate,'-c:a','pcm_s24le',audio_path(p,'master.wav')])
+    applied=ff(['-i',audio_path(p,'premaster.wav'),'-af',opts+':print_format=json','-ar',p.sample_rate,'-c:a','pcm_s24le',audio_path(p,'master.wav')])
+    # Record what loudnorm actually did: linear=true silently falls back to dynamic normalization (Mia 0.10, M0).
+    second=json.JSONDecoder().raw_decode(applied.stderr[applied.stderr.rfind('{'):])[0]
+    loudness_stage={'processor':'ffmpeg-loudnorm-two-pass','requested_mode':'linear','actual_mode':second.get('normalization_type'),
+                    'target':{'integrated_lufs':target.target_lufs,'true_peak_dbtp':target.max_true_peak,'lra':14},
+                    'first_pass':{k:m[k] for k in ('input_i','input_tp','input_lra','input_thresh','target_offset')},
+                    'second_pass_output':{k:second.get(k) for k in ('output_i','output_tp','output_lra')}}
     ff(['-i',audio_path(p,'master.wav'),'-c:a','flac',audio_path(p,'master.flac')]);ff(['-i',audio_path(p,'master.wav'),'-c:a','libmp3lame','-b:a','256k',audio_path(p,'preview.mp3')])
     versions={d.metadata['Name']:d.version for d in importlib.metadata.distributions()}
     source_paths=[locate(p.id),STUDIO/'uv.lock',*sorted((STUDIO/'tools').glob('*.py')),*sorted((ROOT/'Shared/Synthesis').glob('*.dsp'))]
     revision=subprocess.run(['git','rev-parse','HEAD'],cwd=ROOT,capture_output=True,text=True).stdout.strip() or 'uncommitted'
     manifest={'project':p.id,'project_revision':p.revision,'git_revision':revision,'git_dirty':bool(subprocess.run(['git','status','--porcelain'],cwd=ROOT,capture_output=True,text=True).stdout),'source_checksums':source_snapshot,'versions':versions,'platform':platform.platform(),'seed':p.seed,'sample_rate':p.sample_rate,'block_size':512,'native_engines':{'sfizz':'1.2.3','surge_xt':'1.3.4','faust_cli':'2.81.10','ardour':'9.0.0+ds-1ubuntu2'},'duration':duration,'render_seconds':time.monotonic()-start,'mix_gain':headroom,'stems':'post-track-effects, post-pan/expression; pre-global-headroom and pre-master; bus stems include headroom','outputs':{str(f.relative_to(dest)):sha(f) for f in audio_files(p)}}
+    manifest['loudness_stage']=loudness_stage
+    from .pcm import identity as pcm_identity
+    # Decoded PCM identity of every lossless output; container checksums stay in 'outputs'.
+    manifest['output_pcm']={str(f.relative_to(dest)):pcm_identity(f) for f in audio_files(p) if f.suffix in ('.wav','.flac')}
     if stems:
         manifest["monitor_layout"] = {
             "origin_frames": 0,
@@ -406,7 +416,7 @@ def check_render(p):
 
 def analyze(p):
     from scipy.signal import resample_poly,welch
-    check_render(p)
+    rendered=check_render(p)
     dest=outdir(p);results={};expected=round((p.beats*60/p.tempo+p.tail_seconds)*p.sample_rate)
     for f in [f for f in audio_files(p) if f.suffix=='.wav']:
         x,sr=sf.read(f,dtype='float32',always_2d=True)
@@ -449,7 +459,7 @@ def analyze(p):
     ) and float(measured["input_tp"]) <= p.mastering.max_true_peak + .1 and abs(
         float(measured["input_i"]) - p.mastering.target_lufs
     ) < 1
-    report={'passed':passed,'output_checksums':{str(f.relative_to(outdir(p))):sha(f) for f in audio_files(p)},'files':results,'loudness':measured,'sections':sections,'musical':musical,'stereo_correlation':float(np.corrcoef(master.T)[0,1]),'human_listening':'pending; agent has not listened','limitations':['Initial-sample peak is a diagnostic, not a universal corruption detector.','Musical metrics do not establish aesthetic quality.']}
+    report={'passed':passed,'output_checksums':{str(f.relative_to(outdir(p))):sha(f) for f in audio_files(p)},'files':results,'loudness':measured,'sections':sections,'musical':musical,'stereo_correlation':float(np.corrcoef(master.T)[0,1]),'human_listening':'pending; agent has not listened','loudness_stage':rendered.get('loudness_stage'),'limitations':['Initial-sample peak is a diagnostic, not a universal corruption detector.','Musical metrics do not establish aesthetic quality.']}
     dump(repdir(p)/'analysis.json',report);plots(p,master);return report
 
 def plots(p,x):
