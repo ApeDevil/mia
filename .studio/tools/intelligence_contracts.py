@@ -16,9 +16,9 @@ results that do not answer the question: `not_applicable`, `insufficient_evidenc
 `unsupported` and `unavailable` (the method could not run, e.g. a missing render). Scores are never
 probabilities; each method documents its score meaning and what scores are comparable with.
 """
-from typing import Annotated, Any, Literal, Union
+from typing import Annotated, Any, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel, StrictBool, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, RootModel, StrictBool, StrictStr
 
 from .composition_contracts import Arguments, CompositionState, Identifier, Number, Sha256
 
@@ -352,6 +352,56 @@ class PreviewState(Record):
     model_config = ConfigDict(extra="allow")
     state: Literal["running", "rendered", "failed"]
     alternative: StrictStr
+
+
+class PreviewUsage(Record):
+    proposal_id: StrictStr
+    alternative: StrictStr
+    state: Literal["running", "rendered", "failed"]
+    reason: Literal["running", "failed", "orphaned", "decision-evidence", "unchosen", "open", "stale", "rejected", "withdrawn"]
+    referenced: StrictBool
+    compacted: StrictBool
+    bytes: NonNegativeInt
+    unique_bytes: NonNegativeInt
+    linked_bytes: NonNegativeInt
+    intermediate_bytes: NonNegativeInt
+
+
+class PreviewStorage(Record):
+    project_id: StrictStr
+    previews: list[PreviewUsage]
+    unique_bytes: NonNegativeInt
+    reclaimable_unreferenced_bytes: NonNegativeInt
+    reclaimable_intermediate_bytes: NonNegativeInt
+    cache_bytes: NonNegativeInt
+    budget_bytes: NonNegativeInt
+    over_budget: StrictBool
+    policy: StrictStr
+
+
+class PreviewPruneArguments(ProjectOnlyArguments):
+    scope: Literal["unreferenced", "intermediates"] = Field(
+        description="unreferenced removes whole previews nobody relies on; intermediates keeps listening audio and Review reports")
+    confirm: StrictBool = Field(False, description="Without confirm the result only lists what would be removed")
+
+
+class PlannedRemoval(Record):
+    proposal_id: StrictStr
+    alternative: StrictStr
+    reason: StrictStr
+    removes: StrictStr
+    bytes: NonNegativeInt
+
+
+class PreviewPruneResult(Record):
+    scope: Literal["unreferenced", "intermediates"]
+    confirmed: StrictBool
+    removed: Optional[list[PlannedRemoval]] = None
+    would_remove: Optional[list[PlannedRemoval]] = None
+    bytes: NonNegativeInt
+    kept_referenced: NonNegativeInt
+    cache_bytes: NonNegativeInt
+    budget_bytes: NonNegativeInt
 
 
 class Decision(Arguments):

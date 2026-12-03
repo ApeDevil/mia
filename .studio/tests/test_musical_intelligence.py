@@ -296,12 +296,12 @@ def test_historical_revision_and_pinning_do_not_touch_the_score(tmp_path, monkey
     assert dispatch("analysis_inspect", {"project_id": PROJECT, "observation_id": observation["id"]})["cache"] == "pinned"
 
 
-NEW = INTELLIGENCE | {"annotation_migrate_legacy", "realization"}
+NEW = INTELLIGENCE | {"annotation_migrate_legacy", "realization", "proposal_preview_storage", "proposal_preview_prune"}
 
 
 def test_every_new_operation_has_a_complete_contract():
     """Incremental typing: every operation added since 0.6.0-alpha declares arguments and results."""
-    assert len(NEW) == 23 and not (NEW & LEGACY)
+    assert len(NEW) == 25 and not (NEW & LEGACY)
     assert {name for name in NEW if operations.get(name).contract != "complete"} == set()
     assert set(operations.registry()) == LEGACY | NEW
 
@@ -350,3 +350,5 @@ def test_actual_results_match_their_declared_contracts(tmp_path, monkeypatch):
     second = call("proposal_generate", {"project_id": PROJECT, "revision": rev(), "pattern_id": "answer",
                                         "transformations": [{"kind": "inversion"}]})
     call("proposal_reject", {"project_id": PROJECT, "proposal_id": second["proposal"]["id"], "decision": decision})
+    call("proposal_preview_storage", {"project_id": PROJECT})
+    call("proposal_preview_prune", {"project_id": PROJECT, "scope": "unreferenced"})

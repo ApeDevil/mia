@@ -567,10 +567,19 @@ def preview(project_id, proposal_id, alternative_id, wait=False):
         alternative = next((a for a in record["alternatives"] if a["id"] == alternative_id), None)
         if alternative is None or alternative["status"] != "offered":
             raise ValueError("Choose an offered alternative or 'original'")
+    from . import preview_storage
     target = preview_root(proposal_id) / paths.identifier(alternative_id)
     status = target / "result.json"
     if status.exists():
-        return json.loads(status.read_bytes())
+        return json.loads(status.read_bytes())  # Reuse: a preview is rendered at most once.
+    preview_storage.record_owner(preview_root(proposal_id), project_id)
+    if alternative_id == "original":
+        target.mkdir(parents=True, exist_ok=True)
+        reused = preview_storage.reuse_original(project_id, record, target)
+        if reused:
+            atomic_json(status, reused)
+            return reused
+    preview_storage.ensure_room(project_id)
     target.mkdir(parents=True, exist_ok=True)
     try:
         fd = os.open(target / "started", os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -597,7 +606,9 @@ def preview_worker(project_id, proposal_id, alternative_id):
     """Separate process: render a detached manifest with the workspace root redirected to a copy."""
     import shutil
     from . import studio
+    from .preview_storage import record_owner
     record = load(project_id, proposal_id)
+    record_owner(preview_root(proposal_id), project_id)
     target = preview_root(proposal_id) / alternative_id
     status = target / "result.json"
     saved = paths.ROOT, studio.ROOT, paths.STUDIO, studio.STUDIO, paths.RUN

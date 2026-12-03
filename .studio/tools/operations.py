@@ -25,6 +25,7 @@ class Effect(str, Enum):
     MUTATE = "mutate"        # Changes authoritative project state through a revision-checked transaction.
     CREATE = "create"        # Creates new owned resources or records without editing an existing score.
     RENDER = "render"        # Produces audio through the production or preview engines.
+    CACHE = "cache"          # Removes disposable derived files on explicit request; never project state or evidence.
 
 
 class Availability(str, Enum):
@@ -87,7 +88,7 @@ def _composition(name, purpose, effect=Effect.MUTATE):
 def _declarations():
     from . import composition_contracts as contracts
     from . import intelligence_contracts as mi
-    R, D, M, C, X = Effect.READ, Effect.DERIVE, Effect.MUTATE, Effect.CREATE, Effect.RENDER
+    R, D, M, C, X, K = Effect.READ, Effect.DERIVE, Effect.MUTATE, Effect.CREATE, Effect.RENDER, Effect.CACHE
     o = Operation
     yield from [
         # Catalogue and discovery
@@ -243,6 +244,10 @@ def _declarations():
           arguments=mi.ProposalArguments, result=mi.ProposalResult),
         o("proposal_preview", "proposals:preview", "Render an alternative, or the original, in a detached copy of the project without touching it.", X,
           arguments=mi.ProposalPreviewArguments, result=mi.PreviewState),
+        o("proposal_preview_storage", "preview_storage:inventory", "Report preview cache consumption, its budget and which previews are still referenced.", R,
+          arguments=mi.ProjectOnlyArguments, result=mi.PreviewStorage),
+        o("proposal_preview_prune", "preview_storage:prune", "Explicitly remove unreferenced previews or intermediate render files; reports first, removes only with confirm.", K,
+          arguments=mi.PreviewPruneArguments, result=mi.PreviewPruneResult),
         o("proposal_apply", "proposals:apply", "Apply one alternative as one revision after an explicit decision, and record that decision.", M,
           arguments=mi.ProposalApplyArguments, result=mi.ProposalApplyResult),
         o("proposal_reject", "proposals:reject", "Record an explicit rejection or withdrawal of a Proposal.", C,
