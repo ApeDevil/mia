@@ -25,6 +25,15 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
   const related = new Map();     // pattern placement key -> {revision, result, clip}
   const proposals = new Map();   // pattern id:revision -> inspected Proposal
   const open = {};               // disclosure state survives redraws, but is not persisted
+  let boundProject = null;
+  // Every result above belongs to one project; switching projects forgets them rather than showing them elsewhere.
+  const bind = detail => {
+    const id = detail?.project?.id;
+    if (id === boundProject) return;
+    boundProject = id;
+    results.clear(); related.clear(); proposals.clear();
+    realizationResult = evidenceResult = storageResult = annotationResult = null;
+  };
   let overlay = false, realizationResult = null, evidenceResult = null, storageResult = null, annotationResult = null, scales = null, busy = false;
   const short = sha => sha ? sha.slice(0, 12) : "none";
   const btn = (label, command, value = "", extra = "") =>
@@ -133,6 +142,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
   }
 
   function inspector(detail) {
+    bind(detail);
     if (["phrase", "audioClip"].includes(editor().selection.context)) return "";
     if (detail.project.schema_version !== 2 && !detail.project.tracks?.length) return "";
     return disclosure("understanding", "Understanding", `<div id="understanding-body">${understandingBody(detail)}</div>`);
@@ -251,6 +261,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
   }
 
   function editorPanels(detail) {
+    bind(detail);
     const {p, pattern} = state(detail);
     if (p.schema_version !== 2 || !pattern) return "";
     const key = `${pattern.id}:${pattern.revision}`;
@@ -263,6 +274,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
 
   // ---- Arrangement overlay (off by default) -----------------------------------------------------
   function overlayRow(detail, percent) {
+    bind(detail);
     if (!overlay) return "";
     const p = detail.project;
     const name = id => [...p.tracks, ...(p.vocal_tracks || [])].find(t => t.id === id)?.name || id;
@@ -291,6 +303,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
 
   // ---- Review: realization ------------------------------------------------------------------
   function realization(detail) {
+    bind(detail);
     const r = realizationResult?.project === detail.project.id ? realizationResult : null;
     let body = `<p class="quiet">Compares the authored score with the render of the same revision. Measured values carry the estimator's limits.</p>`;
     if (r) {
@@ -409,6 +422,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
   }
 
   async function command(value, detail) {
+    bind(detail);
     const [name, ...rest] = value.split(":");
     const arg = rest.join(":");
     if (name === "overlay") { overlay = !overlay; return redraw(); }
@@ -442,6 +456,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
   }
 
   async function submit(form, detail, submitter) {
+    bind(detail);
     const values = Object.fromEntries(new FormData(form));
     if (form.dataset.understandingForm === "proposal") {
       const {pattern} = state(detail);

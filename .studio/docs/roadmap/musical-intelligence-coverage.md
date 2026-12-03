@@ -45,6 +45,15 @@ Each defect found during qualification has a regression test that fails on the e
 | Unavailable realization did not name bound render runs | `test_realization.py::test_stale_default_render_names_bound_runs`, `::test_missing_default_render_names_bound_runs` |
 | Onset offsets beyond the tolerance were hidden | `test_realization.py::test_calibration_keeps_raw_values_and_does_not_hide_real_offsets` |
 
+The release pull request review found four further defects, each now covered:
+
+| Defect | Test |
+|---|---|
+| Identical inputs in two projects shared one cached Observation with the first project's source | `test_observation_currency.py::test_identical_inputs_in_two_projects_are_separate_observations` |
+| Chord candidates did not depend on the annotations, sections and length their segmentation reads | `test_observation_currency.py::test_chord_segmentation_inputs_make_chord_results_stale` (method version 2) |
+| A family derivation dropped rhythmic displacement | `test_proposals.py::test_family_derivation_keeps_rhythmic_displacement` |
+| Studio kept one project's Understanding results after switching projects | Results are cleared when the selected project changes (`mia-ui/understanding.js`) |
+
 Consolidation added `test_transactions.py::test_annotation_attribution_is_explicit_and_never_becomes_human` and `::test_annotation_status_distinguishes_active_historical_changed_and_unresolved`. Track applicability on mixed material is covered by `test_track_applicability.py`; equal-key overlap by `test_equal_key_overlap.py`.
 
 Compatibility with earlier architectures is exercised by the unchanged suites: sound objects and graphs (`test_mia.py`, `test_sound_graph.py`, `test_graph_instruments.py`), composition v1 and v2 with persisted equivalence (`test_composition.py`, `test_studio.py`, `test_public_contract.py`), vocals and ensembles (`test_vocal.py`, `test_singing.py`, `test_vocal_ensembles.py`), sampling and recorded audio (`test_recorded_audio.py`, `test_sampler_pitch.py`), production, review and monitoring (`test_procedural_fixture.py`, `test_mia_review.py`, `test_stem_monitor.py`, `test_workspace.py`). Annotations and track context are excluded from engine input, so 0.6.0-alpha and 0.7.0-alpha render identical stems for the same score.

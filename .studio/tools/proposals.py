@@ -254,6 +254,13 @@ def _source(project_id, revision):
     return project
 
 
+def _placement_start(start, shift):
+    value = beat(start) + shift
+    if value < 0:
+        raise ValueError("This alternative starts before the arrangement when placed there; choose a later placement")
+    return _num(value)
+
+
 def build_steps(pattern, selected, variant, application, alternative_seed):
     """The exact composition batch for one alternative."""
     by_id = {e["id"]: e for e in variant}
@@ -267,7 +274,10 @@ def build_steps(pattern, selected, variant, application, alternative_seed):
             steps.append({"action": "clip_update_many", "args": {"clip_ids": application["update_clips"],
                                                                   "pattern_revision": {"$ref": [0, "revision"]}}})
         return steps
-    origin = min(beat(e["beat"]) for e in variant)
+    # The new Pattern keeps onsets relative to the original selection, so a rhythmic displacement survives.
+    # An onset earlier than the selection moves the Pattern origin, and the placement start moves with it.
+    selection_origin = min(beat(e["beat"]) for e in selected)
+    origin = min(selection_origin, *(beat(e["beat"]) for e in variant))
     extent = max(beat(e["beat"]) + beat(e["duration"]) for e in variant) - origin
     length = max(Decimal(1), extent.to_integral_value(rounding="ROUND_CEILING"))
     events = [{"id": e["id"], **{f: e[f] for f in fields}, "beat": _num(beat(e["beat"]) - origin)} for e in variant]
@@ -277,7 +287,7 @@ def build_steps(pattern, selected, variant, application, alternative_seed):
     if application.get("placement"):
         steps.append({"action": "clip_place", "args": {"pattern": {"$ref": [0, "id"]}, "pattern_revision": 1,
                                                        "track": application["placement"]["track"],
-                                                       "start": application["placement"]["start"]}})
+                                                       "start": _placement_start(application["placement"]["start"], origin - selection_origin)}})
     return steps
 
 

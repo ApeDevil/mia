@@ -312,3 +312,15 @@ def test_detached_preview_includes_retained_vocal_takes(workspace, monkeypatch):
     from tools import paths
     assert proposals.preview_worker(PROJECT, result["proposal"]["id"], "alt-1")["state"] == "failed"
     assert seen == {"take": True}
+
+
+def test_family_derivation_keeps_rhythmic_displacement(workspace):
+    later = alternatives(generate(transformations=[{"kind": "rhythmic-displacement", "beats": 0.5}], constraints={}))["alt-1"]
+    derived = later["steps"][0]["args"]
+    assert [e["beat"] for e in derived["events"]] == [b + .5 for b, _, _ in MOTIF]
+    assert later["steps"][1]["args"]["start"] == 4
+    # An earlier onset moves the Pattern origin and its placement together, so placed onsets match the offer.
+    earlier = alternatives(generate(transformations=[{"kind": "rhythmic-displacement", "beats": -0.5}], constraints={},
+                                    event_ids=["m-1", "m-2", "m-3", "m-4"]))["alt-1"]
+    assert [e["beat"] for e in earlier["steps"][0]["args"]["events"]] == [b - .5 for b, _, _ in MOTIF[1:]]
+    assert earlier["steps"][1]["args"]["start"] == 3.5

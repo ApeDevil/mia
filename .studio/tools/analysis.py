@@ -166,8 +166,10 @@ def implementation(selected):
     return digest({"code": code, "runtime": runtime})
 
 
-def identity(selected, scope, parameters, knowledge, dependencies):
-    return digest({"method": [selected.id, selected.version], "implementation": implementation(selected), "scope": scope,
+def identity(project_id, selected, scope, parameters, knowledge, dependencies):
+    """Content address of an Observation. It includes the owning project: identical inputs in two projects
+    are two Observations, each with its own source."""
+    return digest({"project": project_id, "method": [selected.id, selected.version], "implementation": implementation(selected), "scope": scope,
                    "parameters": parameters, "knowledge": knowledge, "facets": dependencies})
 
 
@@ -183,7 +185,7 @@ def run(project_id, method, revision=None, scope=None, parameters=None, *, view=
     rows = select(view, scope)
     knowledge = knowledge_references(selected.knowledge(typed))
     dependencies = {**facets(view, read_rows(view, rows, selected, typed), selected.facets), **selected.extra(view, typed)}
-    observation_id = identity(selected, scope, params, knowledge, dependencies)
+    observation_id = identity(view["source"]["project_id"], selected, scope, params, knowledge, dependencies)
     file = cache_file(observation_id)
     if file.exists():
         cached = Observation.model_validate_json(file.read_bytes())

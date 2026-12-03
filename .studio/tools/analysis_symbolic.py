@@ -388,9 +388,10 @@ def compute_chords(view, rows, parameters):
 
 
 register(Method(
-    id="chord-candidates", version=1, category="estimated", level="meso",
+    id="chord-candidates", version=2, category="estimated", level="meso",
     purpose="Rank chord root and quality templates for each span of sounding pitched material.",
-    facets=("selection", "pitch", "timing", "track_context", "legacy_tonal"), compute=compute_chords,
+    # Segmentation reads authored harmony, chord annotations, sections or the arrangement length and meter.
+    facets=("selection", "pitch", "timing", "track_context", "legacy_tonal", "annotations", "sections", "tempo"), compute=compute_chords,
     parameters=ChordParameters, knowledge=lambda p: ("western-tonal-chord-qualities",), score=CHORD_SCORE,
     applicability="Tertian and suspended chords in the collection; other sonorities rank poorly. Spans are not musical phrase boundaries."))
 

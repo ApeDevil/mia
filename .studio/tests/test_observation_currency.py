@@ -93,3 +93,27 @@ def test_records_from_before_implementation_digests_remain_readable_and_unverifi
     dispatch("track_context_set", {"project_id": PROJECT, "revision": revision, "track_id": "kit", "pitchedness": "unpitched"})
     after = inspect(observation["id"])["currency"]
     assert after["status"] == "stale" and after["changed"] == ["track_context"]
+
+
+def test_identical_inputs_in_two_projects_are_separate_observations(workspace):
+    first = run("harmonic-rhythm")
+    spec = json.loads((workspace / "Composition/project.json").read_text())
+    spec["id"] = "MI-TWIN"
+    twin = workspace.parent / "MI-TWIN"
+    (twin / "Composition").mkdir(parents=True)
+    (twin / "Composition/project.json").write_text(json.dumps(spec, indent=2) + "\n")
+    second = dispatch("analysis_run", {"project_id": "MI-TWIN", "method": "harmonic-rhythm"})
+    assert second["cache"] == "miss" and second["observation"]["id"] != first["observation"]["id"]
+    assert second["observation"]["source"]["project_id"] == "MI-TWIN"
+    dispatch("analysis_pin", {"project_id": "MI-TWIN", "observation_id": second["observation"]["id"]})
+
+
+def test_chord_segmentation_inputs_make_chord_results_stale(workspace):
+    from tests.test_transactions import call
+    first = dispatch("analysis_run", {"project_id": PROJECT, "method": "chord-candidates", "parameters": {"segmentation": "annotations"}})
+    call("annotation_add", annotation={"kind": "chord", "target": {"type": "span", "start": 0, "end": 2, "tracks": []},
+                                       "value": {"symbol": "Dm"}, "provenance": {"source": "human"}})
+    changed = inspect(first["observation"]["id"])["currency"]
+    assert changed["status"] == "stale" and "annotations" in changed["changed"]
+    again = dispatch("analysis_run", {"project_id": PROJECT, "method": "chord-candidates", "parameters": {"segmentation": "annotations"}})
+    assert again["cache"] == "miss"
