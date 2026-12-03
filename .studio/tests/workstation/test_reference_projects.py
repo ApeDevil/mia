@@ -81,6 +81,9 @@ def test_reference_stays_on_v1_and_refuses_performances(reference):
 
 def test_workstation_copy_never_writes_the_private_source(reference):
     """The suite runs against the copy: paths.ROOT is the temporary folder, not the workstation."""
-    from tests.workstation.conftest import workstation_root
+    import os
+    from pathlib import Path
+    checkout = Path(paths.__file__).resolve().parents[2]   # not paths.ROOT, which the fixture has redirected
+    source = Path(os.environ.get("MIA_WORKSTATION") or checkout).resolve()
     folder = reference("MP-001")
-    assert paths.ROOT != workstation_root() and folder.is_relative_to(paths.ROOT)
+    assert paths.ROOT not in {checkout, source} and folder.is_relative_to(paths.ROOT)
