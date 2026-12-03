@@ -89,14 +89,14 @@ jobs:
           OPENBLAS_NUM_THREADS: '2'
         run: |
           unset DISPLAY WAYLAND_DISPLAY JACK_DEFAULT_SERVER PULSE_SERVER
-          .venv/bin/python -m pytest -ra tests/test_legacy_equivalence.py tests/test_expressive_takes.py tests/test_stage_identities.py tests/test_productions.py --junitxml="$RUNNER_TEMP/mia-production.xml"
+          .venv/bin/python -m pytest -ra tests/test_legacy_equivalence.py tests/test_expressive_takes.py tests/test_stage_identities.py tests/test_productions.py tests/test_processors_routing.py --junitxml="$RUNNER_TEMP/mia-production.xml"
           .venv/bin/python - "$RUNNER_TEMP/mia-production.xml" <<'PY'
           import sys
           from xml.etree import ElementTree
 
           tests = list(ElementTree.parse(sys.argv[1]).iter("testcase"))
           bad = [t.get("name") for t in tests for tag in ("skipped", "failure", "error") if t.find(tag) is not None]
-          if len(tests) < 15 or bad:
+          if len(tests) < 34 or bad:
               sys.exit(f"Legacy equivalence must execute against the 0.9 goldens and pass: {len(tests)} ran; {bad}")
           PY
       - name: Run CPU tests and report native-only skips
@@ -106,4 +106,4 @@ jobs:
           OPENBLAS_NUM_THREADS: '2'
         run: |
           unset DISPLAY WAYLAND_DISPLAY JACK_DEFAULT_SERVER PULSE_SERVER
-          .venv/bin/python -m pytest -ra --ignore=tests/test_procedural_fixture.py --ignore=tests/test_musical_intelligence.py --ignore=tests/test_symbolic_analysis.py --ignore=tests/test_transactions.py --ignore=tests/test_transaction_integrity.py --ignore=tests/test_track_applicability.py --ignore=tests/test_proposals.py --ignore=tests/test_preview_storage.py --ignore=tests/test_observation_currency.py --ignore=tests/test_realization.py --ignore=tests/test_legacy_equivalence.py --ignore=tests/test_expressive_takes.py --ignore=tests/test_stage_identities.py --ignore=tests/test_productions.py -k "not test_fixture_projection_matches_real_pipeline and not test_graph_fixture_renders_and_repeats and not test_graph_fixture_registers_exact_sampler_and_migrates and not test_graph_fixture_registers_in_existing_v2 and not test_recorded_audio_pipeline"
+          .venv/bin/python -m pytest -ra --ignore=tests/test_procedural_fixture.py --ignore=tests/test_musical_intelligence.py --ignore=tests/test_symbolic_analysis.py --ignore=tests/test_transactions.py --ignore=tests/test_transaction_integrity.py --ignore=tests/test_track_applicability.py --ignore=tests/test_proposals.py --ignore=tests/test_preview_storage.py --ignore=tests/test_observation_currency.py --ignore=tests/test_realization.py --ignore=tests/test_legacy_equivalence.py --ignore=tests/test_expressive_takes.py --ignore=tests/test_stage_identities.py --ignore=tests/test_productions.py --ignore=tests/test_processors_routing.py -k "not test_fixture_projection_matches_real_pipeline and not test_graph_fixture_renders_and_repeats and not test_graph_fixture_registers_exact_sampler_and_migrates and not test_graph_fixture_registers_in_existing_v2 and not test_recorded_audio_pipeline"

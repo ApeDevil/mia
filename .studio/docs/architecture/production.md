@@ -104,12 +104,29 @@ target and, when the true-peak ceiling would be exceeded, reduces the gain and r
 (`limit-gain`) or refuses (`refuse`); `legacy-loudnorm` is the 0.9 two-pass loudnorm with its actual mode
 recorded.
 
-### M4 · Processors and routing (planned)
+### M4 · Processors and routing (done)
 
-A qualified processor registry (gain, filters, EQ, shelves, compressor, limiter, reverb, delay and frozen Legacy
-processors) with documented parameters, units, ranges, defaults, channels, bypass, latency, tail and runtime;
-track channels, group and aux buses, pre/post sends, ordered inserts and master; validated routing with stable
-summation order by persistent routing identity.
+`tools/processors.py` is the qualified registry, listed by `production_processors`: `gain`, `highpass` and
+`lowpass` (first order, 6 dB per octave), `peak`, `low_shelf`, `high_shelf`, `compressor`, `limiter` (not
+true-peak aware), `reverb` (insert, unity dry), `reverb_wet` (aux return, wet only), `delay` (frame-exact time),
+and the frozen `legacy.track_effects` and `legacy.compressor`. Each documents parameters with unit, range and
+default, channel layout, bypass (bit-exact pass-through that keeps its parameters), latency, tail, state and
+runtime. Values outside a range are refused, never clamped. All processors were qualified at zero latency
+on an engaging impulse and a sine burst; the unity-dry insert reverb equals the dry signal plus the wet-only
+return to within 1e-5, and a 10 ms delay lands on frame 480 at 48 kHz.
+
+Routing: Track channels feed group buses; groups may feed groups up to 8 levels and finally the master; aux
+buses are fed only by sends, tapped **pre-fader** (after the inserts, before gain, balance, automation and
+fade) or **post-fader** (after the edge fade), with an explicit send level. Validation refuses dangling,
+duplicate, cyclic and too-deep routes, sends to non-aux buses, outputs to non-group buses, duplicate insert
+identities and more than 512 inserts and sends. Channels sum in the Production's channel order and buses in
+routing order with authored order as the tiebreak, so summation follows persistent routing identities;
+reordering is an authored change. Legacy keeps the 0.9 Track order. Every send, bus and the master inputs
+appear as stage records with their inputs. Converting Legacy per-Track reverb into one shared return is a
+different signal and is not claimed to be sample-identical.
+
+The browser stem monitor now uses the renderer's linear balance (left and right scaled, never cross-fed)
+instead of Web Audio's `StereoPannerNode`, so temporary balance matches what a render does.
 
 ### M5 · Stage reuse (planned)
 

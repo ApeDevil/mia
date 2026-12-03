@@ -16,10 +16,24 @@ function peak(buffer) {
   return maximum;
 }
 
+export const balanceGains = balance => [Math.min(1,1-balance), Math.min(1,1+balance)];
+
+// The renderer's linear stereo balance (tools/production.py): left and right are scaled, never mixed, unlike
+// Web Audio's StereoPannerNode, which cross-feeds one side into the other.
+function createBalance(context) {
+  const input=context.createChannelSplitter(2), output=context.createChannelMerger(2);
+  const left=context.createGain(), right=context.createGain();
+  input.connect(left,0).connect(output,0,0);
+  input.connect(right,1).connect(output,0,1);
+  return {input, output,
+    set(balance,time){const [l,r]=balanceGains(balance);left.gain.setTargetAtTime(l,time,rampSeconds);right.gain.setTargetAtTime(r,time,rampSeconds);},
+    disconnect(){input.disconnect();left.disconnect();right.disconnect();output.disconnect();}};
+}
+
 export function createStemGraph(context, buffers, destination=context.destination) {
   const maxSum=buffers.reduce((sum,item)=>sum+item.peak,0);
-  // A stereo panner can sum left and right at intermediate positions.
-  const headroom=Math.min(1,.8/Math.max(.0001,maxSum*MAX_TRIM*Math.SQRT2));
+  // Temporary balance uses the renderer's linear balance law (no cross-feed), so no channel exceeds its trim.
+  const headroom=Math.min(1,.8/Math.max(.0001,maxSum*MAX_TRIM));
   const sum=context.createGain(), master=context.createGain(), masterMeter=context.createAnalyser();
   sum.gain.value=headroom;
   master.gain.value=.18;
@@ -27,8 +41,8 @@ export function createStemGraph(context, buffers, destination=context.destinatio
   const readings=new Float32Array(masterMeter.fftSize);
   const channels=new Map();
   for(const item of buffers){
-    const pan=context.createStereoPanner(), gain=context.createGain(), meter=context.createAnalyser();
-    pan.connect(gain).connect(meter).connect(sum);
+    const pan=createBalance(context), gain=context.createGain(), meter=context.createAnalyser();
+    pan.output.connect(gain).connect(meter).connect(sum);
     channels.set(item.id,{buffer:item.buffer,pan,gain,meter,db:0,balance:0,mute:false,solo:false});
   }
   let sources=[];
@@ -42,7 +56,7 @@ export function createStemGraph(context, buffers, destination=context.destinatio
       const source=context.createBufferSource();
       source.buffer=channel.buffer;
       if(loop){source.loop=true;source.loopStart=loop.start;source.loopEnd=loop.end;}
-      source.connect(channel.pan);
+      source.connect(channel.pan.input);
       sources.push(source);
       source.start(when,offset);
     }
@@ -58,7 +72,7 @@ export function createStemGraph(context, buffers, destination=context.destinatio
       const time=context.currentTime;
       entry.audible=!entry.mute&&(!solo||entry.solo);
       entry.gain.gain.setTargetAtTime(entry.audible?Math.min(MAX_TRIM,10**(entry.db/20)):0,time,rampSeconds);
-      entry.pan.pan.setTargetAtTime(entry.balance,time,rampSeconds);
+      entry.pan.set(entry.balance,time);
     }
   }
   function level(meter){
