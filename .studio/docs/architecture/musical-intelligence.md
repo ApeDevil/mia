@@ -15,10 +15,11 @@ It does not judge quality, does not compose on its own, and never changes the sc
 
 ## Operation registry
 
-`tools/operations.py` is the one registry for Core operations. `mia_core.dispatch`, the CLI (`./music mia OP JSON`) and the loopback UI all use it. Each entry has a name, a purpose, an effect (`read`, `derive`, `mutate`, `create`, `render`), availability and, where available, typed argument and result contracts.
+`tools/operations.py` is the one registry for Core operations. `mia_core.dispatch`, the CLI (`./music mia OP JSON`) and the loopback UI all use it. Each entry has a name, a purpose, an effect (`read`, `derive`, `mutate`, `create`, `render`, `cache`), availability and, where available, typed argument and result contracts.
 
 - `operations` lists every operation with its contract coverage. `operation_describe` returns the JSON schemas of one operation.
-- Coverage is reported, not hidden. On this branch 127 operations are registered: 43 have complete contracts, 2 have argument contracts only, and 82 legacy operations are untyped. Untyped operations still work exactly as before.
+- Coverage is reported, not hidden. On this branch 129 operations are registered: 46 have complete contracts, 1 has an argument contract only, and 82 legacy operations are untyped. Untyped operations still work exactly as before.
+- **Incremental typing.** Every operation added since 0.6.0-alpha must declare complete argument and result contracts; a test enforces this and calls each one to check that its actual result matches the declared schema. Legacy operations gain contracts when they are next changed, never in a bulk rewrite. The one documented exception is the legacy `composition_migrate`, which keeps an argument contract only: it predates the registry and returns either a preview or a migrated project in shapes that 0.7 does not change.
 
 ## Knowledge core
 
@@ -88,6 +89,8 @@ Two additive v2 fields hold authored musical assertions. Both are omitted when e
 
 An annotation cites material and never copies it. Occurrence targets store a fingerprint when asserted. `annotation_status` reports each annotation as `current`, `changed` (the cited material's pitch or timing changed) or `unresolved` (cited material no longer exists). Mia never retargets an annotation; the author reconfirms, edits or removes it.
 
+Tonal methods state every exclusion as an assumption: trigger events, Tracks authored as unpitched, undeclared Tracks when `unknown_pitchedness` is `exclude`, Tracks excluded by parameter, and Audio Clips, which are recorded audio and never part of symbolic analysis. Running a method with `unknown_pitchedness` `include` and `exclude` gives two separate Observations to compare. Nothing is inferred from Track or instrument names.
+
 Legacy `key` and `harmony` text stays readable and unchanged. `annotation_migrate_legacy` previews typed annotations with a token and applies them only with that token, in one revision. Labels that do not parse are reported and kept as text. Legacy harmony has no timing, so each label is given an equal span and that assumption is recorded on every migrated annotation.
 
 ## Atomic edits
@@ -105,14 +108,17 @@ Storage is project-owned and private: `Experiments/Proposals/<id>/proposal.json`
 - **Apply.** `proposal_apply` requires the exact current revision, an offered alternative and a decision naming who decided and through which channel (`browser`, `cli`, `agent`). An agent cannot mark a decision as human-confirmed. The apply writes an intent, runs the predicted batch, verifies that the actual diff and revision equal the prediction, and records the decision. A Proposal is applied at most once.
 - **Recovery.** If a process stops between commit and decision, the next access records the decision as recovered when the expected revision exists, and as abandoned otherwise.
 - **Staleness.** A Proposal whose source revision is no longer current is stale and cannot be applied. Applied content is recognized by its authored digest, so undo followed by redo shows it as current again.
-- **Authentication.** Decisions are local, self-reported attestations. Mia records `none: local, self-reported attestation` and does not verify identity.
+- **Channel and transport.** The decision's channel must match the transport that actually carried the request: `browser` only through the loopback UI, `cli` only through `./music mia` (or in-process Core calls), and `agent` through any. The UI asks for a named decider and an explicit confirmation before Apply; the CLI and the operation description state which decision is required. An agent cannot mark a decision as human-confirmed.
+- **Authentication.** Decisions are local, self-reported attestations. Each record keeps the claimed identity (`identity: claimed, not verified`), the channel, the observed transport and `authentication: none: local, self-reported attestation`. This is not cryptographic proof of who decided, and Mia does not add an authentication system. Undo and redo never remove a decision.
+- **Preview storage.** A preview renders a whole detached project; on the synthetic fixture one alternative retains about 66 MB, almost all of it stems and intermediate mixes. Nothing is removed automatically. `proposal_preview_storage` reports consumption per Proposal and alternative, the cache budget (2 GiB by default, `MIA_PREVIEW_BUDGET_MIB`), and which previews are still referenced: running previews, previews of open and current Proposals, and the applied alternative and original of an applied Proposal (decision evidence). `proposal_preview_prune` lists, and with `confirm` removes, either unreferenced previews (stale, rejected or withdrawn Proposals, unchosen alternatives, failed renders, Proposals that no longer exist) or only the intermediate render files of rendered previews, keeping the listening audio and Review reports. Above the budget a new preview is refused with the reclaimable amounts; an existing preview is still served. A rendered original is reused by hard link for every Proposal from the same source revision.
 
 ## Acoustic realization
 
 `realization` compares the score with one render of the same revision. If no finished render is bound to that exact revision, the result is `unavailable` with the reason; it is never a negative finding.
 
 - **Pitch** (monophonic pitched Tracks): pYIN voicing with YIN f0 in a window per note, guarded by 40 ms after the attack and 120 ms after the previous note's release, with a 60 ms minimum. Deviation is reported in cents against 12-TET at A4 = 440 Hz, after subtracting the estimator's own deviation measured on a pure tone at the same frequency.
-- **Onsets** (triggers and unpitched Tracks): spectral-flux onset detection with a 50 ms tolerance. The estimator's latency, measured on impulses, is reported beside the raw offsets.
+- **Onsets** (triggers and unpitched Tracks): spectral-flux onset detection with a 50 ms tolerance. Per-event offsets are raw. The estimator's latency, measured on impulses, is reported beside them and subtracted only in a separately named summary value. An onset beyond the tolerance is not matched, but the nearest unclaimed acoustic onset within 250 ms is reported, and the summary warns when most onsets have one, so a systematic offset larger than the tolerance is not mistaken for missed detections.
+- **Pitch calibration** is the estimator's deviation on a pure tone at the intended frequency, never at the measured one, so it cannot absorb a real detuning. For low notes it is several cents (about 7 cents at D2 with the default frames); `raw_cents`, `estimator_bias_cents` and `deviation_cents` are all reported.
 - **Sections**: RMS energy per section.
 - Skips are explicit: vocal Tracks, polyphonic material for pitch, mixed or unpitched Tracks for pitch, and missing stems. Tempo is the authored tempo; none is estimated from audio.
 
@@ -131,7 +137,8 @@ Observations, Proposals, decisions and previews of a private project stay in tha
 
 ## Verification
 
-- `tests/test_musical_intelligence.py`, `test_symbolic_analysis.py`, `test_transactions.py`, `test_proposals.py` and `test_realization.py` cover the registry, view identity, every method on planted ground truth, staleness, annotations, atomic batches, proposal decisions and recovery, and realization against deliberately detuned and delayed renders.
+- `tests/test_musical_intelligence.py`, `test_symbolic_analysis.py`, `test_transactions.py`, `test_transaction_integrity.py`, `test_track_applicability.py`, `test_proposals.py`, `test_preview_storage.py` and `test_realization.py` cover the registry and contracts, view identity, every method on planted ground truth, staleness, annotations, Track context on mixed material, atomic batches, concurrent writers, undo bounds, proposal decisions and recovery, preview storage, and realization against deliberately detuned and delayed renders, including offsets beyond the tolerance.
+- Hosted CPU CI runs these modules in their own step and fails on any skip, so they never depend on optional oracles.
 - `tests/browser/verify-understanding.cjs` drives Studio on a disposable `MI-SYNTH` workspace at 1280 × 720, 1920 × 1080 and 2560 × 1440, including a detached preview rendered through the subprocess path.
 - `mir_eval` cross-checks are test-only and skip when it is absent; it is never imported by the runtime.
 
