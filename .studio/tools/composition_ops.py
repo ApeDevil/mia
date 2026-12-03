@@ -422,7 +422,21 @@ def semantic_changes(old, new):
     def latest(value):
         return {item["id"]:pattern_version(value,item["id"]) for item in value.get("patterns",[])}
 
-    compare("pattern",latest(old).values(),latest(new).values(),pattern_changes)
+    before_latest = latest(old)
+    # A new revision is compared with the revision its re-pinned Clips played before, not with an unrelated
+    # later revision, so the diff describes what changes in the material those Clips actually play.
+    old_pins = {clip["id"]: (clip["pattern"], clip["pattern_revision"]) for clip in old.get("clips", [])}
+    for clip in new.get("clips", []):
+        pinned = old_pins.get(clip["id"])
+        if not pinned or pinned[0] != clip["pattern"] or pinned[1] == clip["pattern_revision"]:
+            continue
+        identity = clip["pattern"]
+        exists = any(p["id"] == identity and p["revision"] == clip["pattern_revision"] for p in old.get("patterns", []))
+        if identity in before_latest and not exists:
+            source = next((p for p in old["patterns"] if p["id"] == identity and p["revision"] == pinned[1]), None)
+            if source is not None:
+                before_latest[identity] = source
+    compare("pattern",before_latest.values(),latest(new).values(),pattern_changes)
     compare("clip",old.get("clips",[]),new.get("clips",[]))
     compare("track",old.get("tracks",[]),new.get("tracks",[]))
     compare("instrument",old.get("instruments",[]),new.get("instruments",[]))

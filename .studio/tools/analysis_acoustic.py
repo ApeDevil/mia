@@ -148,9 +148,10 @@ def realize_pitch(y, rows, tempo, parameters):
         cents = raw - bias
         notes.append({**item, "estimated_hz": round(estimate, 4), "raw_cents": round(raw, 2), "estimator_bias_cents": round(bias, 2),
                       "deviation_cents": round(cents, 2), "frames": int(mask.sum()),
-                      "status": "large-deviation" if abs(cents) > 600 else "measured"})
+                      "status": _pitch_status(cents)})
     measured = [n["deviation_cents"] for n in notes if n["status"] == "measured"]
     summary = {"notes": len(notes), "measured": len(measured),
+               "octave_ambiguous": sum(n["status"] == "octave-ambiguous" for n in notes),
                "within_50_cents": sum(abs(c) <= 50 for c in measured),
                "large_deviation": sum(n["status"] == "large-deviation" for n in notes),
                "unvoiced": sum(n["status"] == "unvoiced" for n in notes),
@@ -163,6 +164,15 @@ def realize_pitch(y, rows, tempo, parameters):
                           "reference": "12-TET nominal frequency of the authored key, A4 = 440 Hz",
                           "calibration": "deviation_cents = raw_cents - the estimator's deviation on a pure tone at the intended frequency"},
             "summary": summary, "notes": notes}
+
+
+def _pitch_status(cents):
+    """An estimate one or more octaves from the intended pitch is reported as octave-ambiguous, never as a
+    measured deviation: single-f0 estimators commonly lock onto a subharmonic or harmonic."""
+    octaves = round(cents / 1200)
+    if octaves and abs(cents - 1200 * octaves) <= 50:
+        return "octave-ambiguous"
+    return "large-deviation" if abs(cents) > 600 else "measured"
 
 
 @lru_cache(maxsize=1)
@@ -264,12 +274,32 @@ TERMS = {
 }
 
 
+def bound_runs(view, project):
+    """Named render runs whose production manifest was made from exactly this revision."""
+    from . import mia_review
+    try:
+        runs = mia_review.review_path(project, None) / "Runs"
+    except (OSError, ValueError):
+        return []
+    found = []
+    for folder in sorted(runs.iterdir()) if runs.is_dir() else []:
+        try:
+            record = mia_review.manifest(project, folder.name)
+        except (OSError, ValueError):
+            continue
+        if record and bound(view, record):
+            found.append(folder.name)
+    return found[:8]
+
+
 def compute_realization(view, rows, parameters):
     project, record = project_and_record(view, parameters.run)
     if not record:
         return Outcome("unavailable", None, [], "No finished render with a production manifest; render this revision first")
     if not bound(view, record):
-        return Outcome("unavailable", None, [], "The render was made from a different composition revision; render this revision")
+        others = [] if parameters.run else bound_runs(view, project)
+        hint = f"; named runs bound to this revision: {', '.join(others)} (pass parameters.run)" if others else ""
+        return Outcome("unavailable", None, [], "The render was made from a different composition revision; render this revision" + hint)
     if record.get("duration", 0) > parameters.maximum_seconds:
         return Outcome("unsupported", None, [], f"The render is longer than maximum_seconds {parameters.maximum_seconds}")
     lanes = {t["id"]: t for t in view["tracks"]}

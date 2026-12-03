@@ -437,7 +437,16 @@ def compute_harmony(view, rows, parameters):
                 item["comparison"] = "ambiguous"
         tally[item["comparison"]] += 1
         result.append(item)
-    return Outcome("ok", {"source": source, "spans": result, "counts": dict(sorted(tally.items()))}, assumptions)
+    value = {"source": source, "spans": result, "counts": dict(sorted(tally.items()))}
+    if source == "legacy" and spans:
+        step = beat(view["beats"]) / len(spans)
+        if step % 4:
+            # Equal spans that do not fall on whole bars are an unsupported alignment, not evidence: the labels
+            # probably summarise the progression rather than follow the timeline.
+            return Outcome("insufficient_evidence", value, assumptions,
+                           f"Legacy harmony has no timing and its {len(spans)} labels do not divide the arrangement into whole "
+                           f"bars ({_n(step)} beats each); the comparison per span is shown but is not reliable evidence")
+    return Outcome("ok", value, assumptions)
 
 
 register(Method(

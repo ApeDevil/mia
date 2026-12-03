@@ -282,3 +282,33 @@ def test_cli_transport_is_observed_by_the_adapter(workspace, capsys):
         TRANSPORT.reset(token)
     record = json.loads(capsys.readouterr().out)["decisions"][0]
     assert record["transport"] == "cli" and record["channel"] == "cli"
+
+
+def test_original_failing_a_constraint_is_explained_and_invalid_results_are_readable(workspace):
+    result = generate(transformations=[{"kind": "retrograde"}, {"kind": "rhythmic-displacement", "beats": 3.5}],
+                      constraints={"scale": {"tonic_pitch_class": 7, "scale": "major"}}, application={"mode": "revision"})
+    record = result["proposal"]
+    assert [c["name"] for c in record["original_constraints"] if not c["passed"]] == ["scale"]
+    assert "original selection itself fails scale" in record["notes"][0]
+    assert all("The original itself fails scale" in a["reason"] for a in record["alternatives"])
+    fitted = generate(transformations=[{"kind": "rhythmic-displacement", "beats": 3.5}], constraints={}, application={"mode": "revision"})
+    reason = fitted["proposal"]["alternatives"][0]["reason"]
+    assert "does not fit the Pattern" in reason and "validation error" not in reason, reason
+
+
+def test_detached_preview_includes_retained_vocal_takes(workspace, monkeypatch):
+    from tools import studio
+    takes = workspace / "History/VocalTakes"
+    takes.mkdir(parents=True)
+    (takes / ("a" * 64 + ".wav")).write_bytes(b"RIFF")
+    result = generate(transformations=[{"kind": "diatonic-transposition", "steps": 1}])
+    seen = {}
+
+    def render(project):
+        seen["take"] = (paths.project_dir(PROJECT) / "History/VocalTakes" / ("a" * 64 + ".wav")).exists()
+        raise RuntimeError("stop after inspecting the detached copy")
+
+    monkeypatch.setattr(studio, "render_project", render)
+    from tools import paths
+    assert proposals.preview_worker(PROJECT, result["proposal"]["id"], "alt-1")["state"] == "failed"
+    assert seen == {"take": True}

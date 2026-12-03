@@ -133,3 +133,24 @@ def test_calibration_keeps_raw_values_and_does_not_hide_real_offsets(rendered):
     wide = realize(onset_tolerance_ms=150)["observation"]["result"]["tracks"]["kit-very-late"]["onsets"]["summary"]
     assert wide["recall"] >= .9 and abs(wide["median_offset_ms"] - reference - 90) <= 4
     assert "warning" not in wide
+
+
+def test_octave_errors_are_reported_as_ambiguous_not_as_deviations():
+    from tools.analysis_acoustic import _pitch_status
+    assert _pitch_status(-1199.2) == _pitch_status(1203) == _pitch_status(-2398) == "octave-ambiguous"
+    assert _pitch_status(-700) == "large-deviation" and _pitch_status(-35) == "measured" and _pitch_status(1300) == "large-deviation"
+
+
+def test_stale_default_render_names_bound_runs(tmp_path, monkeypatch):
+    install(tmp_path, monkeypatch)
+    from imageio_ffmpeg import get_ffmpeg_exe
+    monkeypatch.setattr(studio, "ffmpeg", get_ffmpeg_exe)
+    studio.render_project(studio.load(PROJECT))
+    revision = dispatch("composition_inspect", {"project_id": PROJECT})["revision"]
+    dispatch("track_mix_edit", {"project_id": PROJECT, "revision": revision, "track_id": "lead", "changes": {"gain_db": -2}})
+    monkeypatch.setattr(paths, "RUN", "after-edit")
+    studio.render_project(studio.load(PROJECT))
+    monkeypatch.setattr(paths, "RUN", None)
+    observation = realize()["observation"]
+    assert observation["status"] == "unavailable" and "after-edit" in observation["reason"], observation["reason"]
+    assert realize(run="after-edit")["observation"]["status"] == "ok"

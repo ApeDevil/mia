@@ -181,6 +181,15 @@ def describe(spec):
     }[kind]()
 
 
+def _readable(error):
+    """A validation failure stated in musical terms rather than as a raw schema dump."""
+    from pydantic import ValidationError
+    if isinstance(error, ValidationError):
+        parts = [f"{'.'.join(str(p) for p in e['loc'][-3:])}: {e['msg']}" for e in error.errors(include_url=False)[:3]]
+        return "the result does not fit the Pattern or arrangement (" + "; ".join(parts) + ")"
+    return str(error)
+
+
 def check_constraints(original, variant, constraints):
     """Each declared constraint with whether the variant meets it; nothing undeclared is checked."""
     constraints = constraints or {}
@@ -299,6 +308,9 @@ def generate(project_id, revision, pattern_id, transformations, pattern_revision
     if existing.exists():
         return inspect(project_id, proposal_id)
     scale = scale_of(constraints)
+    original_checks = check_constraints(selected, selected, constraints)
+    original_fails = {c["name"] for c in original_checks if not c["passed"]}
+    notes = []
     alternatives = []
     for index, spec in enumerate(transformations, 1):
         identifier = f"alt-{index}"
@@ -316,27 +328,33 @@ def generate(project_id, revision, pattern_id, transformations, pattern_revision
         item.update(events=variant, constraints=checks, evidence=relation(selected, variant, constraints))
         failed = [c["name"] for c in checks if not c["passed"]]
         if failed:
-            alternatives.append({**item, "status": "excluded", "reason": f"Fails constraints: {', '.join(failed)}"})
+            reason = f"Fails constraints: {', '.join(failed)}"
+            if original_fails & set(failed):
+                reason += f". The original itself fails {', '.join(sorted(original_fails & set(failed)))}"
+            alternatives.append({**item, "status": "excluded", "reason": reason})
             continue
         seed = digest({"proposal": proposal_id, "alternative": identifier})
         steps = build_steps(pattern, selected, variant, application, seed)
         try:
             predicted = apply_batch(project_id, revision, steps, identity_seed=seed, dry_run=True)
         except ValueError as error:
-            alternatives.append({**item, "status": "excluded", "reason": f"The score would be invalid: {error}"})
+            alternatives.append({**item, "status": "excluded", "reason": f"The score would be invalid: {_readable(error)}"})
             continue
         from .composition_ops import checksum
         item.update(status="offered", steps=steps, identity_seed=seed,
                     predicted={"diff": predicted["diff"], "anchor": predicted["anchor"],
                                "revision": checksum(predicted["manifest"]), "changed": predicted["changed"]})
         alternatives.append(item)
+    if original_fails:
+        notes.append(f"The original selection itself fails {', '.join(sorted(original_fails))}; "
+                     "alternatives that keep its pitches fail it too. Choose a constraint the original meets to compare like with like.")
     record = {
         "schema_version": 1, "id": proposal_id, "kind": "proposal", "category": "proposal", "project_id": project.id,
         "source": {"revision": revision, "project_revision": project.revision},
         "scope": {"pattern_id": pattern.id, "pattern_revision": pattern.revision, "event_ids": sorted(chosen),
                   "original": selected},
         "generator": GENERATOR, "request": request, "rationale": NOT_BETTER, "created_at": now(),
-        "alternatives": alternatives,
+        "alternatives": alternatives, "original_constraints": original_checks, "notes": notes,
     }
     write_once(existing, record)
     return inspect(project_id, proposal_id)
@@ -635,6 +653,9 @@ def preview_worker(project_id, proposal_id, alternative_id):
                 shutil.copy2(src, dst)
         if (source_dir / "Assets").exists():
             shutil.copytree(source_dir / "Assets", project_dir / "Assets", copy_function=link, symlinks=True)
+        # Retained vocal takes are render inputs referenced by checksum; the rest of History is not needed.
+        if (source_dir / "History/VocalTakes").exists():
+            shutil.copytree(source_dir / "History/VocalTakes", project_dir / "History/VocalTakes", copy_function=link, symlinks=True)
         # Hard-linked, not symlinked: workspace-relative references must resolve inside the detached root.
         if (paths.ROOT / "Shared").exists():
             shutil.copytree(paths.ROOT / "Shared", root / "Shared", copy_function=link, symlinks=True)

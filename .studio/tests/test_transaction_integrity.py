@@ -170,3 +170,21 @@ def test_undo_of_an_applied_proposal_restores_unrelated_material_exactly(workspa
     assert [c for c in applied["project"]["clips"] if c["track"] != "keys"] == [c for c in before["project"]["clips"] if c["track"] != "keys"]
     undone = dispatch("composition_undo", {"project_id": PROJECT, "revision": applied["revision"]})
     assert anchor(undone["project"]) == anchor(before["project"])
+
+
+def test_diff_of_a_revision_compares_with_the_revision_its_clips_played(workspace):
+    # A later revision exists that no Clip plays.
+    dispatch("event_edit", {"project_id": PROJECT, "revision": state()["revision"], "pattern_id": "motif",
+                            "pattern_revision": 1, "event_id": "m-0", "changes": {"key": 50}})
+    project = state()["project"]
+    pins = {c["id"]: c["pattern_revision"] for c in project["clips"] if c["pattern"] == "motif"}
+    latest = max(p["revision"] for p in project["patterns"] if p["id"] == "motif")
+    if set(pins.values()) != {1}:  # The edit re-pinned the Clips; pin them back to revision 1.
+        dispatch("clip_update_many", {"project_id": PROJECT, "revision": state()["revision"], "clip_ids": list(pins), "pattern_revision": 1})
+    source = next(p for p in state()["project"]["patterns"] if p["id"] == "motif" and p["revision"] == 1)
+    events = [{**e, "key": 71} if e["id"] == "m-4" else e for e in source["events"]]
+    result = dispatch("composition_apply", {"project_id": PROJECT, "revision": state()["revision"], "steps": [
+        {"action": "pattern_derive", "args": {"pattern_id": "motif", "pattern_revision": 1, "mode": "revision", "events": events}},
+        {"action": "clip_update_many", "args": {"clip_ids": list(pins), "pattern_revision": latest + 1}}]})
+    keyed = [d for d in result["diff"] if d["type"].startswith("event_")]
+    assert keyed == [{"type": "event_key_changed", "id": "m-4", "before": MOTIF[4][2], "after": 71}], keyed

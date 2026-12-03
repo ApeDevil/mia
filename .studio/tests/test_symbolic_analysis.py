@@ -176,3 +176,14 @@ def test_symbolic_methods_run_through_core_with_typed_observations(tmp_path, mon
     dispatch("clip_move", {"project_id": PROJECT, "revision": revision, "clip_id": "c-answer", "changes": {"start": 12}})
     currency = dispatch("analysis_inspect", {"project_id": PROJECT, "observation_id": observation["id"]})["currency"]
     assert currency["status"] == "stale" and "timing" in currency["changed"]
+
+
+def test_legacy_harmony_off_the_bar_grid_is_insufficient_evidence(tmp_path, monkeypatch):
+    from tests.mi_support import install, manifest
+    value = manifest()
+    value["harmony"] = ["Dm", "Gm", "A", "Dm", "C"]  # Five labels over 32 beats: 6.4 beats each.
+    install(tmp_path, monkeypatch, value)
+    from tools.mia_core import dispatch
+    observation = dispatch("analysis_run", {"project_id": "MI-SYNTH", "method": "harmony-comparison"})["observation"]
+    assert observation["status"] == "insufficient_evidence" and "whole bars" in observation["reason"]
+    assert observation["result"]["spans"]  # The per-span comparison is still shown.
