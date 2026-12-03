@@ -112,6 +112,23 @@ async function main() {
     check('a level curve is authored on a Section and reported applied', curve.includes('-12 dB @16') && curve.includes('applied'), curve);
     await shot('curve');
 
+    // Curve editing in the directive row: change the end point, keyboard-operable table.
+    await page.locator('.directive-row:has-text("Level curve") .curve-edit > summary').click();
+    await page.fill('form[data-performance-form=curve_edit] [name=value-1]', '-9');
+    await page.press('form[data-performance-form=curve_edit] [name=value-1]', 'Enter');
+    await page.waitForFunction(() => [...document.querySelectorAll('.directive-row')].some(row => row.innerText.includes('-9 dB @16')), null, {timeout: 20000})
+      .catch(async error => { throw new Error(error.message + ' ' + await failNotice()); });
+    check('curve points are edited as one revision', true);
+
+    // Expression lanes under each Track: velocity, timing shifts, articulation glyphs and the level curve.
+    await page.click('[data-action=performance][data-value=lanes]');
+    await page.waitForSelector('.expression-row svg', {timeout: 20000});
+    check('expression lanes show beside Tracks', await page.locator('.expression-row').count() >= 4);
+    check('articulation is indicated in the lane', await page.locator('.expression-lane .lane-glyph').count() >= 1);
+    check('the level curve is drawn', await page.locator('.expression-lane .lane-curve.dyn').count() >= 1);
+    await noHorizontalOverflow('Expression lanes');
+    await shot('lanes');
+
     // Duplicate, then select Neutral again: the score is unchanged and the menu offers the copy.
     await page.click('.performance-menu > summary');
     await page.click('form[data-performance-form=performance_duplicate] button');

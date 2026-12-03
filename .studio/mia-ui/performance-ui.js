@@ -17,6 +17,8 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
   const views = new Map();      // revision:performance -> performance_view occurrences by clip:event
   const pending = new Set();
   const suggestions = new Map(); // revision:target -> inspected Performance Proposal
+  const performed = new Map();   // revision:performance -> whole performance_view (lanes)
+  let showLanes = preference("performance-lanes", false);
   let boundProject = null, busy = false;
 
   const selected = p => (p.performances || []).find(item => item.id === p.selected_performance) || null;
@@ -25,7 +27,7 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
   function bind(detail) {
     if (detail.project.id === boundProject) return;
     boundProject = detail.project.id;
-    statuses.clear(); views.clear(); pending.clear(); suggestions.clear();
+    statuses.clear(); views.clear(); pending.clear(); suggestions.clear(); performed.clear();
   }
 
   // Fetch derived reports once per exact revision; the redraw shows them when they arrive.
@@ -39,6 +41,7 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
     ]).then(([status, view]) => {
       statuses.set(k, status);
       views.set(k, new Map(view.occurrences.map(o => [o.clip + ":" + o.event, o])));
+      performed.set(k, view);
       if (boundProject === detail.project.id) redraw("selection");
     }).catch(error => notice(error.message, true)).finally(() => pending.delete(k));
   }
@@ -66,6 +69,7 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
     return `<span class="toolbar-divider"></span><label class="performance-select" title="The Performance that production renders">
       ${icon("expression")}<span class="sr-only">Performance</span>
       <select id="performance-select" aria-label="Performance rendered by production" ${detail.protected ? "disabled" : ""}>${choices.map(choice).join("")}</select></label>
+      ${active ? `<button type="button" class="icon-button" data-action="performance" data-value="lanes" aria-pressed="${showLanes}" title="Show dynamics, timing and articulation lanes" aria-label="Expression lanes">${icon("expression")}</button>` : ""}
       ${detail.protected ? "" : `<details class="toolbar-menu performance-menu"><summary class="icon-button" title="Performance actions" aria-label="Performance actions">${icon("add")}</summary>
         <div class="toolbar-popover" role="group" aria-label="Performance actions">
         <form class="tools" data-performance-form="performance_create"><label>New Performance <input name="name" maxlength="100" required placeholder="Name"></label><button>Create</button></form>
@@ -73,6 +77,53 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
         <form class="tools" data-performance-form="performance_edit"><label>Rename <input name="name" maxlength="100" required value="${escape(active.name)}"></label><button>Rename</button></form>
         <button type="button" data-action="performance" data-value="remove">${icon("delete")} Remove ${escape(active.name)}</button>` : ""}
         <p class="quiet">Composition stays unchanged. Selecting a Performance is saved and decides what the next render plays.</p></div></details>`}`;
+  }
+
+  // ---- Expression lanes: what the selected Performance plays, beside each Track ----------------------
+  const ARTICULATION_GLYPH = {staccato: "·", staccatissimo: "ˈ", accent: ">", marcato: "^", tenuto: "–", portato: "⌒", legato: "◡"};
+  const DB_TOP = 12, DB_BOTTOM = -36;
+  const dbY = db => 100 * (DB_TOP - db) / (DB_TOP - DB_BOTTOM);
+
+  function laneRow(detail, track, percent) {
+    const p = detail.project, active = selected(p);
+    if (!showLanes || !active || p.schema_version !== 2) return "";
+    load(detail, active.id);
+    const view = performed.get(key(detail, active.id));
+    if (!view) return `<div class="arrange-row expression-row"><div class="track-head expression-head"><small>Expression</small></div><div class="track-lane expression-lane"><small class="quiet">Loading…</small></div></div>`;
+    const beats = p.beats;
+    let svg = "", marks = "", label = "";
+    if (track.phrases) {
+      // Sung phrases: dyn (dB), breath and tension curves from the realized expression.
+      const shapes = view.vocal?.[track.id] || {};
+      const scale = {dyn: v => dbY(v / 10), brec: v => 50 - v / 2.2, tenc: v => 50 - v / 2.2};
+      for (const phrase of track.phrases) {
+        for (const [abbr, knots] of Object.entries(shapes[phrase.id]?.curves || {}))
+          svg += `<polyline class="lane-curve ${abbr}" points="${knots.map(([x, y]) => `${phrase.start + x / 480},${scale[abbr](y).toFixed(2)}`).join(" ")}"><title>${abbr}</title></polyline>`;
+        for (const [noteId, change] of Object.entries(shapes[phrase.id]?.notes || {})) {
+          const note = phrase.melody?.notes.find(n => n.id === noteId);
+          if (note && change.position != null && change.position !== note.beat * 480)
+            marks += `<span class="lane-shift" style="--from:${percent(phrase.start + note.beat)}%;--to:${percent(phrase.start + change.position / 480)}%" title="Sung onset moved"></span>`;
+          if (change.vibrato) marks += `<span class="lane-glyph" style="--at:${percent(phrase.start + (note?.beat || 0))}%" title="Vibrato ${change.vibrato.depth} cents">∿</span>`;
+        }
+      }
+      label = "Level · breath · tension";
+    } else {
+      const rows = view.occurrences.filter(o => o.track === track.id);
+      for (const o of rows) {
+        const authored = 100 - 100 * o.authored.velocity / 127, played = 100 - 100 * (o.velocity_hd ?? o.velocity) / 127;
+        svg += `<line class="lane-authored" x1="${o.authored.beat}" x2="${o.authored.beat + o.authored.duration}" y1="${authored}" y2="${authored}"/>`;
+        svg += `<line class="lane-velocity ${o.velocity !== o.authored.velocity ? "changed" : ""}" x1="${o.beat}" x2="${o.beat}" y1="100" y2="${played}"/>`;
+        if (o.beat !== o.authored.beat || o.offset_ms)
+          marks += `<span class="lane-shift" style="--from:${percent(o.authored.beat)}%;--to:${percent(o.beat + o.offset_ms * p.tempo / 60000)}%" title="Onset ${o.offset_ms ? o.offset_ms + " ms" : ""}"></span>`;
+        if (o.articulation) marks += `<span class="lane-glyph" style="--at:${percent(o.beat)}%" title="${escape(o.articulation)}${o.keyswitch == null ? " (approximated)" : ""}">${ARTICULATION_GLYPH[o.articulation] || "•"}</span>`;
+      }
+      const gain = view.gain?.[track.id];
+      if (gain?.length) svg += `<polyline class="lane-curve dyn" points="${[[0, 0], ...gain, [beats, 0]].map(([b, d]) => `${b},${dbY(d).toFixed(2)}`).join(" ")}"><title>Level curve</title></polyline>`;
+      label = "Velocity · timing · level";
+    }
+    return `<div class="arrange-row expression-row" data-expression-track="${escape(track.id)}"><div class="track-head expression-head" title="${label}">${label}</div>
+      <div class="track-lane expression-lane" aria-label="${escape(active.name)} expression for ${escape(track.name)}">
+      <svg viewBox="0 0 ${beats} 100" preserveAspectRatio="none" aria-hidden="true"><line class="lane-zero" x1="0" x2="${beats}" y1="${dbY(0)}" y2="${dbY(0)}"/>${svg}</svg>${marks}</div></div>`;
   }
 
   // ---- Arrangement: mark Clips that the selected Performance shapes --------------------------------
@@ -185,12 +236,27 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
         <small>${TARGET[d.target.kind]}${d.provenance.source === "agent" ? " · by " + escape(d.provenance.agent) : d.provenance.source === "proposal" ? " · from a Proposal" : ""}</small></span>
         <span class="badge ${OUTCOME[state] || ""}" title="${escape(reasons)}">${escape(state)}</span>
         ${detail.protected ? "" : `${r?.applicability === "changed" ? `<button type="button" data-action="performance" data-value="reconfirm:${escape(d.id)}" title="Apply to the Clip's current Pattern revision">Reconfirm</button>` : ""}
-        <button type="button" class="icon-button" data-action="performance" data-value="directive_remove:${escape(d.id)}" title="Remove directive" aria-label="Remove ${LABEL[d.parameter]} directive">${icon("delete")}</button>`}</li>`;
+        <button type="button" class="icon-button" data-action="performance" data-value="directive_remove:${escape(d.id)}" title="Remove directive" aria-label="Remove ${LABEL[d.parameter]} directive">${icon("delete")}</button>`}
+        ${d.value.points && !detail.protected && d.provenance.source !== "proposal" ? curveEditor(d) : ""}</li>`;
     }).join("");
     const errors = status?.errors?.length ? `<p class="notice-inline error">${icon("error")} This Performance cannot be rendered: ${escape(status.errors[0])}${status.errors.length > 1 ? ` (and ${status.errors.length - 1} more)` : ""}</p>` : "";
     return `<section class="performance-panel"><h3>${icon("expression")} ${escape(active.name)}</h3>${errors}
       ${rows ? `<ul class="directive-list">${rows}</ul>` : `<p class="quiet">No expression reaches this selection; it plays as written.</p>`}
       ${comparison(detail, active.id)}${authoring(detail, aims)}${suggest(detail, aims)}</section>`;
+  }
+
+  // Curve points as an editable table: keyboard-operable, one exact-revision edit on save.
+  function curveEditor(d) {
+    const field = d.parameter === "dynamics.curve" ? "db" : "value";
+    const [low, high] = field === "db" ? [-36, 12] : [-100, 100];
+    const row = (point, i) => `<tr><td><input type="number" name="beat-${i}" value="${point?.beat ?? ""}" min="0" step="0.25" aria-label="Point ${i + 1} beat"></td>
+      <td><input type="number" name="value-${i}" value="${point?.[field] ?? ""}" min="${low}" max="${high}" step="0.5" aria-label="Point ${i + 1} ${field === "db" ? "dB" : "amount"}"></td></tr>`;
+    return `<details class="curve-edit"><summary>Edit points</summary>
+      <form data-performance-form="curve_edit" data-directive="${escape(d.id)}" data-field="${field}">
+      <table><thead><tr><th scope="col">Beat</th><th scope="col">${field === "db" ? "dB" : "Amount"}</th></tr></thead>
+      <tbody>${[...d.value.points.map(row), row(null, d.value.points.length)].join("")}</tbody></table>
+      <small class="quiet">Leave a row empty to remove its point. Beats count from the start of the target.</small>
+      <button>Save curve</button></form></details>`;
   }
 
   // ---- Performance Proposals: inert alternatives that only add directives -------------------------------
@@ -253,6 +319,9 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
       notice(`Removed ${active.name}. Undo restores it with its ${active.directives.length} directives.`);
     } else if (name === "directive_remove" && active) {
       await transact(detail, "directive_remove", {performance_id: active.id, directive_id: id});
+    } else if (name === "lanes") {
+      showLanes = !showLanes;
+      remember("performance-lanes", showLanes);
     } else if (name === "preview") {
       const [, proposal, alternative] = value.split(":");
       await op("proposal_preview", {project_id: detail.project.id, proposal_id: proposal, alternative_id: alternative});
@@ -291,6 +360,15 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
       await op("performance_select", {project_id: detail.project.id, revision: copy.revision, performance_id: copy.changed.id});
     } else if (action === "performance_edit") {
       await transact(detail, "performance_edit", {performance_id: active.id, changes: {name: values.name.trim()}});
+    } else if (action === "curve_edit") {
+      const field = form.dataset.field, points = [];
+      for (let i = 0; values[`beat-${i}`] !== undefined; i++) {
+        if (values[`beat-${i}`] === "" || values[`value-${i}`] === "") continue;
+        points.push({beat: Number(values[`beat-${i}`]), [field]: Number(values[`value-${i}`])});
+      }
+      points.sort((a, b) => a.beat - b.beat);
+      if (!points.length) throw new Error("A curve keeps at least one point; remove the directive instead.");
+      await transact(detail, "directive_edit", {performance_id: active.id, directive_id: form.dataset.directive, changes: {value: {points}}});
     } else if (action === "proposal_generate") {
       const aim = targets(detail).find(a => PROPOSABLE.includes(a.kind));
       const args = {project_id: detail.project.id, revision: detail.revision, target: aim};
@@ -327,5 +405,5 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
     await redraw();
   }
 
-  return {toolbar, inspector, clipMark, clipLabel, select, command, submit};
+  return {toolbar, inspector, clipMark, clipLabel, laneRow, select, command, submit};
 }

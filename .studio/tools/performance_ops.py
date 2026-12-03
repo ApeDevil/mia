@@ -175,7 +175,7 @@ def performance_view(project_id, performance_id=None, revision=None, tracks=None
     if tracks:
         rows = [r for r in rows if r["track"] in set(tracks)]
     return {"revision": sha, "performance": chosen, "occurrences": rows, "lanes": performed.lanes,
-            "errors": performed.errors, "vocal": performed.vocal}
+            "errors": performed.errors, "vocal": performed.vocal, "gain": performed.gain}
 
 
 def project_identity(project_id, revision=None):

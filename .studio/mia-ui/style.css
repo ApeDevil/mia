@@ -235,7 +235,7 @@ th { color:var(--text-3); font-weight:600; font-size:var(--text-sm) }
 .arrange-row.section-row { min-height:30px; background:var(--surface-lane) }
 /* Track header: identity stripe (family, or the project's organizational colour), family glyph, name, source. */
 .track-head { position:sticky; left:0; z-index:5; border:0; border-right:1px solid var(--border); border-radius:0; display:grid; grid-template-columns:4px 18px minmax(0,1fr) auto; align-items:center; justify-content:stretch; gap:7px; padding:4px 8px 4px 0; text-align:left; color:var(--text); background:var(--surface-header); min-width:0; font-size:var(--text-sm); box-shadow:none }
-.ruler-row .track-head,.section-row .track-head,.overlay-row .track-head { display:flex; padding-left:12px; color:var(--text-3); font-size:var(--text-xs) }
+.ruler-row .track-head,.section-row .track-head,.overlay-row .track-head,.expression-row .track-head { display:flex; padding-left:12px; color:var(--text-3); font-size:var(--text-xs) }
 .track-head:hover:not(:disabled) { background:var(--surface-hover); border-color:var(--border) }
 .track-head[aria-pressed=true] { background:var(--surface-raised); box-shadow:inset 0 0 0 2px var(--select) }
 .track-head .stripe { align-self:stretch; margin-block:-4px; background:var(--tag,var(--fam-mark,var(--border))) }
@@ -511,3 +511,20 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .proposal-alternative small { color:var(--text-3) }
 .proposal-alternative audio { width:100%; height:28px }
 .proposal-request small { flex-basis:100% }
+/* Expression lanes: a thin, read-only strip under a Track while a Performance is selected. */
+.expression-row .track-head.expression-head { min-height:0; padding-block:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.expression-lane { grid-auto-rows:36px; padding:0; position:relative }
+.expression-lane svg { position:absolute; inset:2px 0; width:100%; height:calc(100% - 4px); overflow:visible }
+.expression-lane .lane-zero { stroke:var(--border); stroke-dasharray:2 3; vector-effect:non-scaling-stroke }
+.expression-lane .lane-authored { stroke:var(--text-3); stroke-width:1; opacity:.5; vector-effect:non-scaling-stroke }
+.expression-lane .lane-velocity { stroke:var(--fam-mark, var(--text-2)); stroke-width:2; vector-effect:non-scaling-stroke }
+.expression-lane .lane-velocity.changed { stroke:var(--text) }
+.expression-lane .lane-curve { fill:none; stroke-width:1.5; vector-effect:non-scaling-stroke; stroke:var(--text) }
+.expression-lane .lane-curve.brec { stroke:var(--text-2); stroke-dasharray:4 2 }
+.expression-lane .lane-curve.tenc { stroke:var(--text-3); stroke-dasharray:1 2 }
+.expression-lane .lane-shift { position:absolute; top:2px; height:3px; left:min(var(--from), var(--to)); width:max(2px, calc(max(var(--from), var(--to)) - min(var(--from), var(--to)))); background:var(--state-warning); border-radius:2px }
+.expression-lane .lane-glyph { position:absolute; bottom:1px; left:var(--at); transform:translateX(-50%); font-size:var(--text-sm); line-height:1; color:var(--text) }
+.curve-edit { flex-basis:100% }
+.curve-edit table { border-collapse:collapse; margin-block:4px }
+.curve-edit input { width:6em }
+.directive-row { flex-wrap:wrap }

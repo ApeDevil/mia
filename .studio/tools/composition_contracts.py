@@ -394,6 +394,9 @@ class PerformanceView(ResultModel):
     lanes: dict[str, dict[str, Any]]
     errors: list[StrictStr]
     vocal: Any
+    gain: dict[str, list[list[float]]] = Field(default_factory=dict, description="Level-curve breakpoints per Track: [beat, dB]")
+
+
 class CapabilityReport(ResultModel):
     revision: Sha256
     version: int

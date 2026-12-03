@@ -95,14 +95,15 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
         const label=`${title(source)} · r${c.pattern_revision}${outdated?` of r${latest}`:''}${linked?' · linked':''}`;
         return block(c,kind==='rhythmic'?'rhythmic':'pattern',label+(performance?.clipLabel(detail,c)||''),miniature(notes,c.duration)+(performance?.clipMark(detail,c)||''),row,
           [linked?'linked':'',outdated?'outdated':''].join(' '));
-      }).join(''),kind,instruments.get(track.instrument));
+      }).join(''),kind,instruments.get(track.instrument))+(performance?.laneRow(detail,track,percent)||'');
     });
     for(const track of p.vocal_tracks||[]) {
       const group=p.vocal_ensembles?.find(ensemble=>ensemble.parts.some(part=>part.track===track.id));
       const role=group?.parts.find(part=>part.track===track.id)?.role;
       rows.push(lane({...track,bus:group?.bus||track.bus},track.phrases.map(phrase=>block(phrase,'vocal',
         (phrase.text??lyric.get(phrase.lyrics)??phrase.id)+(phrase.retained_take?' · retained':''),
-        `<small>${escape(voices.get(track.voice))} · ${escape(phrase.delivery)}</small>`)).join(''),'vocal',[voices.get(track.voice),role].filter(Boolean).join(' · ')));
+        `<small>${escape(voices.get(track.voice))} · ${escape(phrase.delivery)}</small>`)).join(''),'vocal',[voices.get(track.voice),role].filter(Boolean).join(' · '))+
+        (performance?.laneRow(detail,track,percent)||''));
     }
     for(const track of p.audio_tracks||[]) {
       const clips=(p.audio_clips||[]).filter(c=>c.track===track.id).map(c=>({...c,
