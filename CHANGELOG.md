@@ -2,6 +2,21 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Musical Expression (0.9)
+
+- Added named Performances to v2 (`performances`, `selected_performance`) with typed, sparse directives, a versioned parameter registry, deterministic resolution order and realization outcomes; Neutral reproduces the written score and earlier renders exactly.
+- Added separate composition, production, instrumentation, context and per-Performance digests, `render_dependency`, and `project_identity`; inactive Performance edits keep renders current.
+- Added the shared TimeMap with explicit rounding per boundary, beat offsets before and millisecond offsets after the seconds conversion.
+- Added Instrument and Voice capability reports (keyswitches, velocity laws, high-resolution velocity, sung expression) and capability-gated execution lanes for equal-key overlap on sfizz and Faust, with lane-aware MIDI export.
+- Added the Faust first-frame voice-steal guard and a raw-output guard that refuses rather than clips.
+- Added level curves (`dynamics.curve`) applied as gain before Track effects.
+- Added sung expression for DiffSinger: dyn, breath, tension, vibrato and timing on the 480-tick grid, with retained takes kept for the written phrase.
+- Added performed facets and three Performance analysis methods to Musical Intelligence.
+- Added Performance Proposals (`performance_proposal_generate`, `performance_proposal_styles`) through the existing Proposal loop.
+- Added `section_append`.
+- Added the Studio Performance selector, contextual authoring, performed comparison, expression lanes, curve point editing and Proposal suggestions.
+- Moved workstation reference checks into an explicit `--workstation` suite that runs on disposable copies.
+
 ## Creative Experience (0.8)
 
 - Added design tokens with dark and light themes, a DTCG mirror and tests for stray colour values, contrast and colour-vision separation.

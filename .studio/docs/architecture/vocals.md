@@ -58,3 +58,7 @@ OpenUtau is MIT-licensed. Check [its release notes](https://github.com/openutau/
 ## Native Studio authoring in 0.4.0-alpha
 
 The contextual editor supports spoken text, sung notes, syllable assignments, rests and melismas on editable v2 tracks. Phrase auditions and retained performance selection use Core. Selection verifies the retained checksum and provenance against the phrase; optional engines remain separately installed. German pronunciation and ensemble quality still await human listening. An independently licensed contrasting male singer remains unqualified.
+
+## Sung expression in Performances (0.9)
+
+A Performance can shape sung phrases on DiffSinger voices: level (`dyn`), breath (`brec`), tension (`tenc`), vibrato and note timing on the 480-tick grid. The authored phrase is unchanged. A phrase the selected Performance changes is synthesized again, while its retained take stays selected for the written phrase and other phrases keep theirs. Measured responses and limits are in [Performances](performance.md#sung-expression-diffsinger-chiaki-v16).

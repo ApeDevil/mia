@@ -1,6 +1,6 @@
 # Composition foundations and a proposal for Mia 0.2.0
 
-Status note (0.7.0 development): harmony, motif and phrase annotations are now stored as typed v2 `annotations`, and analysis is a separate derived layer. See [Musical Intelligence](../architecture/musical-intelligence.md). Performance timing still has no separate record.
+Status note (0.7.0 development): harmony, motif and phrase annotations are now stored as typed v2 `annotations`, and analysis is a separate derived layer. See [Musical Intelligence](../architecture/musical-intelligence.md). Since 0.9, performance timing, dynamics and articulation are recorded in named Performances; see [Performances](../architecture/performance.md).
 
 ## What Mia stores and renders today
 
@@ -27,7 +27,7 @@ Studio draws section ranges and event bars directly from the project. The MIDI c
 | Section | A named span of structural organization. | Existing arrangement-owned span and ID. Clips may cross section boundaries. |
 | Arrangement | The temporal organization of material into a particular realization of a work. | Owns tracks, section spans and the time map. |
 | Composition | A conceived musical work that admits different arrangements. | Use the existing Work identity. No additional duplicate Composition entity. |
-| Performance | A particular execution or interpretation of an arrangement, including timing, articulation and dynamics. | Existing note timing, velocity and expression are the first representation. Add a separate performance record when multiple takes or mappings need independent identity. |
+| Performance | A particular execution or interpretation of an arrangement, including timing, articulation and dynamics. | Authored Event timing and velocity are the neutral baseline. Named v2 Performances add sparse, typed directives with their own identity and digest (0.9). |
 | Production | A technical realization with instruments, routing, effects and delivery settings. | Existing production ID and revision. A render is an execution artifact of that revision, not the production itself. |
 
 This proposal borrows the distinction between duration, silence and sounding material from the [MusicXML note contract](https://www.w3.org/2021/06/musicxml40/musicxml-reference/elements/note/), and uses the practical separation of track routing and timeline clip placement described in [Ableton's reference manual](https://www.ableton.com/en/live-manual/12/live-concepts/). Mia's proposed shared Pattern definition and versioned references are its own storage contract.
