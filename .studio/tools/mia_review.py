@@ -45,6 +45,24 @@ def manifest(project, run=None, *, spec=None):
     return record if record.get("project") == project.id else {}
 
 
+def render_dependency_current(record, source):
+    """(current, selected Performance): whether a render's recorded dependency equals the current source's.
+
+    A render stays current while everything it depends on is unchanged, even when the manifest has a new
+    revision: an edit to an inactive Performance or Production, an unrelated take selection or context."""
+    from .performance import SELECTED, find, render_dependency
+    identity = record.get("identity") or {}
+    performance = identity.get("performance")
+    if not identity.get("render_dependency") or getattr(source, "schema_version", 1) != 2:
+        return False, performance
+    chosen = find(source, SELECTED)
+    selected = chosen.id if chosen else "neutral"
+    try:
+        return (performance == selected and render_dependency(source, selected) == identity["render_dependency"]), selected
+    except ValueError:
+        return False, selected
+
+
 def production_state(project, record, analysis, source, spec=None):
     revision = record.get("project_revision")
     outputs = record.get("outputs") or {}
@@ -56,21 +74,14 @@ def production_state(project, record, analysis, source, spec=None):
     identity = record.get("identity") or {}
     exact = revision == project.revision and source_digest == source
     performance = identity.get("performance")
-    selected = performance
-    dependency_current = False
+    dependency_current, selected = False, performance
+    outdated, alternative_current = [], False
     if identity.get("render_dependency"):
-        # A render stays current while everything it depends on is unchanged, even when the manifest has a
-        # new revision (for example an edit to an inactive Performance or to presentation-free context).
-        from .performance import SELECTED, find, render_dependency
         current_source = studio.read_project((spec or paths.locate(project.id)).read_bytes())
-        if getattr(current_source, "schema_version", 1) == 2:
-            chosen = find(current_source, SELECTED)
-            selected = chosen.id if chosen else "neutral"
-            try:
-                dependency_current = (performance == selected
-                                      and render_dependency(current_source, selected) == identity["render_dependency"])
-            except ValueError:
-                dependency_current = False
+        dependency_current, selected = render_dependency_current(record, current_source)
+        outdated, alternative_current = _outdated(record, current_source, selected)
+    produced = record.get("production") or {}
+    reuse = record.get("stage_reuse") or {}
     return {
         "revision": revision,
         "duration": record.get("duration"),
@@ -83,7 +94,47 @@ def production_state(project, record, analysis, source, spec=None):
         # at the same listening position.
         "composition": identity.get("composition"),
         "validation": ("Passed" if analysis.get("passed") else "Needs review") if confirmed else None,
+        # Production pairing and evidence (0.10).
+        "production": {"id": produced.get("id", "legacy"), "name": produced.get("name", "Legacy")},
+        "production_current": alternative_current,
+        "loudness_mode": (record.get("loudness_stage") or {}).get("actual_mode"),
+        "measured_headroom": produced.get("measured_headroom"),
+        "stage_reuse": {key: len(reuse.get(key) or []) for key in ("reused", "computed", "corrupt")} if reuse else None,
+        "outdated": outdated,
     }
+
+
+def _outdated(record, source, selected):
+    """Why a render is not current, by layer, and whether it is still current as an alternative render of its own
+    Performance and Production."""
+    from .performance import identities, render_dependency
+    from .production import find
+    identity = record.get("identity") or {}
+    performance = identity.get("performance")
+    production = identity.get("production_id", "legacy")
+    reasons = []
+    try:
+        find(source, production)
+        now = identities(source, production_id=production)
+    except ValueError:
+        return ["its Production was removed"], False
+    for layer in ("composition", "instrumentation", "production"):
+        if identity.get(layer) is not None and now.get(layer) != identity.get(layer):
+            reasons.append(f"{layer} changed")
+    if performance not in (None, "neutral") and performance not in now.get("performances", {}):
+        reasons.append("its Performance was removed")
+    try:
+        same = render_dependency(source, performance or "neutral", production) == identity.get("render_dependency")
+    except ValueError:
+        same = False
+    if same and not reasons:
+        if performance != selected:
+            reasons.append("another Performance is selected")
+        if production != (getattr(source, "selected_production", None) or "legacy"):
+            reasons.append("another Production is selected")
+    elif not reasons:
+        reasons.append("performance directives or take selections changed")
+    return reasons, same
 
 
 def project_catalog():
@@ -165,9 +216,11 @@ def retained_audio(project, phrase_id, take=None):
 
 
 def retained_choices(project):
+    """Retained takes per phrase: those sung for its current effective intent (selectable) and, as historical
+    evidence, those retained for the same phrase under another intent (other words, voice or expression)."""
     from . import vocal, vocal_takes
 
-    performances = {}
+    performances, by_phrase = {}, {}
     folder = paths.resolve("project:History/VocalTakes", project)
     for path in sorted(folder.glob("*.json")):
         try:
@@ -176,6 +229,9 @@ def retained_choices(project):
             continue
         if isinstance(info.get("intent_sha256"), str):
             performances.setdefault(info["intent_sha256"], []).append(path.stem)
+            phrase = (info.get("provenance") or {}).get("phrase")
+            if isinstance(phrase, str):
+                by_phrase.setdefault(phrase, []).append((path.stem, info["intent_sha256"]))
     choices = []
     for track in project.tracks:
         for phrase in getattr(track, "phrases", ()):
@@ -183,9 +239,11 @@ def retained_choices(project):
             request = vocal.renderer(voice).settings(voice, phrase, tempo=project.tempo)
             intent = vocal.performance_intent(voice, request)
             compatible = performances.get(intent, [])
-            if compatible:
+            historical = [take for take, other in by_phrase.get(phrase.id, ()) if other != intent]
+            if compatible or historical:
                 choices.append({"track": track.name, "phrase": phrase.id, "take": phrase.retained_take,
-                                "voice": voice.name, "intent": intent, "choices": compatible})
+                                "voice": voice.name, "intent": intent, "choices": compatible,
+                                "historical": historical})
     return choices
 
 

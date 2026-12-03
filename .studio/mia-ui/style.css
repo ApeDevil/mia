@@ -528,3 +528,20 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .curve-edit table { border-collapse:collapse; margin-block:4px }
 .curve-edit input { width:6em }
 .directive-row { flex-wrap:wrap }
+/* Productions (0.10): neutral Structure family, contextual processors with measured curves. */
+.production-select { display:inline-flex; align-items:center; gap:4px; color:var(--fam-ink,var(--text-2)) }
+.production-select select { max-width:170px }
+.production-header .section-heading > div { display:flex; align-items:center; gap:6px }
+.production-header .section-heading > div .icon { color:var(--fam-mark) }
+.production-mixer h2 { margin-top:14px }
+.parameter-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:6px; align-items:end; margin:6px 0 }
+.parameter-grid label { display:flex; flex-direction:column; gap:2px; font-size:.86em }
+.parameter-grid input,.parameter-grid select { width:100% }
+.insert { border-top:1px solid var(--border-subtle); padding:6px 0 }
+.insert.bypassed strong { color:var(--text-disabled); text-decoration:line-through }
+.processor-curve { margin:6px 0 0 }
+.processor-curve svg { width:100%; height:auto; display:block; background:var(--surface-sunken,var(--surface-panel)); border:1px solid var(--border-subtle); border-radius:var(--radius) }
+.processor-curve polyline { fill:none; stroke:var(--fam-mark,var(--text-2)); stroke-width:1.5; vector-effect:non-scaling-stroke }
+.processor-curve .axis { stroke:var(--border); stroke-dasharray:3 3; vector-effect:non-scaling-stroke }
+.production-facts { margin:4px 0 }
+.ab-compare .tools button[aria-pressed="true"] { outline:2px solid var(--fam-mark,var(--border-strong)) }

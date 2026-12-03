@@ -50,6 +50,7 @@ def _touched():
     return state["performances"] if state is not None else set()
 
 
+PRODUCTION_ACTIONS = {"production_create", "production_edit", "production_duplicate", "production_remove", "production_select"}
 PERFORMANCE_ACTIONS = {"performance_create", "performance_edit", "performance_duplicate", "performance_remove",
                        "performance_select", "directive_add", "directive_edit", "directive_remove"}
 
@@ -277,6 +278,19 @@ def edit(value, action, args):
             else:
                 item.update(choose_fields(args["changes"], fields))
             return item
+    if action in {"take_selection_set", "take_selection_clear"}:
+        # Only reached through vocal_take_select / vocal_take_unselect, which compute the intent.
+        selections = value.setdefault("take_selections", [])
+        current = next((item for item in selections if item["phrase"] == args["phrase"] and item["intent"] == args["intent"]), None)
+        if current is not None:
+            selections.remove(current)
+        if action == "take_selection_set":
+            current = {"phrase": args["phrase"], "intent": args["intent"], "take": args["take"]}
+            selections.append(current)
+            selections.sort(key=lambda item: (item["phrase"], item["intent"]))
+        elif current is None:
+            raise ValueError("No take is selected for this phrase and intent")
+        return current
     if action == "track_mix_edit":
         track = one([*value["tracks"], *value.get("vocal_tracks", []), *value.get("audio_tracks", [])], args["track_id"], "production track")
         changes = choose_fields(args["changes"], ["gain_db", "pan", "bus", "effects"])
@@ -345,6 +359,9 @@ def edit(value, action, args):
                 copy_clip_directives(value, clip["id"], clip["id"], events, new_id=entity_id, touched=_touched())
         return clip
 
+    if action in PRODUCTION_ACTIONS:
+        from .production_ops import edit_production
+        return edit_production(value, action, args, new_id=entity_id, one=one, fields=choose_fields)
     if action in PERFORMANCE_ACTIONS:
         from .performance_ops import edit_performance
         return edit_performance(value, action, args, new_id=entity_id, one=one, fields=choose_fields, touched=_touched())
@@ -490,6 +507,8 @@ def semantic_changes(old, new):
     compare("track_context",[{"id":item["track"], **item} for item in old.get("track_context",[])],
             [{"id":item["track"], **item} for item in new.get("track_context",[])])
     compare("annotation",old.get("annotations",[]),new.get("annotations",[]))
+    compare("take_selection", [{"id": f"{t['phrase']}:{t['intent']}", **t} for t in old.get("take_selections", [])],
+            [{"id": f"{t['phrase']}:{t['intent']}", **t} for t in new.get("take_selections", [])])
 
     def performance_changes(a, b):
         compare("performance", [{k: v for k, v in a.items() if k != "directives"}],
@@ -497,6 +516,10 @@ def semantic_changes(old, new):
         compare("directive", a.get("directives", []), b.get("directives", []))
 
     compare("performance", old.get("performances", []), new.get("performances", []), performance_changes)
+    compare("production", old.get("productions", []), new.get("productions", []))
+    if old.get("selected_production") != new.get("selected_production"):
+        result.append({"type": "production_selected", "id": new.get("selected_production") or "legacy",
+                       "before": old.get("selected_production") or "legacy", "after": new.get("selected_production") or "legacy"})
     if old.get("selected_performance") != new.get("selected_performance"):
         result.append({"type": "performance_selected", "id": new.get("selected_performance") or "neutral",
                        "before": old.get("selected_performance") or "neutral", "after": new.get("selected_performance") or "neutral"})
@@ -558,6 +581,9 @@ def _transact(project_id, revision, action, apply, *, seed=None, summary=None, d
                 changed = None
             else:
                 changed = apply(value)
+                if value.get("productions"):
+                    from .production_ops import prune_channels
+                    prune_channels(old, value)
                 journal["undo"].append(digest)
                 journal["redo"].clear()
             for key in ("undo","redo"):
@@ -671,7 +697,7 @@ EDIT_ACTIONS = {
     "clip_duplicate", "clip_remove", "clip_resize", "clip_update", "clip_update_many", "clip_unique", "event_add",
     "event_edit", "event_remove", "event_duplicate", "composition_undo", "composition_redo",
     "pattern_derive", "annotation_add", "annotation_edit", "annotation_remove", "track_context_set",
-} | audio_tracks.OPERATIONS | PERFORMANCE_ACTIONS
+} | audio_tracks.OPERATIONS | PERFORMANCE_ACTIONS | PRODUCTION_ACTIONS
 
 def operation_for(action):
     def operate(**args):
@@ -698,37 +724,82 @@ def retain_vocal_take(project_id, revision, phrase_id, wav_sha256, run=None):
                    if item["phrase"] == phrase_id), None)
     if record is None or record.get("retained_take"):
         raise ValueError("Choose a newly rendered vocal phrase with an available cached take")
+    # A take sung under a Performance is retained for its effective intent (0.10); its provenance records the
+    # Performance and directives it was sung with. Retaining never selects.
+    provenance = {"phrase": phrase_id}
     if record.get("performance_directives"):
-        raise ValueError("This take was sung under a Performance that changes the phrase. A retained take belongs to "
-                         "the authored phrase: retain one from a render with the Performance that leaves it unchanged.")
+        provenance.update(performance=(manifest.get("identity") or {}).get("performance"),
+                          directives=sorted(record["performance_directives"]))
     return vocal_takes.retain(project, record, wav_sha256, source_revision=revision,
-                              settings={key: record[key] for key in ("language", "words_per_minute") if key in record})
+                              settings={key: record[key] for key in ("language", "words_per_minute") if key in record},
+                              provenance=provenance)
 
 
-def select_vocal_take(project_id, revision, phrase_id, take):
-    from . import mia_review, vocal_takes
+def take_intents(project, phrase_id, performance_id=None):
+    """(track, effective intent, neutral intent) of one phrase, computed by Mia, never supplied by a client."""
+    from . import mia_review
+    from .composition import effective_intent
+    from .performance import SELECTED, find
+    chosen = SELECTED if performance_id is None else performance_id
+    if performance_id not in (None, NEUTRAL) and find(project, performance_id) is None:
+        raise ValueError("Unknown Performance")
+    track, voice, phrase = mia_review.vocal_performance(execution(project, chosen), phrase_id)
+    _, neutral_voice, neutral = mia_review.vocal_performance(execution(project, NEUTRAL), phrase_id)
+    return track, effective_intent(voice, phrase, project.tempo), effective_intent(neutral_voice, neutral, project.tempo)
 
-    vocal_takes.reference(take, "json")
+
+def _editable_v2(project_id, revision, message):
     raw = paths.locate(project_id).read_bytes()
     if checksum(raw) != revision:
-        raise ValueError("Project changed; reload before selecting a retained take")
+        raise ValueError(message)
     project = read_project(raw)
     assert_editable(project)
     if not isinstance(project, ProjectV2):
         raise ValueError("Vocal takes require a v2 composition")
-    projected = execution(project, NEUTRAL)   # A retained take belongs to the authored phrase.
-    track, _, _ = mia_review.vocal_performance(projected, phrase_id)
-    mia_review.retained_audio(projected, phrase_id, take)
-    authored_track = next(item for item in project.vocal_tracks if item.id == track.id)
-    phrases = [item.model_copy(update={"retained_take": take}) if item.id == phrase_id else item
-               for item in authored_track.phrases]
-    return mutate(project_id, revision, "vocal_track_edit", track_id=track.id,
-                  changes={"phrases": [item.model_dump() for item in phrases]})
+    return project
+
+
+def select_vocal_take(project_id, revision, phrase_id, take, performance_id=None):
+    """Select a retained take for the phrase as the given (default: selected) Performance sings it.
+
+    The neutral intent keeps its single authority, the phrase's own `retained_take`; any other intent is a
+    `take_selections` entry. The take's recorded intent must equal the intent Mia computes."""
+    from . import vocal_takes
+
+    vocal_takes.reference(take, "json")
+    project = _editable_v2(project_id, revision, "Project changed; reload before selecting a retained take")
+    track, intent, neutral = take_intents(project, phrase_id, performance_id)
+    info = vocal_takes.metadata(project, take)
+    if info.get("intent_sha256") != intent:
+        raise ValueError("This take was sung for a different voice, words or expression than this phrase has now")
+    vocal_takes.load(project, take, intent)   # verifies the exact retained audio before any write
+    if intent == neutral:
+        authored_track = next(item for item in project.vocal_tracks if item.id == track.id)
+        phrases = [item.model_copy(update={"retained_take": take}) if item.id == phrase_id else item
+                   for item in authored_track.phrases]
+        return mutate(project_id, revision, "vocal_track_edit", track_id=track.id,
+                      changes={"phrases": [item.model_dump() for item in phrases]})
+    return mutate(project_id, revision, "take_selection_set", phrase=phrase_id, intent=intent, take=take)
+
+
+def unselect_vocal_take(project_id, revision, phrase_id, performance_id=None):
+    """Stop using a retained take for the phrase's current effective intent; every take file is kept."""
+    project = _editable_v2(project_id, revision, "Project changed; reload before changing a take selection")
+    track, intent, neutral = take_intents(project, phrase_id, performance_id)
+    if intent == neutral:
+        authored_track = next(item for item in project.vocal_tracks if item.id == track.id)
+        if not any(item.id == phrase_id and item.retained_take for item in authored_track.phrases):
+            raise ValueError("No take is selected for this phrase and intent")
+        phrases = [item.model_copy(update={"retained_take": None}) if item.id == phrase_id else item
+                   for item in authored_track.phrases]
+        return mutate(project_id, revision, "vocal_track_edit", track_id=track.id,
+                      changes={"phrases": [item.model_dump(exclude_none=False) for item in phrases]})
+    return mutate(project_id, revision, "take_selection_clear", phrase=phrase_id, intent=intent)
 
 
 OPERATIONS = {
     "composition_inspect":inspect, "composition_migrate":migration, "composition_diff":difference,
-    "pattern_inspect":pattern_inspect, "composition_apply":apply_batch, "vocal_take_retain":retain_vocal_take, "vocal_take_select":select_vocal_take,
+    "pattern_inspect":pattern_inspect, "composition_apply":apply_batch, "vocal_take_retain":retain_vocal_take, "vocal_take_select":select_vocal_take, "vocal_take_unselect":unselect_vocal_take,
     "vocal_phrase_audition": vocal_authoring.audition_phrase,
     "vocal_take_inspect": vocal_authoring.inspect_take,
     **{action: operation_for(action) for action in EDIT_ACTIONS | vocal_authoring.PART_OPERATIONS | vocal_authoring.PHRASE_OPERATIONS},

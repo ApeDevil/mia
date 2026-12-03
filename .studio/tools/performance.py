@@ -719,7 +719,7 @@ def notes_for(performed, track_id):
 MIX_FIELDS = ("gain_db", "pan", "bus", "effects", "expression")
 
 
-def identities(project, raw=None):
+def identities(project, raw=None, production_id=None):
     """Separate digests for the authored layers of one manifest. See docs/architecture/performance.md."""
     import hashlib
     from .mia_sound import digest
@@ -746,6 +746,13 @@ def identities(project, raw=None):
         "vocal_ensembles": [{k: e[k] for k in ("id", "bus", "gain_db") if k in e} for e in value.get("vocal_ensembles", [])],
         "mastering": value["mastering"], "tail_seconds": value["tail_seconds"],
     }
+    # Mia 0.10: the production identity is that of the Production a render uses: the selected (or named) one, or
+    # Legacy (the Track mix fields, ensemble overrides and mastering above, digest unchanged from 0.9).
+    from .production import find as find_production
+    chosen_production = find_production(project, production_id)
+    if chosen_production is not None:
+        production = {"production": chosen_production.model_dump(mode="json"), "audio_clips": production["audio_clips"],
+                      "tail_seconds": production["tail_seconds"]}
     instrumentation = {
         "instruments": value["instruments"], "sample_rate": value["sample_rate"], "seed": value["seed"],
         "track_instruments": {t["id"]: t["instrument"] for t in tracks},
@@ -763,17 +770,30 @@ def identities(project, raw=None):
         "performances": {p["id"]: digest(p) for p in value.get("performances", [])},
         "selected_performance": value.get("selected_performance") or NEUTRAL,
     }
+    if value.get("productions"):
+        result["productions"] = {p["id"]: digest(p) for p in value["productions"]}
+    result["selected_production"] = chosen_production.id if chosen_production is not None else "legacy"
     return result
 
 
-def render_dependency(project, performance_id=SELECTED):
-    """Digest of exactly what an audio render of one Performance depends on in the manifest."""
+def render_dependency(project, performance_id=SELECTED, production_id=None):
+    """Digest of exactly what an audio render of one Performance through one Production (the selected one by
+    default) depends on in the manifest."""
     from .mia_sound import digest
-    ids = identities(project)
+    ids = identities(project, production_id=production_id)
     resolved = None
     if getattr(project, "schema_version", 1) == 2:
         resolved = perform(project, performance_id, strict=False).digest()
     performance = find(project, performance_id) if getattr(project, "schema_version", 1) == 2 else None
-    return digest({"composition": ids["composition"], "production": ids["production"],
-                   "instrumentation": ids["instrumentation"], "performance": performance.id if performance else NEUTRAL,
-                   "resolved": resolved})
+    dependency = {"composition": ids["composition"], "production": ids["production"],
+                  "instrumentation": ids["instrumentation"], "performance": performance.id if performance else NEUTRAL,
+                  "resolved": resolved}
+    if getattr(project, "take_selections", None):
+        # Only the takes this render actually selects (0.10): other intents' selections do not outdate it.
+        from .composition import execution
+        projected = execution(project, performance.id if performance else NEUTRAL)
+        takes = sorted((phrase.id, phrase.retained_take) for track in projected.tracks
+                       for phrase in getattr(track, "phrases", ()) if getattr(phrase, "expression", None) and phrase.retained_take)
+        if takes:
+            dependency["expressive_takes"] = takes
+    return digest(dependency)

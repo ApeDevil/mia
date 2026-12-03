@@ -56,11 +56,20 @@ def project_and_record(view, run):
 
 
 def bound(view, record):
-    """Whether a render manifest was produced from exactly the analysed composition revision."""
+    """Whether a render manifest realizes the analysed composition revision: produced from exactly it, or (0.10)
+    its recorded render dependency equals the revision's, so edits the audio does not depend on (an inactive
+    Performance, an unrelated take selection, context) keep acoustic Observations current."""
+    from . import studio
+    from .mia_review import render_dependency_current
     spec = paths.locate(view["source"]["project_id"])
     key = spec.relative_to(paths.ROOT).as_posix()
     inputs = record.get("relocated_source_checksums") or record.get("source_checksums") or {}
-    return inputs.get(key) == view["source"]["revision"]
+    if inputs.get(key) == view["source"]["revision"]:
+        return True
+    raw = spec.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != view["source"]["revision"]:
+        return False
+    return render_dependency_current(record, studio.read_project(raw))[0]
 
 
 def render_dependency(view, parameters):

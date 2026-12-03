@@ -133,12 +133,20 @@ percentiles where the neutral note measured 0. Tension is a strong timbral contr
 and markedly quieter); breath increases are small against run-to-run variation, decreases are measurable. A
 moved onset moves the note; the consonant keeps its own lead before the note, as DiffSinger places it.
 
-**Retained takes.** A phrase without effective expression keeps its exact synthesis request, so its intent and
-retained take are those of the written phrase. A phrase the selected Performance changes is sung again; its
-retained take stays selected for the written phrase, the retained files are untouched, and other phrases keep
-their takes. A take is retained only for the written phrase: retaining a take sung under a Performance is
-refused, and Performance edits never unselect retained takes. Only DiffSinger realizes sung expression; on
-eSpeak NG and Piper voices vocal directives are reported unsupported.
+**Retained takes.** A retained take is immutable evidence of one *effective synthesis intent*: the voice,
+words, notes and sung expression Mia computes for the phrase (`performance_intent`). A phrase without effective
+expression keeps its written intent, so its take is the phrase's own `retained_take`. Since 0.10 a take sung
+under a Performance can be retained too (`vocal_take_retain`, or audition with retain); retaining never selects.
+Its metadata records provenance evidence: the phrase and, when expressive, the Performance and directive
+identities it was sung with. Selecting (`vocal_take_select`) is an exact-revision transaction keyed by the
+intent Mia computes; a client never supplies an intent. The neutral intent keeps its single authority, the
+phrase's `retained_take`; every other intent is a `take_selections` entry `{phrase, intent, take}` in the v2
+manifest. Performances that sing a phrase identically share its take. `vocal_take_unselect` stops using a take
+for the current intent and keeps every file. Changing the sung expression leaves the selection and the files in
+place: the take becomes historical for the phrase and resolves again when the expression returns. Removing a
+Performance never deletes audio. Undo and redo restore selection state as new validated revisions. Unrelated
+instrumental, Production or presentation edits do not change a phrase's intent, so they keep its take. Only
+DiffSinger realizes sung expression; on eSpeak NG and Piper voices vocal directives are reported unsupported.
 
 ## Faust raw-output guard
 
@@ -185,7 +193,7 @@ presentation preference.
 
 ## Known limitations
 
-- Retaining a take sung under a Performance is not supported yet (high-priority next work); such phrases are synthesized on each uncached render.
+- Expressive take selection is verified with the synthetic DiffSinger test double; the native Chiaki replay on a workstation is still pending.
 - Level curves are audio gain only; there is no CC11 or CC7 export of curves.
 - Continuous controllers (CC74, pitch wheel, Faust parameter automation) are reported unqualified and are not
   offered as directives yet.

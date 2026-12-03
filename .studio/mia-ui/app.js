@@ -7,6 +7,7 @@ import {setupStudioGestures} from "/studio-gestures.js";
 import {createCompositionEditor} from "/composition.js";
 import {createUnderstanding} from "/understanding.js";
 import {createPerformanceUI} from "/performance-ui.js";
+import {createProductionUI, createABGraph} from "/production-ui.js";
 import {$,escape,button,options,json,icon,preference,remember,theme,setTheme,familyClass} from "/ui.js";
 import {createTransport} from "/transport.js";
 import {home,projectDirectory,projectDetails,projectSelect,mixer,reviewMarkup} from "/workspace.js";
@@ -44,6 +45,7 @@ const chart = (take, kind='waveform') => {
   }
   return `<svg class="chart" viewBox="0 0 320 48" role="img" aria-label="Peak envelope waveform"><path class="axis" d="M0 24H320"/><path d="${take.profile.waveform.map(([a,b],i)=>`M${i*2.5} ${24-a*70}V${24-b*70}`).join('')}" class="wave" stroke-width="1.7"/></svg>`;
 };
+function closeAB(){ab.graph?.close();ab.graph=null;ab.context?.close();ab.context=null;}
 async function op(operation, arguments_={}) {
   const {token}=await session;
   const response=await fetch('/api/operation',{method:'POST',headers:{'Content-Type':'application/json','X-Mia-Token':token},
@@ -226,7 +228,10 @@ const refreshStudio=kind=>{
 };
 const understanding=createUnderstanding({escape,op,notice,redraw:refreshStudio,editor:()=>composition});
 const performanceUI=createPerformanceUI({escape,op,notice,redraw:refreshStudio,editor:()=>composition});
-const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio,understanding,performance:performanceUI,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,playbackBeat:detail=>{
+const productionUI=createProductionUI({escape,op,notice,redraw:refreshStudio});
+// A/B listening state is temporary and local to this page.
+const ab={slots:[null,null],active:0,match:true,matchable:null,graph:null,context:null,buffers:[null,null]};
+const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio,understanding,performance:performanceUI,production:productionUI,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,playbackBeat:detail=>{
   const context=transport.context();
   if(['Arrangement','Stem monitor'].includes(context?.kind)&&context.project===detail.project.id&&context.source===detail.revision)
     return transport.time()*detail.project.tempo/60;
@@ -396,9 +401,9 @@ function studioFrame(projects, detail, production){
     <div class="studio-switcher">${tabs}<div class="tools studio-panel-actions">${state.mode==='Arrangement'?
       `<button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}" title="Resources">${icon('library')}<span class="label-text">Resources</span></button><button type="button" id="editor-toggle" data-action="panel" data-value="editor" aria-expanded="${panels.editor}" title="Detail editor">${icon('pattern')}<span class="label-text">Detail editor</span></button><span class="toolbar-divider"></span>`:''}
       ${projectSelect(projects,project.id)}${candidate}</div></div>`;
-  if(state.mode==='Review')return heading+`<div class="studio-page">${reviewMarkup(detail,production,(state.jobs||[]).filter(job=>job.project===state.project),jobRows,understanding.realization(detail)+understanding.evidencePanel(detail))}</div>`;
+  if(state.mode==='Review')return heading+`<div class="studio-page">${reviewMarkup(detail,production,(state.jobs||[]).filter(job=>job.project===state.project),jobRows,understanding.realization(detail)+understanding.evidencePanel(detail),ab)}</div>`;
   if(state.mode==='Mixer')return heading+`<div class="studio-page"><div id="stem-controls">${monitorMarkup(stemState,detail,production)}</div>
-    ${mixer(detail,production)}</div>`;
+    ${productionUI.mixer(detail)}${project.selected_production?'':mixer(detail,production)}</div>`;
   if(state.mode==='Editor')return heading+`<div class="studio-page editor-page">
     ${project.schema_version===2?composition.patterns(detail):''}<div class="detail-stack"><div id="detail-content">${composition.editor(detail)+studioInstruments(detail)}</div>
       ${vocalWorkbench(detail,state.vocalVoices,composition.selection)}</div></div>`;
@@ -745,6 +750,12 @@ const actions = {
     await refreshStudio();
     notice('Selected this retained take for production.');
   },
+  'unchoose-take':async value=>{
+    const {phrase}=JSON.parse(value);
+    await op('vocal_take_unselect',{project_id:state.project,revision:state.detail.revision,phrase_id:phrase});
+    await refreshStudio();
+    notice('The phrase is sung again for this intent. Every retained take file is kept.');
+  },
   'render-media':value=>{const {run,file,revision,source,composition}=JSON.parse(value);
     transport.load(file.name,audioURL({project:state.project,...(run?{archive:run}:{}),...file}),null,
       {kind:file.group==='Masters'?'Arrangement':'Stem audition',project:state.project,revision,source,composition},true);},
@@ -752,6 +763,29 @@ const actions = {
     transport.load(detail.project.title,audioURL({project:state.project,group,name}),null,{kind:group==='Masters'?'Arrangement':'Audition',
       project:state.project,revision:detail.rendered_revision,source:detail.render_stale?null:detail.revision});},
   'render-project':async()=>{await op('render',{project_id:state.project});await updateJobs();},
+  production:value=>productionUI.command(value,state.detail),
+  'ab-pick':async value=>{
+    const choice=JSON.parse(value);
+    closeAB();
+    ab.slots[choice.slot]=choice;ab.buffers[choice.slot]=null;
+    ab.matchable=ab.slots.every(item=>item&&Number.isFinite(item.lufs))?true:ab.slots.every(Boolean)?false:null;
+    await refreshStudio();
+  },
+  'ab-play':async()=>{
+    closeAB();
+    ab.context=new AudioContext();
+    const decode=async item=>{
+      const response=await fetch(audioURL({project:state.project,...(item.run?{archive:item.run}:{}),...item.file}));
+      const size=Number(response.headers.get('Content-Length')||0);
+      if(size>256*1024*1024)throw new Error('This render is too large to decode for A/B listening.');
+      return ab.context.decodeAudioData(await response.arrayBuffer());
+    };
+    const [a,b]=await Promise.all(ab.slots.map(decode));
+    ab.graph=createABGraph(ab.context,{buffer:a,lufs:ab.slots[0].lufs},{buffer:b,lufs:ab.slots[1].lufs});
+    ab.graph.setMatching(ab.match);ab.graph.choose(ab.active);ab.graph.start(0);
+  },
+  'ab-stop':()=>closeAB(),
+  'ab-choose':async value=>{ab.active=Number(value);ab.graph?.choose(ab.active);await refreshStudio();},
   'play-master':id=>transport.load(state.masters?.find(m=>m.path.split('/').at(-1)===id)?.title||id,audioURL({master:id}),null,{kind:'Accepted master'}),
   'play-job':id=>{const job=state.jobs.find(j=>j.id===id);transport.load(job.candidate,audioURL({run:id,project:job.project}),null,
     {kind:'Arrangement',project:job.project,revision:job.revision,source:job.source});}
@@ -764,6 +798,8 @@ document.addEventListener('keydown',e=>{if(e.target.matches('.point')&&(e.key===
 document.addEventListener('change',async e=>{
   if(['compose-snap','compose-roll-snap','compose-pattern-revision'].includes(e.target.id)){await composition.change(e.target);return;}
   if(e.target.id==='performance-select'){await performanceUI.select(e.target,state.detail);return;}
+  if(e.target.id==='production-select'){await productionUI.select(e.target,state.detail);return;}
+  if(e.target.id==='ab-match'){ab.match=e.target.checked;ab.graph?.setMatching(ab.match);return;}
   if(e.target.name==='delivery'&&e.target.form?.dataset.vocalForm){
     const singing=e.target.form.querySelector('.vocal-singing');
     if(singing)singing.hidden=singing.disabled=e.target.value!=='sung';
@@ -817,6 +853,7 @@ document.addEventListener('submit',async e=>{
     if(form.dataset.composeForm) await composition.submit(form,state.detail);
     if(form.dataset.understandingForm) await understanding.submit(form,state.detail,e.submitter);
     if(form.dataset.performanceForm) await performanceUI.submit(form,state.detail,e.submitter);
+    if(form.dataset.productionForm) await productionUI.submit(form,state.detail);
     if(form.dataset.vocalForm){
       const [action,args]=vocalPayload(form,state.detail,composition.selection);
       await composition.vocalMutation(state.detail,action,args);

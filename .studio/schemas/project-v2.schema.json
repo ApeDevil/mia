@@ -226,6 +226,132 @@
       "title": "AudioTrack",
       "type": "object"
     },
+    "Bus": {
+      "additionalProperties": false,
+      "description": "A group bus (sums channels and groups) or an aux return (fed only by sends).",
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "kind": {
+          "default": "group",
+          "enum": [
+            "group",
+            "aux"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "output": {
+          "default": "master",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Output",
+          "type": "string"
+        },
+        "gain_db": {
+          "default": 0,
+          "maximum": 24,
+          "minimum": -80,
+          "title": "Gain Db",
+          "type": "number"
+        },
+        "inserts": {
+          "items": {
+            "$ref": "#/$defs/Insert"
+          },
+          "maxItems": 16,
+          "title": "Inserts",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "Bus",
+      "type": "object"
+    },
+    "Channel": {
+      "additionalProperties": false,
+      "description": "A Track's channel. Order of the inserts is processing order; the fader is gain, balance and automation.\n\nTap positions: realization \u2192 Performance level curve \u2192 inserts \u2192 [pre-fader send] \u2192 gain \u2192 linear balance \u2192\nautomation \u2192 edge fade \u2192 [post-fader send] \u2192 output bus.",
+      "properties": {
+        "track": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Track",
+          "type": "string"
+        },
+        "output": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Output",
+          "type": "string"
+        },
+        "gain_db": {
+          "default": 0,
+          "maximum": 24,
+          "minimum": -80,
+          "title": "Gain Db",
+          "type": "number"
+        },
+        "pan": {
+          "default": 0,
+          "maximum": 1,
+          "minimum": -1,
+          "title": "Pan",
+          "type": "number"
+        },
+        "balance_law": {
+          "const": "linear-balance",
+          "default": "linear-balance",
+          "title": "Balance Law",
+          "type": "string"
+        },
+        "automation": {
+          "items": {
+            "$ref": "#/$defs/Point"
+          },
+          "maxItems": 4096,
+          "title": "Automation",
+          "type": "array"
+        },
+        "inserts": {
+          "items": {
+            "$ref": "#/$defs/Insert"
+          },
+          "maxItems": 16,
+          "title": "Inserts",
+          "type": "array"
+        },
+        "sends": {
+          "items": {
+            "$ref": "#/$defs/Send"
+          },
+          "maxItems": 16,
+          "title": "Sends",
+          "type": "array"
+        },
+        "edge_fade_ms": {
+          "default": 20,
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Edge Fade Ms",
+          "type": "number"
+        }
+      },
+      "required": [
+        "track",
+        "output"
+      ],
+      "title": "Channel",
+      "type": "object"
+    },
     "ChromaticSamplePitch": {
       "additionalProperties": false,
       "properties": {
@@ -304,6 +430,21 @@
         "duration"
       ],
       "title": "Clip",
+      "type": "object"
+    },
+    "DefaultChannel": {
+      "additionalProperties": false,
+      "properties": {
+        "output": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Output",
+          "type": "string"
+        }
+      },
+      "required": [
+        "output"
+      ],
+      "title": "DefaultChannel",
       "type": "object"
     },
     "Directive": {
@@ -799,6 +940,39 @@
       "title": "Event",
       "type": "object"
     },
+    "Insert": {
+      "additionalProperties": false,
+      "description": "One processor in an ordered insert chain.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "processor": {
+          "title": "Processor",
+          "type": "string"
+        },
+        "parameters": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Parameters",
+          "type": "object"
+        },
+        "bypass": {
+          "default": false,
+          "title": "Bypass",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "processor"
+      ],
+      "title": "Insert",
+      "type": "object"
+    },
     "Instrument": {
       "additionalProperties": false,
       "properties": {
@@ -1007,9 +1181,20 @@
       "title": "LegacySource",
       "type": "object"
     },
-    "Master": {
+    "Loudness": {
       "additionalProperties": false,
+      "description": "Explicit normalization. `legacy-loudnorm` is FFmpeg two-pass loudnorm (requests linear; its actual mode\nis recorded). `gain` applies one static gain toward the target and never uses dynamic processing: when the\ntrue peak would exceed the ceiling the gain is reduced and the shortfall reported (`peak_policy` limit-gain)\nor the render is refused (`refuse`). `none` delivers the master unchanged.",
       "properties": {
+        "mode": {
+          "default": "none",
+          "enum": [
+            "none",
+            "gain",
+            "legacy-loudnorm"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
         "target_lufs": {
           "default": -16,
           "maximum": -8,
@@ -1024,20 +1209,17 @@
           "title": "Max True Peak",
           "type": "number"
         },
-        "compressor_threshold": {
-          "default": -18,
-          "title": "Compressor Threshold",
-          "type": "number"
-        },
-        "compressor_ratio": {
-          "default": 1.3,
-          "maximum": 4,
-          "minimum": 1,
-          "title": "Compressor Ratio",
-          "type": "number"
+        "peak_policy": {
+          "default": "limit-gain",
+          "enum": [
+            "limit-gain",
+            "refuse"
+          ],
+          "title": "Peak Policy",
+          "type": "string"
         }
       },
-      "title": "Master",
+      "title": "Loudness",
       "type": "object"
     },
     "Melody": {
@@ -1441,6 +1623,85 @@
       "title": "Point",
       "type": "object"
     },
+    "Production": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "defaults": {
+          "const": 1,
+          "default": 1,
+          "title": "Defaults",
+          "type": "integer"
+        },
+        "derived_from": {
+          "anyOf": [
+            {
+              "const": "legacy",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Derived From"
+        },
+        "channels": {
+          "items": {
+            "$ref": "#/$defs/Channel"
+          },
+          "maxItems": 256,
+          "title": "Channels",
+          "type": "array"
+        },
+        "buses": {
+          "items": {
+            "$ref": "#/$defs/Bus"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "title": "Buses",
+          "type": "array"
+        },
+        "default_channel": {
+          "$ref": "#/$defs/DefaultChannel"
+        },
+        "master": {
+          "$ref": "#/$defs/tools__production__Master"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "buses",
+        "default_channel"
+      ],
+      "title": "Production",
+      "type": "object"
+    },
     "Provenance": {
       "additionalProperties": false,
       "description": "How the assertion came to exist. A confirmed interpretation keeps the Observation it came from.\n\n`human` and `accepted-observation` are a person's own assertion or acceptance; `agent` is an assertion an\nagent recorded, which is never a human decision. The source is stated by the caller and is not authenticated.",
@@ -1581,6 +1842,44 @@
       "title": "SectionTarget",
       "type": "object"
     },
+    "Send": {
+      "additionalProperties": false,
+      "description": "A send from a channel to an aux bus, tapped before (pre) or after (post) the channel fader.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "target": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Target",
+          "type": "string"
+        },
+        "level_db": {
+          "maximum": 12,
+          "minimum": -80,
+          "title": "Level Db",
+          "type": "number"
+        },
+        "tap": {
+          "default": "post-fader",
+          "enum": [
+            "pre-fader",
+            "post-fader"
+          ],
+          "title": "Tap",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "target",
+        "level_db"
+      ],
+      "title": "Send",
+      "type": "object"
+    },
     "SpanTarget": {
       "additionalProperties": false,
       "properties": {
@@ -1646,6 +1945,34 @@
         "text"
       ],
       "title": "Syllable",
+      "type": "object"
+    },
+    "TakeSelection": {
+      "additionalProperties": false,
+      "description": "Which retained take realizes one phrase for one effective synthesis intent (Mia 0.10).\n\nThe intent is computed by Mia from the phrase, its Voice and the selected Performance's realized sung\nexpression; Performances that sing the phrase identically share the selection. The neutral (authored)\nintent is never listed here: it stays the phrase's own `retained_take`, so one intent has one authority.",
+      "properties": {
+        "phrase": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Phrase",
+          "type": "string"
+        },
+        "intent": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Intent",
+          "type": "string"
+        },
+        "take": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Take",
+          "type": "string"
+        }
+      },
+      "required": [
+        "phrase",
+        "intent",
+        "take"
+      ],
+      "title": "TakeSelection",
       "type": "object"
     },
     "TrackContext": {
@@ -2062,6 +2389,80 @@
       ],
       "title": "Voice",
       "type": "object"
+    },
+    "tools__model__Master": {
+      "additionalProperties": false,
+      "properties": {
+        "target_lufs": {
+          "default": -16,
+          "maximum": -8,
+          "minimum": -30,
+          "title": "Target Lufs",
+          "type": "number"
+        },
+        "max_true_peak": {
+          "default": -1,
+          "maximum": -0.1,
+          "minimum": -6,
+          "title": "Max True Peak",
+          "type": "number"
+        },
+        "compressor_threshold": {
+          "default": -18,
+          "title": "Compressor Threshold",
+          "type": "number"
+        },
+        "compressor_ratio": {
+          "default": 1.3,
+          "maximum": 4,
+          "minimum": 1,
+          "title": "Compressor Ratio",
+          "type": "number"
+        }
+      },
+      "title": "Master",
+      "type": "object"
+    },
+    "tools__production__Master": {
+      "additionalProperties": false,
+      "description": "Master stage: legacy signal-dependent headroom (Legacy only) or an explicit trim, then inserts.",
+      "properties": {
+        "headroom": {
+          "default": "none",
+          "enum": [
+            "legacy-peak",
+            "none"
+          ],
+          "title": "Headroom",
+          "type": "string"
+        },
+        "trim_db": {
+          "default": 0,
+          "maximum": 24,
+          "minimum": -60,
+          "title": "Trim Db",
+          "type": "number"
+        },
+        "inserts": {
+          "items": {
+            "$ref": "#/$defs/Insert"
+          },
+          "maxItems": 16,
+          "title": "Inserts",
+          "type": "array"
+        },
+        "loudness": {
+          "$ref": "#/$defs/Loudness"
+        },
+        "summation": {
+          "const": "legacy-dawdreamer",
+          "default": "legacy-dawdreamer",
+          "title": "Summation",
+          "type": "string"
+        }
+      },
+      "title": "Master",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -2168,7 +2569,7 @@
       "type": "array"
     },
     "mastering": {
-      "$ref": "#/$defs/Master"
+      "$ref": "#/$defs/tools__model__Master"
     },
     "rights": {
       "const": "original-reference-pending-human-approval",
@@ -2276,6 +2677,35 @@
       ],
       "default": null,
       "title": "Selected Performance"
+    },
+    "take_selections": {
+      "items": {
+        "$ref": "#/$defs/TakeSelection"
+      },
+      "maxItems": 4096,
+      "title": "Take Selections",
+      "type": "array"
+    },
+    "productions": {
+      "items": {
+        "$ref": "#/$defs/Production"
+      },
+      "maxItems": 32,
+      "title": "Productions",
+      "type": "array"
+    },
+    "selected_production": {
+      "anyOf": [
+        {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Selected Production"
     }
   },
   "required": [

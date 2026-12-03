@@ -89,7 +89,22 @@ export function mixer(detail, review) {
     ${!tracks.length?'<p class="empty">Add musical tracks to see their mix settings.</p>':''}</section>`;
 }
 
-export function reviewMarkup(detail, production, jobs, jobRows, realization='') {
+const abFile = r => r.audio.find(f=>f.group==='Masters'&&f.name.endsWith('.flac'))||r.audio.find(f=>f.group==='Masters'&&f.name.endsWith('.mp3'));
+const abLabel = (r, performed) => `${r.run||'Project candidate'} · ${r.production?.name||'Legacy'}${performed?' · '+performed:''}`;
+
+export function abMarkup(ab) {
+  const slot=(i,name)=>ab.slots[i]?`<span class="badge">${name}</span> ${escape(ab.slots[i].label)}${Number.isFinite(ab.slots[i].lufs)?` · ${ab.slots[i].lufs.toFixed(1)} LUFS`:''}`:`<span class="badge">${name}</span> <span class="quiet">Choose a render below</span>`;
+  const ready=ab.slots[0]&&ab.slots[1];
+  return `<section class="surface ab-compare"><div class="section-heading"><h2>${icon('compare')} A/B comparison</h2><span class="badge">Temporary listening</span></div>
+    <p>${slot(0,'A')}</p><p>${slot(1,'B')}</p>
+    ${ready?`<div class="tools">${button(icon('play')+' Play both','ab-play')}${button(icon('stop')+' Stop','ab-stop')}
+      <button type="button" data-action="ab-choose" data-value="0" aria-pressed="${ab.active===0}">Hear A</button>
+      <button type="button" data-action="ab-choose" data-value="1" aria-pressed="${ab.active===1}">Hear B</button>
+      <label><input type="checkbox" id="ab-match" ${ab.match?'checked':''} ${ab.matchable===false?'disabled':''}> Match loudness</label></div>
+      <p class="quiet">Both renders play on one clock; switching changes only which one you hear. Matching lowers the louder render to the quieter one's measured integrated loudness and never boosts, so it cannot clip. Nothing is saved.${ab.matchable===false?' Loudness was not measured for both renders, so matching is unavailable.':''}</p>`:''}</section>`;
+}
+
+export function reviewMarkup(detail, production, jobs, jobRows, realization='', ab=null) {
   const p=detail.project;
   const renderCards=production.renders.map(r=>{
     const reportQuery=new URLSearchParams({project:p.id,...(r.run?{archive:r.run}:{})});
@@ -98,9 +113,15 @@ export function reviewMarkup(detail, production, jobs, jobRows, realization='') 
     const performed=r.performance?(r.performance==='neutral'?'Neutral performance':(p.performances||[]).find(item=>item.id===r.performance)?.name||'Removed Performance'):null;
     return `<article class="surface"><div class="section-heading"><h3>${escape(r.run||'Project candidate')}</h3>
       <span class="badge ${r.current?'good':''}">${stateLabel(r)}</span></div>
-      <p class="quiet">${revisionLabel(r)}${performed?' · '+escape(performed):''} · ${duration(r.duration)} · ${r.validation||'Validation evidence unavailable'}</p>
+      <p class="quiet">${revisionLabel(r)}${performed?' · '+escape(performed):''} · ${icon('structure')} ${escape(r.production?.name||'Legacy')} · ${duration(r.duration)} · ${r.validation||'Validation evidence unavailable'}</p>
+      ${!r.current&&r.outdated?.length?`<p class="quiet">Outdated: ${r.outdated.map(escape).join(', ')}${r.production_current?' · still current as an alternative render':''}</p>`:''}
+      <dl class="facts production-facts">${r.loudness_mode?`<div><dt>Loudness</dt><dd>${escape(r.loudness_mode)}</dd></div>`:''}
+        ${r.measured_headroom?`<div><dt>Mix peak</dt><dd class="${r.measured_headroom.clipping?'warning':''}">${r.measured_headroom.peak_dbfs.toFixed(1)} dBFS${r.measured_headroom.clipping?' (clips)':''}</dd></div>`:''}
+        ${r.stage_reuse?`<div><dt>Stages</dt><dd>${r.stage_reuse.reused} reused · ${r.stage_reuse.computed} computed${r.stage_reuse.corrupt?` · ${r.stage_reuse.corrupt} recomputed after a failed check`:''}</dd></div>`:''}</dl>
       <div class="tools">${candidate?button(icon('play')+' Audition candidate','render-media',JSON.stringify({run:r.run,file:candidate,revision:r.revision,source:r.source_revision,composition:r.composition}),'primary'):''}
       ${r.audio.some(file=>file.group==='Stems'&&!file.name.startsWith('bus-'))?button('Monitor stems','run-monitor',r.run||'base'):''}
+      ${abFile(r)?button(icon('compare')+' Use as A','ab-pick',JSON.stringify({slot:0,run:r.run,file:abFile(r),label:abLabel(r,performed),lufs:Number(r.loudness?.input_i)}))+
+        button('Use as B','ab-pick',JSON.stringify({slot:1,run:r.run,file:abFile(r),label:abLabel(r,performed),lufs:Number(r.loudness?.input_i)})):''}
       ${r.report?`<a href="/review?${reportQuery}" target="_blank" rel="noopener">Production report ${icon('export')}</a>`:''}</div>
       <details><summary>Stems and audio files</summary><div class="record-list">${r.audio.map(media).join('')||'<p>No indexed audio files.</p>'}</div></details>
       ${r.loudness?`<details><summary>Technical loudness analysis</summary>${json(r.loudness)}</details>`:''}</article>`;
@@ -108,12 +129,14 @@ export function reviewMarkup(detail, production, jobs, jobRows, realization='') 
   return `<div class="review-layout"><section class="surface review-state"><div><h2>Production review</h2>
     <p class="quiet">Creative r${p.revision} · ${detail.acceptance.length?'Acceptance recorded':'Pending artistic acceptance'}</p></div>
     ${detail.renderable?button('Render candidate','render-project','','primary'):''}</section>
+    ${ab?abMarkup(ab):''}
     <section><h2>Render candidates</h2><div class="review-candidates">${renderCards||'<p class="empty">There are no recorded render candidates.</p>'}</div></section>
     ${realization}
     <section class="surface"><h2>Production activity</h2><div id="jobs">${jobRows(jobs,[{id:p.id,title:p.title}])}</div></section>
     <section class="surface"><h2>Retained vocal takes</h2>
       ${production.retained.length?production.retained.map(t=>`<details class="take-record"><summary>${escape(t.track)} · ${escape(t.voice)}
-        <small>${t.choices.length} compatible ${t.choices.length===1?'take':'takes'}</small></summary>
+        <small>${t.choices.length} compatible ${t.choices.length===1?'take':'takes'}${t.historical&&t.historical.length?` · ${t.historical.length} retained for another intent`:''}</small></summary>
+        ${t.take&&!detail.protected?`<div class="record-actions">${button('Stop using the selected take','unchoose-take',JSON.stringify({phrase:t.phrase}))}</div>`:''}
         ${t.choices.map((take,index)=>`<div class="record"><div>${icon('voice')}<span><strong>Take ${index+1}</strong>
           <small>${escape(take.slice(0,12))}${take===t.take?' · selected for production':''}</small></span></div>
           <div class="record-actions">${button('Audition take','retained-play',JSON.stringify({phrase:t.phrase,take,intent:t.intent}))}

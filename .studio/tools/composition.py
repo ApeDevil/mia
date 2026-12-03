@@ -11,6 +11,7 @@ from .audio_tracks import AudioClip, AudioExecutionTrack, AudioTrack, beat_frame
 from .model import Note, Project, Strict, Track, TrackContext
 from .performance import NEUTRAL, SELECTED, Performance, validate_performances
 from .vocal import PerformedPhrase, VocalEnsemble, VocalLyrics, VocalTrack, Voice, resolve_phrase, validate_request
+from .production import Production
 
 EntityId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")]
 Beat = Annotated[float, Field(ge=0, strict=True)]
@@ -118,6 +119,20 @@ def project_events(patterns, clips, tracks, duration, instruments=()):
     return occurrences
 
 
+Sha = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+
+
+class TakeSelection(Strict):
+    """Which retained take realizes one phrase for one effective synthesis intent (Mia 0.10).
+
+    The intent is computed by Mia from the phrase, its Voice and the selected Performance's realized sung
+    expression; Performances that sing the phrase identically share the selection. The neutral (authored)
+    intent is never listed here: it stays the phrase's own `retained_take`, so one intent has one authority."""
+    phrase: EntityId
+    intent: Sha
+    take: Sha
+
+
 class Journal(Strict):
     undo: list[Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]] = Field(default_factory=list, max_length=32)
     redo: list[Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]] = Field(default_factory=list, max_length=32)
@@ -144,6 +159,11 @@ class ProjectV2(Project):
     # Additive Performance layer (0.9): authored interpretations, omitted when empty.
     performances: list[Performance] = Field(default_factory=list, max_length=64, exclude_if=lambda value: not value)
     selected_performance: EntityId | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Additive realization selections (0.10): retained takes chosen for expressive intents, omitted when empty.
+    take_selections: list[TakeSelection] = Field(default_factory=list, max_length=4096, exclude_if=lambda value: not value)
+    # Additive named Productions (0.10): complete production configurations; none selected renders Legacy.
+    productions: list[Production] = Field(default_factory=list, max_length=32, exclude_if=lambda value: not value)
+    selected_production: EntityId | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def relationships(self):
@@ -178,6 +198,18 @@ class ProjectV2(Project):
         tracks = {t.id for t in (*self.tracks, *self.vocal_tracks, *self.audio_tracks)}
         if {item.track for item in self.track_context} - tracks:
             raise ValueError("Track context refers to an unknown track")
+        unique([item.id for item in self.productions], "Production")
+        if any(item.id == "legacy" for item in self.productions):
+            raise ValueError("'legacy' names the built-in Legacy Production")
+        if self.selected_production is not None and self.selected_production not in {p.id for p in self.productions}:
+            raise ValueError("The selected Production does not exist")
+        for item in self.productions:
+            if {channel.track for channel in item.channels} - tracks:
+                raise ValueError(f"Production {item.id} has a channel for an unknown Track")
+        unique([(item.phrase, item.intent) for item in self.take_selections], "take selection")
+        phrases = {phrase.id for track in self.vocal_tracks for phrase in track.phrases}
+        if {item.phrase for item in self.take_selections} - phrases:
+            raise ValueError("A take selection refers to an unknown vocal phrase")
         unique([v.id for v in self.voices], "voice")
         unique([phrase.id for t in self.vocal_tracks for phrase in t.phrases], "vocal phrase")
         unique([item.id for item in self.vocal_lyrics], "vocal lyric")
@@ -221,6 +253,7 @@ class ProductionExecution(Project):
     tracks: list[Track | VocalTrack | AudioExecutionTrack]
     voices: list[Voice]
     vocal_ensembles: list[VocalEnsemble]
+    take_selections: list[TakeSelection] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def relationships(self):
@@ -244,7 +277,8 @@ def execution(project, performance=SELECTED):
         performed = perform(project, chosen.id if chosen else NEUTRAL)
     payload = project.model_dump(exclude={"patterns", "clips", "journal", "voices", "vocal_tracks", "vocal_lyrics", "vocal_ensembles",
                                           "audio_tracks", "audio_clips", "track_context", "annotations",
-                                          "performances", "selected_performance"})
+                                          "performances", "selected_performance", "take_selections",
+                                          "productions", "selected_production"})
     payload["schema_version"] = 1
     payload["tracks"] = [
         {**track.model_dump(), "notes": notes_for(performed, track.id) if performed else [item[3] for item in notes[track.id]]}
@@ -265,8 +299,10 @@ def execution(project, performance=SELECTED):
                    for phrase in track.phrases]
         expression = performed.vocal.get(track.id, {}) if performed is not None else {}
         if expression:
-            # Realized vocal expression travels with the phrase as engine input; the score is unchanged.
-            phrases = [PerformedPhrase(**phrase.model_dump(), expression=expression[phrase.id])
+            # Realized vocal expression travels with the phrase as engine input; the score is unchanged. The take
+            # selected for the phrase's effective intent (if any) replaces the authored phrase's own take.
+            voice = next(v for v in project.voices if v.id == track.voice)
+            phrases = [performed_phrase(phrase, expression[phrase.id], voice, project)
                        if phrase.id in expression else phrase for phrase in phrases]
         group = groups.get(track.id)
         mix = {"bus": group.bus, "gain_db": track.gain_db + group.gain_db} if group else {}
@@ -278,8 +314,23 @@ def execution(project, performance=SELECTED):
              for track in project.audio_tracks if clips[track.id]]
     return ProductionExecution.model_construct(
         **{**instrumental.__dict__, "tracks": [*instrumental.tracks, *vocals, *audio],
-           "voices": project.voices, "vocal_ensembles": project.vocal_ensembles}
+           "voices": project.voices, "vocal_ensembles": project.vocal_ensembles,
+           "take_selections": project.take_selections}
     )
+
+
+def effective_intent(voice, phrase, tempo):
+    """The synthesis intent of a phrase as it will be sung (authored or performed)."""
+    from .vocal import performance_intent, renderer
+    return performance_intent(voice, renderer(voice).settings(voice, phrase, tempo=tempo))
+
+
+def performed_phrase(phrase, expression, voice, project):
+    performed = PerformedPhrase(**{**phrase.model_dump(), "retained_take": None}, expression=expression,
+                                neutral_take=phrase.retained_take)
+    intent = effective_intent(voice, performed, project.tempo)
+    take = next((item.take for item in project.take_selections if item.phrase == phrase.id and item.intent == intent), None)
+    return performed.model_copy(update={"retained_take": take}) if take else performed
 
 
 def _overlaps(rows):

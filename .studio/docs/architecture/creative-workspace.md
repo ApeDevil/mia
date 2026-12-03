@@ -33,6 +33,8 @@ The transport uses one media element for master playback and auditions, or one W
 
 The Mixer plays a selected set of verified track stems on one Web Audio clock and sample origin. Mute, solo, gain, stereo balance and loop points are temporary. Persisted production gain, pan, bus and effects use a separate revision-checked Apply mix action. The monitor gain delta can also be explicitly applied to an editable track when the render source matches the current score. Ensemble routing follows its authored bus. Review shows current or earlier render evidence, validation when backed by an analysis manifest, job status, available stems, reports, and retained performances. Artistic acceptance continues to require the established human procedure.
 
+Productions (0.10) add a Production selector beside the Performance selector. When a named Production is selected, the Mixer edits it: channels, groups, aux returns, master, inserts and sends. Each change is a revision-checked Core transaction, and insert curves are measured from the processor. With Legacy selected, the Mixer keeps the Track mix controls. Review names each render's Production and offers a temporary A/B between any two renders on one clock, with loudness matching that never boosts. See [Production architecture](production.md).
+
 ## Extension points
 
 Keep Core operations usable through the CLI. Keep project files, Pattern revisions, render evidence and chosen performances authoritative in their existing owners. Preserve loopback-only delivery and require the workspace session token and origin for operations. Home and the default resource browser must remain free of eager synthesis. Atlas, Matrix and explicitly requested measurements may compute missing profiles.

@@ -253,6 +253,50 @@ class SemanticDiff(RootModel[list[DiffEntry]]):
     pass
 
 
+class ProductionCreate(RevisionArguments):
+    name: Annotated[StrictStr, StringConstraints(min_length=1, max_length=100)]
+    description: StrictStr | None = None
+    derive: Literal["blank", "legacy"] = Field(default="blank", description="blank: one group bus, unity, no processing; legacy: copy the current Legacy production exactly")
+
+
+class ProductionTarget(RevisionArguments):
+    production_id: Identifier
+
+
+class ProductionChanges(Arguments):
+    name: Annotated[StrictStr, StringConstraints(min_length=1, max_length=100)] | None = None
+    description: StrictStr | None = None
+    channels: list[dict[str, Any]] | None = Field(default=None, description="Complete channel list in summation order; see schemas/project-v2.schema.json Production")
+    buses: list[dict[str, Any]] | None = None
+    default_channel: dict[str, Any] | None = None
+    master: dict[str, Any] | None = None
+
+
+class ProductionEdit(ProductionTarget):
+    changes: ProductionChanges
+
+
+class ProductionDuplicate(ProductionTarget):
+    name: StrictStr | None = None
+
+
+class ProductionSelect(RevisionArguments):
+    production_id: Identifier = Field(description="A Production identity, or 'legacy' for the 0.9 production")
+
+
+class VocalTakeUnselect(RevisionArguments):
+    phrase_id: Identifier
+    performance_id: Identifier | None = Field(default=None, description="Performance whose effective intent is meant; default: the selected one, 'neutral' for the written score")
+
+
+class VocalTakeSelect(VocalTakeUnselect):
+    take: Sha256 = Field(description="A take retained in project History whose recorded intent equals the phrase's effective intent")
+
+
+class ProcessorRegistry(RootModel[dict[str, dict[str, Any]]]):
+    """Processor name to its documented contract."""
+
+
 class CompositionState(BaseModel):
     """The authored manifest with its exact digest; mutations add the change and its semantic diff."""
     model_config = ConfigDict(extra="forbid")
@@ -283,6 +327,7 @@ BATCH_ACTIONS = (
     "annotation_add", "annotation_edit", "annotation_remove", "track_context_set",
     "performance_create", "performance_edit", "performance_duplicate", "performance_remove", "performance_select",
     "directive_add", "directive_edit", "directive_remove",
+    "production_create", "production_edit", "production_duplicate", "production_remove", "production_select",
 )
 MAX_BATCH_STEPS = 64
 
@@ -331,6 +376,8 @@ ARGUMENTS = {
     "performance_duplicate": PerformanceDuplicate, "performance_remove": PerformanceTarget,
     "performance_select": PerformanceSelect, "directive_add": DirectiveAdd, "directive_edit": DirectiveEdit,
     "directive_remove": DirectiveTarget,
+    "production_create": ProductionCreate, "production_edit": ProductionEdit, "production_duplicate": ProductionDuplicate,
+    "production_remove": ProductionTarget, "production_select": ProductionSelect,
 }
 
 
@@ -354,6 +401,73 @@ class NoArguments(Arguments):
 # Performance read results ------------------------------------------------------------------------
 class ResultModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
+class ProcessorResponseArguments(Arguments):
+    processor: StrictStr
+    parameters: dict[str, Number] = Field(default_factory=dict)
+
+
+class ProcessorResponse(ResultModel):
+    processor: StrictStr
+    kind: Literal["frequency", "transfer", "decay"]
+    unit: StrictStr
+    frequency_hz: list[float] | None = None
+    magnitude_db: list[float] | None = None
+    input_db: list[float] | None = None
+    output_db: list[float] | None = None
+    signal: StrictStr | None = None
+    window_ms: int | None = None
+    energy_db: list[float] | None = None
+
+
+class StorageArguments(Arguments):
+    project_id: StrictStr | None = Field(default=None, description="Also report this project's render and retained audio")
+
+
+class StorageClass(ResultModel):
+    bytes: int
+    files: int | None = None
+    removable: StrictBool
+    meaning: StrictStr
+
+
+class StorageInventory(ResultModel):
+    classes: dict[str, StorageClass]
+    budget_bytes: int
+    over_budget: StrictBool
+    project_id: StrictStr | None = None
+
+
+class StoragePruneArguments(Arguments):
+    scope: Literal["reusable", "disposable"] = Field(description="reusable: production stage store; disposable: passages and interrupted writes")
+    confirm: StrictBool = Field(False, description="Without confirm the result only lists what would be removed")
+    to_budget: StrictBool = Field(False, description="Remove the oldest reusable stages only until the store fits its budget")
+
+
+class StoragePruneResult(ResultModel):
+    scope: StrictStr
+    confirmed: StrictBool
+    removed: list[StrictStr] | None = None
+    would_remove: list[StrictStr] | None = None
+    bytes: int
+
+
+class PassageArguments(ProjectArguments):
+    start: Number = Field(ge=0, description="Beat")
+    end: Number = Field(gt=0, description="Beat")
+    run: Identifier | None = None
+
+
+class PassageResult(ResultModel):
+    file: StrictStr
+    stage: StrictStr
+    start_frame: int
+    end_frame: int
+    sample_rate: int
+    fades: StrictStr
+    source_artifact: dict[str, Any]
+    pcm: dict[str, Any]
+
+
 class ParameterCatalog(ResultModel):
     version: int
     parameters: list[dict[str, Any]]
@@ -365,6 +479,8 @@ class Identities(ResultModel):
     context: StrictStr
     performances: dict[str, StrictStr]
     selected_performance: StrictStr
+    productions: dict[str, StrictStr] | None = None
+    selected_production: StrictStr = "legacy"
 class PerformanceRow(ResultModel):
     id: StrictStr
     name: StrictStr

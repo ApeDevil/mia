@@ -305,11 +305,15 @@ NEW |= {"performance_parameters", "performance_list", "performance_status", "per
         "performance_select", "directive_add", "directive_edit", "directive_remove"}
 # Section Append, ported from the workstation's local additions in 0.9.
 NEW |= {"section_append", "performance_proposal_generate", "performance_proposal_styles"}
+# Production architecture (0.10): intent-keyed expressive take selection.
+NEW |= {"vocal_take_unselect", "production_create", "production_edit", "production_duplicate", "production_remove",
+        "production_select", "production_processors", "production_storage", "production_storage_prune", "production_passage",
+        "production_processor_response"}
 
 
 def test_every_new_operation_has_a_complete_contract():
     """Incremental typing: every operation added since 0.6.0-alpha declares arguments and results."""
-    assert len(NEW) == 45 and not (NEW & LEGACY)
+    assert len(NEW) == 56 and not (NEW & LEGACY)
     assert {name for name in NEW if operations.get(name).contract != "complete"} == set()
     assert set(operations.registry()) == LEGACY | NEW
 
