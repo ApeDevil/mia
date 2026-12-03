@@ -358,6 +358,7 @@ def test_engine_frame_matches_dawdreamer_scheduling(block):
 
 def test_raw_output_guard_refuses_instead_of_clipping():
     studio.check_raw_output("t", np.full((2, 8), .9, np.float32))
+    studio.check_raw_output("t", np.full((2, 8), 12.7, np.float32))  # Measured legitimate worst case (16 kick voices).
     with pytest.raises(ValueError, match="peak"):
         studio.check_raw_output("t", np.array([[0, 1e31], [0, 0]], np.float32))
     with pytest.raises(ValueError, match="non-finite"):

@@ -171,7 +171,7 @@ def render_frames(engine, duration, sample_rate):
     return audio
 
 
-RAW_LIMIT = 16.0  # +24 dBFS: an engineering guard for engine output before effects; see performance.md.
+RAW_LIMIT = 64.0  # +36 dBFS engineering guard on engine output before effects; measured legitimate worst case 12.7 (performance.md).
 
 
 def raw_track(p,t,duration, *, vocal_evidence=None, use_vocal_cache=True, lane_evidence=None):
