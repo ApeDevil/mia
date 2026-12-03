@@ -377,7 +377,7 @@ function studioFrame(projects, detail, production){
     <div class="studio-heading-actions">${projectSelect(projects,project.id)}${candidate}</div></div>
     <div class="studio-switcher">${tabs}<div class="tools studio-panel-actions">${state.mode==='Arrangement'?
       `<button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}">${icon('library')} Resources</button><button type="button" id="editor-toggle" data-action="panel" data-value="editor" aria-expanded="${panels.editor}">${icon('pattern')} Detail editor</button>`:''}</div></div>`;
-  if(state.mode==='Review')return heading+`<div class="studio-page">${reviewMarkup(detail,production,(state.jobs||[]).filter(job=>job.project===state.project),jobRows,understanding.realization(detail))}</div>`;
+  if(state.mode==='Review')return heading+`<div class="studio-page">${reviewMarkup(detail,production,(state.jobs||[]).filter(job=>job.project===state.project),jobRows,understanding.realization(detail)+understanding.evidencePanel(detail))}</div>`;
   if(state.mode==='Mixer')return heading+`<div class="studio-page"><div id="stem-controls">${monitorMarkup(stemState,detail,production)}</div>
     ${mixer(detail,production)}</div>`;
   if(state.mode==='Editor')return heading+`<div class="studio-page editor-page">

@@ -136,6 +136,17 @@ def read_rows(view, rows, selected, typed):
     return result
 
 
+# Declared implementation dependencies. A method's implementation digest covers its own module, the
+# shared modules below and, per module, the helpers and runtime libraries it is known to use. This is a
+# declared set, not a proof of every transitive dependency: other changes that alter a method's output
+# (for example in composition parsing) must raise the method version.
+IMPLEMENTATION_COMMON = ("analysis.py", "musical_view.py", "music_theory/__init__.py", "music_theory/chords.py",
+                         "music_theory/interval.py", "music_theory/keys.py", "music_theory/knowledge.py",
+                         "music_theory/pcset.py", "music_theory/pitch.py")
+IMPLEMENTATION_MODULES = {"tools.analysis_motif": ("analysis_symbolic.py",)}
+IMPLEMENTATION_RUNTIME = {"tools.analysis_acoustic": ("librosa", "numpy", "scipy")}
+
+
 @lru_cache(maxsize=None)
 def _implementation(source):
     import hashlib
@@ -143,11 +154,16 @@ def _implementation(source):
 
 
 def implementation(selected):
-    """Digest of the code that computes a method, so a fixed implementation never serves an older cached
-    result even when its declared version was not raised. Pinned Observations are evidence and stay as they are."""
+    """Digest of the declared code and runtime libraries that compute a method. A corrected implementation
+    never serves an older cached result even when its declared version was not raised."""
+    import importlib.metadata
     import inspect
-    files = {inspect.getsourcefile(selected.compute), __file__}
-    return digest(sorted(_implementation(f) for f in files))
+    module = selected.compute.__module__
+    base = Path(__file__).parent
+    files = {Path(inspect.getsourcefile(selected.compute)).name, *IMPLEMENTATION_COMMON, *IMPLEMENTATION_MODULES.get(module, ())}
+    code = {name: _implementation(base / name) for name in sorted(files)}
+    runtime = {name: importlib.metadata.version(name) for name in IMPLEMENTATION_RUNTIME.get(module, ())}
+    return digest({"code": code, "runtime": runtime})
 
 
 def identity(selected, scope, parameters, knowledge, dependencies):
@@ -178,7 +194,8 @@ def run(project_id, method, revision=None, scope=None, parameters=None, *, view=
         id=observation_id, method={"id": selected.id, "version": selected.version}, category=selected.category,
         status=outcome.status, scope=scope, parameters=params,
         source={k: view["source"][k] for k in ("project_id", "revision", "project_revision")},
-        dependencies={"facets": dependencies, "knowledge": knowledge}, assumptions=outcome.assumptions,
+        dependencies={"facets": dependencies, "knowledge": knowledge, "implementation": implementation(selected)},
+        assumptions=outcome.assumptions,
         score=selected.score, result=outcome.result, reason=outcome.reason)
     value = observation.model_dump(mode="json")
     canonical(value)  # Rejects NaN or infinities before anything is cached.
@@ -200,6 +217,10 @@ def currency(observation, project_id):
         return {"status": "unresolved", "revision": sha, "changed": [], "reason": "The method is no longer available"}
     if selected.version != observation.method.version:
         return {"status": "stale", "revision": sha, "changed": ["method"], "reason": "The method version changed"}
+    recorded = observation.dependencies.implementation
+    if recorded is not None and recorded != implementation(selected):
+        return {"status": "stale", "revision": sha, "changed": ["implementation"],
+                "reason": "The method's implementation changed since this observation was computed; it is historical evidence of the earlier code. Run the analysis again for a current result"}
     try:
         rows = select(view, observation.scope)
     except ValueError as error:
@@ -216,8 +237,13 @@ def currency(observation, project_id):
     except (ValidationError, ValueError) as error:
         return {"status": "unresolved", "revision": sha, "changed": ["knowledge"], "reason": str(error)}
     changed += sorted(f"knowledge:{k.id}" for k in observation.dependencies.knowledge if current_knowledge.get(k.id) != k.digest)
-    return {"status": "stale" if changed else "current", "revision": sha, "changed": changed,
-            "reason": "Inputs changed since this observation was computed" if changed else None}
+    if changed:
+        return {"status": "stale", "revision": sha, "changed": changed, "reason": "Inputs changed since this observation was computed"}
+    if recorded is None:
+        return {"status": "unverified", "revision": sha, "changed": [],
+                "reason": "Musical inputs and knowledge are unchanged, but this observation predates implementation digests, so "
+                          "whether the current code would give the same result cannot be verified. Run the analysis again for a current result"}
+    return {"status": "current", "revision": sha, "changed": [], "reason": None}
 
 
 def _load(project_id, observation_id):
@@ -239,6 +265,26 @@ def inspect(project_id, observation_id):
     observation, source, pinned = _load(project_id, observation_id)
     return {"observation": observation.model_dump(mode="json"), "cache": source, "pinned": pinned,
             "currency": currency(observation, project_id)}
+
+
+def evidence(project_id):
+    """Retained (pinned) Observations of a project with their currency, newest source revision first.
+    Records are read as retained; nothing is recomputed or rewritten."""
+    folder = paths.resolve("project:Review/Analysis", project_id)
+    items = []
+    for file in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        try:
+            observation = Observation.model_validate_json(file.read_bytes())
+        except (ValidationError, ValueError):
+            items.append({"id": file.stem, "readable": False})
+            continue
+        items.append({"id": observation.id, "readable": True, "method": observation.method.model_dump(),
+                      "category": observation.category, "status": observation.status,
+                      "source": observation.source.model_dump(), "scope": observation.scope,
+                      "has_implementation_digest": observation.dependencies.implementation is not None,
+                      "currency": currency(observation, project_id)})
+    items.sort(key=lambda item: (not item["readable"], -(item.get("source") or {}).get("project_revision", 0)))
+    return {"project_id": project_id, "evidence": items}
 
 
 def pin(project_id, observation_id):

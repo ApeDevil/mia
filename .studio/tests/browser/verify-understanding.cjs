@@ -60,6 +60,10 @@ async function main() {
     await page.click('#understanding-body [data-action=understanding][data-value=analyse]');
     await page.waitForSelector('#understanding-body .observation[data-method=key-candidates]');
     const understanding = await page.locator('#understanding-body').innerText();
+    // Keep the key interpretation as evidence; the Observation is retained, not recomputed.
+    await page.click('#understanding-body .observation[data-method=key-candidates] [data-value^="pin:"]');
+    await page.waitForFunction(() => document.querySelector('#understanding-body .observation[data-method=key-candidates]')?.innerText.includes('Kept as evidence'));
+    check('an Observation can be kept as evidence', true);
     check('inspector shows source revision', /Source: creative r\d+ · [0-9a-f]{12}/.test(understanding));
     check('inspector shows estimated key with category', understanding.includes('Estimated') && /key-candidates/.test(understanding), understanding.slice(0, 600));
     check('inspector shows currency', understanding.includes('Current revision'));
@@ -166,6 +170,37 @@ async function main() {
     const currency = await page.locator('#understanding-body').innerText();
     check('a new revision that leaves the selection untouched keeps the result current', /Current at [0-9a-f]{12}/.test(currency), currency.slice(0, 300));
     await noHorizontalOverflow('Arrangement after apply');
+
+    // Undo and redo are new validated revisions; the source line follows them.
+    const applied = await page.locator('.understanding-source').first().textContent();
+    const revisionOf = text => Number((/r(\d+)/.exec(text || '') || [])[1]);
+    await page.locator('.arrangement-scroll').first().focus();
+    await page.keyboard.press('Control+z');
+    await page.waitForFunction(r => Number((/r(\d+)/.exec(document.querySelector('.understanding-source')?.textContent || '') || [])[1]) > r,
+      revisionOf(applied), {timeout: 30000}).catch(() => {});
+    const undone = await page.locator('.understanding-source').first().textContent().catch(() => '');
+    check('undo records a new revision', revisionOf(undone) > revisionOf(applied), `${applied} / ${undone}`);
+    await page.keyboard.press('Control+Shift+Z');
+    await page.waitForFunction(r => Number((/r(\d+)/.exec(document.querySelector('.understanding-source')?.textContent || '') || [])[1]) > r,
+      revisionOf(undone), {timeout: 30000}).catch(() => {});
+    const redone = await page.locator('.understanding-source').first().textContent().catch(() => '');
+    check('redo records a further revision', revisionOf(redone) > revisionOf(undone), `${undone} / ${redone}`);
+
+    // Retained evidence: the pinned Observation stays as computed and states its currency explicitly.
+    await page.click('[data-action=studio-mode][data-value=Review]');
+    await page.click('.evidence-panel [data-action=understanding][data-value=evidence]');
+    await page.waitForSelector('.evidence-panel table tr[data-observation]', {timeout: 30000});
+    const evidence = await page.locator('.evidence-panel').innerText();
+    check('retained evidence lists the kept key interpretation', evidence.includes('key-candidates') && evidence.includes('Estimated'), evidence.slice(0, 400));
+    check('retained evidence names its source revision', /r\d+ · [0-9a-f]{12}/.test(evidence));
+    check('retained evidence states currency explicitly', /Current|Historical evidence|Unverified|Unresolved/.test(evidence));
+    await page.click('.preview-storage [data-action=understanding][data-value=storage]');
+    await page.waitForFunction(() => /preview budget is in use/.test(document.querySelector('.preview-storage')?.innerText || ''), null, {timeout: 30000});
+    const storage = await page.locator('.preview-storage').innerText();
+    check('preview storage reports use against its budget', /MiB of the [\d.]+ MiB preview budget/.test(storage), storage.slice(0, 300));
+    check('preview storage states that nothing is removed automatically', storage.includes('Nothing is removed automatically'));
+    await noHorizontalOverflow('Review evidence');
+    await shot('review-evidence');
     check('no browser errors', errors.length === 0, errors.join(' | '));
   } finally {
     await browser.close();

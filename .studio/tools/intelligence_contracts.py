@@ -115,11 +115,13 @@ class Source(Record):
 class Dependencies(Record):
     facets: dict[str, Sha256]
     knowledge: list[KnowledgeReference] = []
+    implementation: Sha256 | None = Field(default=None, description=(
+        "Digest of the method's declared code and runtime dependencies; absent in records made before it was introduced"))
 
 
 class Observation(Record):
     schema_version: Literal[1] = 1
-    id: Sha256 = Field(description="Digest of method, parameters, scope, knowledge and facet dependencies")
+    id: Sha256 = Field(description="Digest of method, version, implementation, parameters, scope, knowledge and facet dependencies")
     method: MethodReference
     category: Category
     status: Status
@@ -134,10 +136,29 @@ class Observation(Record):
 
 
 class Currency(Record):
-    status: Literal["current", "stale", "unresolved"]
+    status: Literal["current", "stale", "unverified", "unresolved"] = Field(description=(
+        "current: inputs, knowledge and implementation match; stale: one changed (named in changed); unverified: inputs "
+        "match but the record has no implementation digest; unresolved: the selection or method no longer exists"))
     revision: Sha256 = Field(description="Revision the currency check used")
-    changed: list[StrictStr] = Field(description="Facets or knowledge collections whose inputs changed")
+    changed: list[StrictStr] = Field(description="Facets, knowledge collections, 'method' or 'implementation' that changed")
     reason: StrictStr | None = None
+
+
+class EvidenceItem(Record):
+    id: StrictStr
+    readable: StrictBool
+    method: MethodReference | None = None
+    category: Category | None = None
+    status: Status | None = None
+    source: Source | None = None
+    scope: dict[str, Any] | None = None
+    has_implementation_digest: StrictBool | None = None
+    currency: Currency | None = None
+
+
+class EvidenceList(Record):
+    project_id: StrictStr
+    evidence: list[EvidenceItem]
 
 
 class ObservationResult(Record):

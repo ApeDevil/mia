@@ -232,6 +232,8 @@ def _declarations():
           arguments=mi.AnalysisArguments, result=mi.ObservationResult),
         o("analysis_inspect", "analysis:inspect", "Read a cached or pinned Observation and whether its inputs are still current.", R,
           arguments=mi.ObservationArguments, result=mi.ObservationResult),
+        o("analysis_evidence", "analysis:evidence", "List a project's retained (pinned) Observations with their currency; nothing is recomputed.", R,
+          arguments=mi.ProjectOnlyArguments, result=mi.EvidenceList),
         o("analysis_pin", "analysis:pin", "Retain an Observation immutably as project Review evidence.", C,
           arguments=mi.ObservationArguments, result=mi.ObservationResult),
         o("realization", "analysis_acoustic:realization", "Compare authored intent with a render of the same revision where the score makes a method applicable.", D,

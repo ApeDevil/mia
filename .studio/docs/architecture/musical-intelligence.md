@@ -45,15 +45,27 @@ Audio Clips appear as placements only. The view computes layered digests (facets
 
 ## Observations
 
-`analysis_run` runs one method on one scope of one revision and returns an Observation (`tools/intelligence_contracts.py`). Its identity is a digest of method and version, a digest of the code that implements the method, scope, parameters, knowledge digests and the facet digests the method reads. A corrected implementation therefore never serves a result cached by earlier code; pinned Observations stay as retained evidence. Identical inputs return the cached record (`studio:.cache/mia/observations/`). `analysis_pin` retains it immutably as project Review evidence (`Review/Analysis/`).
+`analysis_run` runs one method on one scope of one revision and returns an Observation (`tools/intelligence_contracts.py`). Its identity is a digest of method and version, the method's implementation digest, scope, parameters, knowledge digests and the facet digests the method reads. Identical inputs return the cached record (`studio:.cache/mia/observations/`). `analysis_pin` retains it immutably as project Review evidence (`Review/Analysis/`), and `analysis_evidence` lists retained Observations with their currency without recomputing anything.
+
+### Implementation identity
+
+The implementation digest (`tools/analysis.py`, `implementation`) hashes a *declared* set of source files and runtime versions: the shared analysis, musical view and music-theory modules for every method, `analysis_symbolic.py` for motif discovery, and the `librosa`, `numpy` and `scipy` versions for acoustic methods. It is recorded in the identity and in the Observation's `dependencies.implementation`.
+
+It is a declared set, not proof of every transitive dependency. A change elsewhere that changes a method's output (another helper module, a dependency not listed, data files) must either add that file to the declared set or raise the method's version. Both are reviewed as part of the change.
+
+Consequences:
+
+- A corrected implementation changes the identity, so ordinary analysis never serves a result cached by earlier code; it computes a new Observation.
+- Retained Observations are never rewritten. Under changed code they are reported as `stale` with `changed: ["implementation"]`: valid historical evidence of the earlier code, not a current result.
+- Records written before implementation digests existed stay readable. When all other inputs still match, their currency is `unverified`, because whether the current code would give the same result cannot be checked; a changed facet or knowledge digest still makes them `stale`.
+
+**Currency** is layered. `analysis_inspect` and `analysis_evidence` compare the method version, implementation digest, facet and knowledge digests with the current state and report `current`, `stale` (with what changed: `method_version`, `implementation`, a knowledge collection or the facets), `unverified` (a record without an implementation digest whose other inputs match) or `unresolved` (the selection no longer exists). A new revision that does not touch the inputs leaves a result current.
 
 **Category** is semantic: `authored` (asserted by a person), `measured` (read from audio by a declared estimator), `derived` (a deterministic consequence of authored data), `estimated` (a ranked hypothesis about authored data), `interpretation` (stored judgement; Mia never computes one), `proposal` and `decision`.
 
 **Status** separates valid answers from non-answers: `ok` and the valid negative `no_qualifying_result`, versus `not_applicable`, `insufficient_evidence`, `ambiguous`, `unsupported` and `unavailable` (the method could not run, for example without a render of this revision). A missing render is never reported as a negative result.
 
 **Scores** are never probabilities. Each estimated method documents what its score means and what it may be compared with, normally only candidates within one Observation.
-
-**Currency** is layered. `analysis_inspect` compares the stored facet and knowledge digests with the current revision and reports `current`, `stale` (with the facets that changed) or `unresolved` (the selection no longer exists). A new revision that does not touch the inputs leaves a result current.
 
 ### Methods
 
@@ -131,7 +143,8 @@ Musical Intelligence adds no navigation destination. In Studio:
 - The inspector has an **Understanding** disclosure for the selected Clip, Pattern, Track, section or project. It runs key candidates, register, melodic intervals and rhythm profile on that scope, and shows category, status, score meaning, assumptions and evidence, the source revision, and currency. A result from an earlier revision offers a currency check.
 - The Editor adds Understanding for the selected Pattern placement, **Find related material** (motif recurrence of the placed Pattern), and **Alternatives**: original and each alternative as a pitch-time plot, rationale, constraint results, predicted change, a detached audio preview, and Apply or Reject with a named decider and explicit confirmation.
 - The arrangement can show related passages as an overlay row. It is off by default and shows only results computed from the current revision.
-- Review has a **Realization** panel that names the score revision and the render revision.
+- The inspector's results offer **Keep as evidence** (`analysis_pin`).
+- Review has a **Realization** panel that names the score revision and the render revision, a **Retained analysis evidence** list (`analysis_evidence`) that shows each kept Observation's source revision and explicit currency (current, historical evidence, unverified or unresolved), and a **Preview storage** panel that reports cache use against its budget and what pruning could reclaim. Pruning itself stays an explicit, confirmed Core operation.
 
 ## Privacy and retention
 
@@ -139,7 +152,7 @@ Observations, Proposals, decisions and previews of a private project stay in tha
 
 ## Verification
 
-- `tests/test_musical_intelligence.py`, `test_symbolic_analysis.py`, `test_transactions.py`, `test_transaction_integrity.py`, `test_track_applicability.py`, `test_proposals.py`, `test_preview_storage.py` and `test_realization.py` cover the registry and contracts, view identity, every method on planted ground truth, staleness, annotations, Track context on mixed material, atomic batches, concurrent writers, undo bounds, proposal decisions and recovery, preview storage, and realization against deliberately detuned and delayed renders, including offsets beyond the tolerance.
+- `tests/test_musical_intelligence.py`, `test_symbolic_analysis.py`, `test_transactions.py`, `test_transaction_integrity.py`, `test_track_applicability.py`, `test_proposals.py`, `test_preview_storage.py`, `test_observation_currency.py` and `test_realization.py` cover the registry and contracts, view identity, every method on planted ground truth, staleness, annotations, Track context on mixed material, atomic batches, concurrent writers, undo bounds, proposal decisions and recovery, preview storage, and realization against deliberately detuned and delayed renders, including offsets beyond the tolerance, and implementation currency (cache invalidation, helper-module changes, retained and pre-digest records).
 - Hosted CPU CI runs these modules in their own step and fails on any skip, so they never depend on optional oracles.
 - `tests/browser/verify-understanding.cjs` drives Studio on a disposable `MI-SYNTH` workspace at 1280 × 720, 1920 × 1080 and 2560 × 1440, including a detached preview rendered through the subprocess path.
 - `mir_eval` cross-checks are test-only and skip when it is absent; it is never imported by the runtime.

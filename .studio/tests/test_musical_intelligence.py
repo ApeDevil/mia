@@ -296,12 +296,12 @@ def test_historical_revision_and_pinning_do_not_touch_the_score(tmp_path, monkey
     assert dispatch("analysis_inspect", {"project_id": PROJECT, "observation_id": observation["id"]})["cache"] == "pinned"
 
 
-NEW = INTELLIGENCE | {"annotation_migrate_legacy", "realization", "proposal_preview_storage", "proposal_preview_prune"}
+NEW = INTELLIGENCE | {"annotation_migrate_legacy", "realization", "proposal_preview_storage", "proposal_preview_prune", "analysis_evidence"}
 
 
 def test_every_new_operation_has_a_complete_contract():
     """Incremental typing: every operation added since 0.6.0-alpha declares arguments and results."""
-    assert len(NEW) == 25 and not (NEW & LEGACY)
+    assert len(NEW) == 26 and not (NEW & LEGACY)
     assert {name for name in NEW if operations.get(name).contract != "complete"} == set()
     assert set(operations.registry()) == LEGACY | NEW
 
@@ -324,6 +324,7 @@ def test_actual_results_match_their_declared_contracts(tmp_path, monkeypatch):
     observation = call("analysis_run", {"project_id": PROJECT, "method": "key-candidates"})["observation"]
     call("analysis_inspect", {"project_id": PROJECT, "observation_id": observation["id"]})
     call("analysis_pin", {"project_id": PROJECT, "observation_id": observation["id"]})
+    call("analysis_evidence", {"project_id": PROJECT})
     call("realization", {"project_id": PROJECT})  # Unavailable without a render; still the declared shape.
     call("track_context_set", {"project_id": PROJECT, "revision": rev(), "track_id": "kit", "pitchedness": "unpitched"})
     added = call("annotation_add", {"project_id": PROJECT, "revision": rev(), "annotation": {

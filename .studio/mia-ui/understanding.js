@@ -15,6 +15,9 @@ const STATUS = {
   insufficient_evidence: "Insufficient evidence", ambiguous: "Ambiguous", unsupported: "Unsupported",
   unavailable: "Unavailable",
 };
+const CURRENCY = {
+  current: "Current", stale: "Stale", unverified: "Unverified", unresolved: "Unresolved",
+};
 
 export function createUnderstanding({escape, op, redraw, notice, editor}) {
   const state = detail => editor().state(detail);
@@ -22,7 +25,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
   const related = new Map();     // pattern placement key -> {revision, result, clip}
   const proposals = new Map();   // pattern id:revision -> inspected Proposal
   const open = {};               // disclosure state survives redraws, but is not persisted
-  let overlay = false, realizationResult = null, scales = null, busy = false;
+  let overlay = false, realizationResult = null, evidenceResult = null, storageResult = null, scales = null, busy = false;
   const short = sha => sha ? sha.slice(0, 12) : "none";
   const btn = (label, command, value = "", extra = "") =>
     `<button type="button" data-action="understanding" data-value="${escape(command + (value ? ":" + value : ""))}" ${extra}>${label}</button>`;
@@ -69,7 +72,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
       const c = entry.currency;
       return c.status === "current"
         ? `<span class="badge good">Current at ${short(c.revision)}</span>`
-        : `<span class="badge warning">${c.status === "stale" ? "Stale" : "Unresolved"}: ${escape(c.changed.join(", ") || c.reason || "")}</span>`;
+        : `<span class="badge warning">${CURRENCY[c.status]}: ${escape(c.changed.join(", ") || c.reason || "")}</span>`;
     }
     if (entry.revision === detail.revision) return `<span class="badge good">Current revision</span>`;
     return `<span class="badge warning">Computed from an earlier revision</span> ${btn("Check what changed", "currency")}`;
@@ -109,7 +112,8 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
       <p>${summary(o, p)}</p>
       ${o.score ? `<small>${escape(o.score.meaning)}. Not a probability; comparable ${escape(o.score.comparable.toLowerCase())}.</small>` : ""}
       ${o.assumptions.length ? `<small>Assumes: ${o.assumptions.map(escape).join("; ")}</small>` : ""}
-      <details><summary>Evidence</summary>${json({id: o.id, source: o.source, scope: o.scope, parameters: o.parameters, result: o.result})}</details></div>`;
+      <details><summary>Evidence</summary>${json({id: o.id, source: o.source, scope: o.scope, parameters: o.parameters, result: o.result})}</details>
+      <div class="tools">${item.pinned ? '<span class="badge good">Kept as evidence</span>' : btn("Keep as evidence", "pin", o.id)}</div></div>`;
   }
 
   function sourceLine(detail) {
@@ -309,6 +313,35 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
       <div class="tools">${btn(r ? "Compare again" : "Compare score and render", "realization")}</div></section>`;
   }
 
+  function evidencePanel(detail) {
+    const e = evidenceResult?.project === detail.project.id ? evidenceResult.result.evidence : null;
+    let body = `<p class="quiet">Observations kept as evidence stay exactly as computed. Their currency says whether the score, knowledge and analysis code still match.</p>`;
+    if (e && !e.length) body += `<p class="quiet">No Observation has been kept as evidence yet.</p>`;
+    if (e?.length) body += `<table class="evidence-list"><thead><tr><th>Method</th><th>Computed from</th><th>Currency</th></tr></thead><tbody>
+      ${e.map(item => item.readable ? `<tr data-observation="${escape(item.id)}"><td>${escape(item.method.id)} v${item.method.version}
+          <span class="badge">${CATEGORY[item.category]}</span></td>
+        <td>r${item.source.project_revision} · <code>${short(item.source.revision)}</code></td>
+        <td><span class="badge ${item.currency.status === "current" ? "good" : "warning"}">${item.currency.status === "stale" ? "Historical evidence" : CURRENCY[item.currency.status]}</span>
+          ${item.currency.changed.length ? escape(item.currency.changed.join(", ")) : ""}
+          ${item.currency.status === "current" ? "" : `<small>${escape(item.currency.reason || "")}</small>`}</td></tr>`
+        : `<tr><td colspan="3">${escape(item.id)}: unreadable record</td></tr>`).join("")}</tbody></table>`;
+    return `<section class="surface evidence-panel"><h2>Retained analysis evidence</h2>${body}
+      <div class="tools">${btn(e ? "Check again" : "Show retained evidence", "evidence")}</div></section>${storagePanel(detail)}`;
+  }
+
+  function storagePanel(detail) {
+    const r = storageResult?.project === detail.project.id ? storageResult.result : null;
+    const mib = bytes => `${(bytes / 1048576).toFixed(1)} MiB`;
+    const body = r ? `<p>${mib(r.cache_bytes)} of the ${mib(r.budget_bytes)} preview budget is in use
+        <span class="badge ${r.over_budget ? "warning" : "good"}">${r.over_budget ? "Over budget: new previews are refused" : "Within budget"}</span></p>
+      <p class="quiet">This project: ${r.previews.length} preview${r.previews.length === 1 ? "" : "s"}, ${mib(r.unique_bytes)};
+        ${mib(r.reclaimable_unreferenced_bytes)} no longer referenced, ${mib(r.reclaimable_intermediate_bytes)} of intermediate render files.
+        ${escape(r.policy)}</p>`
+      : `<p class="quiet">Previews of Proposals render the whole project in a detached copy and are kept for reuse.</p>`;
+    return `<section class="surface preview-storage"><h2>Preview storage</h2>${body}
+      <div class="tools">${btn(r ? "Check again" : "Show preview storage", "storage")}</div></section>`;
+  }
+
   // ---- Commands -----------------------------------------------------------------------------
   async function guarded(task) {
     if (busy) throw new Error("Wait for the current analysis to finish.");
@@ -331,7 +364,8 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
     const checks = await Promise.all(entry.items.map(item =>
       op("analysis_inspect", {project_id: detail.project.id, observation_id: item.observation.id})));
     const changed = [...new Set(checks.flatMap(c => c.currency.changed))];
-    const status = checks.some(c => c.currency.status === "unresolved") ? "unresolved" : changed.length ? "stale" : "current";
+    const any = state_ => checks.some(c => c.currency.status === state_);
+    const status = any("unresolved") ? "unresolved" : changed.length ? "stale" : any("unverified") ? "unverified" : "current";
     entry.currency = {status, revision: detail.revision, changed, reason: checks.find(c => c.currency.reason)?.currency.reason};
   }
 
@@ -370,12 +404,19 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
         const [proposal, alternative] = arg.split(":");
         await op("proposal_preview", {project_id: detail.project.id, proposal_id: proposal, alternative_id: alternative});
         await refreshProposal(detail, proposal);
+      } else if (name === "pin") {
+        await op("analysis_pin", {project_id: detail.project.id, observation_id: arg});
+        for (const entry of results.values()) for (const item of entry.items) if (item.observation.id === arg) item.pinned = true;
+      } else if (name === "storage") {
+        storageResult = {project: detail.project.id, result: await op("proposal_preview_storage", {project_id: detail.project.id})};
+      } else if (name === "evidence") {
+        evidenceResult = {project: detail.project.id, result: await op("analysis_evidence", {project_id: detail.project.id})};
       } else if (name === "realization") {
         realizationResult = {project: detail.project.id,
           result: await op("realization", {project_id: detail.project.id, revision: detail.revision})};
       }
     });
-    await redraw(name === "realization" ? undefined : "selection");
+    await redraw(["realization", "evidence", "storage"].includes(name) ? undefined : "selection");
   }
 
   async function submit(form, detail, submitter) {
@@ -424,6 +465,6 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
     return redraw();
   }
 
-  return {inspector, editorPanels, overlayRow, overlayToggle, realization, command, submit,
+  return {inspector, editorPanels, overlayRow, overlayToggle, realization, evidencePanel, command, submit,
           get overlay() { return overlay; }};
 }
