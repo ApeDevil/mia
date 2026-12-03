@@ -32,6 +32,10 @@ def tonal_rows(view, rows, parameters):
     Tracks follow the parameters and are recorded as assumptions, never inferred from instrument names."""
     contexts = {t["id"]: t["context"] for t in view["tracks"]}
     assumptions, kept = [], []
+    audio = view.get("audio_clips") or []
+    if audio:
+        lanes = sorted({a["ref"]["track"] for a in audio})
+        assumptions.append(f"{len(audio)} Audio Clips on {', '.join(lanes)} are recorded audio and are not part of symbolic analysis")
     triggers = sum(r["kind"] == "trigger" for r in rows)
     if triggers:
         assumptions.append(f"{triggers} trigger events are not pitched material and were excluded")
