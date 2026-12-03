@@ -464,6 +464,9 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True):
                  inputs=['bus:'+b for b in to_master],mix_gain=headroom,measured=measured_headroom)
     sf.write(audio_path(p,'unmastered.wav'),mix.T,p.sample_rate,subtype='PCM_24')
     if stems:
+        # Bus stems belong to the Production rendered: drop those of another Production's buses from this output.
+        for stale in audio_path(p,'bus-x.wav').parent.glob('bus-*.wav'):
+            if stale.name[4:-4] not in buses:stale.unlink()
         for g,x in buses.items():sf.write(audio_path(p,'bus-'+g+'.wav'),(x*headroom).T,p.sample_rate,subtype='FLOAT')
     compressed=productions.run_inserts(master.inserts,mix,p.sample_rate)
     if compressed is mix:compressed=mix.copy()
@@ -508,6 +511,32 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True):
         manifest['execution_lanes'] = lane_evidence
     dump(repdir(p)/'render.json',manifest);return manifest
 
+def analysis_production(p, rendered):
+    """The Production a render used and the loudness it was asked to reach (None when normalization is off)."""
+    from . import production as productions
+    configuration = (rendered.get("production") or {}).get("configuration")
+    chosen = productions.Production.model_validate(configuration) if configuration else productions.legacy(p)
+    loudness = chosen.master.loudness
+    target = None if loudness.mode == "none" else {"mode": loudness.mode, "target_lufs": loudness.target_lufs,
+                                                    "max_true_peak": loudness.max_true_peak}
+    return chosen, target
+
+
+def fed_buses(production, tracks):
+    """Bus ids that receive any signal: a channel output, a send, or a fed child bus."""
+    from . import production as productions
+    fed = {productions.channel_for(production, t).output for t in tracks}
+    fed |= {send.target for t in tracks for send in productions.channel_for(production, t).sends}
+    changed = True
+    while changed:
+        changed = False
+        for bus in production.buses:
+            if bus.id in fed and bus.output != productions.MASTER and bus.output not in fed:
+                fed.add(bus.output)
+                changed = True
+    return fed
+
+
 def check_render(p):
     manifest=json.loads((repdir(p)/'render.json').read_text())
     if manifest['project_revision']!=p.revision:raise ValueError('Render revision is stale')
@@ -551,8 +580,8 @@ def analyze(p):
         musical[t.id]['same_pitch_overlaps']=overlap
         musical[t.id]['max_notated_polyphony']=maximum
         musical[t.id]['duration_range_beats']=[min(n.duration for n in ordered),max(n.duration for n in ordered)]
-    active_buses = {track.bus for track in p.tracks}
-    empty_buses = {f"bus-{name}.wav" for name in {"classical", "electronic"} - active_buses}
+    chosen, loudness_target = analysis_production(p, rendered)
+    empty_buses = {f"bus-{bus.id}.wav" for bus in chosen.buses} - {f"bus-{name}.wav" for name in fed_buses(chosen, p.tracks)}
     for filename, result in results.items():
         result["expected_silence"] = filename in empty_buses
     passed = all(
@@ -561,10 +590,10 @@ def analyze(p):
         and result["last_1s_rms_dbfs"] < -65
         and result["non_silent"] != result["expected_silence"]
         for result in results.values()
-    ) and float(measured["input_tp"]) <= p.mastering.max_true_peak + .1 and abs(
-        float(measured["input_i"]) - p.mastering.target_lufs
-    ) < 1
-    report={'passed':passed,'output_checksums':{str(f.relative_to(outdir(p))):sha(f) for f in audio_files(p)},'files':results,'loudness':measured,'sections':sections,'musical':musical,'stereo_correlation':float(np.corrcoef(master.T)[0,1]),'human_listening':'pending; agent has not listened','loudness_stage':rendered.get('loudness_stage'),'limitations':['Initial-sample peak is a diagnostic, not a universal corruption detector.','Musical metrics do not establish aesthetic quality.']}
+    ) and (loudness_target is None or (float(measured["input_tp"]) <= loudness_target["max_true_peak"] + .1 and abs(
+        float(measured["input_i"]) - loudness_target["target_lufs"]
+    ) < 1))
+    report={'passed':passed,'loudness_target':loudness_target,'output_checksums':{str(f.relative_to(outdir(p))):sha(f) for f in audio_files(p)},'files':results,'loudness':measured,'sections':sections,'musical':musical,'stereo_correlation':float(np.corrcoef(master.T)[0,1]),'human_listening':'pending; agent has not listened','loudness_stage':rendered.get('loudness_stage'),'limitations':['Initial-sample peak is a diagnostic, not a universal corruption detector.','Musical metrics do not establish aesthetic quality.']}
     dump(repdir(p)/'analysis.json',report);plots(p,master);return report
 
 def plots(p,x):

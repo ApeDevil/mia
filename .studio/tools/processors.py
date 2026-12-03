@@ -188,3 +188,46 @@ def apply(processor, parameters, signal, rate):
 
 def registry():
     return {name: spec.describe() for name, spec in sorted(REGISTRY.items())}
+
+
+LINEAR = {"gain", "highpass", "lowpass", "peak", "low_shelf", "high_shelf"}
+DYNAMICS = {"compressor", "limiter", "legacy.compressor"}
+
+
+def response(processor, parameters=None, rate=48_000):
+    """The processor's measured behaviour, for truthful visualization: it runs the actual processor.
+
+    Linear processors: magnitude response (dB) at 48 log-spaced frequencies from the FFT of the impulse response.
+    Dynamics: static transfer curve from steady 1 kHz sines (output level after 400 ms, in dBFS peak-equivalent).
+    Reverbs, delay and the Legacy chain: energy decay of the impulse response in 20 ms windows over 3 s."""
+    parameters = parameters or {}
+    resolve(processor, parameters)
+    if processor in LINEAR:
+        n = 1 << 16
+        x = np.zeros((2, n), np.float32)
+        x[:, 0] = 1
+        spectrum = np.abs(np.fft.rfft(apply(processor, parameters, x, rate)[0].astype(np.float64)))
+        frequencies = np.geomspace(20, 20_000, 48)
+        bins = np.clip(np.round(frequencies * n / rate).astype(int), 1, len(spectrum) - 1)
+        return {"processor": processor, "kind": "frequency", "unit": "dB", "frequency_hz": frequencies.round(2).tolist(),
+                "magnitude_db": (20 * np.log10(np.maximum(spectrum[bins], 1e-9))).round(3).tolist()}
+    if processor in DYNAMICS:
+        levels = np.arange(-60, 1, 3, dtype=float)
+        t = np.arange(int(.5 * rate)) / rate
+        out = []
+        for level in levels:
+            amplitude = 10 ** (level / 20)
+            x = np.tile((amplitude * np.sin(2 * np.pi * 1000 * t)).astype(np.float32), (2, 1))
+            y = apply(processor, parameters, x, rate)[0, int(.4 * rate):]
+            rms = float(np.sqrt(np.mean(y.astype(np.float64) ** 2)))
+            out.append(round(20 * np.log10(max(rms * np.sqrt(2), 1e-9)), 3))
+        return {"processor": processor, "kind": "transfer", "unit": "dBFS", "input_db": levels.tolist(), "output_db": out,
+                "signal": "1 kHz sine, steady state after 400 ms"}
+    n = 3 * rate
+    x = np.zeros((2, n), np.float32)
+    x[:, 0] = 1
+    y = apply(processor, parameters, x, rate)[0].astype(np.float64)
+    window = int(.02 * rate)
+    energy = [float(np.sum(y[i:i + window] ** 2)) for i in range(0, n, window)]
+    return {"processor": processor, "kind": "decay", "unit": "dB", "window_ms": 20,
+            "energy_db": [float(round(10 * np.log10(max(e, 1e-12)), 2)) for e in energy]}

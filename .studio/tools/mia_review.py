@@ -75,9 +75,13 @@ def production_state(project, record, analysis, source, spec=None):
     exact = revision == project.revision and source_digest == source
     performance = identity.get("performance")
     dependency_current, selected = False, performance
+    outdated, alternative_current = [], False
     if identity.get("render_dependency"):
         current_source = studio.read_project((spec or paths.locate(project.id)).read_bytes())
         dependency_current, selected = render_dependency_current(record, current_source)
+        outdated, alternative_current = _outdated(record, current_source, selected)
+    produced = record.get("production") or {}
+    reuse = record.get("stage_reuse") or {}
     return {
         "revision": revision,
         "duration": record.get("duration"),
@@ -90,7 +94,47 @@ def production_state(project, record, analysis, source, spec=None):
         # at the same listening position.
         "composition": identity.get("composition"),
         "validation": ("Passed" if analysis.get("passed") else "Needs review") if confirmed else None,
+        # Production pairing and evidence (0.10).
+        "production": {"id": produced.get("id", "legacy"), "name": produced.get("name", "Legacy")},
+        "production_current": alternative_current,
+        "loudness_mode": (record.get("loudness_stage") or {}).get("actual_mode"),
+        "measured_headroom": produced.get("measured_headroom"),
+        "stage_reuse": {key: len(reuse.get(key) or []) for key in ("reused", "computed", "corrupt")} if reuse else None,
+        "outdated": outdated,
     }
+
+
+def _outdated(record, source, selected):
+    """Why a render is not current, by layer, and whether it is still current as an alternative render of its own
+    Performance and Production."""
+    from .performance import identities, render_dependency
+    from .production import find
+    identity = record.get("identity") or {}
+    performance = identity.get("performance")
+    production = identity.get("production_id", "legacy")
+    reasons = []
+    try:
+        find(source, production)
+        now = identities(source, production_id=production)
+    except ValueError:
+        return ["its Production was removed"], False
+    for layer in ("composition", "instrumentation", "production"):
+        if identity.get(layer) is not None and now.get(layer) != identity.get(layer):
+            reasons.append(f"{layer} changed")
+    if performance not in (None, "neutral") and performance not in now.get("performances", {}):
+        reasons.append("its Performance was removed")
+    try:
+        same = render_dependency(source, performance or "neutral", production) == identity.get("render_dependency")
+    except ValueError:
+        same = False
+    if same and not reasons:
+        if performance != selected:
+            reasons.append("another Performance is selected")
+        if production != (getattr(source, "selected_production", None) or "legacy"):
+            reasons.append("another Production is selected")
+    elif not reasons:
+        reasons.append("performance directives or take selections changed")
+    return reasons, same
 
 
 def project_catalog():

@@ -401,6 +401,24 @@ class NoArguments(Arguments):
 # Performance read results ------------------------------------------------------------------------
 class ResultModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
+class ProcessorResponseArguments(Arguments):
+    processor: StrictStr
+    parameters: dict[str, Number] = Field(default_factory=dict)
+
+
+class ProcessorResponse(ResultModel):
+    processor: StrictStr
+    kind: Literal["frequency", "transfer", "decay"]
+    unit: StrictStr
+    frequency_hz: list[float] | None = None
+    magnitude_db: list[float] | None = None
+    input_db: list[float] | None = None
+    output_db: list[float] | None = None
+    signal: StrictStr | None = None
+    window_ms: int | None = None
+    energy_db: list[float] | None = None
+
+
 class StorageArguments(Arguments):
     project_id: StrictStr | None = Field(default=None, description="Also report this project's render and retained audio")
 

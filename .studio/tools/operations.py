@@ -188,6 +188,8 @@ def _declarations():
         _composition("production_select", "Select the Production that renders, or 'legacy'."),
         o("production_processors", "processors:registry", "Describe the qualified Production processors: parameters, units, ranges, defaults, latency, tail and state.", R,
           arguments=contracts.NoArguments, result=contracts.ProcessorRegistry),
+        o("production_processor_response", "processors:response", "Measure a processor's frequency response, dynamics transfer curve or decay by running it, for truthful visualization.", R,
+          arguments=contracts.ProcessorResponseArguments, result=contracts.ProcessorResponse),
         o("production_storage", "stage_store:storage", "Report disk use by storage class (reusable stages, disposable passages, a project's renders and retained audio) and the budget.", R,
           arguments=contracts.StorageArguments, result=contracts.StorageInventory),
         o("production_storage_prune", "stage_store:storage_prune", "Explicitly remove reusable production stages or disposable passages; reports first, removes only with confirm, never retained or render audio.", K,

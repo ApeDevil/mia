@@ -96,7 +96,7 @@ jobs:
 
           tests = list(ElementTree.parse(sys.argv[1]).iter("testcase"))
           bad = [t.get("name") for t in tests for tag in ("skipped", "failure", "error") if t.find(tag) is not None]
-          if len(tests) < 41 or bad:
+          if len(tests) < 42 or bad:
               sys.exit(f"Legacy equivalence must execute against the 0.9 goldens and pass: {len(tests)} ran; {bad}")
           PY
       - name: Run CPU tests and report native-only skips

@@ -148,3 +148,28 @@ def test_gain_normalization_is_static_and_reports_its_shortfall(fixture):
                                                                                     "max_true_peak": -6, "peak_policy": "refuse"}}})
     with pytest.raises(ValueError, match="refused"):
         render(production=identity)
+
+
+def test_analysis_checks_the_loudness_and_buses_the_production_asked_for(fixture):
+    render()
+    legacy = studio.analyze(studio.load(PROJECT))
+    p = studio.load(PROJECT)
+    assert legacy["loudness_target"] == {"mode": "legacy-loudnorm", "target_lufs": p.mastering.target_lufs,
+                                         "max_true_peak": p.mastering.max_true_peak}
+    clean = act("production_create", name="Clean")["changed"]["id"]
+    production = next(item for item in source().productions if item.id == clean)
+    master = production.master.model_dump(mode="json")
+    master["trim_db"] = -12
+    act("production_edit", production_id=clean, changes={"master": master})
+    act("production_select", production_id=clean)
+    render()
+    report = studio.analyze(studio.load(PROJECT))
+    # Normalization off: no loudness target is imposed, and only the Production's own bus stems are judged.
+    assert report["loudness_target"] is None
+    assert {name for name in report["files"] if name.startswith("bus-")} == {"bus-main.wav"}
+    assert report["files"]["bus-main.wav"]["expected_silence"] is False
+    master["loudness"] = {"mode": "gain", "target_lufs": -20, "max_true_peak": -1, "peak_policy": "limit-gain"}
+    act("production_edit", production_id=clean, changes={"master": master})
+    render()
+    report = studio.analyze(studio.load(PROJECT))
+    assert report["loudness_target"]["target_lufs"] == -20

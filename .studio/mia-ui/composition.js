@@ -4,7 +4,7 @@ import {audioClipBeats, clamp, pitchName, roll, snapBeat} from "/musical-edit.js
 import {vocalPhraseMarkup} from "/vocal-editor.js";
 
 // UI selection is ephemeral. Every edit is sent to the shared Core.
-export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, voices, vocalAudition, understanding, performance}) {
+export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, voices, vocalAudition, understanding, performance, production}) {
   const selection = {project:null, audioClip:null, clip:null, pattern:null, revision:null, event:null, track:null, context:"track", snap:preference("snap","0"), zoom:0, rollZoom:48, pitchOffset:0, time:false, phrase:null, vocalNote:null, section:null};
   let preview, saving=false;
 
@@ -203,7 +203,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       ${p.schema_version===2?`<span class="toolbar-divider"></span>
       ${tool('undo','Undo (Ctrl+Z)','composition_undo',!detail.can_undo)}${tool('redo','Redo (Ctrl+Shift+Z or Ctrl+Y)','composition_redo',!detail.can_redo)}
       <label>Snap <select id="compose-snap">${snapOptions()}</select></label>
-      ${performance?.toolbar(detail)||''}
+      ${performance?.toolbar(detail)||''}${production?.toolbar(detail)||''}
       ${detail.protected?'':`<details class="toolbar-menu section-append"><summary class="icon-button" title="Append section" aria-label="Append section">${icon('structure')}</summary>
         <div class="toolbar-popover" role="group" aria-label="Append section">${form("section_append",'<label>Section name <input name="name" maxlength="100" required></label>'+
         field("Length in beats","duration",16,.001),"Append")}</div></details>`}`:''}

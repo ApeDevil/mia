@@ -155,11 +155,38 @@ no current render exists rather than synthesizing. `production_storage` reports 
 removes only with `confirm`, optionally oldest-first down to the budget (`MIA_STAGE_BUDGET_MIB`, default
 4096). Retained and render audio are never removed by it.
 
-### M6 · Mixer and Review (planned)
+### M6 · Mixer and Review (done)
 
-Production selector beside the Performance selector, a Mixer for channels, groups, aux returns, master, inserts
-and sends with progressive disclosure, Review of identities, takes, dependencies and stage reuse, and
-loudness-matched A/B on one clock. Temporary monitor state stays distinct from authored production changes.
+The Studio toolbar has a Production selector beside the Performance selector. Legacy is always offered and renders
+when nothing is selected. Its menu creates a Production (derived from Legacy as an exact copy, or blank), and
+duplicates, renames or removes the selected one. Each action is one revision-checked Core transaction
+(`production_create`, `production_duplicate`, `production_edit`, `production_remove`, `production_select`), so
+undo and the CLI behave the same. Composition and Performances are never changed by these actions.
+
+With a named Production selected, the Mixer shows one channel strip per Track identity: output group, fader,
+balance, inserts and sends. It also shows group and aux buses and the master: headroom or trim, master inserts
+and the loudness mode with its target, ceiling and peak policy. Detail is progressively disclosed. Every insert
+lists its registered parameters with their units and ranges. Its curve is measured by running the processor
+(`production_processor_response`), never drawn from a formula. The curve is the magnitude response for filters
+and EQ, the static transfer for dynamics, and the energy decay for reverb and delay. Each edit replaces one
+complete part of the Production (channels, buses or master) and is validated by Core. Out-of-range values are
+refused, never clamped. A new aux return carries a wet-only reverb. Removing a bus reroutes its feeders to the
+default output and drops its sends. Saved settings take effect at the next render. The temporary stem monitor
+stays separate, and its gain, balance, mute, solo and loops never write the Production. With Legacy selected,
+the 0.9 Track mix controls are shown unchanged.
+
+Review cards name each render's Production and show its loudness mode, the measured mix peak (flagged when it
+clips), and how many stages were reused or computed. An outdated render lists why it is outdated (composition,
+Performance, Production or takes) and notes when it is still current as an alternative render of an unselected
+Production. Any two renders can be chosen as A and B. Both decode once and play on one Web Audio clock from the
+same start. Switching only ramps two gains. Loudness matching uses each render's measured integrated loudness and
+only lowers the louder render, so it cannot clip. It is unavailable when either loudness was not measured. A/B
+state is temporary and is never saved.
+
+Browser verification: `tests/browser/verify-production.cjs` runs against the synthetic MI-SYNTH fixture. It
+creates a Legacy-derived Production by keyboard, adds a measured insert, edits fader and balance, adds an aux
+return and a send, sets static-gain loudness, checks that an out-of-range trim is refused, renders, and compares
+the Legacy and Production renders in A/B. It checks for no page overflow and no browser errors.
 
 After M0–M6, in order and only if they do not destabilize the foundation: mastering, automation with shared
 graphical curve editing, Ardour exchange, and Production Intelligence.
