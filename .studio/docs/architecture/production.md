@@ -39,8 +39,13 @@ instrumental realizations, a sung DiffSinger phrase (deterministic test double) 
 gain override, a recorded Audio Clip, Track effects, balance, Track expression, the Performance level curve and
 sung expression, both Legacy group buses, headroom, the master compressor, loudness normalization and delivery.
 Goldens in `tests/fixtures/legacy-equivalence/goldens.json` were produced by the 0.9 baseline before any 0.10
-change and are bound to an environment fingerprint (DSP wheel versions and the locked FFmpeg executable); on
-another environment the test reports itself unqualified instead of passing. Hosted CI requires it to execute.
+change and are bound to an environment fingerprint (DSP wheel versions, the locked FFmpeg executable and the
+CPU class). Faust instruments are JIT-compiled by LLVM for the host CPU, so hosted runners on another processor
+model produce different (but individually repeatable) instrumental realizations. The test therefore always runs
+a second, live comparison: `tests/legacy_reference.py` is the 0.9 production path frozen verbatim, run on the same
+machine from the same realizations (whose code is checked to be unchanged since 0.9), and every stage after
+realization must be sample-identical to it. On the qualified CPU class the goldens are compared as well. Hosted
+CI requires the test to execute and pass; it never skips. The stage runtime identity records the CPU class too.
 
 Every render records `loudness_stage` (requested and actual `loudnorm` mode, target, both passes) and
 `output_pcm` (decoded identity of every lossless output) in `render.json`; `analyze` reports the loudness stage.

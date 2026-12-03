@@ -39,8 +39,29 @@ def code(*functions):
     return hashlib.sha256("\n".join(inspect.getsource(f) for f in functions).encode()).hexdigest()
 
 
+DSP_FLAGS = ("sse4_2", "avx", "avx2", "fma", "avx512f", "avx512bw", "avx512dq", "avx512vl")
+
+
+def dsp_target():
+    """CPU vendor and vector extensions: Faust instruments are JIT-compiled by LLVM for the host CPU, so
+    instrumental realizations are only sample-identical within one CPU class."""
+    import platform
+    vendor, flags = platform.machine(), set()
+    try:
+        for line in open("/proc/cpuinfo"):
+            key, _, value = line.partition(":")
+            if key.strip() == "vendor_id":
+                vendor = value.strip()
+            elif key.strip() == "flags":
+                flags = set(value.split())
+                break
+    except OSError:
+        pass
+    return {"vendor": vendor, "flags": [flag for flag in DSP_FLAGS if flag in flags]}
+
+
 def runtime(ffmpeg=None):
-    versions = {}
+    versions = {"dsp_target": dsp_target()}
     for name in RUNTIME_PACKAGES:
         try:
             versions[name] = importlib.metadata.version(name)

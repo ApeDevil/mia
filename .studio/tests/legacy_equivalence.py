@@ -107,22 +107,34 @@ def _locked_ffmpeg():
     return get_ffmpeg_exe()
 
 
+def dsp_target():
+    """The CPU class Faust's LLVM JIT compiles for: vendor and the vector extensions it can use."""
+    from tools.stages import dsp_target as target
+    return target()
+
+
 def fingerprint():
     from tools import studio
     versions = {name: importlib.metadata.version(name)
                 for name in ("dawdreamer", "pedalboard", "numpy", "scipy", "soundfile", "imageio-ffmpeg")}
-    return {"versions": versions, "ffmpeg_sha256": studio.sha(Path(_locked_ffmpeg()))}
+    return {"versions": versions, "ffmpeg_sha256": studio.sha(Path(_locked_ffmpeg())), "dsp_target": dsp_target()}
 
 
-def measure(performance=None):
-    """Render both stage views of the fixture with the current code and return PCM identities."""
+def measure(performance=None, reference=None):
+    """Render both stage views of the fixture with the current code and return PCM identities. With a
+    `reference` folder, also render the frozen 0.9 path from the same realizations (legacy_reference)."""
     from tools import paths, studio
     from tools.pcm import identity
     result = {}
     p = studio.load(PROJECT, performance)
     duration = p.beats * 60 / p.tempo + p.tail_seconds
+    raws = {}
     for track in p.tracks:
-        result[f"raw/{track.id}"] = identity(studio.raw_track(p, track, duration).T, p.sample_rate)
+        raws[track.id] = studio.raw_track(p, track, duration)
+        result[f"raw/{track.id}"] = identity(raws[track.id].T, p.sample_rate)
+    if reference is not None:
+        import legacy_reference
+        frozen = legacy_reference.render(p, raws, reference)
     manifest = studio.render_project(p, performance=performance)
     for name in sorted(manifest["outputs"]):
         file = paths.outdir(p) / name
@@ -135,11 +147,23 @@ def measure(performance=None):
         if isinstance(track, AudioExecutionTrack):
             result = {key.replace(track.id, "recorded-lane"): value for key, value in result.items()}
     result["mix_gain"] = manifest["mix_gain"]
+    if reference is not None:
+        master = next(name for name in result if name.startswith("Masters/") and name.endswith(".wav"))
+        names = {"Masters/master.wav": master, "Masters/master.flac": master[:-4] + ".flac"}
+        audio = {name: value for name, value in result.items() if not name.startswith("raw/")}
+        for name, track in {t.id: t for t in p.tracks}.items():
+            if isinstance(track, AudioExecutionTrack):
+                frozen[f"Stems/recorded-lane.wav"] = frozen.pop(f"Stems/{name}.wav")
+        expected = {names.get(name, name): value for name, value in frozen.items()}
+        return result, expected, audio
     return result
 
 
-def run(root, monkeypatch):
+def run(root, monkeypatch, reference=False):
     install(root, monkeypatch)
+    if reference:
+        return {case: measure(performance, root / f"reference-{case}")
+                for case, performance in (("neutral", None), ("shaped", "shaped"))}
     return {"neutral": measure(None), "shaped": measure("shaped")}
 
 
