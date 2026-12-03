@@ -6,7 +6,11 @@ This branch adds an operation registry with explicit contract coverage, versione
 
 Qualification records how the branch covers the approved plan in [Musical Intelligence coverage](musical-intelligence-coverage.md), including why two key profiles ship instead of three.
 
-Checks on this branch ran in a headless Linux cloud container, not on the workstation: the full suite, the six mandatory CPU fixtures, `mir_eval` oracle tests installed explicitly, and a Chromium check at 1280 × 720, 1920 × 1080 and 2560 × 1440 on a disposable synthetic workspace. The container lacks eSpeak NG, so two vocal tests skip there. Hosted CI, native sfizz, Ardour and workstation browser checks have not run for this branch. Private reference projects were evaluated read only; their findings are retained privately. The published application version is unchanged and nothing is released.
+Cloud checks (headless Linux container): the full suite, the six mandatory CPU fixtures, `mir_eval` oracle tests installed explicitly, and a Chromium check at the three established viewports on a disposable synthetic workspace. eSpeak NG and native sfizz are absent there, so their tests skip.
+
+Workstation qualification (isolated checkout beside the untouched primary installation; earlier branch heads, results recorded at the time): the native suite passed with only the optional oracle skipped, the source-only suite passed with the expected sfizz and vocal skips, the Musical Intelligence tests passed without skips, the six CPU fixtures and three oracle cross-checks passed, and Chrome passed every browser check at 1280 × 720, 1920 × 1080 and 2560 × 1440. Private studies were evaluated on disposable copies only; aggregate findings are retained privately, and the defects they revealed are fixed on this branch. Hosted CPU CI passed for the pushed branch. The published application version is unchanged and nothing is released.
+
+Known limitations are listed in the [architecture](../architecture/musical-intelligence.md#known-limitations-from-qualification), including [overlapping equal-key notes](../architecture/equal-key-overlap.md), which keep affected v1 scores read-only.
 
 Open: harmonization and bass-line generators, pitch spelling, voice-leading checks, tempo and meter estimation, and Pattern or annotation promotion to Shared. 82 legacy operations remain untyped in the registry.
 
