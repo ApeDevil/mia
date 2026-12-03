@@ -532,7 +532,12 @@ def apply(project_id, proposal_id, alternative_id, revision, decision):
                   "expected_revision": alternative["predicted"]["revision"],
                   "expected_anchor": alternative["predicted"]["anchor"], "decision": attested, "at": now()}
         write_once(folder(project_id, proposal_id) / "intents" / f"{intent['id']}.json", intent)
-        result = apply_batch(project_id, revision, alternative["steps"], identity_seed=alternative["identity_seed"])
+        from .performance_proposals import APPLYING
+        token = APPLYING.set(proposal_id)   # Only this Proposal's own batch may write directives citing it.
+        try:
+            result = apply_batch(project_id, revision, alternative["steps"], identity_seed=alternative["identity_seed"])
+        finally:
+            APPLYING.reset(token)
         verified = (result["diff"] == alternative["predicted"]["diff"] and result["revision"] == alternative["predicted"]["revision"]
                     and anchor(result["project"]) == alternative["predicted"]["anchor"])
         record_decision = _record_applied(project_id, proposal_id, {
@@ -696,7 +701,12 @@ def _detached_manifest(project_id, record, alternative):
     current = checksum(paths.locate(project_id).read_bytes())
     if current != record["source"]["revision"]:
         raise ValueError("The project changed; previews are only rendered for the Proposal's source revision")
-    result = apply_batch(project_id, current, alternative["steps"], identity_seed=alternative["identity_seed"], dry_run=True)
+    from .performance_proposals import APPLYING
+    token = APPLYING.set(record["id"])
+    try:
+        result = apply_batch(project_id, current, alternative["steps"], identity_seed=alternative["identity_seed"], dry_run=True)
+    finally:
+        APPLYING.reset(token)
     if checksum(result["manifest"]) != alternative["predicted"]["revision"]:
         raise ValueError("The detached result differs from the predicted result")
     return result["manifest"]

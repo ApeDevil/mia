@@ -18,7 +18,7 @@ probabilities; each method documents its score meaning and what scores are compa
 """
 from typing import Annotated, Any, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, RootModel, StrictBool, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, RootModel, StrictBool, StrictStr, StringConstraints
 
 from .composition_contracts import Arguments, CompositionState, Identifier, Number, Sha256
 
@@ -77,6 +77,8 @@ class ViewArguments(Arguments):
     revision: Sha256 | None = Field(default=None, description="Current or retained History revision; omit for current")
     scope: Scope | None = None
     include_occurrences: StrictBool = True
+    performance: Annotated[StrictStr, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")] | None = Field(
+        default=None, description="Attach a performed layer: a Performance identity, 'neutral' or 'selected'. Omit for the authored view")
 
 
 class MusicalViewResult(Record):
@@ -92,6 +94,7 @@ class MusicalViewResult(Record):
     selected: int
     facets: dict[str, Sha256]
     occurrences: list[dict[str, Any]] | None = None
+    performance: dict[str, Any] | None = Field(default=None, description="The attached Performance, its resolved digest and blocking errors")
 
 
 class KnowledgeReference(Record):
@@ -349,6 +352,26 @@ class ProposalGenerateArguments(Arguments):
     transformations: list[Transformation] = Field(min_length=1, max_length=12)
     constraints: Constraints | None = None
     application: Application | None = None
+
+
+class PerformanceProposalArguments(Arguments):
+    project_id: StrictStr
+    revision: Sha256
+    target: dict[str, Any] = Field(description="A Clip, Section, span or vocal-phrase directive target")
+    performance_id: Identifier | None = Field(default=None, description="An existing named Performance; omitted creates a new one")
+    name: Annotated[str, StringConstraints(min_length=1, max_length=100)] | None = None
+    styles: list[Identifier] | None = Field(default=None, min_length=1, max_length=12,
+                                            description="Styles of performance_proposal_styles; omitted offers every style for the target")
+
+
+class PerformanceProposalStyles(Record):
+    generator: dict[str, Any]
+    instrumental: dict[str, str]
+    vocal: dict[str, str]
+
+
+class EmptyArguments(Arguments):
+    pass
 
 
 class ProposalResult(Record):

@@ -97,6 +97,43 @@ def change(action, state, **args):
     return dispatch(action, {"project_id":"MIA-FIXTURE","revision":state["revision"], **args})
 
 
+def test_append_section_is_a_revision_checked_edit(migrated):
+    original = migrated["project"]
+    for bad in ({"name": "Coda", "duration": -2}, {"name": "Coda", "duration": 0}, {"name": "   ", "duration": 4}):
+        with pytest.raises(ValueError):
+            change("section_append", migrated, **bad)
+    appended = change("section_append", migrated, name=" Coda ", duration=4)
+    end = original["beats"]
+    assert appended["project"]["beats"] == end + 4
+    assert appended["project"]["sections"][:-1] == original["sections"]
+    assert appended["changed"] == {**appended["changed"], "name": "Coda", "start": end, "end": end + 4}
+    assert appended["project"]["clips"] == original["clips"] and appended["project"]["patterns"] == original["patterns"]
+    assert appended["diff"][0]["type"] == "section_created"
+    with pytest.raises(ValueError, match="Project changed"):
+        change("section_append", migrated, name="Stale", duration=4)
+    undone = change("composition_undo", appended)
+    assert undone["project"]["beats"] == end and undone["project"]["sections"] == original["sections"]
+    redone = change("composition_redo", undone)
+    assert redone["project"]["sections"] == appended["project"]["sections"]
+    phrase = change("pattern_create", redone, name="Coda phrase", duration=4)
+    track = original["tracks"][0]["id"]
+    placed = change("clip_place", phrase, pattern=phrase["changed"]["id"], track=track, start=end)
+    assert placed["project"]["clips"][-1]["start"] == end
+
+
+def test_edits_rotate_full_undo_history(migrated):
+    from tools.composition_ops import MAX_HISTORY
+
+    state = migrated
+    for number in range(MAX_HISTORY + 1):
+        state = change("section_append", state, name=f"Section {number}", duration=4)
+    assert len(state["project"]["journal"]["undo"]) == MAX_HISTORY
+    for _ in range(MAX_HISTORY):
+        state = change("composition_undo", state)
+    assert not state["can_undo"] and state["can_redo"]
+    assert state["project"]["beats"] == migrated["project"]["beats"] + 4
+
+
 def test_versioned_moves_unique_and_history(migrated):
     initial = migrated["project"]
     original = initial["patterns"][0]

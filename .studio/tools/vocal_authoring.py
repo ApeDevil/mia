@@ -3,6 +3,7 @@
 from copy import deepcopy
 
 from . import vocal
+from .performance import NEUTRAL
 
 PART_OPERATIONS = {"vocal_part_create", "vocal_voice_assign"}
 PHRASE_OPERATIONS = {"vocal_phrase_add", "vocal_phrase_edit", "vocal_phrase_duplicate", "vocal_phrase_remove",
@@ -108,7 +109,8 @@ def clear_changed_selections(previous, updated):
                 result[phrase.id] = (phrase.retained_take, vocal.performance_intent(voice, request))
         return result
 
-    old, new = intents(execution(previous)), intents(execution(updated))
+    # Retained takes belong to the authored phrases: Performance edits never unselect them.
+    old, new = intents(execution(previous, NEUTRAL)), intents(execution(updated, NEUTRAL))
     invalidated = []
     for track in updated.vocal_tracks:
         for phrase in track.phrases:
@@ -134,13 +136,14 @@ def audition_phrase(project_id, revision, phrase_id, *, new_take=False, retain=F
     authored = read_project(raw)
     if retain:
         assert_editable(authored)
-    project = execution(authored)
+    # Audition what the selected Performance sings; a take is retained only for the authored phrase.
+    project = execution(authored, NEUTRAL) if retain else execution(authored)
     track, voice, phrase = mia_review.vocal_performance(project, phrase_id)
     if new_take:
         phrase = phrase.model_copy(update={"retained_take": None})
     rendered, info = vocal.synthesize(voice, phrase, tempo=project.tempo, project=project, refresh=new_take)
     retained = None
-    if phrase.retained_take is not None:
+    if phrase.retained_take is not None and "retained_take_bypassed" not in info:
         audio = {"project": project.id, "take": phrase.id, "performance": phrase.retained_take}
     else:
         wav = vocal_takes.cache_path(info["cache_key"]).read_bytes()
@@ -169,7 +172,7 @@ def inspect_take(project_id, phrase_id, take):
     project = studio.load(project_id)
     _, voice, phrase = mia_review.vocal_performance(project, phrase_id)
     meta = vocal_takes.metadata(project, take)
-    request = vocal.renderer(voice).settings(voice, phrase, tempo=project.tempo)
+    request = vocal.renderer(voice).settings(voice, vocal.authored_phrase(phrase), tempo=project.tempo)
     try:
         wav = paths.resolve(vocal_takes.reference(meta["wav_sha256"], "wav"), project)
         duration = sf.info(wav).duration

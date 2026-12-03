@@ -65,6 +65,14 @@ def sampler_region(mapping: SamplePitch | None) -> str:
     )
 
 
+ARTICULATIONS = ("legato", "tenuto", "portato", "staccato", "staccatissimo", "accent", "marcato")
+
+
+class KeyswitchArticulation(Strict):
+    """An Instrument-specific realization of a musical articulation through an SFZ keyswitch."""
+    keyswitch: int = Field(strict=True, ge=0, le=127)
+
+
 class Instrument(Strict):
     id: str
     name: str | None = Field(default=None, min_length=1, max_length=120, exclude_if=lambda value: value is None)
@@ -74,11 +82,16 @@ class Instrument(Strict):
     parameters: dict[str,float]=Field(default_factory=dict)
     assets: list[str]=Field(default_factory=list)
     sample_pitch: SamplePitch | None = None
+    # Additive (0.9): explicit articulation realizations; omitted when empty so existing bytes are unchanged.
+    articulations: dict[Literal[ARTICULATIONS], KeyswitchArticulation] = Field(
+        default_factory=dict, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def validate_sample_pitch(self):
         if self.sample_pitch is not None and self.engine != "sfizz":
             raise ValueError("Sample pitch mapping requires an SFZ instrument")
+        if self.articulations and self.engine != "sfizz":
+            raise ValueError("Keyswitch articulations require an SFZ instrument")
         return self
 
 

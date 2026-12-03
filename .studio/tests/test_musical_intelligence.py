@@ -299,11 +299,17 @@ def test_historical_revision_and_pinning_do_not_touch_the_score(tmp_path, monkey
 NEW = INTELLIGENCE | {"annotation_migrate_legacy", "realization", "proposal_preview_storage", "proposal_preview_prune", "analysis_evidence"}
 # Creative Experience (0.8): presentation metadata that never enters the score.
 NEW |= {"presentation_inspect", "presentation_edit"}
+# Musical Expression (0.9): Performances, capabilities and layered identities.
+NEW |= {"performance_parameters", "performance_list", "performance_status", "performance_view", "instrument_capabilities",
+        "project_identity", "performance_create", "performance_edit", "performance_duplicate", "performance_remove",
+        "performance_select", "directive_add", "directive_edit", "directive_remove"}
+# Section Append, ported from the workstation's local additions in 0.9.
+NEW |= {"section_append", "performance_proposal_generate", "performance_proposal_styles"}
 
 
 def test_every_new_operation_has_a_complete_contract():
     """Incremental typing: every operation added since 0.6.0-alpha declares arguments and results."""
-    assert len(NEW) == 28 and not (NEW & LEGACY)
+    assert len(NEW) == 45 and not (NEW & LEGACY)
     assert {name for name in NEW if operations.get(name).contract != "complete"} == set()
     assert set(operations.registry()) == LEGACY | NEW
 

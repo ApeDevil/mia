@@ -53,12 +53,35 @@ def production_state(project, record, analysis, source, spec=None):
     path = (spec or paths.locate(project.id)).relative_to(paths.ROOT).as_posix()
     inputs = record.get("relocated_source_checksums") or record.get("source_checksums") or {}
     source_digest = inputs.get(path)
+    identity = record.get("identity") or {}
+    exact = revision == project.revision and source_digest == source
+    performance = identity.get("performance")
+    selected = performance
+    dependency_current = False
+    if identity.get("render_dependency"):
+        # A render stays current while everything it depends on is unchanged, even when the manifest has a
+        # new revision (for example an edit to an inactive Performance or to presentation-free context).
+        from .performance import SELECTED, find, render_dependency
+        current_source = studio.read_project((spec or paths.locate(project.id)).read_bytes())
+        if getattr(current_source, "schema_version", 1) == 2:
+            chosen = find(current_source, SELECTED)
+            selected = chosen.id if chosen else "neutral"
+            try:
+                dependency_current = (performance == selected
+                                      and render_dependency(current_source, selected) == identity["render_dependency"])
+            except ValueError:
+                dependency_current = False
     return {
         "revision": revision,
         "duration": record.get("duration"),
-        "current": revision == project.revision and source_digest == source,
+        "current": (exact and performance in (None, selected)) or dependency_current,
         "source_known": bool(source_digest),
         "source_revision": source_digest,
+        "performance": performance,
+        "dependency": identity.get("render_dependency"),
+        # Renders of one composition (any Performance or production change) share a timeline and can be compared
+        # at the same listening position.
+        "composition": identity.get("composition"),
         "validation": ("Passed" if analysis.get("passed") else "Needs review") if confirmed else None,
     }
 
@@ -80,6 +103,28 @@ def project_catalog():
             "candidate": candidate.name if candidate.is_file() else None, "render": state,
         })
     return projects
+
+
+def review_runs(project):
+    return sorted(folder.name for folder in (review_path(project) / "Runs").glob("*") if folder.is_dir())
+
+
+def current_candidate(project, source, name):
+    """The newest retained render of the current source that holds the named Masters candidate, if any."""
+    candidates = []
+    for run in [None, *review_runs(project)]:
+        try:
+            record = manifest(project, run)
+            if not production_state(project, record, {}, source)["current"]:
+                continue
+            archived_audio(project, run, "Masters", name, record=record)
+            written = review_file(project, "render.json", run).stat().st_mtime_ns
+        except (ValueError, FileNotFoundError):
+            continue
+        candidates.append((written, run or ""))
+    if candidates:
+        return {"run": max(candidates)[1] or None, "name": name, "source": source, "revision": project.revision}
+    return None
 
 
 def archived_audio(project, run, group, name, *, record=None, folder=None):
@@ -147,9 +192,8 @@ def retained_choices(project):
 def production_review(project_id):
     project = studio.load(project_id)
     source = studio.sha(paths.locate(project_id))
-    base = review_path(project, None)
     records = []
-    for run in [None, *(folder.name for folder in sorted((base / "Runs").glob("*")) if folder.is_dir())]:
+    for run in [None, *review_runs(project)]:
         record = manifest(project, run)
         if not record:
             continue

@@ -12,7 +12,12 @@ from uuid import UUID, uuid4, uuid5
 from . import vocal_authoring
 from . import mia_sound, paths, studio
 from . import audio_tracks
-from .composition import ProjectV2, execution, migrate_projection, read_project
+from pydantic import TypeAdapter
+
+from .composition import ProjectV2, Span, beat, execution, migrate_projection, read_project
+from .performance import NEUTRAL
+
+SECTION_DURATION = TypeAdapter(Span)
 
 MAX_HISTORY = 32
 
@@ -38,6 +43,15 @@ def entity_id():
 def _fresh():
     state = _TRANSACTION.get()
     return state["fresh"] if state is not None else set()
+
+
+def _touched():
+    state = _TRANSACTION.get()
+    return state["performances"] if state is not None else set()
+
+
+PERFORMANCE_ACTIONS = {"performance_create", "performance_edit", "performance_duplicate", "performance_remove",
+                       "performance_select", "directive_add", "directive_edit", "directive_remove"}
 
 
 def _annotated():
@@ -120,7 +134,9 @@ def assert_editable(project):
 
 
 def check_render_inputs(project):
-    projected = execution(project)
+    # The authored (neutral) interpretation must stay renderable. Performances are checked when they are
+    # edited, and reported (never silently changed) when a later composition edit affects them.
+    projected = execution(project, None)
     if projected.tracks or any(asset.startswith(("graph-sample-", "audio-sampler-"))
                                for instrument in projected.instruments for asset in instrument.assets):
         studio.validate(projected, allow_empty=True)
@@ -214,6 +230,19 @@ def edit(value, action, args):
     if action in audio_tracks.OPERATIONS:
         return audio_tracks.edit(value, action, args, new_id=entity_id, one=one, fields=choose_fields)
     patterns, clips = value["patterns"], value["clips"]
+    if action == "section_append":
+        # Extends the arrangement at its end; existing material, Sections and Performances do not move.
+        args = choose_fields(args, ["name", "duration"])
+        name = args["name"]
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100:
+            raise ValueError("Provide a section name of one to 100 characters")
+        duration = SECTION_DURATION.validate_python(args["duration"])
+        start = value["beats"]
+        end = float(beat(start) + beat(duration))
+        section = {"id": entity_id(), "name": name.strip(), "start": start, "end": end}
+        value["sections"].append(section)
+        value["beats"] = end
+        return section
     if action in vocal_authoring.PART_OPERATIONS | vocal_authoring.PHRASE_OPERATIONS:
         return vocal_authoring.edit(value, action, args, new_id=entity_id, one=one, fields=choose_fields)
     if action == "voice_add":
@@ -291,8 +320,12 @@ def edit(value, action, args):
         if action == "clip_remove":
             clips.remove(clip)
         elif action == "clip_duplicate":
+            source = clip["id"]
             clip = {**clip, **choose_fields(args.get("changes", {}), ["start","track"]), "id":entity_id()}
             clips.append(clip)
+            if args.get("copy_performance"):
+                from .performance_ops import copy_clip_directives
+                copy_clip_directives(value, source, clip["id"], None, new_id=entity_id, touched=_touched())
         elif action == "clip_move":
             clip.update(choose_fields(args["changes"], ["start","track"]))
         elif action == "clip_resize":
@@ -306,8 +339,15 @@ def edit(value, action, args):
             patterns.append(pattern)
             _fresh().add(pattern["id"])
             clip.update(pattern=pattern["id"], pattern_revision=1)
+            if args.get("copy_performance"):
+                from .performance_ops import copy_clip_directives
+                events = {a["id"]: b["id"] for a, b in zip(original["events"], pattern["events"])}
+                copy_clip_directives(value, clip["id"], clip["id"], events, new_id=entity_id, touched=_touched())
         return clip
 
+    if action in PERFORMANCE_ACTIONS:
+        from .performance_ops import edit_performance
+        return edit_performance(value, action, args, new_id=entity_id, one=one, fields=choose_fields, touched=_touched())
     if action in {"annotation_add", "annotation_edit", "annotation_remove", "track_context_set"}:
         from .annotations import edit_annotations
         return edit_annotations(value, action, args, new_id=entity_id, one=one, fields=choose_fields, annotated=_annotated())
@@ -437,6 +477,7 @@ def semantic_changes(old, new):
             if source is not None:
                 before_latest[identity] = source
     compare("pattern",before_latest.values(),latest(new).values(),pattern_changes)
+    compare("section",old.get("sections",[]),new.get("sections",[]))
     compare("clip",old.get("clips",[]),new.get("clips",[]))
     compare("track",old.get("tracks",[]),new.get("tracks",[]))
     compare("instrument",old.get("instruments",[]),new.get("instruments",[]))
@@ -449,6 +490,16 @@ def semantic_changes(old, new):
     compare("track_context",[{"id":item["track"], **item} for item in old.get("track_context",[])],
             [{"id":item["track"], **item} for item in new.get("track_context",[])])
     compare("annotation",old.get("annotations",[]),new.get("annotations",[]))
+
+    def performance_changes(a, b):
+        compare("performance", [{k: v for k, v in a.items() if k != "directives"}],
+                [{k: v for k, v in b.items() if k != "directives"}])
+        compare("directive", a.get("directives", []), b.get("directives", []))
+
+    compare("performance", old.get("performances", []), new.get("performances", []), performance_changes)
+    if old.get("selected_performance") != new.get("selected_performance"):
+        result.append({"type": "performance_selected", "id": new.get("selected_performance") or "neutral",
+                       "before": old.get("selected_performance") or "neutral", "after": new.get("selected_performance") or "neutral"})
     return result
 
 
@@ -491,7 +542,7 @@ def _transact(project_id, revision, action, apply, *, seed=None, summary=None, d
         if not maintained:
             journal = {"undo":[],"redo":[],"recent":[],"anchor":None}
         digest = checksum(raw)
-        state = {"seed": seed, "counter": 0, "fresh": set(), "annotated": set()}
+        state = {"seed": seed, "counter": 0, "fresh": set(), "annotated": set(), "performances": set()}
         token = _TRANSACTION.set(state)
         try:
             if apply is None:
@@ -537,6 +588,11 @@ def _transact(project_id, revision, action, apply, *, seed=None, summary=None, d
         updated = ProjectV2.model_validate(value)
         updated.journal.anchor = anchor(updated.model_dump())
         check_render_inputs(updated)
+        if state["performances"]:
+            from .performance import perform
+            for identity in sorted(state["performances"]):
+                if any(item.id == identity for item in updated.performances):
+                    perform(updated, identity, strict=True)
         if dry_run:
             # A detached result for previews and predicted diffs; nothing is written.
             return {"project": updated.model_dump(), "changed": changed, "diff": changes, "anchor": updated.journal.anchor,
@@ -611,11 +667,11 @@ EDIT_ACTIONS = {
     "instrument_track_assign", "instrument_track_create", "track_mix_edit", "voice_add", "vocal_track_add", "vocal_track_edit", "vocal_track_remove",
     "vocal_lyrics_add", "vocal_lyrics_edit", "vocal_lyrics_remove",
     "vocal_ensemble_add", "vocal_ensemble_edit", "vocal_ensemble_remove",
-    "pattern_create", "pattern_edit", "pattern_duplicate", "clip_place", "clip_move",
+    "section_append", "pattern_create", "pattern_edit", "pattern_duplicate", "clip_place", "clip_move",
     "clip_duplicate", "clip_remove", "clip_resize", "clip_update", "clip_update_many", "clip_unique", "event_add",
     "event_edit", "event_remove", "event_duplicate", "composition_undo", "composition_redo",
     "pattern_derive", "annotation_add", "annotation_edit", "annotation_remove", "track_context_set",
-} | audio_tracks.OPERATIONS
+} | audio_tracks.OPERATIONS | PERFORMANCE_ACTIONS
 
 def operation_for(action):
     def operate(**args):
@@ -642,6 +698,9 @@ def retain_vocal_take(project_id, revision, phrase_id, wav_sha256, run=None):
                    if item["phrase"] == phrase_id), None)
     if record is None or record.get("retained_take"):
         raise ValueError("Choose a newly rendered vocal phrase with an available cached take")
+    if record.get("performance_directives"):
+        raise ValueError("This take was sung under a Performance that changes the phrase. A retained take belongs to "
+                         "the authored phrase: retain one from a render with the Performance that leaves it unchanged.")
     return vocal_takes.retain(project, record, wav_sha256, source_revision=revision,
                               settings={key: record[key] for key in ("language", "words_per_minute") if key in record})
 
@@ -657,7 +716,7 @@ def select_vocal_take(project_id, revision, phrase_id, take):
     assert_editable(project)
     if not isinstance(project, ProjectV2):
         raise ValueError("Vocal takes require a v2 composition")
-    projected = execution(project)
+    projected = execution(project, NEUTRAL)   # A retained take belongs to the authored phrase.
     track, _, _ = mia_review.vocal_performance(projected, phrase_id)
     mia_review.retained_audio(projected, phrase_id, take)
     authored_track = next(item for item in project.vocal_tracks if item.id == track.id)

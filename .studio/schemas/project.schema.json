@@ -144,6 +144,24 @@
           ],
           "default": null,
           "title": "Sample Pitch"
+        },
+        "articulations": {
+          "additionalProperties": {
+            "$ref": "#/$defs/KeyswitchArticulation"
+          },
+          "propertyNames": {
+            "enum": [
+              "legato",
+              "tenuto",
+              "portato",
+              "staccato",
+              "staccatissimo",
+              "accent",
+              "marcato"
+            ]
+          },
+          "title": "Articulations",
+          "type": "object"
         }
       },
       "required": [
@@ -152,6 +170,23 @@
         "path"
       ],
       "title": "Instrument",
+      "type": "object"
+    },
+    "KeyswitchArticulation": {
+      "additionalProperties": false,
+      "description": "An Instrument-specific realization of a musical articulation through an SFZ keyswitch.",
+      "properties": {
+        "keyswitch": {
+          "maximum": 127,
+          "minimum": 0,
+          "title": "Keyswitch",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "keyswitch"
+      ],
+      "title": "KeyswitchArticulation",
       "type": "object"
     },
     "Master": {

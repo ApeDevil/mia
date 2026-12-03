@@ -9,7 +9,8 @@ from pydantic import Field, StringConstraints, model_validator
 from .annotation_model import Annotation, TrackContextEntry
 from .audio_tracks import AudioClip, AudioExecutionTrack, AudioTrack, beat_frame
 from .model import Note, Project, Strict, Track, TrackContext
-from .vocal import VocalEnsemble, VocalLyrics, VocalTrack, Voice, resolve_phrase, validate_request
+from .performance import NEUTRAL, SELECTED, Performance, validate_performances
+from .vocal import PerformedPhrase, VocalEnsemble, VocalLyrics, VocalTrack, Voice, resolve_phrase, validate_request
 
 EntityId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")]
 Beat = Annotated[float, Field(ge=0, strict=True)]
@@ -63,7 +64,12 @@ def unique(values, label):
 
 
 def project_events(patterns, clips, tracks, duration, instruments=()):
-    """Return read-only per-track occurrences without quantizing authored beats."""
+    """Return read-only per-track occurrences without quantizing authored beats.
+
+    Overlapping equal-key events are rejected unless the Track's Instrument realizes them through
+    execution lanes (capability-gated; see capabilities.LANE_ENGINES). Without instruments every
+    overlap is rejected, as before 0.9."""
+    from .capabilities import LANE_ENGINES
     by_revision = {(p.id, p.revision): p for p in patterns}
     unique([(p.id, p.revision) for p in patterns], "pattern revision")
     unique([c.id for c in clips], "clip")
@@ -101,6 +107,9 @@ def project_events(patterns, clips, tracks, duration, instruments=()):
             occurrences[clip.track].append((clip.id, event.id, event.kind, note))
     for track, notes in occurrences.items():
         notes.sort(key=lambda item: item[3].beat)  # Stable placement and event list order on ties.
+        instrument = by_instrument.get(by_track[track].instrument)
+        if instrument is not None and instrument.engine in LANE_ENGINES:
+            continue
         ends = defaultdict(lambda: Decimal(-1))
         for _, _, _, note in notes:
             if beat(note.beat) < ends[note.pitch]:
@@ -132,10 +141,14 @@ class ProjectV2(Project):
     # Additive Musical Intelligence context (0.7): authored assertions, never engine input.
     track_context: list[TrackContextEntry] = Field(default_factory=list, max_length=128, exclude_if=lambda value: not value)
     annotations: list[Annotation] = Field(default_factory=list, max_length=2048, exclude_if=lambda value: not value)
+    # Additive Performance layer (0.9): authored interpretations, omitted when empty.
+    performances: list[Performance] = Field(default_factory=list, max_length=64, exclude_if=lambda value: not value)
+    selected_performance: EntityId | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def relationships(self):
         self.validate_context()
+        validate_performances(self)
         if any(pattern.revision > self.revision for pattern in self.patterns):
             raise ValueError("Pattern revision exceeds project revision")
         project_events(self.patterns, self.clips, self.tracks, self.beats, self.instruments)
@@ -215,18 +228,32 @@ class ProductionExecution(Project):
         return self
 
 
-def execution(project):
-    """Adapt authoritative v2 to the legacy engine contract, ignoring empty lanes."""
+def execution(project, performance=SELECTED):
+    """Adapt authoritative v2 to the legacy engine contract, ignoring empty lanes.
+
+    `performance` is the selected Performance by default, `None`/"neutral" for the authored
+    interpretation, or a Performance identity. The neutral interpretation of a score without
+    equal-key overlaps takes the historical path unchanged."""
     if not isinstance(project, ProjectV2):
         return project
+    from .performance import PerformedTrack, find, notes_for, perform
+    chosen = find(project, performance)
     notes = project_events(project.patterns, project.clips, project.tracks, project.beats, project.instruments)
+    performed = None
+    if chosen is not None or any(_overlaps(rows) for rows in notes.values()):
+        performed = perform(project, chosen.id if chosen else NEUTRAL)
     payload = project.model_dump(exclude={"patterns", "clips", "journal", "voices", "vocal_tracks", "vocal_lyrics", "vocal_ensembles",
-                                          "audio_tracks", "audio_clips", "track_context", "annotations"})
+                                          "audio_tracks", "audio_clips", "track_context", "annotations",
+                                          "performances", "selected_performance"})
     payload["schema_version"] = 1
     payload["tracks"] = [
-        {**track.model_dump(), "notes": [item[3] for item in notes[track.id]]}
+        {**track.model_dump(), "notes": notes_for(performed, track.id) if performed else [item[3] for item in notes[track.id]]}
         for track in project.tracks if notes[track.id]
     ]
+    if performed is not None and performed.gain:
+        # A level curve travels with the Track as engine input only; the manifest schema is unchanged.
+        payload["tracks"] = [PerformedTrack(**{**item, "notes": item["notes"]}, gain_curve=[tuple(k) for k in performed.gain[item["id"]]])
+                             if item["id"] in performed.gain else item for item in payload["tracks"]]
     instrumental = Project.model_validate(payload)
     if not (project.vocal_tracks or project.audio_clips):
         return instrumental
@@ -236,6 +263,11 @@ def execution(project):
     for track in project.vocal_tracks:
         phrases = [resolve_phrase(phrase, lyrics[phrase.lyrics]) if phrase.lyrics else phrase
                    for phrase in track.phrases]
+        expression = performed.vocal.get(track.id, {}) if performed is not None else {}
+        if expression:
+            # Realized vocal expression travels with the phrase as engine input; the score is unchanged.
+            phrases = [PerformedPhrase(**phrase.model_dump(), expression=expression[phrase.id])
+                       if phrase.id in expression else phrase for phrase in phrases]
         group = groups.get(track.id)
         mix = {"bus": group.bus, "gain_db": track.gain_db + group.gain_db} if group else {}
         vocals.append(track.model_copy(update={"phrases": phrases, **mix}))
@@ -248,6 +280,15 @@ def execution(project):
         **{**instrumental.__dict__, "tracks": [*instrumental.tracks, *vocals, *audio],
            "voices": project.voices, "vocal_ensembles": project.vocal_ensembles}
     )
+
+
+def _overlaps(rows):
+    ends = defaultdict(lambda: Decimal(-1))
+    for _, _, _, note in rows:
+        if beat(note.beat) < ends[note.pitch]:
+            return True
+        ends[note.pitch] = max(ends[note.pitch], beat(note.beat) + beat(note.duration))
+    return False
 
 
 def migrate_projection(legacy, revision):
@@ -272,6 +313,10 @@ def migrate_projection(legacy, revision):
         ]))
         value["clips"].append(dict(id=identity(track["id"], "clip"), pattern=pattern_id,
                                    pattern_revision=1, track=track["id"], start=0, duration=legacy.beats))
+    for track in legacy.tracks:
+        rows = [(None, None, None, n) for n in sorted(track.notes, key=lambda n: n.beat)]
+        if _overlaps(rows):
+            raise ValueError(f"Overlapping equal-key events on track {track.id}; v1 execution cut them, so lanes would change its sound")
     result = ProjectV2.model_validate(value)
     if execution(result) != legacy:
         raise ValueError("Legacy event ordering differs from projection; migration refused")

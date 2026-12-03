@@ -102,7 +102,7 @@ async function main() {
     await page.click('form[data-understanding-form=proposal] button');
     await page.waitForSelector('.proposal .alternative[data-alternative=alt-1]', {timeout: 60000})
       .catch(async error => { throw new Error(error.message + ' ' + await failNotice()); });
-    const proposal = await page.locator('.proposal').innerText();
+    const proposal = await page.locator('section.proposal').innerText();
     check('proposal shows the original', proposal.includes('Original'));
     check('proposal shows rationale and constraints', proposal.includes('Meets scale') || proposal.includes('Fails scale'));
     check('proposal states it is not an improvement', /not .*better|not ranked|no claim/i.test(proposal), proposal.slice(0, 400));

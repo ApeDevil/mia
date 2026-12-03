@@ -15,8 +15,8 @@ def run(argv):
         serve(parser.parse_args(args).port)
         return
     if command == "mia-worker":
-        project, job = args
-        worker(project, job)
+        project, job, *performance = args
+        worker(project, job, *performance)
         return
     if command == "mia-proposal-preview":
         from .proposals import preview_worker

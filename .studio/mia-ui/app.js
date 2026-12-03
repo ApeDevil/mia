@@ -6,6 +6,7 @@ import {vocalPayload, vocalPhrase, vocalWorkbench} from "/vocal-editor.js";
 import {setupStudioGestures} from "/studio-gestures.js";
 import {createCompositionEditor} from "/composition.js";
 import {createUnderstanding} from "/understanding.js";
+import {createPerformanceUI} from "/performance-ui.js";
 import {$,escape,button,options,json,icon,preference,remember,theme,setTheme,familyClass} from "/ui.js";
 import {createTransport} from "/transport.js";
 import {home,projectDirectory,projectDetails,projectSelect,mixer,reviewMarkup} from "/workspace.js";
@@ -224,7 +225,8 @@ const refreshStudio=kind=>{
   if(state.tab==='Studio')return kind==='selection'?renderStudioSelection():renderWorkspace('Studio');
 };
 const understanding=createUnderstanding({escape,op,notice,redraw:refreshStudio,editor:()=>composition});
-const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio,understanding,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,playbackBeat:detail=>{
+const performanceUI=createPerformanceUI({escape,op,notice,redraw:refreshStudio,editor:()=>composition});
+const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio,understanding,performance:performanceUI,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,playbackBeat:detail=>{
   const context=transport.context();
   if(['Arrangement','Stem monitor'].includes(context?.kind)&&context.project===detail.project.id&&context.source===detail.revision)
     return transport.time()*detail.project.tempo/60;
@@ -385,7 +387,10 @@ function renderStudioSelection(){
 function studioFrame(projects, detail, production){
   const project=detail.project;
   const tabs=subnav(studioModes.map(value=>[value,value]),state.mode,'studio-mode');
-  const candidate=detail.candidate?button(icon('play')+'<span class="label-text">Play candidate</span>','project-play','Masters|'+detail.candidate):'';
+  // Only a render bound to the current source can be played from the toolbar; older candidates stay in Review.
+  const current=detail.current_candidate;
+  const candidate=current?button(icon('play')+'<span class="label-text">Play current render</span>','render-media',
+    JSON.stringify({...current,file:{group:'Masters',name:current.name}})):'';
   // One compact row: the context bar already names the project, so the title is for assistive technology only.
   const heading=`<h1 class="sr-only">${escape(project.title)}</h1>
     <div class="studio-switcher">${tabs}<div class="tools studio-panel-actions">${state.mode==='Arrangement'?
@@ -611,6 +616,7 @@ function changes(){return Object.fromEntries(Object.entries(formValues($('parame
 const actions = {
   composition:(_,button)=>composition.command(button,state.detail),
   understanding:value=>understanding.command(value,state.detail),
+  performance:value=>performanceUI.command(value,state.detail).catch(error=>notice(error.message,true)),
   nav:navigate, select:async id=>{await select(id);if(state.tab==='Atlas')fillLibrary();},
   play:async id=>{await select(id);actions['audition-selected']();},
   'voice-audition':async id=>{const result=await op('voice_audition',{voice_id:id});audition(result.name,audioURL(result.audio));},
@@ -739,9 +745,9 @@ const actions = {
     await refreshStudio();
     notice('Selected this retained take for production.');
   },
-  'render-media':value=>{const {run,file,revision,source}=JSON.parse(value);
+  'render-media':value=>{const {run,file,revision,source,composition}=JSON.parse(value);
     transport.load(file.name,audioURL({project:state.project,...(run?{archive:run}:{}),...file}),null,
-      {kind:file.group==='Masters'?'Arrangement':'Stem audition',project:state.project,revision,source},true);},
+      {kind:file.group==='Masters'?'Arrangement':'Stem audition',project:state.project,revision,source,composition},true);},
   'project-play':value=>{const [group,name]=value.split('|'), detail=state.detail;
     transport.load(detail.project.title,audioURL({project:state.project,group,name}),null,{kind:group==='Masters'?'Arrangement':'Audition',
       project:state.project,revision:detail.rendered_revision,source:detail.render_stale?null:detail.revision});},
@@ -757,6 +763,7 @@ document.addEventListener('click',async e=>{
 document.addEventListener('keydown',e=>{if(e.target.matches('.point')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
 document.addEventListener('change',async e=>{
   if(['compose-snap','compose-roll-snap','compose-pattern-revision'].includes(e.target.id)){await composition.change(e.target);return;}
+  if(e.target.id==='performance-select'){await performanceUI.select(e.target,state.detail);return;}
   if(e.target.name==='delivery'&&e.target.form?.dataset.vocalForm){
     const singing=e.target.form.querySelector('.vocal-singing');
     if(singing)singing.hidden=singing.disabled=e.target.value!=='sung';
@@ -809,6 +816,7 @@ document.addEventListener('submit',async e=>{
     }
     if(form.dataset.composeForm) await composition.submit(form,state.detail);
     if(form.dataset.understandingForm) await understanding.submit(form,state.detail,e.submitter);
+    if(form.dataset.performanceForm) await performanceUI.submit(form,state.detail,e.submitter);
     if(form.dataset.vocalForm){
       const [action,args]=vocalPayload(form,state.detail,composition.selection);
       await composition.vocalMutation(state.detail,action,args);

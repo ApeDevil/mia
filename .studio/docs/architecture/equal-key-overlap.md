@@ -1,6 +1,6 @@
 # Overlapping equal-key notes
 
-Status: investigation for 0.7.0-alpha qualification. This is a separate future composition architecture task. It is not a release requirement. Validation is unchanged.
+Status: realized in 0.9 as capability-gated execution lanes (option C below) for sfizz and Faust Instruments; see [Performances](performance.md#execution-lanes). Engines without lanes still refuse equal-key overlap, and v1 migration still refuses it because v1 execution cut those notes. The investigation below is kept as the record of the decision.
 
 ## Observed limitation
 

@@ -21,9 +21,30 @@ def sha(path):
 def load_source(name):
     return read_project(locate(name).read_bytes())
 
-def load(name):
-    return execution(load_source(name))
+def load(name, performance=None):
+    """Engine input of the current revision: the selected Performance, or a named one ('neutral' allowed)."""
+    from .performance import SELECTED
+    return execution(load_source(name), SELECTED if performance is None else performance)
 
+
+def render_identity(p, performance=None):
+    """Layered identity of the manifest a render was made from (v2 only)."""
+    from .performance import SELECTED, find, identities, render_dependency
+    raw = locate(p.id).read_bytes()
+    source = read_project(raw)
+    if getattr(source, 'schema_version', 1) != 2:
+        return None
+    chosen = find(source, SELECTED if performance is None else performance)
+    return {**identities(source, raw), "performance": chosen.id if chosen else "neutral",
+            "render_dependency": render_dependency(source, chosen.id if chosen else "neutral")}
+
+def runtime_key(f):
+    """Checksum key of a runtime file, stable when .studio/.local is a link to a shared runtime folder."""
+    try:
+        return str(f.relative_to(ROOT))
+    except ValueError:
+        runtime=(STUDIO/'.local')
+        return str(runtime.relative_to(ROOT)/f.relative_to(runtime.resolve()))
 def validate(p, *, allow_empty=False):
     if not p.tracks and not allow_empty:raise ValueError("Draft project has no tracks; add creative material before rendering")
     assets=registry(p)
@@ -48,7 +69,7 @@ def validate(p, *, allow_empty=False):
             if not mapped:raise ValueError('Empty SFZ mapping')
         if i.engine=='surge':
             for f in sorted(path.rglob('*')):
-                if f.is_file():checked[str(f.relative_to(ROOT))]=sha(f)
+                if f.is_file():checked[runtime_key(f)]=sha(f)
         if i.engine=='sfizz':
             libs=list((STUDIO/'.local/sfizz-build').rglob('libsfizz.so'))
             if libs:checked[str(libs[0].relative_to(ROOT))]=sha(libs[0])
@@ -90,23 +111,58 @@ def validate(p, *, allow_empty=False):
     return {'valid':True,'project':p.id,'notes':sum(len(t.notes) for t in p.tracks if isinstance(t, Track)),'source_checksums':checked}
 
 def compile_project(p):
+    """Write the derived MIDI projection. Execution lanes become separate MIDI tracks and channels."""
     import mido
+    from .timemap import TimeMap
     validate(p);dest=midi_dir(p);dest.mkdir(parents=True,exist_ok=True)
+    time_map=TimeMap(p.tempo,p.sample_rate)
     full=mido.MidiFile(type=1,ticks_per_beat=960)
     meta=mido.MidiTrack([mido.MetaMessage('set_tempo',tempo=mido.bpm2tempo(p.tempo)),mido.MetaMessage('time_signature',numerator=4,denominator=4)])
     full.tracks.append(meta)
     instrument_tracks = [t for t in p.tracks if isinstance(t, Track)]
-    for index,t in enumerate(instrument_tracks):
-        track=mido.MidiTrack([mido.MetaMessage('track_name',name=t.name.encode('ascii','replace').decode())]);events=[]
-        ch=index if index<9 else index+1
+    notes_report = {"lanes": {}, "limitations": []}
+    channel = 0
+    for t in instrument_tracks:
+        lanes = {}
         for n in t.notes:
-            events.extend([(round(n.beat*960),1,n.pitch,n.velocity),(round((n.beat+n.duration)*960),0,n.pitch,0)])
-        last=0
-        for tick,on,pitch,vel in sorted(events):
-            track.append(mido.Message('note_on' if on else 'note_off',note=pitch,velocity=vel,channel=ch%16,time=tick-last));last=tick
-        full.tracks.append(track)
-        single=mido.MidiFile(type=1,ticks_per_beat=960);single.tracks.extend([meta.copy(),track.copy()]);single.save(dest/(t.id+'.mid'))
-    full.save(dest/(p.id+'.mid'));return {'midi':str(dest),'tracks':len(instrument_tracks)}
+            lanes.setdefault(getattr(n, 'lane', 0), []).append(n)
+        tracks = []
+        for lane in sorted(lanes):
+            if channel == 9:
+                channel += 1
+            ch = channel
+            channel += 1
+            name = t.name if lane == 0 else f"{t.name} lane {lane + 1}"
+            track=mido.MidiTrack([mido.MetaMessage('track_name',name=name.encode('ascii','replace').decode())]);events=[]
+            for n in lanes[lane]:
+                offset = getattr(n, 'offset_ms', 0)
+                start = n.beat + time_map.beats(offset / 1000) if offset else n.beat
+                end = n.beat + n.duration + time_map.beats(offset / 1000) if offset else n.beat + n.duration
+                switch = getattr(n, 'keyswitch', None)
+                if switch is not None:
+                    events.extend([(time_map.ticks(start),.25,switch,100),(time_map.ticks(start),.5,switch,0)])
+                events.extend([(time_map.ticks(start),1,n.pitch,n.velocity),(time_map.ticks(end),0,n.pitch,0)])
+            last=0
+            for tick,on,pitch,vel in sorted(events):
+                track.append(mido.Message('note_on' if on in (1, .25) else 'note_off',note=pitch,velocity=vel,channel=ch%16,time=tick-last));last=tick
+            full.tracks.append(track);tracks.append(track)
+        if len(tracks) > 1:
+            notes_report["lanes"][t.id] = len(tracks)
+        single=mido.MidiFile(type=1,ticks_per_beat=960);single.tracks.extend([meta.copy(),*[x.copy() for x in tracks]]);single.save(dest/(t.id+'.mid'))
+    if channel > 16:
+        notes_report["limitations"].append(f"{channel} MIDI tracks share 16 channels; channels are reused, so channel-wide controllers would not be independent")
+    if any(getattr(n, 'velocity_hd', None) is not None for t in instrument_tracks for n in t.notes):
+        notes_report["limitations"].append("High-resolution velocities are rounded to MIDI 1.0 integer velocity")
+    if any(getattr(n, 'offset_ms', 0) for t in instrument_tracks for n in t.notes):
+        notes_report["limitations"].append("Millisecond timing is rounded to 960 ticks per quarter note")
+    curved=[t.id for t in instrument_tracks if getattr(t,'gain_curve',None)]
+    if curved:
+        notes_report["limitations"].append("Level curves on "+", ".join(curved)+" are audio gain and are not exported as MIDI controllers")
+    full.save(dest/(p.id+'.mid'))
+    result = {'midi':str(dest),'tracks':len(instrument_tracks)}
+    if notes_report["lanes"] or notes_report["limitations"]:
+        result['projection'] = notes_report
+    return result
 
 def render_frames(engine, duration, sample_rate):
     frames = round(duration * sample_rate)
@@ -118,7 +174,74 @@ def render_frames(engine, duration, sample_rate):
     return audio
 
 
-def raw_track(p,t,duration, *, vocal_evidence=None, use_vocal_cache=True):
+RAW_LIMIT = 64.0  # +36 dBFS engineering guard on engine output before effects; measured legitimate worst case 12.7 (performance.md).
+
+
+def raw_track(p,t,duration, *, vocal_evidence=None, use_vocal_cache=True, lane_evidence=None):
+    x = _raw_track(p, t, duration, vocal_evidence=vocal_evidence, use_vocal_cache=use_vocal_cache, lane_evidence=lane_evidence)
+    check_raw_output(t.id, x)
+    return x
+
+
+def check_raw_output(track, x):
+    """Refuse non-finite or implausibly large engine output instead of clipping or normalizing it."""
+    finite = np.isfinite(x)
+    if not finite.all():
+        frame = int(np.argwhere(~finite)[0][-1])
+        raise ValueError(f"Abnormal raw output on track {track}: non-finite sample at frame {frame}. The render was refused.")
+    peak = float(np.max(np.abs(x))) if x.size else 0.0
+    if peak > RAW_LIMIT:
+        frame = int(np.argmax(np.max(np.abs(x), axis=0)))
+        raise ValueError(f"Abnormal raw output on track {track}: peak {peak:.3g} (limit {RAW_LIMIT:g}) at frame {frame}, "
+                         "before effects and mixing. The render was refused rather than clipped.")
+
+
+def _lanes(notes):
+    groups = {}
+    for n in notes:
+        groups.setdefault(getattr(n, 'lane', 0), []).append(n)
+    return [groups[k] for k in sorted(groups)]
+
+
+def faust_voice_budget(instrument, lanes, time_map):
+    """Voices per lane: extra lanes get their peak simultaneous demand, lane 0 the remainder."""
+    def peak(notes):
+        edges = sorted([(time_map.performed_seconds(n.beat, getattr(n, 'offset_ms', 0)), 1) for n in notes]
+                       + [(time_map.performed_seconds(n.beat + n.duration, getattr(n, 'offset_ms', 0)), -1) for n in notes])
+        level = top = 0
+        for _, step in edges:
+            level += step
+            top = max(top, level)
+        return max(1, top)
+    extra = [peak(lane) for lane in lanes[1:]]
+    first = instrument.voices - sum(extra)
+    if first < 1:
+        raise ValueError(f"Instrument {instrument.id} has {instrument.voices} voices but its execution lanes need at least "
+                         f"{sum(extra) + 1}. Raise the Instrument's voices; Mia does not increase them silently.")
+    return [first, *extra]
+
+
+def faust_guard(track, voices, notes, time_map):
+    """Reject the scheduled condition that makes DawDreamer 0.9.0's polyphonic Faust path non-repeatable.
+
+    When more notes start on the processor's first scheduled frame than it has voices, every voice is
+    still unused and the excess note steals a voice that has not computed yet; the output then contains
+    one sample read from uninitialized memory at that frame. Later simultaneous steals are deterministic."""
+    if not notes:
+        return
+    frames = [time_map.engine_frame(time_map.performed_seconds(n.beat, getattr(n, 'offset_ms', 0))) for n in notes]
+    first = min(frames)
+    together = sum(frame == first for frame in frames)
+    if together > voices:
+        beat = min(n.beat for n in notes)
+        raise ValueError(
+            f"Track {track}: {together} notes start together at the Faust instrument's first note (beat {beat:g}, "
+            f"frame {first}) but only {voices} voices are available. DawDreamer 0.9.0 then reads one uninitialized "
+            f"sample, so the render is not repeatable. Give the Instrument at least {together} voices, or start one "
+            "of these notes later with a Performance timing directive.")
+
+
+def _raw_track(p,t,duration, *, vocal_evidence=None, use_vocal_cache=True, lane_evidence=None):
     if isinstance(t, AudioExecutionTrack):
         from .audio_tracks import render_track
         return render_track(p, t, duration)
@@ -131,29 +254,66 @@ def raw_track(p,t,duration, *, vocal_evidence=None, use_vocal_cache=True):
             vocal_evidence[t.id] = records
         return pcm
     import dawdreamer as daw
+    from .timemap import TimeMap
+    time_map = TimeMap(p.tempo, p.sample_rate)
     i=next(i for i in p.instruments if i.id==t.instrument)
-    engine=daw.RenderEngine(p.sample_rate,512);engine.set_bpm(p.tempo)
+    lanes = _lanes(t.notes)
     if i.engine=='sfizz':
         from .sfizz import render
-        data=render(safe_path(i.path,p),t.notes,p.tempo,p.sample_rate,duration)
+        started = time.monotonic()
+        parts = [render(safe_path(i.path,p),notes,p.tempo,p.sample_rate,duration) for notes in lanes]
+        if lane_evidence is not None and len(lanes) > 1:
+            lane_evidence[t.id] = {"engine": "sfizz", "lanes": len(lanes), "notes": [len(n) for n in lanes],
+                                   "seconds": time.monotonic() - started}
+        if len(parts) == 1:
+            data = parts[0]
+        else:
+            data = np.sum(parts, axis=0, dtype=np.float32)
+        engine=daw.RenderEngine(p.sample_rate,512);engine.set_bpm(p.tempo)
         proc=engine.make_playback_processor(t.id,data)
-    elif i.engine=='faust':
-        proc=engine.make_faust_processor(t.id);proc.set_dsp(str(safe_path(i.path,p)));proc.num_voices=i.voices;proc.release_length=4
-        for n in t.notes:proc.add_midi_note(n.pitch,n.velocity,n.beat*60/p.tempo,n.duration*60/p.tempo)
-        for key,value in i.parameters.items():proc.set_parameter(key,value)
-    else:
-        proc=engine.make_plugin_processor(t.id,str(safe_path(i.path,p)))
-        params={a['name']:a['index'] for a in proc.get_parameters_description()}
-        for key,value in i.parameters.items():
-            if key not in params:raise ValueError('Unknown Surge parameter '+key)
-            proc.set_parameter(params[key],value)
-        for n in t.notes:proc.add_midi_note(n.pitch,n.velocity,n.beat*60/p.tempo,n.duration*60/p.tempo)
+        engine.load_graph([(proc,[])])
+        return render_frames(engine, duration, p.sample_rate)
+    if i.engine=='faust':
+        budget = faust_voice_budget(i, lanes, time_map) if len(lanes) > 1 else [i.voices]
+        outputs = []
+        started = time.monotonic()
+        for notes, voices in zip(lanes, budget):
+            faust_guard(t.id, voices, notes, time_map)
+            engine=daw.RenderEngine(p.sample_rate,512);engine.set_bpm(p.tempo)
+            proc=engine.make_faust_processor(t.id);proc.set_dsp(str(safe_path(i.path,p)));proc.num_voices=voices;proc.release_length=4
+            for n in notes:
+                offset = getattr(n, 'offset_ms', 0)
+                proc.add_midi_note(n.pitch,n.velocity,time_map.performed_seconds(n.beat, offset),time_map.seconds(n.duration))
+            for key,value in i.parameters.items():proc.set_parameter(key,value)
+            engine.load_graph([(proc,[])])
+            outputs.append(render_frames(engine, duration, p.sample_rate))
+        if lane_evidence is not None and len(lanes) > 1:
+            lane_evidence[t.id] = {"engine": "faust", "lanes": len(lanes), "voices": budget, "notes": [len(n) for n in lanes],
+                                   "seconds": time.monotonic() - started}
+        return outputs[0] if len(outputs) == 1 else np.sum(outputs, axis=0, dtype=np.float32)
+    engine=daw.RenderEngine(p.sample_rate,512);engine.set_bpm(p.tempo)
+    if len(lanes) > 1:
+        raise ValueError(f"Track {t.id}: Surge XT has no qualified execution lanes for equal-key overlap")
+    proc=engine.make_plugin_processor(t.id,str(safe_path(i.path,p)))
+    params={a['name']:a['index'] for a in proc.get_parameters_description()}
+    for key,value in i.parameters.items():
+        if key not in params:raise ValueError('Unknown Surge parameter '+key)
+        proc.set_parameter(params[key],value)
+    for n in t.notes:proc.add_midi_note(n.pitch,n.velocity,time_map.performed_seconds(n.beat, getattr(n, 'offset_ms', 0)),time_map.seconds(n.duration))
     engine.load_graph([(proc,[])])
     return render_frames(engine, duration, p.sample_rate)
+
+def apply_gain_curve(x,curve,tempo,rate):
+    """A Performance level curve: breakpoints (beat, dB), linear in dB, applied before Track effects."""
+    if not curve:return x
+    beats=np.arange(x.shape[1])/rate*tempo/60
+    db=np.interp(beats,[b for b,_ in curve],[d for _,d in curve],left=0.0,right=0.0)
+    return (x*(10**(db/20)).astype(np.float32)).astype(x.dtype,copy=False)
 
 def processed_track(p,t,duration, **kwargs):
     from pedalboard import Pedalboard,HighpassFilter,LowpassFilter,Reverb
     x=raw_track(p,t,duration, **kwargs)
+    x=apply_gain_curve(x,getattr(t,'gain_curve',None),p.tempo,p.sample_rate)
     fx=t.effects
     x=Pedalboard([HighpassFilter(fx.highpass),LowpassFilter(fx.lowpass),Reverb(room_size=fx.room,damping=.55,wet_level=fx.reverb,dry_level=1-fx.reverb,width=.85)])(x,p.sample_rate)
     # Balance stereo samples (not collapsing to mono); expression is piecewise linear.
@@ -176,7 +336,7 @@ def loudness(path):
     r=ff(['-i',path,'-af','loudnorm=I=-16:TP=-1:LRA=11:print_format=json','-f','null','-'])
     text=r.stderr[r.stderr.rfind('{'):];return json.JSONDecoder().raw_decode(text)[0]
 
-def render_project(p,stems=True):
+def render_project(p,stems=True,performance=None):
     from pedalboard import Pedalboard,Compressor
     import dawdreamer as daw
     validation=validate(p);compile_project(p);dest=outdir(p);dest.mkdir(parents=True,exist_ok=True)
@@ -184,11 +344,14 @@ def render_project(p,stems=True):
     source_paths=[locate(p.id),STUDIO/'uv.lock',*sorted((STUDIO/'tools').glob('*.py')),*sorted((ROOT/'Shared/Synthesis').glob('*.dsp'))]
     source_snapshot={**validation['source_checksums'],**{str(f.relative_to(ROOT)):sha(f) for f in source_paths}}
 
-    duration=p.beats*60/p.tempo+p.tail_seconds;start=time.monotonic();mix=np.zeros((2,round(duration*p.sample_rate)),np.float32)
+    from .timemap import TimeMap
+    duration=TimeMap(p.tempo,p.sample_rate).seconds(p.beats)+p.tail_seconds;start=time.monotonic();mix=np.zeros((2,round(duration*p.sample_rate)),np.float32)
     groups={g:np.zeros_like(mix) for g in ['classical','electronic']}
     vocal_evidence = {}
+    lane_evidence = {}
+    identity = render_identity(p, performance)
     for t in p.tracks:
-        print('Rendering',t.name,flush=True);x=processed_track(p,t,duration,vocal_evidence=vocal_evidence)
+        print('Rendering',t.name,flush=True);x=processed_track(p,t,duration,vocal_evidence=vocal_evidence,lane_evidence=lane_evidence)
         mix+=x;groups[t.bus]+=x
         if stems:sf.write(audio_path(p,t.id+'.wav'),x.T,p.sample_rate,subtype='FLOAT')
     # DawDreamer is also the explicit final bus graph; sums are memory-bounded above.
@@ -224,6 +387,10 @@ def render_project(p,stems=True):
                 source_snapshot.update(record.get('retained_sources', {}))
         if p.vocal_ensembles:
             manifest['vocal_ensembles'] = [group.model_dump() for group in p.vocal_ensembles]
+    if identity is not None:
+        manifest['identity'] = identity
+    if lane_evidence:
+        manifest['execution_lanes'] = lane_evidence
     dump(repdir(p)/'render.json',manifest);return manifest
 
 def check_render(p):
@@ -413,7 +580,7 @@ def main():
         from .mia_cli import run
         run(sys.argv[1:])
         return
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=['doctor','environment','project','validate','compile','render','analyze','audit','report','reproduce','session','master']);parser.add_argument('args',nargs='*');parser.add_argument('--stems',action='store_true');parser.add_argument('--run');parser.add_argument('--acceptance');parser.add_argument('--id');parser.add_argument('--title');parser.add_argument('--kind',default='composition');parser.add_argument('--schema-version',type=int,choices=(1,2),default=1);parser.add_argument('--review',action='store_true');parser.add_argument('--launch',action='store_true');ns=parser.parse_args()
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=['doctor','environment','project','validate','compile','render','analyze','audit','report','reproduce','session','master']);parser.add_argument('args',nargs='*');parser.add_argument('--stems',action='store_true');parser.add_argument('--run');parser.add_argument('--acceptance');parser.add_argument('--id');parser.add_argument('--title');parser.add_argument('--kind',default='composition');parser.add_argument('--schema-version',type=int,choices=(1,2),default=1);parser.add_argument('--review',action='store_true');parser.add_argument('--launch',action='store_true');parser.add_argument('--performance');ns=parser.parse_args()
     paths.RUN=ns.run
     if ns.command in ['doctor','environment']:
         if ns.command=='environment' and ns.args!=['check']:parser.error('Use environment check')
@@ -440,12 +607,13 @@ def main():
         else:
             if len(ns.args)!=1:parser.error('Specify one project ID')
             name=ns.args[0]
-        p=load(name)
+        p=load(name, ns.performance)
         if ns.command=='project':result=load_source(name).model_dump()
         elif ns.command=='session':
             from .session import export
             result=export(p)
-        else:result={'validate':validate,'compile':compile_project,'render':render_project,'analyze':analyze,'audit':audit,'report':report,'reproduce':reproduce}[ns.command](p)
+        elif ns.command=='render':result=render_project(p,performance=ns.performance)
+        else:result={'validate':validate,'compile':compile_project,'analyze':analyze,'audit':audit,'report':report,'reproduce':reproduce}[ns.command](p)
     print(json.dumps(result,indent=2))
     if ns.command=='analyze' and not result['passed']:sys.exit(1)
 if __name__=='__main__':main()

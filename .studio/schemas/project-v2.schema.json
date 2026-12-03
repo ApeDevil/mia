@@ -306,6 +306,381 @@
       "title": "Clip",
       "type": "object"
     },
+    "Directive": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "target": {
+          "discriminator": {
+            "mapping": {
+              "clip": "#/$defs/DirectiveClip",
+              "occurrence": "#/$defs/DirectiveOccurrence",
+              "pattern-event": "#/$defs/DirectivePatternEvent",
+              "section": "#/$defs/DirectiveSection",
+              "span": "#/$defs/DirectiveSpan",
+              "vocal-note": "#/$defs/DirectiveVocalNote",
+              "vocal-phrase": "#/$defs/DirectiveVocalPhrase"
+            },
+            "propertyName": "kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/DirectivePatternEvent"
+            },
+            {
+              "$ref": "#/$defs/DirectiveOccurrence"
+            },
+            {
+              "$ref": "#/$defs/DirectiveClip"
+            },
+            {
+              "$ref": "#/$defs/DirectiveSpan"
+            },
+            {
+              "$ref": "#/$defs/DirectiveSection"
+            },
+            {
+              "$ref": "#/$defs/DirectiveVocalPhrase"
+            },
+            {
+              "$ref": "#/$defs/DirectiveVocalNote"
+            }
+          ],
+          "title": "Target"
+        },
+        "parameter": {
+          "enum": [
+            "timing.onset",
+            "timing.gate",
+            "dynamics.level",
+            "dynamics.curve",
+            "vocal.breathiness",
+            "vocal.tension",
+            "pitch.vibrato",
+            "articulation"
+          ],
+          "title": "Parameter",
+          "type": "string"
+        },
+        "value": {
+          "additionalProperties": true,
+          "title": "Value",
+          "type": "object"
+        },
+        "provenance": {
+          "$ref": "#/$defs/DirectiveProvenance"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        }
+      },
+      "required": [
+        "id",
+        "target",
+        "parameter",
+        "value",
+        "provenance"
+      ],
+      "title": "Directive",
+      "type": "object"
+    },
+    "DirectiveClip": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "clip",
+          "title": "Kind",
+          "type": "string"
+        },
+        "clip": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Clip",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "clip"
+      ],
+      "title": "DirectiveClip",
+      "type": "object"
+    },
+    "DirectiveOccurrence": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "occurrence",
+          "title": "Kind",
+          "type": "string"
+        },
+        "clip": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Clip",
+          "type": "string"
+        },
+        "event": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Event",
+          "type": "string"
+        },
+        "pattern_revision": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Pattern revision the Clip played when the directive was authored (filled in by Mia)",
+          "title": "Pattern Revision"
+        }
+      },
+      "required": [
+        "kind",
+        "clip",
+        "event"
+      ],
+      "title": "DirectiveOccurrence",
+      "type": "object"
+    },
+    "DirectivePatternEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "pattern-event",
+          "title": "Kind",
+          "type": "string"
+        },
+        "pattern": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Pattern",
+          "type": "string"
+        },
+        "pattern_revision": {
+          "minimum": 1,
+          "title": "Pattern Revision",
+          "type": "integer"
+        },
+        "event": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Event",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "pattern",
+        "pattern_revision",
+        "event"
+      ],
+      "title": "DirectivePatternEvent",
+      "type": "object"
+    },
+    "DirectiveProvenance": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "enum": [
+            "human",
+            "agent",
+            "proposal"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "agent": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Agent"
+        },
+        "proposal": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Proposal"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "DirectiveProvenance",
+      "type": "object"
+    },
+    "DirectiveSection": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "section",
+          "title": "Kind",
+          "type": "string"
+        },
+        "section": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Section",
+          "type": "string"
+        },
+        "tracks": {
+          "items": {
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Tracks",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "section"
+      ],
+      "title": "DirectiveSection",
+      "type": "object"
+    },
+    "DirectiveSpan": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "span",
+          "title": "Kind",
+          "type": "string"
+        },
+        "tracks": {
+          "description": "Empty means every instrumental Track",
+          "items": {
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Tracks",
+          "type": "array"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        },
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "start",
+        "end"
+      ],
+      "title": "DirectiveSpan",
+      "type": "object"
+    },
+    "DirectiveVocalNote": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "vocal-note",
+          "title": "Kind",
+          "type": "string"
+        },
+        "track": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Track",
+          "type": "string"
+        },
+        "phrase": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Phrase",
+          "type": "string"
+        },
+        "note": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "track",
+        "phrase",
+        "note"
+      ],
+      "title": "DirectiveVocalNote",
+      "type": "object"
+    },
+    "DirectiveVocalPhrase": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "vocal-phrase",
+          "title": "Kind",
+          "type": "string"
+        },
+        "track": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Track",
+          "type": "string"
+        },
+        "phrase": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Phrase",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "track",
+        "phrase"
+      ],
+      "title": "DirectiveVocalPhrase",
+      "type": "object"
+    },
     "Effects": {
       "additionalProperties": false,
       "properties": {
@@ -504,6 +879,24 @@
           ],
           "default": null,
           "title": "Sample Pitch"
+        },
+        "articulations": {
+          "additionalProperties": {
+            "$ref": "#/$defs/KeyswitchArticulation"
+          },
+          "propertyNames": {
+            "enum": [
+              "legato",
+              "tenuto",
+              "portato",
+              "staccato",
+              "staccatissimo",
+              "accent",
+              "marcato"
+            ]
+          },
+          "title": "Articulations",
+          "type": "object"
         }
       },
       "required": [
@@ -558,6 +951,23 @@
         }
       },
       "title": "Journal",
+      "type": "object"
+    },
+    "KeyswitchArticulation": {
+      "additionalProperties": false,
+      "description": "An Instrument-specific realization of a musical articulation through an SFZ keyswitch.",
+      "properties": {
+        "keyswitch": {
+          "maximum": 127,
+          "minimum": 0,
+          "title": "Keyswitch",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "keyswitch"
+      ],
+      "title": "KeyswitchArticulation",
       "type": "object"
     },
     "LegacySource": {
@@ -852,6 +1262,49 @@
         "pattern_revision"
       ],
       "title": "PatternTarget",
+      "type": "object"
+    },
+    "Performance": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "directives": {
+          "items": {
+            "$ref": "#/$defs/Directive"
+          },
+          "maxItems": 4096,
+          "title": "Directives",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "Performance",
       "type": "object"
     },
     "Phrase": {
@@ -1802,6 +2255,27 @@
       "maxItems": 2048,
       "title": "Annotations",
       "type": "array"
+    },
+    "performances": {
+      "items": {
+        "$ref": "#/$defs/Performance"
+      },
+      "maxItems": 64,
+      "title": "Performances",
+      "type": "array"
+    },
+    "selected_performance": {
+      "anyOf": [
+        {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Selected Performance"
     }
   },
   "required": [
