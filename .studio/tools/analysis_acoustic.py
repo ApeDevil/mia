@@ -94,7 +94,8 @@ def stem(project, record, run, track):
 
 
 def seconds(value, tempo):
-    return float(beat(value)) * 60 / tempo
+    from .timemap import TimeMap
+    return TimeMap(tempo).seconds(float(beat(value)))
 
 
 def overlapping(rows):

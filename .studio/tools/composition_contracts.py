@@ -342,3 +342,57 @@ class RevisionReadArguments(ProjectArguments):
 
 class NoArguments(Arguments):
     pass
+
+
+# Performance read results ------------------------------------------------------------------------
+class ResultModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+class ParameterCatalog(ResultModel):
+    version: int
+    parameters: list[dict[str, Any]]
+class Identities(ResultModel):
+    manifest: Sha256 | None
+    composition: StrictStr
+    production: StrictStr
+    instrumentation: StrictStr
+    context: StrictStr
+    performances: dict[str, StrictStr]
+    selected_performance: StrictStr
+class PerformanceRow(ResultModel):
+    id: StrictStr
+    name: StrictStr
+    description: StrictStr | None
+    directives: int
+    selected: StrictBool
+    digest: StrictStr | None
+class PerformanceList(ResultModel):
+    revision: Sha256
+    performances: list[PerformanceRow]
+    selected: StrictStr
+    identity: Identities
+class PerformanceStatus(ResultModel):
+    revision: Sha256
+    performance: StrictStr
+    directives: list[dict[str, Any]]
+    errors: list[StrictStr]
+    renderable: StrictBool
+    lanes: dict[str, dict[str, Any]]
+    resolved_digest: StrictStr
+    render_dependency: StrictStr
+    capabilities: dict[str, StrictStr]
+class PerformanceView(ResultModel):
+    revision: Sha256
+    performance: StrictStr
+    occurrences: list[dict[str, Any]]
+    lanes: dict[str, dict[str, Any]]
+    errors: list[StrictStr]
+    vocal: Any
+class CapabilityReport(ResultModel):
+    revision: Sha256
+    version: int
+    instruments: list[dict[str, Any]]
+    voices: list[dict[str, Any]]
+    audio_tracks: list[dict[str, Any]]
+class ProjectIdentity(Identities):
+    revision: Sha256
+    render_dependency: StrictStr

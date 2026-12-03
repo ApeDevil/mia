@@ -341,9 +341,11 @@ def synthesize(voice, phrase, *, use_cache=True, refresh=False, tempo=None, proj
 def render_track(track, voice, tempo, duration, *, use_cache=True, project=None):
     values = np.zeros((2, round(duration * RATE)), dtype="float32")
     evidence = []
+    from .timemap import TimeMap
+    time_map = TimeMap(tempo, RATE)
     for phrase in sorted(track.phrases, key=lambda p:p.start):
-        onset = round(phrase.start * 60 / tempo * RATE)
-        end = round((phrase.start + phrase.duration) * 60 / tempo * RATE)
+        onset = time_map.frame_float_round(phrase.start)
+        end = time_map.frame_float_round(phrase.start + phrase.duration)
         if not 0 <= onset < end <= values.shape[1]:
             raise ValueError(f"Vocal phrase {phrase.id} exceeds render bounds")
         pcm, info = synthesize(voice, phrase, use_cache=use_cache, tempo=tempo, project=project)

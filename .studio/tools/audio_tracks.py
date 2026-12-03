@@ -49,8 +49,9 @@ class AudioExecutionTrack(AudioTrack):
 
 
 def beat_frame(beat, tempo, rate):
-    frame = Decimal(str(beat)) * 60 * rate / Decimal(str(tempo))
-    return int(frame.to_integral_value(rounding=ROUND_HALF_UP))
+    """Audio Clip placement: the TimeMap's exact decimal, half-up execution boundary."""
+    from .timemap import TimeMap
+    return TimeMap(tempo, rate).frame_decimal_half_up(beat)
 
 
 def dependencies(project, clip):

@@ -432,6 +432,21 @@ def test_capability_catalog_and_registry_are_core_operations(workspace):
         assert item["unit"] and item["range"] and item["combination"] and item["realization"]
 
 
+def test_performance_read_results_match_their_declared_contracts(workspace):
+    from tools import operations
+    current, perf = with_performance()
+    add(current_state := state(), perf, {"kind": "clip", "clip": "c1"}, "dynamics.level", {"mark": "ff"})
+    calls = {"performance_parameters": {}, "performance_list": {"project_id": "PERF-FIXTURE"},
+             "performance_status": {"project_id": "PERF-FIXTURE", "performance_id": perf},
+             "performance_view": {"project_id": "PERF-FIXTURE", "performance_id": perf},
+             "instrument_capabilities": {"project_id": "PERF-FIXTURE"},
+             "project_identity": {"project_id": "PERF-FIXTURE"}}
+    for name, args in calls.items():
+        operation = operations.get(name)
+        assert operation.contract == "complete"
+        operation.result.model_validate(dispatch(name, args))
+
+
 def test_named_performances_render_distinct_audio_with_one_composition_identity(workspace, monkeypatch):
     from imageio_ffmpeg import get_ffmpeg_exe
     from tools import mia_review
