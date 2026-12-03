@@ -185,9 +185,10 @@ presentation preference.
 
 ## Known limitations
 
-- Retaining a take sung under a Performance is not supported; such phrases are synthesized on each uncached render.
+- Retaining a take sung under a Performance is not supported yet (high-priority next work); such phrases are synthesized on each uncached render.
 - Level curves are audio gain only; there is no CC11 or CC7 export of curves.
 - Continuous controllers (CC74, pitch wheel, Faust parameter automation) are reported unqualified and are not
   offered as directives yet.
 - Curve editing is a point table; there is no graphical drag editing of curve points.
 - No licensed contrasting German male singer is qualified; none was downloaded.
+- Tempo and meter are constant per project; variable tempo and meter, and native Sound Graph Instruments, are future work.
