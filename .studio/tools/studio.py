@@ -38,6 +38,13 @@ def render_identity(p, performance=None):
     return {**identities(source, raw), "performance": chosen.id if chosen else "neutral",
             "render_dependency": render_dependency(source, chosen.id if chosen else "neutral")}
 
+def runtime_key(f):
+    """Checksum key of a runtime file, stable when .studio/.local is a link to a shared runtime folder."""
+    try:
+        return str(f.relative_to(ROOT))
+    except ValueError:
+        runtime=(STUDIO/'.local')
+        return str(runtime.relative_to(ROOT)/f.relative_to(runtime.resolve()))
 def validate(p, *, allow_empty=False):
     if not p.tracks and not allow_empty:raise ValueError("Draft project has no tracks; add creative material before rendering")
     assets=registry(p)
@@ -62,7 +69,7 @@ def validate(p, *, allow_empty=False):
             if not mapped:raise ValueError('Empty SFZ mapping')
         if i.engine=='surge':
             for f in sorted(path.rglob('*')):
-                if f.is_file():checked[str(f.relative_to(ROOT))]=sha(f)
+                if f.is_file():checked[runtime_key(f)]=sha(f)
         if i.engine=='sfizz':
             libs=list((STUDIO/'.local/sfizz-build').rglob('libsfizz.so'))
             if libs:checked[str(libs[0].relative_to(ROOT))]=sha(libs[0])
