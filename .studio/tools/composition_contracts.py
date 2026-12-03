@@ -136,10 +136,12 @@ class ClipMove(ClipTarget):
 
 class ClipDuplicate(ClipTarget):
     changes: ClipPosition | None = None
+    copy_performance: StrictBool = Field(default=False, description="Also copy this Clip's clip- and occurrence-level Performance directives")
 
 
 class ClipUnique(ClipTarget):
     name: StrictStr | None = None
+    copy_performance: StrictBool = Field(default=False, description="Copy occurrence directives to the new independent Events")
 
 
 class ClipUpdate(ClipTarget):
@@ -178,6 +180,59 @@ class MixChanges(Arguments):
 class TrackMixEdit(RevisionArguments):
     track_id: StrictStr
     changes: MixChanges
+
+
+class PerformanceCreate(RevisionArguments):
+    name: Annotated[StrictStr, StringConstraints(min_length=1, max_length=100)]
+    description: StrictStr | None = None
+
+
+class PerformanceTarget(RevisionArguments):
+    performance_id: Identifier
+
+
+class PerformanceChanges(Arguments):
+    name: Annotated[StrictStr, StringConstraints(min_length=1, max_length=100)] | None = None
+    description: StrictStr | None = None
+
+
+class PerformanceEdit(PerformanceTarget):
+    changes: PerformanceChanges
+
+
+class PerformanceDuplicate(PerformanceTarget):
+    name: StrictStr | None = None
+
+
+class PerformanceSelect(RevisionArguments):
+    performance_id: Identifier = Field(description="A Performance identity, or 'neutral' for the authored interpretation")
+
+
+class DirectiveFields(Arguments):
+    target: dict[str, Any] = Field(description="A directive target; see schemas/performance.schema.json")
+    parameter: StrictStr = Field(description="A parameter of performance_parameters")
+    value: dict[str, Any]
+    provenance: dict[str, Any] = Field(description="{source: human} or {source: agent, agent: NAME}")
+    note: StrictStr | None = None
+
+
+class DirectiveAdd(PerformanceTarget):
+    directive: DirectiveFields
+
+
+class DirectiveTarget(PerformanceTarget):
+    directive_id: Identifier
+
+
+class DirectiveChanges(Arguments):
+    target: dict[str, Any] | None = None
+    value: dict[str, Any] | None = None
+    note: StrictStr | None = None
+    reconfirm: StrictBool | None = Field(default=None, description="Re-bind an occurrence directive to the Clip's current Pattern revision")
+
+
+class DirectiveEdit(DirectiveTarget):
+    changes: DirectiveChanges
 
 
 class DiffEntry(BaseModel):
@@ -220,6 +275,8 @@ BATCH_ACTIONS = (
     "clip_place", "clip_move", "clip_duplicate", "clip_remove", "clip_resize", "clip_update",
     "clip_update_many", "clip_unique", "track_mix_edit",
     "annotation_add", "annotation_edit", "annotation_remove", "track_context_set",
+    "performance_create", "performance_edit", "performance_duplicate", "performance_remove", "performance_select",
+    "directive_add", "directive_edit", "directive_remove",
 )
 MAX_BATCH_STEPS = 64
 
@@ -263,4 +320,25 @@ ARGUMENTS = {
     "composition_undo": RevisionArguments, "composition_redo": RevisionArguments, "track_mix_edit": TrackMixEdit,
     "annotation_add": AnnotationAdd, "annotation_edit": AnnotationEdit, "annotation_remove": AnnotationRemove,
     "track_context_set": TrackContextSet,
+    "performance_create": PerformanceCreate, "performance_edit": PerformanceEdit,
+    "performance_duplicate": PerformanceDuplicate, "performance_remove": PerformanceTarget,
+    "performance_select": PerformanceSelect, "directive_add": DirectiveAdd, "directive_edit": DirectiveEdit,
+    "directive_remove": DirectiveTarget,
 }
+
+
+class PerformanceReadArguments(ProjectArguments):
+    revision: Sha256 | None = None
+    performance_id: Identifier | None = Field(default=None, description="Defaults to the selected Performance; 'neutral' for the authored interpretation")
+
+
+class PerformanceViewArguments(PerformanceReadArguments):
+    tracks: list[Identifier] | None = None
+
+
+class RevisionReadArguments(ProjectArguments):
+    revision: Sha256 | None = None
+
+
+class NoArguments(Arguments):
+    pass

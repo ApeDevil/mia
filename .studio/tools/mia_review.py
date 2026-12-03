@@ -53,12 +53,32 @@ def production_state(project, record, analysis, source, spec=None):
     path = (spec or paths.locate(project.id)).relative_to(paths.ROOT).as_posix()
     inputs = record.get("relocated_source_checksums") or record.get("source_checksums") or {}
     source_digest = inputs.get(path)
+    identity = record.get("identity") or {}
+    exact = revision == project.revision and source_digest == source
+    performance = identity.get("performance")
+    selected = performance
+    dependency_current = False
+    if identity.get("render_dependency"):
+        # A render stays current while everything it depends on is unchanged, even when the manifest has a
+        # new revision (for example an edit to an inactive Performance or to presentation-free context).
+        from .performance import SELECTED, find, render_dependency
+        current_source = studio.read_project((spec or paths.locate(project.id)).read_bytes())
+        if getattr(current_source, "schema_version", 1) == 2:
+            chosen = find(current_source, SELECTED)
+            selected = chosen.id if chosen else "neutral"
+            try:
+                dependency_current = (performance == selected
+                                      and render_dependency(current_source, selected) == identity["render_dependency"])
+            except ValueError:
+                dependency_current = False
     return {
         "revision": revision,
         "duration": record.get("duration"),
-        "current": revision == project.revision and source_digest == source,
+        "current": (exact and performance in (None, selected)) or dependency_current,
         "source_known": bool(source_digest),
         "source_revision": source_digest,
+        "performance": performance,
+        "dependency": identity.get("render_dependency"),
         "validation": ("Passed" if analysis.get("passed") else "Needs review") if confirmed else None,
     }
 

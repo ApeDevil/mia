@@ -40,6 +40,15 @@ def _fresh():
     return state["fresh"] if state is not None else set()
 
 
+def _touched():
+    state = _TRANSACTION.get()
+    return state["performances"] if state is not None else set()
+
+
+PERFORMANCE_ACTIONS = {"performance_create", "performance_edit", "performance_duplicate", "performance_remove",
+                       "performance_select", "directive_add", "directive_edit", "directive_remove"}
+
+
 def _annotated():
     state = _TRANSACTION.get()
     return state["annotated"] if state is not None else set()
@@ -120,7 +129,9 @@ def assert_editable(project):
 
 
 def check_render_inputs(project):
-    projected = execution(project)
+    # The authored (neutral) interpretation must stay renderable. Performances are checked when they are
+    # edited, and reported (never silently changed) when a later composition edit affects them.
+    projected = execution(project, None)
     if projected.tracks or any(asset.startswith(("graph-sample-", "audio-sampler-"))
                                for instrument in projected.instruments for asset in instrument.assets):
         studio.validate(projected, allow_empty=True)
@@ -291,8 +302,12 @@ def edit(value, action, args):
         if action == "clip_remove":
             clips.remove(clip)
         elif action == "clip_duplicate":
+            source = clip["id"]
             clip = {**clip, **choose_fields(args.get("changes", {}), ["start","track"]), "id":entity_id()}
             clips.append(clip)
+            if args.get("copy_performance"):
+                from .performance_ops import copy_clip_directives
+                copy_clip_directives(value, source, clip["id"], None, new_id=entity_id, touched=_touched())
         elif action == "clip_move":
             clip.update(choose_fields(args["changes"], ["start","track"]))
         elif action == "clip_resize":
@@ -306,8 +321,15 @@ def edit(value, action, args):
             patterns.append(pattern)
             _fresh().add(pattern["id"])
             clip.update(pattern=pattern["id"], pattern_revision=1)
+            if args.get("copy_performance"):
+                from .performance_ops import copy_clip_directives
+                events = {a["id"]: b["id"] for a, b in zip(original["events"], pattern["events"])}
+                copy_clip_directives(value, clip["id"], clip["id"], events, new_id=entity_id, touched=_touched())
         return clip
 
+    if action in PERFORMANCE_ACTIONS:
+        from .performance_ops import edit_performance
+        return edit_performance(value, action, args, new_id=entity_id, one=one, fields=choose_fields, touched=_touched())
     if action in {"annotation_add", "annotation_edit", "annotation_remove", "track_context_set"}:
         from .annotations import edit_annotations
         return edit_annotations(value, action, args, new_id=entity_id, one=one, fields=choose_fields, annotated=_annotated())
@@ -449,6 +471,16 @@ def semantic_changes(old, new):
     compare("track_context",[{"id":item["track"], **item} for item in old.get("track_context",[])],
             [{"id":item["track"], **item} for item in new.get("track_context",[])])
     compare("annotation",old.get("annotations",[]),new.get("annotations",[]))
+
+    def performance_changes(a, b):
+        compare("performance", [{k: v for k, v in a.items() if k != "directives"}],
+                [{k: v for k, v in b.items() if k != "directives"}])
+        compare("directive", a.get("directives", []), b.get("directives", []))
+
+    compare("performance", old.get("performances", []), new.get("performances", []), performance_changes)
+    if old.get("selected_performance") != new.get("selected_performance"):
+        result.append({"type": "performance_selected", "id": new.get("selected_performance") or "neutral",
+                       "before": old.get("selected_performance") or "neutral", "after": new.get("selected_performance") or "neutral"})
     return result
 
 
@@ -491,7 +523,7 @@ def _transact(project_id, revision, action, apply, *, seed=None, summary=None, d
         if not maintained:
             journal = {"undo":[],"redo":[],"recent":[],"anchor":None}
         digest = checksum(raw)
-        state = {"seed": seed, "counter": 0, "fresh": set(), "annotated": set()}
+        state = {"seed": seed, "counter": 0, "fresh": set(), "annotated": set(), "performances": set()}
         token = _TRANSACTION.set(state)
         try:
             if apply is None:
@@ -537,6 +569,11 @@ def _transact(project_id, revision, action, apply, *, seed=None, summary=None, d
         updated = ProjectV2.model_validate(value)
         updated.journal.anchor = anchor(updated.model_dump())
         check_render_inputs(updated)
+        if state["performances"]:
+            from .performance import perform
+            for identity in sorted(state["performances"]):
+                if any(item.id == identity for item in updated.performances):
+                    perform(updated, identity, strict=True)
         if dry_run:
             # A detached result for previews and predicted diffs; nothing is written.
             return {"project": updated.model_dump(), "changed": changed, "diff": changes, "anchor": updated.journal.anchor,
@@ -615,7 +652,7 @@ EDIT_ACTIONS = {
     "clip_duplicate", "clip_remove", "clip_resize", "clip_update", "clip_update_many", "clip_unique", "event_add",
     "event_edit", "event_remove", "event_duplicate", "composition_undo", "composition_redo",
     "pattern_derive", "annotation_add", "annotation_edit", "annotation_remove", "track_context_set",
-} | audio_tracks.OPERATIONS
+} | audio_tracks.OPERATIONS | PERFORMANCE_ACTIONS
 
 def operation_for(action):
     def operate(**args):

@@ -341,18 +341,22 @@ def job_root():
     return paths.resolve("studio:.cache/mia/jobs")
 
 
-def run_job(project_id, wait=False):
-    p = studio.load(project_id)
+def run_job(project_id, wait=False, performance=None):
+    if performance is not None:
+        paths.identifier(performance)
+    p = studio.load(project_id, performance)
     studio.validate(p)
     job = "mia-" + uuid.uuid4().hex[:16]
     folder = job_root() / job
     folder.mkdir(parents=True)
     record = {"id": job, "project": p.id, "revision": p.revision,
               "source": studio.sha(paths.locate(p.id))}
+    if performance is not None:
+        record["performance"] = performance
     sound.atomic_json(folder / "job.json", record)
     with (folder / "output.log").open("wb") as fd:
         try:
-            process = subprocess.Popen([str(paths.ROOT / "music"), "mia-worker", p.id, job],
+            process = subprocess.Popen([str(paths.ROOT / "music"), "mia-worker", p.id, job, *([performance] if performance else [])],
                                        stdin=subprocess.DEVNULL, stdout=fd, stderr=fd, start_new_session=True)
         except OSError as error:
             sound.atomic_json(folder / "result.json", {"state": "failed", "error": str(error)})
@@ -406,17 +410,17 @@ def jobs():
             key=lambda f: f.stat().st_mtime, reverse=True)][:25]
 
 
-def worker(project_id, job):
+def worker(project_id, job, performance=None):
     record = job_status(job)
     paths.RUN = job
     try:
         with (job_root() / ".render.lock").open("a") as queue, (paths.locate(project_id).parent / ".mia-edit.lock").open("a") as lock:
             fcntl.flock(queue, fcntl.LOCK_EX)
             fcntl.flock(lock, fcntl.LOCK_SH)
-            p = studio.load(project_id)
+            p = studio.load(project_id, performance)
             if record["source"] != studio.sha(paths.locate(p.id)) or record["project"] != p.id:
                 raise ValueError("Project changed before render")
-            studio.render_project(p)
+            studio.render_project(p, performance=performance)
             analysis = studio.analyze(p)
             studio.report(p)
             result = {"state": "passed" if analysis["passed"] else "review",
