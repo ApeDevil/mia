@@ -6,8 +6,13 @@ identities it came from: Pattern clip occurrences keep (track, clip, pattern, pa
 legacy v1 notes keep (track, note index), and sung vocal notes keep (track, phrase, note, syllable,
 shared lyric). Audio clips are listed as placements only; their content is not symbolic material.
 
-Timing is authored beat time. Mia has one timing layer, so the view makes no distinction between
-notated and performed timing. Tempo is the authored constant tempo; meter is the authored meter.
+Timing is authored beat time. The authored view is the default and its facets never depend on a
+Performance. On request, a performed layer is attached: each instrumental occurrence gains a `performed`
+record (the realized beat, gate, millisecond deviation, velocity, articulation and lane of one Performance),
+and separate `performance.*` facets cover only that layer. Editing a Performance therefore leaves every
+authored facet, and every Observation that reads only authored facets, current. Performed timing is a
+realization of the score, never notation: an authored beat that was historically humanized remains authored.
+Tempo is the authored constant tempo; meter is the authored meter.
 
 Canonical serialization: facet digests are SHA-256 of `mia_sound.canonical` (sorted keys, compact
 separators, no NaN). Beat values are the authored JSON numbers; derived beat sums use decimal
@@ -171,11 +176,26 @@ def select(view, scope=None):
 
 FACETS = ("selection", "pitch", "timing", "velocity", "sections", "tempo", "track_context",
           "legacy_tonal", "annotations", "audio")
+# Facets of the performed layer; available only on a view with an attached Performance.
+PERFORMANCE_FACETS = ("performance.identity", "performance.timing", "performance.dynamics", "performance.articulation")
+
+
+def _performance(view):
+    if "performance" not in view:
+        raise ValueError("This method reads a Performance: attach one to the view first")
+    return view["performance"]
+
+
+def _performed(row, *fields):
+    record = row.get("performed")
+    return None if record is None else [record[f] for f in fields]
 
 
 def facets(view, rows, names):
     """Dependency digests over only the inputs a method reads. Mix, instrument and presentation
     fields are not part of any symbolic facet, so editing them leaves symbolic results current."""
+    if any(name.startswith("performance.") for name in names):
+        _performance(view)
     tracks = sorted({r["ref"]["track"] for r in rows})
     contexts = {t["id"]: t["context"] for t in view["tracks"]}
     parts = {
@@ -189,6 +209,10 @@ def facets(view, rows, names):
         "legacy_tonal": lambda: [view["authored_context"]["key"], view["authored_context"]["harmony"]],
         "annotations": lambda: view["authored_context"]["annotations"],
         "audio": lambda: view["audio_clips"],
+        "performance.identity": lambda: _performance(view)["id"],
+        "performance.timing": lambda: [[identity(r["ref"]), _performed(r, "beat", "duration", "offset_ms", "lane")] for r in rows],
+        "performance.dynamics": lambda: [[identity(r["ref"]), _performed(r, "velocity", "velocity_hd")] for r in rows],
+        "performance.articulation": lambda: [[identity(r["ref"]), _performed(r, "articulation", "keyswitch")] for r in rows],
     }
     unknown = set(names) - set(parts)
     if unknown:
@@ -196,13 +220,43 @@ def facets(view, rows, names):
     return {name: digest(parts[name]()) for name in sorted(names)}
 
 
-def inspect_view(project_id, revision=None, scope=None, include_occurrences=True):
+def attach_performance(view, project, performance="selected"):
+    """Attach one Performance's realization to the instrumental occurrences of an authored view.
+
+    `performance` is a Performance identity, "neutral" or "selected". Occurrences the Performance cannot
+    realize keep their record with the blocking error listed in view["performance"]["errors"]."""
+    from .performance import NEUTRAL, SELECTED, find, perform
+    if not isinstance(project, ProjectV2):
+        raise ValueError("Performances require a v2 composition")
+    chosen = find(project, SELECTED if performance in (None, "selected") else performance)
+    identity = chosen.id if chosen else NEUTRAL
+    realized = perform(project, identity, strict=False)
+    by_ref = {(o["track"], o["clip"], o["event"]): o for o in realized.occurrences}
+    for row in view["occurrences"]:
+        ref = row["ref"]
+        if ref["kind"] != "pattern-event":
+            continue
+        o = by_ref.get((ref["track"], ref["clip"], ref["event"]))
+        if o is not None:
+            row["performed"] = {"beat": o["beat"], "duration": o["duration"], "offset_ms": o["offset_ms"],
+                                "start_seconds": o["start_seconds"], "velocity": o["velocity"],
+                                "velocity_hd": o["velocity_hd"], "articulation": o["articulation"],
+                                "keyswitch": o["keyswitch"], "lane": o["lane"], "directives": o["directives"]}
+    view["performance"] = {"id": identity, "name": chosen.name if chosen else "Neutral",
+                           "selected": identity == (project.selected_performance or NEUTRAL),
+                           "resolved_digest": realized.digest(), "errors": realized.errors, "lanes": realized.lanes}
+    return view
+
+
+def inspect_view(project_id, revision=None, scope=None, include_occurrences=True, performance=None):
     raw, sha = source_bytes(project_id, revision)
     view = build(raw, sha)
+    if performance is not None:
+        attach_performance(view, read_project(raw), performance)
     rows = select(view, scope)
     result = {key: value for key, value in view.items() if key != "occurrences"}
     result["selected"] = len(rows)
-    result["facets"] = facets(view, rows, FACETS)
+    result["facets"] = facets(view, rows, FACETS + (PERFORMANCE_FACETS if performance is not None else ()))
     if include_occurrences:
         result["occurrences"] = rows
     return result

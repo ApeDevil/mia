@@ -482,3 +482,63 @@ def test_named_performances_render_distinct_audio_with_one_composition_identity(
     assert is_current(soft)
     # The neutral render of a score with no Performance equals the historical engine input exactly.
     assert manifests[NEUTRAL]["outputs"]
+
+
+# Musical Intelligence over the performed layer (P8a) ----------------------------------------------------
+def view(**extra):
+    return dispatch("musical_view", {"project_id": "PERF-FIXTURE", "include_occurrences": True, **extra})
+
+
+def analyze(method, **parameters):
+    return dispatch("analysis_run", {"project_id": "PERF-FIXTURE", "method": method, "parameters": parameters})["observation"]
+
+
+def currency(observation):
+    return dispatch("analysis_inspect", {"project_id": "PERF-FIXTURE", "observation_id": observation["id"]})["currency"]
+
+
+def test_performed_view_keeps_authored_facets_and_adds_performance_facets(workspace):
+    authored = view()
+    assert "performance" not in authored or authored["performance"] is None
+    assert not any(k.startswith("performance.") for k in authored["facets"])
+    created, perf = with_performance()
+    after, _ = add(created, perf, {"kind": "clip", "clip": "c1"}, "dynamics.level", {"mark": "ff"})
+    after, _ = add(after, perf, {"kind": "occurrence", "clip": "c2", "event": "e1"}, "timing.onset", {"ms": 15})
+    again = view()
+    assert {k: v for k, v in again["facets"].items()} == authored["facets"]
+    performed = view(performance=perf)
+    assert performed["performance"]["id"] == perf and not performed["performance"]["errors"]
+    assert {k: performed["facets"][k] for k in authored["facets"]} == authored["facets"]
+    rows = {(o["ref"]["clip"], o["ref"]["event"]): o for o in performed["occurrences"]}
+    assert rows[("c1", "e0")]["performed"]["velocity"] == 112 and rows[("c1", "e0")]["velocity"] == 80
+    assert rows[("c2", "e1")]["performed"]["offset_ms"] == 15 and rows[("c2", "e1")]["beat"] == rows[("c2", "e1")]["performed"]["beat"]
+    neutral = view(performance="neutral")
+    assert neutral["facets"]["performance.dynamics"] != performed["facets"]["performance.dynamics"]
+    assert all(o["performed"]["velocity"] == o["velocity"] for o in neutral["occurrences"])
+
+
+def test_performance_observations_follow_their_facets_only(workspace):
+    created, perf = with_performance()
+    after, directive = add(created, perf, {"kind": "clip", "clip": "c1"}, "dynamics.level", {"mark": "ff"})
+    act("performance_select", state(), performance_id=perf)
+    authored = analyze("dynamics")
+    timing = analyze("performance-timing", performance=perf)
+    dynamics = analyze("performance-dynamics")
+    assert dynamics["result"]["tracks"]["lead"]["performed_velocity"]["highest"] == 112
+    assert timing["result"]["deviating"] == 0
+    assert analyze("performance-articulation", performance=perf)["status"] == "ok"
+    # Editing the Performance changes only performed facets: the authored observation stays current.
+    act("directive_add", state(), performance_id=perf, directive={
+        "target": {"kind": "occurrence", "clip": "c1", "event": "e0"}, "parameter": "timing.onset",
+        "value": {"ms": -10}, "provenance": HUMAN})
+    assert currency(authored)["status"] == "current"
+    assert currency(dynamics)["status"] == "current"
+    stale = currency(timing)
+    assert stale["status"] == "stale" and stale["changed"] == ["performance.timing"]
+    assert analyze("performance-timing", performance=perf)["result"]["deviating"] == 1
+    # A 'selected' observation follows the selection; a named one does not.
+    act("performance_select", state(), performance_id="neutral")
+    assert currency(dynamics)["changed"] == ["performance.dynamics", "performance.identity"]
+    # A removed Performance makes a named observation unresolved, never silently neutral.
+    act("performance_remove", state(), performance_id=perf)
+    assert currency(timing)["status"] == "unresolved"

@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from . import paths
 from .intelligence_contracts import Observation, Scope
 from .mia_sound import atomic_json, canonical, digest
-from .musical_view import FACETS, build, facets, select, source_bytes
+from .musical_view import FACETS, PERFORMANCE_FACETS, attach_performance, build, facets, select, source_bytes
 
 
 class Parameters(BaseModel):
@@ -79,7 +79,7 @@ def register(method):
 
 
 def registry():
-    from . import analysis_acoustic, analysis_motif, analysis_symbolic  # noqa: F401  Registers the methods.
+    from . import analysis_acoustic, analysis_motif, analysis_performance, analysis_symbolic  # noqa: F401  Registers the methods.
     return _METHODS
 
 
@@ -124,6 +124,20 @@ def _parameters(selected, parameters):
         raise ValueError(f"Invalid parameters for {selected.id}: {error.errors(include_url=False)}") from None
 
 
+def reads_performance(selected):
+    return any(name in PERFORMANCE_FACETS for name in selected.facets)
+
+
+def performed_view(view, selected, typed):
+    """A copy of the view with the method's Performance attached, for methods that read the performed layer."""
+    if not reads_performance(selected):
+        return view
+    import copy
+    from .composition import read_project
+    raw, _ = source_bytes(view["source"]["project_id"], view["source"]["revision"])
+    return attach_performance(copy.deepcopy(view), read_project(raw), typed.performance)
+
+
 def read_rows(view, rows, selected, typed):
     """Scope rows followed by any additional context rows, each occurrence once, in a stable order."""
     from .musical_view import ref_key
@@ -143,7 +157,9 @@ def read_rows(view, rows, selected, typed):
 IMPLEMENTATION_COMMON = ("analysis.py", "musical_view.py", "music_theory/__init__.py", "music_theory/chords.py",
                          "music_theory/interval.py", "music_theory/keys.py", "music_theory/knowledge.py",
                          "music_theory/pcset.py", "music_theory/pitch.py")
-IMPLEMENTATION_MODULES = {"tools.analysis_motif": ("analysis_symbolic.py",)}
+IMPLEMENTATION_MODULES = {"tools.analysis_motif": ("analysis_symbolic.py",),
+                          "tools.analysis_performance": ("performance.py", "capabilities.py", "timemap.py",
+                                                         "vocal_expression.py", "composition.py")}
 IMPLEMENTATION_RUNTIME = {"tools.analysis_acoustic": ("librosa", "numpy", "scipy")}
 
 
@@ -182,6 +198,7 @@ def run(project_id, method, revision=None, scope=None, parameters=None, *, view=
     if view is None:
         raw, sha = source_bytes(project_id, revision)
         view = build(raw, sha)
+    view = performed_view(view, selected, typed)
     rows = select(view, scope)
     knowledge = knowledge_references(selected.knowledge(typed))
     dependencies = {**facets(view, read_rows(view, rows, selected, typed), selected.facets), **selected.extra(view, typed)}
@@ -224,12 +241,14 @@ def currency(observation, project_id):
         return {"status": "stale", "revision": sha, "changed": ["implementation"],
                 "reason": "The method's implementation changed since this observation was computed; it is historical evidence of the earlier code. Run the analysis again for a current result"}
     try:
+        typed = selected.parameters.model_validate(observation.parameters)
+        view = performed_view(view, selected, typed)
         rows = select(view, observation.scope)
-    except ValueError as error:
+    except (ValidationError, ValueError) as error:
         return {"status": "unresolved", "revision": sha, "changed": ["selection"], "reason": str(error)}
     try:
-        typed = selected.parameters.model_validate(observation.parameters)
-        now = {**facets(view, read_rows(view, rows, selected, typed), [f for f in observation.dependencies.facets if f in FACETS]),
+        known = FACETS + PERFORMANCE_FACETS
+        now = {**facets(view, read_rows(view, rows, selected, typed), [f for f in observation.dependencies.facets if f in known]),
                **selected.extra(view, typed)}
     except (ValidationError, ValueError) as error:
         return {"status": "unresolved", "revision": sha, "changed": ["selection"], "reason": str(error)}
