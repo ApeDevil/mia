@@ -73,7 +73,9 @@ def edit_performance(value, action, args, *, new_id, one, fields, touched):
             raise ValueError("State who authors this directive: provenance.source is human for a person's own choice, "
                              "or agent with the agent's name. Nothing is assumed.")
         if directive["provenance"].get("source") == "proposal":
-            raise ValueError("Proposal directives are written only by applying a Proposal")
+            from .performance_proposals import APPLYING
+            if APPLYING.get() is None or APPLYING.get() != directive["provenance"].get("proposal"):
+                raise ValueError("Proposal directives are written only by applying a Proposal")
         item = {"id": new_id(), **directive, "target": _basis(value, directive["target"])}
         directives.append(item)
         return item

@@ -304,12 +304,12 @@ NEW |= {"performance_parameters", "performance_list", "performance_status", "per
         "project_identity", "performance_create", "performance_edit", "performance_duplicate", "performance_remove",
         "performance_select", "directive_add", "directive_edit", "directive_remove"}
 # Section Append, ported from the workstation's local additions in 0.9.
-NEW |= {"section_append"}
+NEW |= {"section_append", "performance_proposal_generate", "performance_proposal_styles"}
 
 
 def test_every_new_operation_has_a_complete_contract():
     """Incremental typing: every operation added since 0.6.0-alpha declares arguments and results."""
-    assert len(NEW) == 43 and not (NEW & LEGACY)
+    assert len(NEW) == 45 and not (NEW & LEGACY)
     assert {name for name in NEW if operations.get(name).contract != "complete"} == set()
     assert set(operations.registry()) == LEGACY | NEW
 

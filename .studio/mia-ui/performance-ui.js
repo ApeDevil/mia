@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {icon} from "/ui.js";
+import {icon, preference, remember} from "/ui.js";
 
 // Performances: authored interpretations of unchanged composition material. Every change is an exact-revision
 // Core transaction; this module only stages forms and shows what the Core reports (applicability, realization).
@@ -16,6 +16,7 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
   const statuses = new Map();   // revision:performance -> performance_status result
   const views = new Map();      // revision:performance -> performance_view occurrences by clip:event
   const pending = new Set();
+  const suggestions = new Map(); // revision:target -> inspected Performance Proposal
   let boundProject = null, busy = false;
 
   const selected = p => (p.performances || []).find(item => item.id === p.selected_performance) || null;
@@ -24,7 +25,7 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
   function bind(detail) {
     if (detail.project.id === boundProject) return;
     boundProject = detail.project.id;
-    statuses.clear(); views.clear(); pending.clear();
+    statuses.clear(); views.clear(); pending.clear(); suggestions.clear();
   }
 
   // Fetch derived reports once per exact revision; the redraw shows them when they arrive.
@@ -189,7 +190,45 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
     const errors = status?.errors?.length ? `<p class="notice-inline error">${icon("error")} This Performance cannot be rendered: ${escape(status.errors[0])}${status.errors.length > 1 ? ` (and ${status.errors.length - 1} more)` : ""}</p>` : "";
     return `<section class="performance-panel"><h3>${icon("expression")} ${escape(active.name)}</h3>${errors}
       ${rows ? `<ul class="directive-list">${rows}</ul>` : `<p class="quiet">No expression reaches this selection; it plays as written.</p>`}
-      ${comparison(detail, active.id)}${authoring(detail, aims)}</section>`;
+      ${comparison(detail, active.id)}${authoring(detail, aims)}${suggest(detail, aims)}</section>`;
+  }
+
+  // ---- Performance Proposals: inert alternatives that only add directives -------------------------------
+  const PROPOSABLE = ["clip", "section", "span", "vocal-phrase"];
+  const aimKey = (detail, aim) => detail.revision + ":" + JSON.stringify(aim);
+
+  function suggest(detail, aims) {
+    const aim = aims.find(a => PROPOSABLE.includes(a.kind));
+    if (!aim || detail.protected) return "";
+    const inspected = suggestions.get(aimKey(detail, aim));
+    if (!inspected) return `<form class="tools performance-form proposal-request" data-performance-form="proposal_generate">
+      <button>${icon("expression")} Suggest expression</button>
+      <small class="quiet">Rule-based alternatives for this ${TARGET[aim.kind].toLowerCase()}. Nothing changes until you apply one.</small></form>`;
+    const record = inspected.proposal, state = inspected.applicability.state;
+    const offered = record.alternatives.filter(a => a.status === "offered");
+    const preview = id => {
+      const p = inspected.previews[id];
+      if (!p) return `<button type="button" data-action="performance" data-value="preview:${record.id}:${id}">Render preview</button>`;
+      if (p.state === "running") return `<span class="badge">Rendering…</span> <button type="button" data-action="performance" data-value="refresh:${record.id}">Refresh</button>`;
+      if (p.state === "failed") return `<span class="badge error">Preview failed</span> <small>${escape(p.error)}</small>`;
+      const src = "/audio?" + new URLSearchParams({project: record.project_id, proposal_preview: record.id, alternative: id});
+      return `<audio controls preload="none" src="${escape(src)}"></audio>`;
+    };
+    const rows = record.alternatives.map(a => `<li class="proposal-alternative">
+      <strong>${escape(a.style)}</strong> <small>${escape(a.rationale)}</small>
+      ${a.status === "excluded" ? `<small class="quiet">Excluded: ${escape(a.reason)}</small>` :
+        `<small>${a.directives.map(d => `${LABEL[d.parameter]} ${escape(value(d))}`).join(" · ")}</small><span class="tools">${preview(a.id)}</span>`}</li>`).join("");
+    const into = record.scope.performance_id ? (detail.project.performances || []).find(p => p.id === record.scope.performance_id)?.name || "the chosen Performance" : "a new Performance";
+    const label = {open: "Open", stale: "Stale: the project changed", applied: "Applied", rejected: "Rejected", withdrawn: "Withdrawn"}[state];
+    const decide = state === "open" && offered.length ? `<form class="decision-form" data-performance-form="proposal_decide" data-proposal="${record.id}">
+      <label>Alternative <select name="alternative">${offered.map(a => `<option value="${a.id}">${escape(a.style)}</option>`).join("")}</select></label>
+      <label>Decided by <input name="decided_by" value="${escape(preference("decided-by", ""))}" maxlength="120" required></label>
+      <label class="choice"><input type="checkbox" name="confirm" required> I listened and choose to apply it</label>
+      <div class="tools"><button name="intent" value="apply">Apply as one revision</button><button name="intent" value="reject" formnovalidate>Reject</button></div></form>` : "";
+    return `<section class="performance-proposal"><h4><span class="badge proposal">Proposal · not applied</span> ${escape(label)}</h4>
+      <p class="quiet">${escape(record.rationale)} Applying one adds its directives to ${escape(into)} and selects it; Patterns, Clips and Events stay unchanged.</p>
+      <div class="tools"><span>Original</span>${preview("original")}</div>
+      <ul class="directive-list">${rows}</ul>${decide}</section>`;
   }
 
   // ---- Commands --------------------------------------------------------------------------------------
@@ -214,6 +253,12 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
       notice(`Removed ${active.name}. Undo restores it with its ${active.directives.length} directives.`);
     } else if (name === "directive_remove" && active) {
       await transact(detail, "directive_remove", {performance_id: active.id, directive_id: id});
+    } else if (name === "preview") {
+      const [, proposal, alternative] = value.split(":");
+      await op("proposal_preview", {project_id: detail.project.id, proposal_id: proposal, alternative_id: alternative});
+      await refresh(detail, proposal);
+    } else if (name === "refresh") {
+      await refresh(detail, id);
     } else if (name === "reconfirm" && active) {
       await transact(detail, "directive_edit", {performance_id: active.id, directive_id: id, changes: {reconfirm: true}});
     }
@@ -228,7 +273,12 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
     return section.end - section.start;
   }
 
-  async function submit(form, detail) {
+  async function refresh(detail, proposal) {
+    const inspected = await op("proposal_inspect", {project_id: detail.project.id, proposal_id: proposal});
+    for (const [k, item] of suggestions) if (item.proposal.id === proposal) suggestions.set(k, inspected);
+  }
+
+  async function submit(form, detail, submitter) {
     const values = Object.fromEntries(new FormData(form));
     const action = form.dataset.performanceForm;
     const active = selected(detail.project);
@@ -241,6 +291,20 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
       await op("performance_select", {project_id: detail.project.id, revision: copy.revision, performance_id: copy.changed.id});
     } else if (action === "performance_edit") {
       await transact(detail, "performance_edit", {performance_id: active.id, changes: {name: values.name.trim()}});
+    } else if (action === "proposal_generate") {
+      const aim = targets(detail).find(a => PROPOSABLE.includes(a.kind));
+      const args = {project_id: detail.project.id, revision: detail.revision, target: aim};
+      if (active) args.performance_id = active.id;
+      suggestions.set(aimKey(detail, aim), await op("performance_proposal_generate", args));
+    } else if (action === "proposal_decide") {
+      const intent = submitter?.value || "apply";
+      const decision = {decided_by: values.decided_by, channel: "browser", human_confirmed: Boolean(values.confirm)};
+      if (!decision.decided_by) throw new Error("Enter who is deciding.");
+      remember("decided-by", decision.decided_by);
+      if (intent === "reject") await op("proposal_reject", {project_id: detail.project.id, proposal_id: form.dataset.proposal, decision});
+      else await op("proposal_apply", {project_id: detail.project.id, proposal_id: form.dataset.proposal, alternative_id: values.alternative,
+        revision: detail.revision, decision});
+      await refresh(detail, form.dataset.proposal);
     } else if (action === "directive_add") {
       const target = targets(detail)[Number(values.scope || 0)];
       const parameter = form.dataset.parameter;

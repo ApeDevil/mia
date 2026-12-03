@@ -354,6 +354,26 @@ class ProposalGenerateArguments(Arguments):
     application: Application | None = None
 
 
+class PerformanceProposalArguments(Arguments):
+    project_id: StrictStr
+    revision: Sha256
+    target: dict[str, Any] = Field(description="A Clip, Section, span or vocal-phrase directive target")
+    performance_id: Identifier | None = Field(default=None, description="An existing named Performance; omitted creates a new one")
+    name: Annotated[str, StringConstraints(min_length=1, max_length=100)] | None = None
+    styles: list[Identifier] | None = Field(default=None, min_length=1, max_length=12,
+                                            description="Styles of performance_proposal_styles; omitted offers every style for the target")
+
+
+class PerformanceProposalStyles(Record):
+    generator: dict[str, Any]
+    instrumental: dict[str, str]
+    vocal: dict[str, str]
+
+
+class EmptyArguments(Arguments):
+    pass
+
+
 class ProposalResult(Record):
     proposal: dict[str, Any]
     decisions: list[dict[str, Any]]

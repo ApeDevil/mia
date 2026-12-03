@@ -172,6 +172,26 @@ async function main() {
     check('breath on a sung phrase is reported applied', sungPanel.includes('+40 @0') && sungPanel.includes('applied'), sungPanel);
     await noHorizontalOverflow('Sung phrase inspector');
     await shot('sung-phrase');
+
+    // Performance Proposal on the sung phrase: inert alternatives, then an explicit browser decision.
+    const before = (await revision()).revision;
+    await page.click('form[data-performance-form=proposal_generate] button');
+    await page.waitForSelector('.performance-proposal', {timeout: 20000}).catch(async error => { throw new Error(error.message + ' ' + await failNotice()); });
+    const proposal = await page.locator('.performance-proposal').innerText();
+    check('a Performance Proposal lists violet, inert alternatives', proposal.includes('Proposal · not applied') && proposal.includes('breathy'), proposal);
+    check('generating a Proposal does not change the score', (await revision()).revision === before);
+    await noHorizontalOverflow('Performance Proposal');
+    await shot('proposal');
+    await page.selectOption('form[data-performance-form=proposal_decide] [name=alternative]', {label: 'vibrato'});
+    await page.fill('form[data-performance-form=proposal_decide] [name=decided_by]', 'Browser check');
+    await page.check('form[data-performance-form=proposal_decide] [name=confirm]');
+    await page.click('form[data-performance-form=proposal_decide] button[value=apply]');
+    await page.waitForFunction(() => [...document.querySelectorAll('.directive-row')].some(row => row.innerText.includes('Vibrato') && row.innerText.includes('from a Proposal')), null, {timeout: 20000})
+      .catch(async error => { throw new Error(error.message + ' ' + await failNotice()); });
+    const applied = await revision();
+    check('applying adds a Proposal-cited directive and no Pattern revision', applied.project.patterns.every(p => p.revision === 1)
+      && applied.project.performances.some(p => p.directives.some(d => d.provenance.source === 'proposal')));
+    await shot('proposal-applied');
     check('no page errors', errors.length === 0, errors.join(' | '));
   } finally {
     await browser.close();
