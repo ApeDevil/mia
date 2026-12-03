@@ -12,6 +12,7 @@ contract is "complete" only when both argument and result models exist and are v
 from dataclasses import dataclass, field
 from enum import Enum
 from functools import cache
+from contextvars import ContextVar
 from importlib import import_module
 from typing import Any
 
@@ -69,6 +70,11 @@ class Operation:
             except ValidationError as error:
                 raise ValueError(f"Invalid arguments for {self.name}: {error.errors(include_url=False)}") from None
         return self.function()(**self.bind, **args)
+
+
+# The client transport that delivered the current call, observed by the adapter rather than claimed by
+# the caller: "browser" (loopback UI with its session token), "cli" (./music mia) or "in-process".
+TRANSPORT = ContextVar("mia_transport", default="in-process")
 
 
 def _composition(name, purpose, effect=Effect.MUTATE):
@@ -149,7 +155,7 @@ def _declarations():
         _composition("annotation_remove", "Remove an authored annotation."),
         _composition("track_context_set", "Author a Track's musical roles and pitchedness, or clear them."),
         o("annotation_migrate_legacy", "annotations:migrate_legacy", "Preview, or apply with its token, typed annotations proposed from legacy key and harmony text.", M,
-          arguments=mi.LegacyAnnotationArguments),
+          arguments=mi.LegacyAnnotationArguments, result=mi.LegacyMigrationResult),
         o("annotation_status", "annotations:status", "Report whether each annotation's cited material is current, changed or unresolved.", R,
           arguments=mi.ProjectRevisionArguments, result=mi.AnnotationStatus),
         _composition("instrument_track_assign", "Assign an Instrument to an instrumental Track."),

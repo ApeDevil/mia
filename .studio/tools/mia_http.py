@@ -243,7 +243,13 @@ def serve(port):
                 if not 0 < count <= 65536 or self.headers.get_content_type() != "application/json":
                     raise ValueError("Expected a bounded JSON request")
                 value = json.loads(self.rfile.read(count))
-                self.response(200, {"result": core.dispatch(value["operation"], value["arguments"])})
+                from .operations import TRANSPORT
+                transport = TRANSPORT.set("browser")
+                try:
+                    result = core.dispatch(value["operation"], value["arguments"])
+                finally:
+                    TRANSPORT.reset(transport)
+                self.response(200, {"result": result})
             except (ValueError, TypeError, KeyError, FileNotFoundError, FileExistsError) as error:
                 self.response(400, {"error": str(error)})
             except TimeoutError:

@@ -238,3 +238,47 @@ def test_detached_preview_renders_without_touching_the_project(workspace):
         proposals.preview_audio(PROJECT, proposal, "original")
     with pytest.raises(ValueError, match="offered alternative"):
         dispatch("proposal_preview", {"project_id": PROJECT, "proposal_id": proposal, "alternative_id": "alt-9"})
+
+
+def test_decision_channel_must_match_the_observed_transport(workspace):
+    """A caller cannot claim a browser decision, or a human confirmation as an agent, by labelling it so."""
+    from tools.operations import TRANSPORT
+    proposal = generate()["proposal"]["id"]
+    args = {"project_id": PROJECT, "proposal_id": proposal, "alternative_id": "alt-2", "revision": revision()}
+    browser = {"decided_by": "someone", "channel": "browser", "human_confirmed": True}
+    for transport, decision in [("in-process", browser), ("cli", browser),
+                                ("browser", HUMAN), ("cli", {**HUMAN, "channel": "agent"})]:
+        token = TRANSPORT.set(transport)
+        try:
+            with pytest.raises(ValueError, match="transport|agent cannot"):
+                dispatch("proposal_apply", {**args, "decision": decision})
+        finally:
+            TRANSPORT.reset(token)
+    token = TRANSPORT.set("browser")
+    try:
+        applied = dispatch("proposal_apply", {**args, "decision": browser})
+    finally:
+        TRANSPORT.reset(token)
+    record = applied["decision"]
+    assert record["channel"] == record["transport"] == "browser" and record["human_confirmed"] is True
+    assert record["identity"] == "claimed, not verified" and record["authentication"].startswith("none")
+    # Undo creates a new revision; the decision history is immutable and stays.
+    dispatch("composition_undo", {"project_id": PROJECT, "revision": revision()})
+    history = dispatch("proposal_inspect", {"project_id": PROJECT, "proposal_id": proposal})["decisions"]
+    assert [d["kind"] for d in history] == ["applied"] and history[0]["transport"] == "browser"
+    schema = dispatch("operation_describe", {"name": "proposal_apply"})["arguments_schema"]
+    assert "transport" in schema["properties"]["decision"]["description"]
+
+
+def test_cli_transport_is_observed_by_the_adapter(workspace, capsys):
+    from tools import mia_cli
+    from tools.operations import TRANSPORT
+    proposal = generate()["proposal"]["id"]
+    token = TRANSPORT.set("in-process")
+    try:
+        mia_cli.run(["mia", "proposal_reject", json.dumps({"project_id": PROJECT, "proposal_id": proposal,
+                                                             "decision": {"decided_by": "cli user", "channel": "cli"}})])
+    finally:
+        TRANSPORT.reset(token)
+    record = json.loads(capsys.readouterr().out)["decisions"][0]
+    assert record["transport"] == "cli" and record["channel"] == "cli"

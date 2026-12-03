@@ -464,8 +464,17 @@ def attestation(decision):
         raise ValueError("human_confirmed must be a boolean")
     if channel == "agent" and human:
         raise ValueError("An agent cannot record a human confirmation; a person confirms in the browser or CLI")
+    from .operations import TRANSPORT
+    transport = TRANSPORT.get()
+    # The claimed channel must agree with the transport the adapter observed. Only the loopback UI,
+    # which requires its per-launch session token, may record a browser decision.
+    if (channel == "browser") != (transport == "browser"):
+        raise ValueError(f"A {channel} decision cannot arrive through the {transport} transport")
+    if channel == "cli" and transport not in {"cli", "in-process"}:
+        raise ValueError(f"A cli decision cannot arrive through the {transport} transport")
     statement = decision.get("statement")
-    return {"decided_by": decided_by.strip()[:120], "channel": channel, "human_confirmed": human,
+    return {"decided_by": decided_by.strip()[:120], "channel": channel, "transport": transport,
+            "human_confirmed": human, "identity": "claimed, not verified",
             "statement": statement[:500] if isinstance(statement, str) else None, "authentication": AUTHENTICATION}
 
 

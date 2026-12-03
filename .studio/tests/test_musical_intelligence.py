@@ -294,3 +294,59 @@ def test_historical_revision_and_pinning_do_not_touch_the_score(tmp_path, monkey
     for cached in (tmp_path / ".studio/.cache/mia/observations").iterdir():
         cached.unlink()
     assert dispatch("analysis_inspect", {"project_id": PROJECT, "observation_id": observation["id"]})["cache"] == "pinned"
+
+
+NEW = INTELLIGENCE | {"annotation_migrate_legacy", "realization"}
+
+
+def test_every_new_operation_has_a_complete_contract():
+    """Incremental typing: every operation added since 0.6.0-alpha declares arguments and results."""
+    assert len(NEW) == 23 and not (NEW & LEGACY)
+    assert {name for name in NEW if operations.get(name).contract != "complete"} == set()
+    assert set(operations.registry()) == LEGACY | NEW
+
+
+def test_actual_results_match_their_declared_contracts(tmp_path, monkeypatch):
+    """The declared result schemas describe what the executable operations really return."""
+    install(tmp_path, monkeypatch)
+
+    def call(name, args):
+        result = dispatch(name, args)
+        operations.get(name).result.model_validate(result)
+        return result
+
+    rev = lambda: dispatch("composition_inspect", {"project_id": PROJECT})["revision"]
+    call("operations", {})
+    call("operation_describe", {"name": "proposal_apply"})
+    call("analysis_methods", {})
+    call("knowledge_collections", {})
+    call("musical_view", {"project_id": PROJECT})
+    observation = call("analysis_run", {"project_id": PROJECT, "method": "key-candidates"})["observation"]
+    call("analysis_inspect", {"project_id": PROJECT, "observation_id": observation["id"]})
+    call("analysis_pin", {"project_id": PROJECT, "observation_id": observation["id"]})
+    call("realization", {"project_id": PROJECT})  # Unavailable without a render; still the declared shape.
+    call("track_context_set", {"project_id": PROJECT, "revision": rev(), "track_id": "kit", "pitchedness": "unpitched"})
+    added = call("annotation_add", {"project_id": PROJECT, "revision": rev(), "annotation": {
+        "kind": "comment", "target": {"type": "section", "section": "mi-a"}, "value": {"text": "Opening statement"}}})
+    call("annotation_edit", {"project_id": PROJECT, "revision": rev(), "annotation_id": added["changed"]["id"],
+                             "changes": {"value": {"text": "Opening"}}})
+    call("annotation_status", {"project_id": PROJECT})
+    call("annotation_remove", {"project_id": PROJECT, "revision": rev(), "annotation_id": added["changed"]["id"]})
+    preview = call("annotation_migrate_legacy", {"project_id": PROJECT, "revision": rev()})
+    call("annotation_migrate_legacy", {"project_id": PROJECT, "revision": rev(), "apply": True,
+                                       "preview_token": preview["preview_token"]})
+    call("pattern_derive", {"project_id": PROJECT, "revision": rev(), "pattern_id": "motif", "mode": "family",
+                            "events": [{"kind": "note", "beat": 0, "duration": 1, "key": 62, "velocity": 80}]})
+    call("composition_apply", {"project_id": PROJECT, "revision": rev(), "steps": [
+        {"action": "pattern_create", "args": {"name": "Contract", "duration": 4}}]})
+    generated = call("proposal_generate", {"project_id": PROJECT, "revision": rev(), "pattern_id": "motif",
+                                           "transformations": [{"kind": "retrograde"}]})
+    proposal = generated["proposal"]["id"]
+    call("proposal_list", {"project_id": PROJECT})
+    call("proposal_inspect", {"project_id": PROJECT, "proposal_id": proposal})
+    decision = {"decided_by": "contract test", "channel": "cli"}
+    call("proposal_apply", {"project_id": PROJECT, "proposal_id": proposal, "alternative_id": "alt-1",
+                            "revision": rev(), "decision": decision})
+    second = call("proposal_generate", {"project_id": PROJECT, "revision": rev(), "pattern_id": "answer",
+                                        "transformations": [{"kind": "inversion"}]})
+    call("proposal_reject", {"project_id": PROJECT, "proposal_id": second["proposal"]["id"], "decision": decision})

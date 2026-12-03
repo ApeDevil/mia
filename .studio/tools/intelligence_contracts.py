@@ -18,9 +18,9 @@ probabilities; each method documents its score meaning and what scores are compa
 """
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, RootModel, StrictBool, StrictStr
 
-from .composition_contracts import Arguments, Identifier, Number, Sha256
+from .composition_contracts import Arguments, CompositionState, Identifier, Number, Sha256
 
 Category = Literal["authored", "measured", "derived", "estimated", "interpretation", "proposal", "decision"]
 Status = Literal["ok", "no_qualifying_result", "not_applicable", "insufficient_evidence", "ambiguous",
@@ -203,6 +203,21 @@ class LegacyAnnotationArguments(Arguments):
     apply: StrictBool = False
 
 
+class LegacyMigrationPreview(Record):
+    revision: Sha256
+    preview_token: Sha256
+    proposed: list[dict[str, Any]] = Field(description="Annotations that applying the token would add")
+    kept_as_text: list[dict[str, Any]] = Field(description="Legacy labels that stay text, with the reason")
+    already_migrated: int
+    legacy_text_unchanged: Literal[True]
+    assumptions: list[StrictStr]
+
+
+class LegacyMigrationResult(RootModel):
+    """The preview without `apply`; the applied composition state with `apply` and the token."""
+    root: Union[LegacyMigrationPreview, CompositionState]
+
+
 class ProjectRevisionArguments(Arguments):
     project_id: StrictStr
     revision: Sha256 | None = None
@@ -349,7 +364,10 @@ class Decision(Arguments):
 class ProposalApplyArguments(ProposalArguments):
     alternative_id: Identifier
     revision: Sha256
-    decision: Decision
+    decision: Decision = Field(description="Required explicit decision: who decided (a claim, not verified), the channel, "
+                               "whether a person confirmed it, and an optional statement. The channel must match the "
+                               "transport: browser decisions come only from the loopback UI; an agent decision can "
+                               "never be human-confirmed.")
 
 
 class ProposalApplyResult(Record):
