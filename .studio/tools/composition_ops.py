@@ -12,7 +12,11 @@ from uuid import UUID, uuid4, uuid5
 from . import vocal_authoring
 from . import mia_sound, paths, studio
 from . import audio_tracks
-from .composition import ProjectV2, execution, migrate_projection, read_project
+from pydantic import TypeAdapter
+
+from .composition import ProjectV2, Span, beat, execution, migrate_projection, read_project
+
+SECTION_DURATION = TypeAdapter(Span)
 
 MAX_HISTORY = 32
 
@@ -225,6 +229,19 @@ def edit(value, action, args):
     if action in audio_tracks.OPERATIONS:
         return audio_tracks.edit(value, action, args, new_id=entity_id, one=one, fields=choose_fields)
     patterns, clips = value["patterns"], value["clips"]
+    if action == "section_append":
+        # Extends the arrangement at its end; existing material, Sections and Performances do not move.
+        args = choose_fields(args, ["name", "duration"])
+        name = args["name"]
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 100:
+            raise ValueError("Provide a section name of one to 100 characters")
+        duration = SECTION_DURATION.validate_python(args["duration"])
+        start = value["beats"]
+        end = float(beat(start) + beat(duration))
+        section = {"id": entity_id(), "name": name.strip(), "start": start, "end": end}
+        value["sections"].append(section)
+        value["beats"] = end
+        return section
     if action in vocal_authoring.PART_OPERATIONS | vocal_authoring.PHRASE_OPERATIONS:
         return vocal_authoring.edit(value, action, args, new_id=entity_id, one=one, fields=choose_fields)
     if action == "voice_add":
@@ -459,6 +476,7 @@ def semantic_changes(old, new):
             if source is not None:
                 before_latest[identity] = source
     compare("pattern",before_latest.values(),latest(new).values(),pattern_changes)
+    compare("section",old.get("sections",[]),new.get("sections",[]))
     compare("clip",old.get("clips",[]),new.get("clips",[]))
     compare("track",old.get("tracks",[]),new.get("tracks",[]))
     compare("instrument",old.get("instruments",[]),new.get("instruments",[]))
@@ -648,7 +666,7 @@ EDIT_ACTIONS = {
     "instrument_track_assign", "instrument_track_create", "track_mix_edit", "voice_add", "vocal_track_add", "vocal_track_edit", "vocal_track_remove",
     "vocal_lyrics_add", "vocal_lyrics_edit", "vocal_lyrics_remove",
     "vocal_ensemble_add", "vocal_ensemble_edit", "vocal_ensemble_remove",
-    "pattern_create", "pattern_edit", "pattern_duplicate", "clip_place", "clip_move",
+    "section_append", "pattern_create", "pattern_edit", "pattern_duplicate", "clip_place", "clip_move",
     "clip_duplicate", "clip_remove", "clip_resize", "clip_update", "clip_update_many", "clip_unique", "event_add",
     "event_edit", "event_remove", "event_duplicate", "composition_undo", "composition_redo",
     "pattern_derive", "annotation_add", "annotation_edit", "annotation_remove", "track_context_set",

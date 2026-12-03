@@ -68,6 +68,12 @@ class PatternCreate(RevisionArguments):
     description: StrictStr | None = None
 
 
+class SectionAppend(RevisionArguments):
+    """Append a named Section at the end of the arrangement."""
+    name: Annotated[StrictStr, StringConstraints(min_length=1, max_length=100)]
+    duration: Number = Field(description="Section length in quarter-note beats; must be positive")
+
+
 class PatternChanges(Arguments):
     name: StrictStr | None = None
     duration: Number | None = None
@@ -312,6 +318,7 @@ class AnnotationRemove(RevisionArguments):
 
 
 ARGUMENTS = {
+    "section_append": SectionAppend,
     "pattern_create": PatternCreate, "pattern_edit": PatternEdit, "pattern_duplicate": PatternDuplicate,
     "pattern_derive": PatternDerive,
     "event_add": EventAdd, "event_edit": EventEdit, "event_duplicate": EventDuplicate, "event_remove": EventTarget,

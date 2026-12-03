@@ -385,7 +385,10 @@ function renderStudioSelection(){
 function studioFrame(projects, detail, production){
   const project=detail.project;
   const tabs=subnav(studioModes.map(value=>[value,value]),state.mode,'studio-mode');
-  const candidate=detail.candidate?button(icon('play')+'<span class="label-text">Play candidate</span>','project-play','Masters|'+detail.candidate):'';
+  // Only a render bound to the current source can be played from the toolbar; older candidates stay in Review.
+  const current=detail.current_candidate;
+  const candidate=current?button(icon('play')+'<span class="label-text">Play current render</span>','render-media',
+    JSON.stringify({...current,file:{group:'Masters',name:current.name}})):'';
   // One compact row: the context bar already names the project, so the title is for assistive technology only.
   const heading=`<h1 class="sr-only">${escape(project.title)}</h1>
     <div class="studio-switcher">${tabs}<div class="tools studio-panel-actions">${state.mode==='Arrangement'?

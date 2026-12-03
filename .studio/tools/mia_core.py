@@ -176,9 +176,19 @@ def experiments():
     return [json.loads(f.read_text()) for f in sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)]
 
 
+def render_current(p, record, source, rendered, render_hash):
+    """The default render is current when it is the exact source, or when everything it depends on is unchanged
+    (an edit to an inactive Performance keeps it current). See docs/architecture/performance.md."""
+    from .mia_review import production_state
+    if record.get("identity"):
+        return production_state(p, record, {}, source)["current"]
+    return rendered == p.revision and not bool(render_hash and render_hash != source)
+
+
 def project_info(project_id):
     from .composition_ops import inspect
     from .composition import execution
+    from .mia_review import current_candidate
     status = inspect(project_id)
     p = studio.read_project(json.dumps(status["project"]))
     root = paths.project_dir(p)
@@ -188,14 +198,22 @@ def project_info(project_id):
     manifest = json.loads(render_manifest.read_text()) if render_manifest.is_file() else {}
     rendered = manifest.get("project_revision")
     render_hash = manifest.get("source_checksums", {}).get(str(paths.locate(p.id).relative_to(paths.ROOT)))
-    return {**status, "execution_tracks": [track.model_dump() for track in execution(p).tracks],
-            "rendered_revision": rendered, "render_stale": rendered is not None and (rendered != p.revision or bool(render_hash and render_hash != status["revision"])),
+    try:
+        performed, performance_error = execution(p), None
+    except ValueError as error:
+        # A composition edit may leave the selected Performance unrenderable. Show the authored arrangement and
+        # report the problem; production refuses to render it until the Performance is corrected.
+        performed, performance_error = execution(p, None), str(error)
+    return {**status, "execution_tracks": [track.model_dump() for track in performed.tracks],
+            "performance_error": performance_error,
+            "rendered_revision": rendered, "render_stale": rendered is not None and not render_current(p, manifest, status["revision"], rendered, render_hash),
             "description": (root / "Notes.md").read_text()[:3600] if (root / "Notes.md").is_file() else "",
             "assets": list(paths.registry(p).values()),
             "sessions": [str(f.relative_to(root)) for f in sorted((root / "Sessions/Ardour").glob("*/*.ardour"))],
             "experiments": [f.name for f in sorted((root / "Experiments").iterdir())] if (root / "Experiments").is_dir() else [],
             "review": str(root / "Review/index.html") if (root / "Review/index.html").is_file() else None,
             "candidate": candidate.name if candidate.is_file() else None,
+            "current_candidate": current_candidate(p, status["revision"], candidate.name),
             "audio": [{"name": f.name, "group": f.parent.name} for f in media],
             "acceptance": [master for master in workspace.list_masters() if master["project"] == p.id]}
 

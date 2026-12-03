@@ -102,6 +102,28 @@ def project_catalog():
     return projects
 
 
+def review_runs(project):
+    return sorted(folder.name for folder in (review_path(project) / "Runs").glob("*") if folder.is_dir())
+
+
+def current_candidate(project, source, name):
+    """The newest retained render of the current source that holds the named Masters candidate, if any."""
+    candidates = []
+    for run in [None, *review_runs(project)]:
+        try:
+            record = manifest(project, run)
+            if not production_state(project, record, {}, source)["current"]:
+                continue
+            archived_audio(project, run, "Masters", name, record=record)
+            written = review_file(project, "render.json", run).stat().st_mtime_ns
+        except (ValueError, FileNotFoundError):
+            continue
+        candidates.append((written, run or ""))
+    if candidates:
+        return {"run": max(candidates)[1] or None, "name": name, "source": source, "revision": project.revision}
+    return None
+
+
 def archived_audio(project, run, group, name, *, record=None, folder=None):
     """Serve only owner-contained audio indexed by the named render manifest."""
     if group not in AUDIO_GROUPS or PurePosixPath(name).name != name or PurePosixPath(name).suffix not in AUDIO_SUFFIXES:
@@ -167,9 +189,8 @@ def retained_choices(project):
 def production_review(project_id):
     project = studio.load(project_id)
     source = studio.sha(paths.locate(project_id))
-    base = review_path(project, None)
     records = []
-    for run in [None, *(folder.name for folder in sorted((base / "Runs").glob("*")) if folder.is_dir())]:
+    for run in [None, *review_runs(project)]:
         record = manifest(project, run)
         if not record:
             continue

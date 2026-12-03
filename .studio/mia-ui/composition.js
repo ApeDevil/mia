@@ -201,7 +201,10 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       ${btn(selection.time?'Bars':'Time','toggle_time')}${p.schema_version===2?understanding?.overlayToggle()||'':''}
       ${p.schema_version===2?`<span class="toolbar-divider"></span>
       ${tool('undo','Undo (Ctrl+Z)','composition_undo',!detail.can_undo)}${tool('redo','Redo (Ctrl+Shift+Z or Ctrl+Y)','composition_redo',!detail.can_redo)}
-      <label>Snap <select id="compose-snap">${snapOptions()}</select></label>`:''}
+      <label>Snap <select id="compose-snap">${snapOptions()}</select></label>
+      ${detail.protected?'':`<details class="toolbar-menu section-append"><summary class="icon-button" title="Append section" aria-label="Append section">${icon('add')}</summary>
+        <div class="toolbar-popover" role="group" aria-label="Append section">${form("section_append",'<label>Section name <input name="name" maxlength="100" required></label>'+
+        field("Length in beats","duration",16,.001),"Append")}</div></details>`}`:''}
       <span class="quiet arrangement-length num">${clock(p.beats*60/p.tempo)} · ${p.meter}</span></div>`;
   }
 
@@ -431,6 +434,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       audio_clip_edit:()=>({...audio,changes:Object.fromEntries(Object.entries(values).map(([key,value])=>[key,Number(value)]))}),
       audio_clip_duplicate:()=>({...audio,start:Number(values.start)}),
       audio_clip_split:()=>({...audio,source_frame:Number(values.source_frame)}),
+      section_append:()=>({name:values.name,duration:Number(values.duration)}),
       pattern_create:()=>({name:values.name,duration:Number(values.duration)}),
       pattern_edit:()=>({...base,changes:{name:values.name}}),
       clip_place:()=>({pattern:pattern.id,pattern_revision:pattern.revision,track:values.track,start:snap(values.start),
