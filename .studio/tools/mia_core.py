@@ -359,9 +359,14 @@ def job_root():
     return paths.resolve("studio:.cache/mia/jobs")
 
 
-def run_job(project_id, wait=False, performance=None):
+def run_job(project_id, wait=False, performance=None, production=None):
+    """Render in an isolated job; `production` renders a named Production (or 'legacy') without selecting it."""
     if performance is not None:
         paths.identifier(performance)
+    if production is not None:
+        paths.identifier(production)
+        from .production import find
+        find(studio.load_source(project_id), production)   # refuse an unknown Production before starting
     p = studio.load(project_id, performance)
     studio.validate(p)
     job = "mia-" + uuid.uuid4().hex[:16]
@@ -371,6 +376,8 @@ def run_job(project_id, wait=False, performance=None):
               "source": studio.sha(paths.locate(p.id))}
     if performance is not None:
         record["performance"] = performance
+    if production is not None:
+        record["production"] = production
     sound.atomic_json(folder / "job.json", record)
     with (folder / "output.log").open("wb") as fd:
         try:
@@ -438,7 +445,7 @@ def worker(project_id, job, performance=None):
             p = studio.load(project_id, performance)
             if record["source"] != studio.sha(paths.locate(p.id)) or record["project"] != p.id:
                 raise ValueError("Project changed before render")
-            studio.render_project(p, performance=performance)
+            studio.render_project(p, performance=performance, production=record.get("production"))
             analysis = studio.analyze(p)
             studio.report(p)
             result = {"state": "passed" if analysis["passed"] else "review",

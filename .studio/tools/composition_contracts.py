@@ -253,6 +253,37 @@ class SemanticDiff(RootModel[list[DiffEntry]]):
     pass
 
 
+class ProductionCreate(RevisionArguments):
+    name: Annotated[StrictStr, StringConstraints(min_length=1, max_length=100)]
+    description: StrictStr | None = None
+    derive: Literal["blank", "legacy"] = Field(default="blank", description="blank: one group bus, unity, no processing; legacy: copy the current Legacy production exactly")
+
+
+class ProductionTarget(RevisionArguments):
+    production_id: Identifier
+
+
+class ProductionChanges(Arguments):
+    name: Annotated[StrictStr, StringConstraints(min_length=1, max_length=100)] | None = None
+    description: StrictStr | None = None
+    channels: list[dict[str, Any]] | None = Field(default=None, description="Complete channel list in summation order; see schemas/project-v2.schema.json Production")
+    buses: list[dict[str, Any]] | None = None
+    default_channel: dict[str, Any] | None = None
+    master: dict[str, Any] | None = None
+
+
+class ProductionEdit(ProductionTarget):
+    changes: ProductionChanges
+
+
+class ProductionDuplicate(ProductionTarget):
+    name: StrictStr | None = None
+
+
+class ProductionSelect(RevisionArguments):
+    production_id: Identifier = Field(description="A Production identity, or 'legacy' for the 0.9 production")
+
+
 class VocalTakeUnselect(RevisionArguments):
     phrase_id: Identifier
     performance_id: Identifier | None = Field(default=None, description="Performance whose effective intent is meant; default: the selected one, 'neutral' for the written score")
@@ -260,6 +291,10 @@ class VocalTakeUnselect(RevisionArguments):
 
 class VocalTakeSelect(VocalTakeUnselect):
     take: Sha256 = Field(description="A take retained in project History whose recorded intent equals the phrase's effective intent")
+
+
+class ProcessorRegistry(RootModel[dict[str, dict[str, Any]]]):
+    """Processor name to its documented contract."""
 
 
 class CompositionState(BaseModel):
@@ -292,6 +327,7 @@ BATCH_ACTIONS = (
     "annotation_add", "annotation_edit", "annotation_remove", "track_context_set",
     "performance_create", "performance_edit", "performance_duplicate", "performance_remove", "performance_select",
     "directive_add", "directive_edit", "directive_remove",
+    "production_create", "production_edit", "production_duplicate", "production_remove", "production_select",
 )
 MAX_BATCH_STEPS = 64
 
@@ -340,6 +376,8 @@ ARGUMENTS = {
     "performance_duplicate": PerformanceDuplicate, "performance_remove": PerformanceTarget,
     "performance_select": PerformanceSelect, "directive_add": DirectiveAdd, "directive_edit": DirectiveEdit,
     "directive_remove": DirectiveTarget,
+    "production_create": ProductionCreate, "production_edit": ProductionEdit, "production_duplicate": ProductionDuplicate,
+    "production_remove": ProductionTarget, "production_select": ProductionSelect,
 }
 
 
@@ -374,6 +412,8 @@ class Identities(ResultModel):
     context: StrictStr
     performances: dict[str, StrictStr]
     selected_performance: StrictStr
+    productions: dict[str, StrictStr] | None = None
+    selected_production: StrictStr = "legacy"
 class PerformanceRow(ResultModel):
     id: StrictStr
     name: StrictStr

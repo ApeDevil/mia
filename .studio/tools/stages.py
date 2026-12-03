@@ -24,7 +24,7 @@ from .pcm import identity
 VERSION = 1
 # Explicit stage implementation versions; bump on an intentional signal change. The code digest below also
 # changes the identity whenever the implementing functions change, intentionally or not.
-IMPLEMENTATION = {"realize": "legacy-1", "channel": "legacy-1", "bus": "legacy-1", "mix": "legacy-1",
+IMPLEMENTATION = {"realize": "legacy-1", "channel": "legacy-1", "send": "1", "bus": "legacy-1", "mix": "legacy-1",
                   "master": "legacy-1", "loudness": "legacy-1", "delivery": "legacy-1"}
 MIX_FIELDS = {"name", "bus", "gain_db", "pan", "effects", "expression", "gain_curve"}
 RUNTIME_PACKAGES = ("dawdreamer", "pedalboard", "numpy", "scipy", "soundfile")
@@ -92,10 +92,9 @@ def realization_class(track, vocal_records=None):
     return "deterministic"
 
 
-def channel_parameters(track):
-    return {"gain_curve": getattr(track, "gain_curve", None), "effects": track.effects.model_dump(mode="json"),
-            "gain_db": track.gain_db, "pan": track.pan,
-            "expression": [point.model_dump(mode="json") for point in track.expression or []]}
+def channel_parameters(track, channel):
+    """What a channel stage reads besides its realization: the Performance level curve and the channel."""
+    return {"gain_curve": getattr(track, "gain_curve", None), "channel": channel.model_dump(mode="json")}
 
 
 class Recorder:

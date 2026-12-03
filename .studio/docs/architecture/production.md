@@ -74,10 +74,35 @@ Acoustic Observation currency now follows the render dependency: a render stays 
 its recorded render dependency equals that revision's, so edits the audio does not depend on (track context,
 inactive Performances, unrelated take selections) keep acoustic Observations current.
 
-### M3 · Productions (planned)
+### M3 · Productions (done)
 
-Create, duplicate, rename, edit, select and remove Productions; derive one from Legacy; render an alternative
-without changing the selection. A Legacy-derived Production is sample-identical at every intermediate stage.
+`tools/production.py` defines the Production model in the v2 manifest (`productions`, `selected_production`;
+none selected renders Legacy). A Production has channels (one per Track identity, listed in summation order),
+group and aux buses, a default channel, and a master stage (headroom or trim, inserts, loudness). A Track
+without a channel gets the **version 1 default channel**: unity gain, centre, linear balance, no automation, no
+inserts, no sends, a 20 ms edge fade, into the Production's default group bus. The defaults version is stored in
+the Production, so the meaning of a missing channel never changes under it.
+
+There is one renderer. Legacy is expressed as a Production derived from the Track mix fields, the vocal
+ensemble bus and gain overrides and the manifest's mastering (`legacy.track_effects`, legacy peak headroom,
+`legacy.compressor`, `legacy-loudnorm`); the 0.9 goldens pass through it. `production_create` with
+`derive: legacy` copies that configuration into a named Production, which renders sample-identically at every
+intermediate stage (realizations, channels, groups, mix, master, loudness and lossless deliveries, with and
+without a Performance). A blank Production has one group bus, default channels, no master processing and no
+normalization; its render reports measured headroom and whether it clips, and never rescales.
+
+Operations: `production_create`, `production_edit` (name, description, or a complete replacement of channels,
+buses, default channel or master), `production_duplicate`, `production_remove`, `production_select` (`legacy`
+for none), and `production_processors`. All run in the exact-revision composition transaction with undo and
+redo. Removing a Track removes its channels in the same revision. `render` (job or `music render
+--production ID`) renders a named Production, or `legacy`, without changing the selection. The render records
+the Production it used (`production` and `identity.production_id`) beside the Performance; the render
+dependency contains only the Production used, so editing an inactive Production keeps a render current.
+
+Loudness modes: `none` delivers the master unchanged as 24-bit PCM; `gain` applies one static gain toward the
+target and, when the true-peak ceiling would be exceeded, reduces the gain and reports the shortfall
+(`limit-gain`) or refuses (`refuse`); `legacy-loudnorm` is the 0.9 two-pass loudnorm with its actual mode
+recorded.
 
 ### M4 · Processors and routing (planned)
 

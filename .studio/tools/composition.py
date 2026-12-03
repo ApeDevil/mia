@@ -11,6 +11,7 @@ from .audio_tracks import AudioClip, AudioExecutionTrack, AudioTrack, beat_frame
 from .model import Note, Project, Strict, Track, TrackContext
 from .performance import NEUTRAL, SELECTED, Performance, validate_performances
 from .vocal import PerformedPhrase, VocalEnsemble, VocalLyrics, VocalTrack, Voice, resolve_phrase, validate_request
+from .production import Production
 
 EntityId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")]
 Beat = Annotated[float, Field(ge=0, strict=True)]
@@ -160,6 +161,9 @@ class ProjectV2(Project):
     selected_performance: EntityId | None = Field(default=None, exclude_if=lambda value: value is None)
     # Additive realization selections (0.10): retained takes chosen for expressive intents, omitted when empty.
     take_selections: list[TakeSelection] = Field(default_factory=list, max_length=4096, exclude_if=lambda value: not value)
+    # Additive named Productions (0.10): complete production configurations; none selected renders Legacy.
+    productions: list[Production] = Field(default_factory=list, max_length=32, exclude_if=lambda value: not value)
+    selected_production: EntityId | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def relationships(self):
@@ -194,6 +198,14 @@ class ProjectV2(Project):
         tracks = {t.id for t in (*self.tracks, *self.vocal_tracks, *self.audio_tracks)}
         if {item.track for item in self.track_context} - tracks:
             raise ValueError("Track context refers to an unknown track")
+        unique([item.id for item in self.productions], "Production")
+        if any(item.id == "legacy" for item in self.productions):
+            raise ValueError("'legacy' names the built-in Legacy Production")
+        if self.selected_production is not None and self.selected_production not in {p.id for p in self.productions}:
+            raise ValueError("The selected Production does not exist")
+        for item in self.productions:
+            if {channel.track for channel in item.channels} - tracks:
+                raise ValueError(f"Production {item.id} has a channel for an unknown Track")
         unique([(item.phrase, item.intent) for item in self.take_selections], "take selection")
         phrases = {phrase.id for track in self.vocal_tracks for phrase in track.phrases}
         if {item.phrase for item in self.take_selections} - phrases:
@@ -265,7 +277,8 @@ def execution(project, performance=SELECTED):
         performed = perform(project, chosen.id if chosen else NEUTRAL)
     payload = project.model_dump(exclude={"patterns", "clips", "journal", "voices", "vocal_tracks", "vocal_lyrics", "vocal_ensembles",
                                           "audio_tracks", "audio_clips", "track_context", "annotations",
-                                          "performances", "selected_performance", "take_selections"})
+                                          "performances", "selected_performance", "take_selections",
+                                          "productions", "selected_production"})
     payload["schema_version"] = 1
     payload["tracks"] = [
         {**track.model_dump(), "notes": notes_for(performed, track.id) if performed else [item[3] for item in notes[track.id]]}

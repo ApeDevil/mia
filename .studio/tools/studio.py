@@ -27,16 +27,18 @@ def load(name, performance=None):
     return execution(load_source(name), SELECTED if performance is None else performance)
 
 
-def render_identity(p, performance=None):
-    """Layered identity of the manifest a render was made from (v2 only)."""
+def render_identity(p, performance=None, production=None):
+    """Layered identity of the manifest a render was made from (v2 only): Composition, Performance, realization
+    selections and Production are paired explicitly."""
     from .performance import SELECTED, find, identities, render_dependency
     raw = locate(p.id).read_bytes()
     source = read_project(raw)
     if getattr(source, 'schema_version', 1) != 2:
         return None
     chosen = find(source, SELECTED if performance is None else performance)
-    return {**identities(source, raw), "performance": chosen.id if chosen else "neutral",
-            "render_dependency": render_dependency(source, chosen.id if chosen else "neutral")}
+    ids = identities(source, raw, production)
+    return {**ids, "performance": chosen.id if chosen else "neutral", "production_id": ids["selected_production"],
+            "render_dependency": render_dependency(source, chosen.id if chosen else "neutral", production)}
 
 def runtime_key(f):
     """Checksum key of a runtime file, stable when .studio/.local is a link to a shared runtime folder."""
@@ -310,8 +312,11 @@ def apply_gain_curve(x,curve,tempo,rate):
     db=np.interp(beats,[b for b,_ in curve],[d for _,d in curve],left=0.0,right=0.0)
     return (x*(10**(db/20)).astype(np.float32)).astype(x.dtype,copy=False)
 
-def processed_track(p,t,duration, *, recorder=None, **kwargs):
-    from pedalboard import Pedalboard,HighpassFilter,LowpassFilter,Reverb
+def processed_track(p,t,duration, *, recorder=None, channel=None, on_pre_fader=None, **kwargs):
+    """One Track through its Production channel (the Legacy channel by default): realization, Performance level
+    curve, inserts, fader and edge fade. See tools/production.py for tap positions."""
+    from .production import channel_signal, legacy_channel
+    channel=channel or legacy_channel(t)
     request=None
     if recorder is not None:
         from .stages import realization_request
@@ -322,19 +327,12 @@ def processed_track(p,t,duration, *, recorder=None, **kwargs):
         records=(kwargs.get('vocal_evidence') or {}).get(t.id)
         recorder.add('realize:'+t.id,'realize',x,request=request,realization=realization_class(t,records))
     x=apply_gain_curve(x,getattr(t,'gain_curve',None),p.tempo,p.sample_rate)
-    fx=t.effects
-    x=Pedalboard([HighpassFilter(fx.highpass),LowpassFilter(fx.lowpass),Reverb(room_size=fx.room,damping=.55,wet_level=fx.reverb,dry_level=1-fx.reverb,width=.85)])(x,p.sample_rate)
-    # Balance stereo samples (not collapsing to mono); expression is piecewise linear.
-    x*=10**(t.gain_db/20)
-    x[0]*=min(1,1-t.pan);x[1]*=min(1,1+t.pan)
-    if t.expression:
-        env=np.interp(np.arange(x.shape[1])/p.sample_rate*p.tempo/60,[v.beat for v in t.expression],[v.value for v in t.expression]).astype(np.float32);x*=env
-    # Tiny edge guard only, preserving the long natural decay.
-    fade=min(round(.02*p.sample_rate),x.shape[1]);x[:,-fade:]*=np.linspace(1,0,fade)
+    # Inserts, then balance of stereo samples (not collapsing to mono) and piecewise-linear automation.
+    x=channel_signal(x,channel,p.sample_rate,p.tempo,on_pre_fader=on_pre_fader)
     if not np.isfinite(x).all():raise ValueError('Nonfinite render '+t.id)
     if recorder is not None:
         from .stages import channel_parameters
-        recorder.add('channel:'+t.id,'channel',x,parameters=channel_parameters(t),inputs=['realize:'+t.id])
+        recorder.add('channel:'+t.id,'channel',x,parameters=channel_parameters(t,channel),inputs=['realize:'+t.id])
     return x
 
 def ffmpeg():
@@ -347,9 +345,45 @@ def loudness(path):
     r=ff(['-i',path,'-af','loudnorm=I=-16:TP=-1:LRA=11:print_format=json','-f','null','-'])
     text=r.stderr[r.stderr.rfind('{'):];return json.JSONDecoder().raw_decode(text)[0]
 
-def render_project(p,stems=True,performance=None):
-    from pedalboard import Pedalboard,Compressor
+def normalize(p,loudness):
+    """premaster.wav -> master.wav (24-bit PCM) by the Production's explicit loudness mode; returns its record."""
+    source=audio_path(p,'premaster.wav');target=audio_path(p,'master.wav')
+    record={'mode':loudness.mode,'target':{'integrated_lufs':loudness.target_lufs,'true_peak_dbtp':loudness.max_true_peak}}
+    def measure(path):
+        r=ff(['-i',path,'-af',f'loudnorm=I={loudness.target_lufs}:TP={loudness.max_true_peak}:LRA=14:print_format=json','-f','null','-'])
+        return json.JSONDecoder().raw_decode(r.stderr[r.stderr.rfind('{'):])[0]
+    if loudness.mode=='legacy-loudnorm':
+        # FFmpeg two-pass loudness/true-peak control after the master inserts (the 0.9 behavior).
+        settings=f'loudnorm=I={loudness.target_lufs}:TP={loudness.max_true_peak}:LRA=14'
+        r=ff(['-i',source,'-af',settings+':print_format=json','-f','null','-']);m=json.JSONDecoder().raw_decode(r.stderr[r.stderr.rfind('{'):])[0]
+        opts=settings+':linear=true:'+':'.join(f'{a}={m[b]}' for a,b in [('measured_I','input_i'),('measured_TP','input_tp'),('measured_LRA','input_lra'),('measured_thresh','input_thresh'),('offset','target_offset')])
+        applied=ff(['-i',source,'-af',opts+':print_format=json','-ar',p.sample_rate,'-c:a','pcm_s24le',target])
+        # Record what loudnorm actually did: linear=true silently falls back to dynamic normalization (Mia 0.10, M0).
+        second=json.JSONDecoder().raw_decode(applied.stderr[applied.stderr.rfind('{'):])[0]
+        record['target']['lra']=14
+        return {'processor':'ffmpeg-loudnorm-two-pass','requested_mode':'linear','actual_mode':second.get('normalization_type'),**record,
+                'first_pass':{k:m[k] for k in ('input_i','input_tp','input_lra','input_thresh','target_offset')},
+                'second_pass_output':{k:second.get(k) for k in ('output_i','output_tp','output_lra')}}
+    if loudness.mode=='none':
+        ff(['-i',source,'-ar',p.sample_rate,'-c:a','pcm_s24le',target])
+        return {'processor':'none','requested_mode':'none','actual_mode':'none',**record}
+    # Static gain only: never dynamic processing. The ceiling reduces the gain (reported) or refuses.
+    m=measure(source);wanted=loudness.target_lufs-float(m['input_i']);peak=float(m['input_tp'])
+    allowed=loudness.max_true_peak-peak;applied=min(wanted,allowed)
+    if applied<wanted and loudness.peak_policy=='refuse':
+        raise ValueError(f'Gain normalization needs {wanted:.2f} dB but the true peak allows {allowed:.2f} dB; the render was refused')
+    ff(['-i',source,'-af',f'volume={applied:.6f}dB','-ar',p.sample_rate,'-c:a','pcm_s24le',target])
+    after=measure(target)
+    return {'processor':'ffmpeg-volume','requested_mode':'gain','actual_mode':'gain',**record,'gain_db':applied,
+            'requested_gain_db':wanted,'shortfall_lu':round(wanted-applied,4) if applied<wanted else 0.0,
+            'input':{'integrated_lufs':float(m['input_i']),'true_peak_dbtp':peak},
+            'output':{'integrated_lufs':float(after['input_i']),'true_peak_dbtp':float(after['input_tp'])}}
+
+
+def render_project(p,stems=True,performance=None,production=None):
+    """Render through a Production: the selected (or named) one, or Legacy when none is selected."""
     import dawdreamer as daw
+    from . import production as productions
     validation=validate(p);compile_project(p);dest=outdir(p);dest.mkdir(parents=True,exist_ok=True)
     for part in ['Stems','Mixes','Masters']:(dest/part).mkdir(exist_ok=True)
     source_paths=[locate(p.id),STUDIO/'uv.lock',*sorted((STUDIO/'tools').glob('*.py')),*sorted((ROOT/'Shared/Synthesis').glob('*.dsp'))]
@@ -357,51 +391,67 @@ def render_project(p,stems=True,performance=None):
 
     from .timemap import TimeMap
     duration=TimeMap(p.tempo,p.sample_rate).seconds(p.beats)+p.tail_seconds;start=time.monotonic();mix=np.zeros((2,round(duration*p.sample_rate)),np.float32)
-    groups={g:np.zeros_like(mix) for g in ['classical','electronic']}
+    authored=productions.find(load_source(p.id),production)
+    chosen=authored or productions.legacy(p)
+    buses={b.id:np.zeros_like(mix) for b in chosen.buses}
     vocal_evidence = {}
     lane_evidence = {}
-    identity = render_identity(p, performance)
+    identity = render_identity(p, performance, production)
     from . import stages as stage_ids
     from . import vocal as vocal_module, audio_tracks as audio_module
     recorder=stage_ids.Recorder(p,{
         'realize':stage_ids.code(_raw_track,raw_track,check_raw_output,vocal_module.render_track,audio_module.render_track),
-        'channel':stage_ids.code(processed_track,apply_gain_curve),
-        **{kind:stage_ids.code(render_project) for kind in ('bus','mix','master','loudness','delivery')}},
+        'channel':stage_ids.code(processed_track,apply_gain_curve,productions.channel_signal,productions.run_inserts),
+        **{kind:stage_ids.code(render_project,productions.run_inserts) for kind in ('send','bus','mix','master','loudness','delivery')}},
         stage_ids.runtime(ffmpeg()))
-    members={g:[] for g in groups}
-    for t in p.tracks:
-        print('Rendering',t.name,flush=True);x=processed_track(p,t,duration,vocal_evidence=vocal_evidence,lane_evidence=lane_evidence,recorder=recorder)
-        mix+=x;groups[t.bus]+=x;members[t.bus].append('channel:'+t.id)
+    members={b:[] for b in buses}
+    outputs={}
+    for t in productions.summation_order(chosen,p.tracks):
+        channel=productions.channel_for(chosen,t);outputs[t.id]=channel.output
+        taps={}
+        def pre_fader(signal,taps=taps):taps['pre-fader']=signal
+        print('Rendering',t.name,flush=True)
+        x=processed_track(p,t,duration,vocal_evidence=vocal_evidence,lane_evidence=lane_evidence,recorder=recorder,channel=channel,
+                          on_pre_fader=pre_fader if any(send.tap=='pre-fader' for send in channel.sends) else None)
+        buses[channel.output]+=x;members[channel.output].append('channel:'+t.id)
+        for send in channel.sends:
+            source_signal=taps['pre-fader'] if send.tap=='pre-fader' else x
+            sent=productions.gain(source_signal.copy(),send.level_db);buses[send.target]+=sent;members[send.target].append(f'send:{t.id}:{send.id}')
+            recorder.add(f'send:{t.id}:{send.id}','send',sent,parameters=send.model_dump(mode='json'),inputs=['channel:'+t.id])
         if stems:sf.write(audio_path(p,t.id+'.wav'),x.T,p.sample_rate,subtype='FLOAT')
-    # DawDreamer is also the explicit final bus graph; sums are memory-bounded above.
-    e=daw.RenderEngine(p.sample_rate,512);a=e.make_playback_processor('classical',groups['classical']);b=e.make_playback_processor('electronic',groups['electronic']);bus=e.make_add_processor('master',[1.,1.])
-    e.load_graph([(a,[]),(b,[]),(bus,['classical','electronic'])])
-    for g in groups:
-        recorder.add('bus:'+g,'bus',groups[g],parameters={'summation':'track order'},inputs=members[g])
+    # Buses in routing order: inserts and gain, then into the parent group; master inputs keep authored bus order.
+    for bus in productions.bus_order(chosen):
+        signal=productions.gain(productions.run_inserts(bus.inserts,buses[bus.id],p.sample_rate),bus.gain_db);buses[bus.id]=signal
+        recorder.add('bus:'+bus.id,'bus',signal,parameters={'summation':'channel order','bus':bus.model_dump(mode='json')},inputs=members[bus.id])
+        if bus.output!=productions.MASTER:
+            buses[bus.output]+=signal;members[bus.output].append('bus:'+bus.id)
+    to_master=[b.id for b in chosen.buses if b.output==productions.MASTER]
+    # DawDreamer is the explicit final bus graph (the 0.9 summation); sums are memory-bounded above.
+    e=daw.RenderEngine(p.sample_rate,512);players=[e.make_playback_processor(b,buses[b]) for b in to_master];bus=e.make_add_processor('master',[1.]*len(to_master))
+    e.load_graph([*[(player,[]) for player in players],(bus,to_master)])
     mix=render_frames(e, duration, p.sample_rate)
-    peak=float(np.max(np.abs(mix)));headroom=min(1.,10**(-6/20)/max(peak,1e-9));mix*=headroom
-    recorder.add('mix','mix',mix,parameters={'headroom':'legacy peak to -6 dBFS'},inputs=['bus:'+g for g in groups],mix_gain=headroom)
+    master=chosen.master
+    if master.headroom=='legacy-peak':
+        peak=float(np.max(np.abs(mix)));headroom=min(1.,10**(-6/20)/max(peak,1e-9));mix*=headroom
+    else:
+        headroom=10**(master.trim_db/20)
+        if master.trim_db:mix*=headroom
+    measured=float(np.max(np.abs(mix)))
+    measured_headroom={'peak_dbfs':20*np.log10(max(measured,1e-12)),'clipping':measured>1}
+    recorder.add('mix','mix',mix,parameters={'headroom':master.headroom,'trim_db':master.trim_db,'summation':master.summation},
+                 inputs=['bus:'+b for b in to_master],mix_gain=headroom,measured=measured_headroom)
     sf.write(audio_path(p,'unmastered.wav'),mix.T,p.sample_rate,subtype='PCM_24')
     if stems:
-        for g,x in groups.items():sf.write(audio_path(p,'bus-'+g+'.wav'),(x*headroom).T,p.sample_rate,subtype='FLOAT')
-    compressed=Pedalboard([Compressor(threshold_db=p.mastering.compressor_threshold,ratio=p.mastering.compressor_ratio,attack_ms=30,release_ms=250)])(mix,p.sample_rate)
+        for g,x in buses.items():sf.write(audio_path(p,'bus-'+g+'.wav'),(x*headroom).T,p.sample_rate,subtype='FLOAT')
+    compressed=productions.run_inserts(master.inserts,mix,p.sample_rate)
+    if compressed is mix:compressed=mix.copy()
     sf.write(audio_path(p,'premaster.wav'),compressed.T,p.sample_rate,subtype='FLOAT')
-    recorder.add('master','master',compressed,parameters={'compressor':{'threshold_db':p.mastering.compressor_threshold,'ratio':p.mastering.compressor_ratio,'attack_ms':30,'release_ms':250}},inputs=['mix'])
-    # FFmpeg two-pass loudness/true-peak control after the Pedalboard mastering stage.
-    target=p.mastering;settings=f'loudnorm=I={target.target_lufs}:TP={target.max_true_peak}:LRA=14'
-    r=ff(['-i',audio_path(p,'premaster.wav'),'-af',settings+':print_format=json','-f','null','-']);m=json.JSONDecoder().raw_decode(r.stderr[r.stderr.rfind('{'):])[0]
-    opts=settings+':linear=true:'+':'.join(f'{a}={m[b]}' for a,b in [('measured_I','input_i'),('measured_TP','input_tp'),('measured_LRA','input_lra'),('measured_thresh','input_thresh'),('offset','target_offset')])
-    applied=ff(['-i',audio_path(p,'premaster.wav'),'-af',opts+':print_format=json','-ar',p.sample_rate,'-c:a','pcm_s24le',audio_path(p,'master.wav')])
-    # Record what loudnorm actually did: linear=true silently falls back to dynamic normalization (Mia 0.10, M0).
-    second=json.JSONDecoder().raw_decode(applied.stderr[applied.stderr.rfind('{'):])[0]
-    loudness_stage={'processor':'ffmpeg-loudnorm-two-pass','requested_mode':'linear','actual_mode':second.get('normalization_type'),
-                    'target':{'integrated_lufs':target.target_lufs,'true_peak_dbtp':target.max_true_peak,'lra':14},
-                    'first_pass':{k:m[k] for k in ('input_i','input_tp','input_lra','input_thresh','target_offset')},
-                    'second_pass_output':{k:second.get(k) for k in ('output_i','output_tp','output_lra')}}
+    recorder.add('master','master',compressed,parameters={'inserts':[i.model_dump(mode='json') for i in master.inserts]},inputs=['mix'])
+    loudness_stage=normalize(p,master.loudness)
     ff(['-i',audio_path(p,'master.wav'),'-c:a','flac',audio_path(p,'master.flac')]);ff(['-i',audio_path(p,'master.wav'),'-c:a','libmp3lame','-b:a','256k',audio_path(p,'preview.mp3')])
     from .pcm import identity as pcm_identity
     recorder.add('loudness','loudness',pcm_identity(audio_path(p,'master.wav')),
-                 parameters={'target':loudness_stage['target'],'requested_mode':'linear','encoding':'pcm_s24le'},inputs=['master'],
+                 parameters={'loudness':master.loudness.model_dump(mode='json'),'encoding':'pcm_s24le'},inputs=['master'],
                  actual_mode=loudness_stage['actual_mode'])
     recorder.add('delivery:flac','delivery',pcm_identity(audio_path(p,'master.flac')),parameters={'codec':'flac'},inputs=['loudness'])
     recorder.add('delivery:mp3','delivery',recorder.artifact('loudness'),parameters={'codec':'libmp3lame','bitrate':'256k'},inputs=['loudness'],
@@ -412,12 +462,14 @@ def render_project(p,stems=True,performance=None):
     manifest={'project':p.id,'project_revision':p.revision,'git_revision':revision,'git_dirty':bool(subprocess.run(['git','status','--porcelain'],cwd=ROOT,capture_output=True,text=True).stdout),'source_checksums':source_snapshot,'versions':versions,'platform':platform.platform(),'seed':p.seed,'sample_rate':p.sample_rate,'block_size':512,'native_engines':{'sfizz':'1.2.3','surge_xt':'1.3.4','faust_cli':'2.81.10','ardour':'9.0.0+ds-1ubuntu2'},'duration':duration,'render_seconds':time.monotonic()-start,'mix_gain':headroom,'stems':'post-track-effects, post-pan/expression; pre-global-headroom and pre-master; bus stems include headroom','outputs':{str(f.relative_to(dest)):sha(f) for f in audio_files(p)}}
     manifest['loudness_stage']=loudness_stage
     manifest['stages']=recorder.manifest()
+    manifest['production']={'id':authored.id if authored else productions.LEGACY,'name':chosen.name,'measured_headroom':measured_headroom,
+                            'configuration':productions.describe(chosen)}
     # Decoded PCM identity of every lossless output; container checksums stay in 'outputs'.
     manifest['output_pcm']={str(f.relative_to(dest)):pcm_identity(f) for f in audio_files(p) if f.suffix in ('.wav','.flac')}
     if stems:
         manifest["monitor_layout"] = {
             "origin_frames": 0,
-            "tracks": [{"id": t.id, "name": t.name, "bus": t.bus,
+            "tracks": [{"id": t.id, "name": t.name, "bus": outputs.get(t.id, t.bus),
                         "kind": "audio" if isinstance(t, AudioExecutionTrack) else "vocal" if isinstance(t, VocalTrack) else "instrumental"} for t in p.tracks],
         }
     if vocal_evidence:
@@ -620,7 +672,7 @@ def main():
         from .mia_cli import run
         run(sys.argv[1:])
         return
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=['doctor','environment','project','validate','compile','render','analyze','audit','report','reproduce','session','master']);parser.add_argument('args',nargs='*');parser.add_argument('--stems',action='store_true');parser.add_argument('--run');parser.add_argument('--acceptance');parser.add_argument('--id');parser.add_argument('--title');parser.add_argument('--kind',default='composition');parser.add_argument('--schema-version',type=int,choices=(1,2),default=1);parser.add_argument('--review',action='store_true');parser.add_argument('--launch',action='store_true');parser.add_argument('--performance');ns=parser.parse_args()
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=['doctor','environment','project','validate','compile','render','analyze','audit','report','reproduce','session','master']);parser.add_argument('args',nargs='*');parser.add_argument('--stems',action='store_true');parser.add_argument('--run');parser.add_argument('--acceptance');parser.add_argument('--id');parser.add_argument('--title');parser.add_argument('--kind',default='composition');parser.add_argument('--schema-version',type=int,choices=(1,2),default=1);parser.add_argument('--review',action='store_true');parser.add_argument('--launch',action='store_true');parser.add_argument('--performance');parser.add_argument('--production');ns=parser.parse_args()
     paths.RUN=ns.run
     if ns.command in ['doctor','environment']:
         if ns.command=='environment' and ns.args!=['check']:parser.error('Use environment check')
@@ -652,7 +704,7 @@ def main():
         elif ns.command=='session':
             from .session import export
             result=export(p)
-        elif ns.command=='render':result=render_project(p,performance=ns.performance)
+        elif ns.command=='render':result=render_project(p,performance=ns.performance,production=ns.production)
         else:result={'validate':validate,'compile':compile_project,'analyze':analyze,'audit':audit,'report':report,'reproduce':reproduce}[ns.command](p)
     print(json.dumps(result,indent=2))
     if ns.command=='analyze' and not result['passed']:sys.exit(1)

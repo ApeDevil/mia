@@ -50,6 +50,7 @@ def _touched():
     return state["performances"] if state is not None else set()
 
 
+PRODUCTION_ACTIONS = {"production_create", "production_edit", "production_duplicate", "production_remove", "production_select"}
 PERFORMANCE_ACTIONS = {"performance_create", "performance_edit", "performance_duplicate", "performance_remove",
                        "performance_select", "directive_add", "directive_edit", "directive_remove"}
 
@@ -358,6 +359,9 @@ def edit(value, action, args):
                 copy_clip_directives(value, clip["id"], clip["id"], events, new_id=entity_id, touched=_touched())
         return clip
 
+    if action in PRODUCTION_ACTIONS:
+        from .production_ops import edit_production
+        return edit_production(value, action, args, new_id=entity_id, one=one, fields=choose_fields)
     if action in PERFORMANCE_ACTIONS:
         from .performance_ops import edit_performance
         return edit_performance(value, action, args, new_id=entity_id, one=one, fields=choose_fields, touched=_touched())
@@ -512,6 +516,10 @@ def semantic_changes(old, new):
         compare("directive", a.get("directives", []), b.get("directives", []))
 
     compare("performance", old.get("performances", []), new.get("performances", []), performance_changes)
+    compare("production", old.get("productions", []), new.get("productions", []))
+    if old.get("selected_production") != new.get("selected_production"):
+        result.append({"type": "production_selected", "id": new.get("selected_production") or "legacy",
+                       "before": old.get("selected_production") or "legacy", "after": new.get("selected_production") or "legacy"})
     if old.get("selected_performance") != new.get("selected_performance"):
         result.append({"type": "performance_selected", "id": new.get("selected_performance") or "neutral",
                        "before": old.get("selected_performance") or "neutral", "after": new.get("selected_performance") or "neutral"})
@@ -573,6 +581,9 @@ def _transact(project_id, revision, action, apply, *, seed=None, summary=None, d
                 changed = None
             else:
                 changed = apply(value)
+                if value.get("productions"):
+                    from .production_ops import prune_channels
+                    prune_channels(old, value)
                 journal["undo"].append(digest)
                 journal["redo"].clear()
             for key in ("undo","redo"):
@@ -686,7 +697,7 @@ EDIT_ACTIONS = {
     "clip_duplicate", "clip_remove", "clip_resize", "clip_update", "clip_update_many", "clip_unique", "event_add",
     "event_edit", "event_remove", "event_duplicate", "composition_undo", "composition_redo",
     "pattern_derive", "annotation_add", "annotation_edit", "annotation_remove", "track_context_set",
-} | audio_tracks.OPERATIONS | PERFORMANCE_ACTIONS
+} | audio_tracks.OPERATIONS | PERFORMANCE_ACTIONS | PRODUCTION_ACTIONS
 
 def operation_for(action):
     def operate(**args):
