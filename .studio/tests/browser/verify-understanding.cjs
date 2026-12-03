@@ -108,10 +108,18 @@ async function main() {
 
     // Preview through the detached subprocess path; the project is not touched.
     const before = await page.evaluate(() => fetch('/api/session').then(r => r.json()).then(() => document.querySelector('.understanding-source')?.textContent));
-    const offered = await page.locator('.alternative:not(.original) [data-value^="preview:"]').first();
-    const target = await offered.getAttribute('data-value');
-    await offered.click();
-    const alternative = target.split(':').at(-1);
+    // Previews are cached by the deterministic Proposal ID, so a repeated run may find them already rendered;
+    // reuse is correct behaviour. Start a new preview where one is offered, otherwise use a rendered one.
+    const offers = page.locator('.alternative:not(.original) [data-value^="preview:"]');
+    let alternative;
+    if (await offers.count()) {
+      const offered = offers.first();
+      alternative = (await offered.getAttribute('data-value')).split(':').at(-1);
+      await offered.click();
+    } else {
+      alternative = await page.locator('.alternative:not(.original):has(audio)').first().getAttribute('data-alternative');
+      check('an existing preview is reused', Boolean(alternative));
+    }
     let rendered = false;
     for (let i = 0; i < 90 && !rendered; i++) {
       await page.waitForTimeout(1000);

@@ -1,6 +1,6 @@
 # Test-only oracles
 
-`mir_eval` is an independent reference implementation used only to cross-check Mia's own evaluation arithmetic in `tests/test_oracles.py`. It is pinned by hash in `requirements.txt`, installed explicitly with `install.sh` into the ignored `.studio/.local/test-oracles` directory, and never imported by Mia's runtime, startup or CPU production path. The tests skip when it is absent, so Core and CI run without it.
+`mir_eval` is an independent reference implementation used only to cross-check Mia's own evaluation arithmetic in `tests/test_oracles.py`. It is pinned by hash in `requirements.txt`, installed explicitly with `install.sh` into the ignored `.studio/.local/test-oracles` directory (or `.studio/.cache/test-oracles` when `.local` is a link to another installation, or `MIA_ORACLE_TARGET`), and never imported by Mia's runtime, startup or CPU production path. The tests skip when it is absent, so Core and CI run without it.
 
 | Package | Version | Licence | Used for |
 |---|---|---|---|
