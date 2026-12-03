@@ -352,3 +352,13 @@ def test_actual_results_match_their_declared_contracts(tmp_path, monkeypatch):
     call("proposal_reject", {"project_id": PROJECT, "proposal_id": second["proposal"]["id"], "decision": decision})
     call("proposal_preview_storage", {"project_id": PROJECT})
     call("proposal_preview_prune", {"project_id": PROJECT, "scope": "unreferenced"})
+
+
+def test_changed_implementation_never_serves_an_older_cached_result(tmp_path, monkeypatch):
+    install(tmp_path, monkeypatch)
+    from tools import analysis
+    first = dispatch("analysis_run", {"project_id": PROJECT, "method": "key-candidates"})
+    assert dispatch("analysis_run", {"project_id": PROJECT, "method": "key-candidates"})["cache"] == "hit"
+    monkeypatch.setattr(analysis, "_implementation", lambda source: "changed code")
+    again = dispatch("analysis_run", {"project_id": PROJECT, "method": "key-candidates"})
+    assert again["cache"] == "miss" and again["observation"]["id"] != first["observation"]["id"]

@@ -45,7 +45,7 @@ Audio Clips appear as placements only. The view computes layered digests (facets
 
 ## Observations
 
-`analysis_run` runs one method on one scope of one revision and returns an Observation (`tools/intelligence_contracts.py`). Its identity is a digest of method and version, scope, parameters, knowledge digests and the facet digests the method reads. Identical inputs return the cached record (`studio:.cache/mia/observations/`). `analysis_pin` retains it immutably as project Review evidence (`Review/Analysis/`).
+`analysis_run` runs one method on one scope of one revision and returns an Observation (`tools/intelligence_contracts.py`). Its identity is a digest of method and version, a digest of the code that implements the method, scope, parameters, knowledge digests and the facet digests the method reads. A corrected implementation therefore never serves a result cached by earlier code; pinned Observations stay as retained evidence. Identical inputs return the cached record (`studio:.cache/mia/observations/`). `analysis_pin` retains it immutably as project Review evidence (`Review/Analysis/`).
 
 **Category** is semantic: `authored` (asserted by a person), `measured` (read from audio by a declared estimator), `derived` (a deterministic consequence of authored data), `estimated` (a ranked hypothesis about authored data), `interpretation` (stored judgement; Mia never computes one), `proposal` and `decision`.
 

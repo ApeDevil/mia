@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Analysis methods, typed Observations, their disposable cache, pinning and staleness.
 
-An Observation's identity is the digest of what it depends on: method and version, parameters, scope,
+An Observation's identity is the digest of what it depends on: method, version and implementation digest, parameters, scope,
 knowledge collection references and the digests of the musical-view facets the method reads. The
 source revision is provenance, not identity, so an edit that does not touch a method's facets (a mix
 change, a rename, a velocity change for a duration-weighted key estimate) leaves the observation current.
@@ -9,6 +9,8 @@ change, a rename, a velocity change for a duration-weighted key estimate) leaves
 Observations are never written into the score. The cache under .studio/.cache/mia/observations is
 disposable; `analysis_pin` retains an exact copy in the project's Review/Analysis folder.
 """
+from functools import lru_cache
+from pathlib import Path
 import json
 from dataclasses import dataclass, field
 from typing import Callable
@@ -134,8 +136,22 @@ def read_rows(view, rows, selected, typed):
     return result
 
 
+@lru_cache(maxsize=None)
+def _implementation(source):
+    import hashlib
+    return hashlib.sha256(Path(source).read_bytes()).hexdigest()
+
+
+def implementation(selected):
+    """Digest of the code that computes a method, so a fixed implementation never serves an older cached
+    result even when its declared version was not raised. Pinned Observations are evidence and stay as they are."""
+    import inspect
+    files = {inspect.getsourcefile(selected.compute), __file__}
+    return digest(sorted(_implementation(f) for f in files))
+
+
 def identity(selected, scope, parameters, knowledge, dependencies):
-    return digest({"method": [selected.id, selected.version], "scope": scope,
+    return digest({"method": [selected.id, selected.version], "implementation": implementation(selected), "scope": scope,
                    "parameters": parameters, "knowledge": knowledge, "facets": dependencies})
 
 
