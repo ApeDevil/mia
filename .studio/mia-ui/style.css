@@ -218,6 +218,10 @@ th { color:var(--quiet); font-weight:600 }
 .studio-page { flex:1; min-height:0; overflow:auto; padding:14px }
 .editor-page { display:grid; grid-template-columns:minmax(165px,28%) minmax(0,1fr); gap:12px; align-items:start }
 .editor-page > .surface .grid { grid-template-columns:1fr }
+@media (min-width:881px) {
+  /* Keep the Pattern list beside long editor content (for example Alternatives) instead of leaving an empty column. */
+  .editor-page > .surface { position:sticky; top:0; max-height:calc(100vh - 190px); overflow:auto }
+}
 .piano-scroll { max-height:240px; overflow:auto; border:1px solid var(--line); border-radius:4px; margin:8px 0 }
 .piano-roll { min-width:var(--roll-width) }
 .piano-row { display:grid; grid-template-columns:71px 1fr; min-height:21px; border-bottom:1px solid #334239 }
