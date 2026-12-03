@@ -99,6 +99,19 @@ async function main() {
     check('event scope offers this placement or every placement', (await page.locator('form[data-parameter=articulation] [name=scope] option').allTextContents()).join('|') === 'This placement|Every placement');
     await shot('compare');
 
+    // A level curve over a Section, entered in the inspector.
+    await page.click('.section-marker[data-value="1"]');
+    await page.waitForSelector('.performance-author');
+    if (!(await page.locator('.performance-author').evaluate(node => node.open))) await page.click('.performance-author > summary');
+    await page.fill('form[data-parameter="dynamics.curve"] [name=from]', '-3');
+    await page.fill('form[data-parameter="dynamics.curve"] [name=to]', '-12');
+    await page.click('form[data-parameter="dynamics.curve"] button');
+    await page.waitForFunction(() => (document.querySelector('.performance-panel')?.innerText || '').includes('Level curve') && !document.querySelector('.performance-panel').innerText.includes('checking'), null, {timeout: 20000})
+      .catch(async error => { throw new Error(error.message + ' ' + await failNotice()); });
+    const curve = await page.locator('.performance-panel').innerText();
+    check('a level curve is authored on a Section and reported applied', curve.includes('-12 dB @16') && curve.includes('applied'), curve);
+    await shot('curve');
+
     // Duplicate, then select Neutral again: the score is unchanged and the menu offers the copy.
     await page.click('.performance-menu > summary');
     await page.click('form[data-performance-form=performance_duplicate] button');

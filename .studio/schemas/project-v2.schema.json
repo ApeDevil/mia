@@ -357,6 +357,7 @@
             "timing.onset",
             "timing.gate",
             "dynamics.level",
+            "dynamics.curve",
             "articulation"
           ],
           "title": "Parameter",

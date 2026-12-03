@@ -155,6 +155,9 @@ def compile_project(p):
         notes_report["limitations"].append("High-resolution velocities are rounded to MIDI 1.0 integer velocity")
     if any(getattr(n, 'offset_ms', 0) for t in instrument_tracks for n in t.notes):
         notes_report["limitations"].append("Millisecond timing is rounded to 960 ticks per quarter note")
+    curved=[t.id for t in instrument_tracks if getattr(t,'gain_curve',None)]
+    if curved:
+        notes_report["limitations"].append("Level curves on "+", ".join(curved)+" are audio gain and are not exported as MIDI controllers")
     full.save(dest/(p.id+'.mid'))
     result = {'midi':str(dest),'tracks':len(instrument_tracks)}
     if notes_report["lanes"] or notes_report["limitations"]:
@@ -300,9 +303,17 @@ def _raw_track(p,t,duration, *, vocal_evidence=None, use_vocal_cache=True, lane_
     engine.load_graph([(proc,[])])
     return render_frames(engine, duration, p.sample_rate)
 
+def apply_gain_curve(x,curve,tempo,rate):
+    """A Performance level curve: breakpoints (beat, dB), linear in dB, applied before Track effects."""
+    if not curve:return x
+    beats=np.arange(x.shape[1])/rate*tempo/60
+    db=np.interp(beats,[b for b,_ in curve],[d for _,d in curve],left=0.0,right=0.0)
+    return (x*(10**(db/20)).astype(np.float32)).astype(x.dtype,copy=False)
+
 def processed_track(p,t,duration, **kwargs):
     from pedalboard import Pedalboard,HighpassFilter,LowpassFilter,Reverb
     x=raw_track(p,t,duration, **kwargs)
+    x=apply_gain_curve(x,getattr(t,'gain_curve',None),p.tempo,p.sample_rate)
     fx=t.effects
     x=Pedalboard([HighpassFilter(fx.highpass),LowpassFilter(fx.lowpass),Reverb(room_size=fx.room,damping=.55,wet_level=fx.reverb,dry_level=1-fx.reverb,width=.85)])(x,p.sample_rate)
     # Balance stereo samples (not collapsing to mono); expression is piecewise linear.

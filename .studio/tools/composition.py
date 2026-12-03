@@ -236,7 +236,7 @@ def execution(project, performance=SELECTED):
     equal-key overlaps takes the historical path unchanged."""
     if not isinstance(project, ProjectV2):
         return project
-    from .performance import find, notes_for, perform
+    from .performance import PerformedTrack, find, notes_for, perform
     chosen = find(project, performance)
     notes = project_events(project.patterns, project.clips, project.tracks, project.beats, project.instruments)
     performed = None
@@ -250,6 +250,10 @@ def execution(project, performance=SELECTED):
         {**track.model_dump(), "notes": notes_for(performed, track.id) if performed else [item[3] for item in notes[track.id]]}
         for track in project.tracks if notes[track.id]
     ]
+    if performed is not None and performed.gain:
+        # A level curve travels with the Track as engine input only; the manifest schema is unchanged.
+        payload["tracks"] = [PerformedTrack(**{**item, "notes": item["notes"]}, gain_curve=[tuple(k) for k in performed.gain[item["id"]]])
+                             if item["id"] in performed.gain else item for item in payload["tracks"]]
     instrumental = Project.model_validate(payload)
     if not (project.vocal_tracks or project.audio_clips):
         return instrumental

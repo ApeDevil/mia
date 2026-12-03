@@ -211,7 +211,8 @@ def facets(view, rows, names):
         "audio": lambda: view["audio_clips"],
         "performance.identity": lambda: _performance(view)["id"],
         "performance.timing": lambda: [[identity(r["ref"]), _performed(r, "beat", "duration", "offset_ms", "lane")] for r in rows],
-        "performance.dynamics": lambda: [[identity(r["ref"]), _performed(r, "velocity", "velocity_hd")] for r in rows],
+        "performance.dynamics": lambda: [[[identity(r["ref"]), _performed(r, "velocity", "velocity_hd")] for r in rows],
+                                         {t: _performance(view)["gain"].get(t) for t in tracks if _performance(view)["gain"].get(t)}],
         "performance.articulation": lambda: [[identity(r["ref"]), _performed(r, "articulation", "keyswitch")] for r in rows],
     }
     unknown = set(names) - set(parts)
@@ -244,7 +245,8 @@ def attach_performance(view, project, performance="selected"):
                                 "keyswitch": o["keyswitch"], "lane": o["lane"], "directives": o["directives"]}
     view["performance"] = {"id": identity, "name": chosen.name if chosen else "Neutral",
                            "selected": identity == (project.selected_performance or NEUTRAL),
-                           "resolved_digest": realized.digest(), "errors": realized.errors, "lanes": realized.lanes}
+                           "resolved_digest": realized.digest(), "errors": realized.errors, "lanes": realized.lanes,
+                           "gain": realized.gain}
     return view
 
 

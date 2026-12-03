@@ -545,3 +545,70 @@ def test_performance_observations_follow_their_facets_only(workspace):
     # A removed Performance makes a named observation unresolved, never silently neutral.
     act("performance_remove", state(), performance_id=perf)
     assert currency(timing)["status"] == "unresolved"
+
+
+# Level curves (P5) --------------------------------------------------------------------------------------
+def test_curve_contract_validates_points_and_targets(workspace):
+    created, perf = with_performance()
+    for bad in ({"points": []}, {"points": [{"beat": 2, "db": 0}, {"beat": 1, "db": -3}]}, {"points": [{"beat": 0, "db": 20}]}):
+        with pytest.raises(ValueError):
+            add(state(), perf, {"kind": "clip", "clip": "c0"}, "dynamics.curve", bad)
+    with pytest.raises(ValueError):
+        add(state(), perf, {"kind": "occurrence", "clip": "c0", "event": "e0"}, "dynamics.curve", {"points": [{"beat": 0, "db": -6}]})
+    # A point after the end of the target is reported, not silently dropped; the composition edit is refused.
+    with pytest.raises(ValueError, match="after the end"):
+        add(state(), perf, {"kind": "clip", "clip": "c0"}, "dynamics.curve", {"points": [{"beat": 6, "db": -6}]})
+    assert perform(source(), perf).gain == {}
+
+
+def test_curves_combine_in_decibels_with_boundary_ramps(workspace):
+    created, perf = with_performance()
+    current, a = add(created, perf, {"kind": "span", "start": 4, "end": 12}, "dynamics.curve",
+                     {"points": [{"beat": 0, "db": 0}, {"beat": 8, "db": -12}]})
+    current, b = add(current, perf, {"kind": "section", "section": "s2"}, "dynamics.curve", {"points": [{"beat": 0, "db": -6}]})
+    performed = perform(source(), perf)
+    curve = performed.gain["lead"]
+    at = lambda beat: float(np.interp(beat, [k[0] for k in curve], [k[1] for k in curve], left=0, right=0))
+    assert at(2) == 0 and at(13) == pytest.approx(-6) and at(16) == 0
+    assert at(8) == pytest.approx(-6, abs=1e-6)                       # Halfway down the span ramp, before section s2.
+    assert at(10) == pytest.approx(-9 - 6, abs=1e-6)                  # Both curves add in decibels.
+    ramp = .01 * 120 / 60
+    assert at(4) == 0 and at(4 + ramp) == pytest.approx(-12 * ramp / 8, abs=1e-9)  # The boundary ramp meets the curve.
+    assert at(12 - ramp / 2) == pytest.approx(-12 * (8 - ramp) / 8 / 2 - 6, abs=1e-6)  # Ramp back to 0 dB at the span end.
+    status = {d["directive"]: d for d in dispatch("performance_status", {"project_id": "PERF-FIXTURE", "performance_id": perf})["directives"]}
+    assert status[a]["outcome"] == "applied" and status[b]["outcome"] == "applied"
+    neutral = perform(source(), NEUTRAL)
+    assert neutral.gain == {} and neutral.digest() == perform(source(), NEUTRAL).digest()
+    # Execution carries the curve with the Track; MIDI reports that it is not exported.
+    track = execution(source(), perf).tracks[0]
+    assert track.gain_curve and type(track).__name__ == "PerformedTrack"
+    assert not hasattr(execution(source(), None).tracks[0], "gain_curve")
+    result = studio.compile_project(studio.load("PERF-FIXTURE", perf))
+    assert any("Level curves" in item for item in result["projection"]["limitations"])
+
+
+def test_rendered_level_follows_the_curve(workspace):
+    """Measure the renderer's actual response: a held tone under a -12 dB ramp, through Track effects."""
+    created, perf = with_performance()
+    current = act("pattern_create", state(), name="Held", duration=16)
+    pattern = current["changed"]["id"]
+    current = act("event_add", current, pattern_id=pattern, pattern_revision=1,
+                  event={"kind": "note", "beat": 0, "duration": 16, "key": 69, "velocity": 100})
+    revision = current["changed"]["revision"]
+    current = act("clip_remove", current, clip_id="c0")
+    current = act("clip_remove", current, clip_id="c1")
+    current = act("clip_remove", current, clip_id="c2")
+    current = act("clip_remove", current, clip_id="c3")
+    current = act("clip_place", current, pattern=pattern, pattern_revision=revision, track="lead", start=0, source_start=0, duration=16)
+    add(current, perf, {"kind": "span", "start": 0, "end": 16}, "dynamics.curve",
+        {"points": [{"beat": 2, "db": 0}, {"beat": 14, "db": -12}]})
+    measured = {}
+    for name in (NEUTRAL, perf):
+        p = studio.load("PERF-FIXTURE", name)
+        x = studio.processed_track(p, p.tracks[0], p.beats * 60 / p.tempo + 2)
+        rms = lambda beat: float(np.sqrt(np.mean(x[:, int((beat - .25) * .5 * RATE):int((beat + .25) * .5 * RATE)] ** 2)))
+        measured[name] = {beat: rms(beat) for beat in (4, 8, 12)}
+    for beat, expected in ((4, -2), (8, -6), (12, -10)):
+        response = 20 * np.log10(measured[perf][beat] / measured[NEUTRAL][beat])
+        print(f"curve response at beat {beat}: {response:.3f} dB (expected {expected} dB)")
+        assert response == pytest.approx(expected, abs=.5), (beat, response)

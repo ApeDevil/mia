@@ -28,7 +28,7 @@ from typing import Annotated, Any, Literal, Union
 
 from pydantic import Field, StringConstraints, model_validator
 
-from .model import ARTICULATIONS, Note, Strict
+from .model import ARTICULATIONS, Note, Strict, Track
 
 EntityId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")]
 Beat = Annotated[float, Field(ge=0, strict=True)]
@@ -137,6 +137,26 @@ class ArticulationValue(Strict):
     name: Literal[ARTICULATIONS]
 
 
+class CurvePoint(Strict):
+    beat: float = Field(ge=0, le=100_000, description="Quarter-note beats from the start of the target")
+    db: float = Field(ge=-36, le=12)
+
+
+class CurveValue(Strict):
+    points: list[CurvePoint] = Field(min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def ordered(self):
+        beats = [p.beat for p in self.points]
+        if beats != sorted(set(beats)):
+            raise ValueError("Curve points need strictly increasing beats")
+        return self
+
+
+CURVE_TARGETS = ("clip", "span", "section")
+CURVE_RAMP_SECONDS = 0.01
+
+
 @dataclass(frozen=True)
 class Parameter:
     id: str
@@ -174,6 +194,14 @@ PARAMETERS = {p.id: p for p in [
               "Marks map to fixed velocities (ppp 16 ... fff 127). Decibels are converted to velocity through the "
               "Instrument's velocity law and are approximated: velocity layers and timbre do not scale like gain.",
               capability="dynamics"),
+    Parameter("dynamics.curve", CurveValue, "Shape the level of Tracks over time: swells, fades and accents of a passage.",
+              "decibels at beats relative to the target start", "points 1..64, db -36..12", CURVE_TARGETS,
+              "decibels add where curves overlap; independent of velocity directives",
+              "Applied as a gain envelope after the Instrument and before Track effects, so reverb follows it. "
+              "Level only: velocity layers and timbre do not change. Not exported to MIDI.",
+              interpolation="linear in decibels between points; held before the first and after the last point; 0 dB "
+                            "outside the target with a 10 ms ramp at each target boundary",
+              scope="Track time window", capability="dynamics.curve"),
     Parameter("articulation", ArticulationValue, "Play with a musical articulation.", "articulation name",
               ", ".join(ARTICULATIONS), INSTRUMENTAL, "the most specific (then latest) directive replaces",
               "Applied through an Instrument keyswitch when one is declared and present in the SFZ; otherwise "
@@ -246,6 +274,11 @@ class PerformedNote(Note):
     velocity_hd: float | None = None
     lane: int = 0
     keyswitch: int | None = None
+
+
+class PerformedTrack(Track):
+    """Engine input for a Track that a Performance shapes with a level curve (beats, dB breakpoints)."""
+    gain_curve: list[tuple[float, float]] = []
 
 
 # Projection ---------------------------------------------------------------------------------------
@@ -376,12 +409,68 @@ class Performed:
     lanes: dict
     errors: list
     vocal: dict = field(default_factory=dict)
+    gain: dict = field(default_factory=dict)   # track -> [[beat, db], ...] gain-curve breakpoints
 
     def digest(self):
         from .mia_sound import digest
         rows = [[o["track"], o["clip"], o["event"], o["beat"], o["duration"], o["offset_ms"], o["velocity"],
                  o["articulation"], o["keyswitch"], o["lane"]] for o in self.occurrences]
-        return digest({"registry": REGISTRY_VERSION, "occurrences": rows, "vocal": self.vocal})
+        value = {"registry": REGISTRY_VERSION, "occurrences": rows, "vocal": self.vocal}
+        if self.gain:
+            value["gain"] = self.gain   # Absent when empty, so digests without curves are unchanged.
+        return digest(value)
+
+
+def _curve_window(project, target, clips, sections):
+    """(start beat, end beat, tracks) of a curve target."""
+    instrumental = [t.id for t in project.tracks]
+    if target.kind == "clip":
+        clip = clips[target.clip]
+        return D(clip.start), D(clip.start) + D(clip.duration), [clip.track]
+    if target.kind == "section":
+        section = sections[target.section]
+        return D(section.start), D(section.end), list(target.tracks) or instrumental
+    return D(target.start), D(target.end), list(target.tracks) or instrumental
+
+
+def _curves(project, directives, statuses, errors, clips, sections):
+    """Combine the current dynamics curves of a Performance into gain breakpoints per Track (beats, dB)."""
+    import numpy as np
+    ramp = D(CURVE_RAMP_SECONDS) * D(project.tempo) / 60
+    shapes = defaultdict(list)
+    for directive in directives:
+        status = statuses[directive.id]
+        low, high, tracks = _curve_window(project, directive.target, clips, sections)
+        points = directive.value["points"]
+        if D(points[-1]["beat"]) > high - low:
+            status["outcomes"]["invalid"] += 1
+            status["reasons"].add("A curve point lies after the end of its target")
+            errors.append(f"Curve directive {directive.id} has a point after the end of its {directive.target.kind}")
+            continue
+        if high - low <= 2 * ramp:
+            status["outcomes"]["invalid"] += 1
+            status["reasons"].add("The target is too short for a curve")
+            errors.append(f"Curve directive {directive.id} targets a window shorter than its boundary ramps")
+            continue
+        beats = [float(low + D(p["beat"])) for p in points]
+        dbs = [p["db"] for p in points]
+        inner = lambda b: float(np.interp(b, beats, dbs))
+        start, stop = float(low + ramp), float(high - ramp)
+        knots = [(float(low), 0.0), (start, inner(start))]
+        knots += [(b, d) for b, d in zip(beats, dbs) if start < b < stop]
+        knots += [(stop, inner(stop)), (float(high), 0.0)]
+        for track in tracks:
+            shapes[track].append(knots)
+        status["occurrences"] = len(tracks)
+        status["outcomes"]["applied"] += len(tracks)
+        status["reasons"].add("gain envelope before Track effects, level only")
+    gain = {}
+    for track, items in shapes.items():
+        grid = sorted({b for knots in items for b, _ in knots})
+        values = [sum(float(np.interp(b, [k[0] for k in knots], [k[1] for k in knots], left=0.0, right=0.0)) for knots in items)
+                  for b in grid]
+        gain[track] = [[b, round(v, 9)] for b, v in zip(grid, values)]
+    return dict(sorted(gain.items()))
 
 
 def perform(project, performance_id=SELECTED, *, strict=True, capabilities=None):
@@ -402,11 +491,16 @@ def perform(project, performance_id=SELECTED, *, strict=True, capabilities=None)
             caps[instrument.id] = instrument_capability(project, instrument)
     statuses, errors = {}, []
     directives = performance.directives if performance else []
+    curves = []
     for order, directive in enumerate(directives):
         state, matched, detail = _applicability(project, directive, rows, by_revision, clips, sections)
         statuses[directive.id] = {"directive": directive.id, "parameter": directive.parameter,
                                   "target": directive.target.kind, "applicability": state, "detail": detail,
                                   "occurrences": len(matched), "outcomes": defaultdict(int), "reasons": set()}
+        if directive.parameter == "dynamics.curve":
+            if state == "current":
+                curves.append(directive)
+            continue
         for row in matched:
             row.directives.append((LEVEL[directive.target.kind], order, directive))
     timemap = TimeMap.of(project)
@@ -519,6 +613,7 @@ def perform(project, performance_id=SELECTED, *, strict=True, capabilities=None)
             errors.append(f"Track {track} needs {count} execution lanes; at most {MAX_LANES} are allowed")
         lanes[track] = {"lanes": count, "engine": instrument.engine,
                         "notes_per_lane": [sum(i["lane"] == k for i in items) for k in range(count)]}
+    gain = _curves(project, curves, statuses, errors, clips, sections)
     for status in statuses.values():
         status["outcomes"] = dict(status["outcomes"])
         status["reasons"] = sorted(status["reasons"])
@@ -530,7 +625,7 @@ def perform(project, performance_id=SELECTED, *, strict=True, capabilities=None)
     for item in out:
         item["start_seconds"] = float(item["start_seconds"])
         item["stop_seconds"] = float(item["stop_seconds"])
-    return Performed(performance, out, statuses, lanes, errors, vocal)
+    return Performed(performance, out, statuses, lanes, errors, vocal, gain)
 
 
 def summarize(status):

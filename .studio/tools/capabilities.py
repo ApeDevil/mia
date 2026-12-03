@@ -119,7 +119,9 @@ def instrument_capability(project, instrument):
                          "resolution": "sample" if engine == "sfizz" else "sample (engine truncation)"},
               "lanes": {"equal_key_overlap": engine in LANE_ENGINES, "max_lanes": MAX_LANES if engine in LANE_ENGINES else 1,
                         "policy": LANE_POLICY.get(engine, "Equal-key overlap is rejected on this engine.")},
-              "articulations": articulations, "continuous": {}, "issues": []}
+              "articulations": articulations, "continuous": {}, "issues": [],
+              # Mia realizes level curves itself after the engine, so every Instrument supports them alike.
+              "curves": {"dynamics.curve": "applied (gain before Track effects; level only, timbre unchanged)"}}
     if engine == "sfizz":
         sfz = _sfz(source)
         tracks = sfz["veltrack"]

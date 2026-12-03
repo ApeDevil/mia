@@ -77,13 +77,18 @@ def compute_dynamics(view, rows, parameters):
         performed = [r["performed"]["velocity_hd"] or r["performed"]["velocity"] for r in items]
         change = [round(p - r["velocity"], 6) for p, r in zip(performed, items)]
         tracks[track] = {"performed_velocity": _summary(performed), "change": _summary(change)}
+        curve = view["performance"]["gain"].get(track)
+        if curve:
+            tracks[track]["level_curve_db"] = {"lowest": min(d for _, d in curve), "highest": max(d for _, d in curve),
+                                               "breakpoints": len(curve)}
     sections = {}
     for section in view["sections"]:
         inside = [r["performed"]["velocity"] for r in rows if beat(section["start"]) <= beat(r["beat"]) < beat(section["end"])]
         if inside:
             sections[section["id"]] = {"events": len(inside), "median": median(inside)}
     return Outcome("ok", {"performance": view["performance"]["id"], "tracks": tracks, "sections": sections},
-                   assumptions + ["Velocity is performed MIDI intent after the instrument's velocity law, not measured loudness"])
+                   assumptions + ["Velocity is performed MIDI intent after the instrument's velocity law, not measured loudness",
+                                  "Level curves are gain in decibels before Track effects; they change level, not timbre"])
 
 
 register(Method(

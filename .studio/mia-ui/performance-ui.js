@@ -5,7 +5,7 @@ import {icon} from "/ui.js";
 // Core transaction; this module only stages forms and shows what the Core reports (applicability, realization).
 const MARKS = ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff"];
 const ARTICULATIONS = ["legato", "tenuto", "portato", "staccato", "staccatissimo", "accent", "marcato"];
-const LABEL = {"timing.onset": "Onset", "timing.gate": "Gate", "dynamics.level": "Dynamics", "articulation": "Articulation"};
+const LABEL = {"timing.onset": "Onset", "timing.gate": "Gate", "dynamics.level": "Dynamics", "dynamics.curve": "Level curve", "articulation": "Articulation"};
 const OUTCOME = {applied: "good", approximated: "warning", invalid: "error", unsupported: "error", unresolved: "historical",
   unqualified: "warning", changed: "warning", historical: "historical", superseded: "historical", inactive: "historical"};
 const TARGET = {"pattern-event": "Every placement", occurrence: "This placement", clip: "Whole Clip", section: "Section", span: "Span",
@@ -45,6 +45,7 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
     const v = d.value;
     if (d.parameter === "timing.onset") return [v.beats ? `${v.beats > 0 ? "+" : ""}${v.beats} beats` : "", v.ms ? `${v.ms > 0 ? "+" : ""}${v.ms} ms` : ""].filter(Boolean).join(" ");
     if (d.parameter === "timing.gate") return `× ${v.factor}`;
+    if (d.parameter === "dynamics.curve") return v.points.map(point => `${point.db > 0 ? "+" : ""}${point.db} dB @${point.beat}`).join(" → ");
     if (d.parameter === "dynamics.level") return v.mark || (v.db != null ? `${v.db > 0 ? "+" : ""}${v.db} dB` : `${v.steps > 0 ? "+" : ""}${v.steps} velocity`);
     return v.name;
   };
@@ -134,6 +135,10 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
       ${form("timing.onset", `<label>Onset ms <input type="number" name="ms" value="-10" min="-500" max="500" step="1" required></label>`, "Shift onset")}
       ${form("timing.gate", `<label>Gate × <input type="number" name="factor" value="0.8" min="0.05" max="4" step="0.05" required></label>`, "Change gate")}
       ${form("articulation", `<label>Articulation <select name="name">${ARTICULATIONS.map(a => `<option>${a}</option>`).join("")}</select></label>`, "Articulate")}
+      ${["clip", "section"].includes(aims[0].kind) ? `<form class="tools performance-form" data-performance-form="directive_add" data-parameter="dynamics.curve">
+        <input type="hidden" name="scope" value="0"><label>Level from dB <input type="number" name="from" value="0" min="-36" max="12" step="0.5" required></label>
+        <label>to dB <input type="number" name="to" value="-6" min="-36" max="12" step="0.5" required></label><button>Shape level</button>
+        <small class="quiet">Gain before Track effects: level only, timbre unchanged.</small></form>` : ""}
       </details>`;
   }
 
@@ -193,6 +198,14 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
     await redraw();
   }
 
+  // Length in beats of a curve target, so a two-point curve spans it exactly.
+  function span(detail, target) {
+    const p = detail.project;
+    if (target.kind === "clip") return p.clips.find(c => c.id === target.clip).duration;
+    const section = p.sections.find(item => item.id === target.section);
+    return section.end - section.start;
+  }
+
   async function submit(form, detail) {
     const values = Object.fromEntries(new FormData(form));
     const action = form.dataset.performanceForm;
@@ -215,6 +228,7 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
         "timing.onset": ["timing.onset", {ms: Number(values.ms)}],
         "timing.gate": ["timing.gate", {factor: Number(values.factor)}],
         "articulation": ["articulation", {name: values.name}],
+        "dynamics.curve": ["dynamics.curve", {points: [{beat: 0, db: Number(values.from)}, {beat: span(detail, target), db: Number(values.to)}]}],
       }[parameter];
       await transact(detail, "directive_add", {performance_id: active.id,
         directive: {target, parameter: payload[0], value: payload[1], provenance: {source: "human"}}});
