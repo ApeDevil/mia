@@ -34,6 +34,7 @@ jobs:
           node --input-type=module --check < .studio/mia-ui/graph-instrument-ui.js
           node --input-type=module --check < .studio/mia-ui/sound-lab.js
           node --input-type=module --check < .studio/mia-ui/sample-lab.js
+          node --input-type=module --check < .studio/mia-ui/understanding.js
       - name: Verify source-only checkout
         working-directory: .studio
         run: |
@@ -64,6 +65,23 @@ jobs:
                   or any(test.find(tag) is not None for test in tests for tag in ("skipped", "failure", "error"))):
               sys.exit("All six mandatory audio and composition fixture tests must execute and pass.")
           PY
+      - name: Require Musical Intelligence tests without optional oracles
+        working-directory: .studio
+        env:
+          OMP_NUM_THREADS: '2'
+          OPENBLAS_NUM_THREADS: '2'
+        run: |
+          unset DISPLAY WAYLAND_DISPLAY JACK_DEFAULT_SERVER PULSE_SERVER
+          .venv/bin/python -m pytest -ra tests/test_musical_intelligence.py tests/test_symbolic_analysis.py tests/test_transactions.py tests/test_transaction_integrity.py tests/test_track_applicability.py tests/test_proposals.py tests/test_preview_storage.py tests/test_realization.py --junitxml="$RUNNER_TEMP/mia-intelligence.xml"
+          .venv/bin/python - "$RUNNER_TEMP/mia-intelligence.xml" <<'PY'
+          import sys
+          from xml.etree import ElementTree
+
+          tests = list(ElementTree.parse(sys.argv[1]).iter("testcase"))
+          bad = [t.get("name") for t in tests for tag in ("skipped", "failure", "error") if t.find(tag) is not None]
+          if len(tests) < 87 or bad:
+              sys.exit(f"Musical Intelligence tests must all execute and pass without optional oracles: {len(tests)} ran; {bad}")
+          PY
       - name: Run CPU tests and report native-only skips
         working-directory: .studio
         env:
@@ -71,4 +89,4 @@ jobs:
           OPENBLAS_NUM_THREADS: '2'
         run: |
           unset DISPLAY WAYLAND_DISPLAY JACK_DEFAULT_SERVER PULSE_SERVER
-          .venv/bin/python -m pytest -ra --ignore=tests/test_procedural_fixture.py -k "not test_fixture_projection_matches_real_pipeline and not test_graph_fixture_renders_and_repeats and not test_graph_fixture_registers_exact_sampler_and_migrates and not test_graph_fixture_registers_in_existing_v2 and not test_recorded_audio_pipeline"
+          .venv/bin/python -m pytest -ra --ignore=tests/test_procedural_fixture.py --ignore=tests/test_musical_intelligence.py --ignore=tests/test_symbolic_analysis.py --ignore=tests/test_transactions.py --ignore=tests/test_transaction_integrity.py --ignore=tests/test_track_applicability.py --ignore=tests/test_proposals.py --ignore=tests/test_preview_storage.py --ignore=tests/test_realization.py -k "not test_fixture_projection_matches_real_pipeline and not test_graph_fixture_renders_and_repeats and not test_graph_fixture_registers_exact_sampler_and_migrates and not test_graph_fixture_registers_in_existing_v2 and not test_recorded_audio_pipeline"
