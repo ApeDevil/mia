@@ -4,6 +4,8 @@
 
 This branch adds an operation registry with explicit contract coverage, versioned Knowledge collections, an identity-preserving musical view, typed Observations with semantic categories and statuses, 14 symbolic and acoustic analysis methods, authored annotations and track context, atomic multi-step edits, and an inert Proposal loop for bounded motif variation with detached preview and explicit decisions. Studio shows contextual Understanding, related material, Alternatives, an optional arrangement overlay and a Review Realization panel. See the [Musical Intelligence architecture](../architecture/musical-intelligence.md).
 
+Qualification records how the branch covers the approved plan in [Musical Intelligence coverage](musical-intelligence-coverage.md), including why two key profiles ship instead of three.
+
 Checks on this branch ran in a headless Linux cloud container, not on the workstation: the full suite, the six mandatory CPU fixtures, `mir_eval` oracle tests installed explicitly, and a Chromium check at 1280 × 720, 1920 × 1080 and 2560 × 1440 on a disposable synthetic workspace. The container lacks eSpeak NG, so two vocal tests skip there. Hosted CI, native sfizz, Ardour and workstation browser checks have not run for this branch. Private reference projects were evaluated read only; their findings are retained privately. The published application version is unchanged and nothing is released.
 
 Open: harmonization and bass-line generators, pitch spelling, voice-leading checks, tempo and meter estimation, and Pattern or annotation promotion to Shared. 82 legacy operations remain untyped in the registry.
