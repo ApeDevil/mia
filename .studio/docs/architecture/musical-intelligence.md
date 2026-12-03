@@ -18,7 +18,7 @@ It does not judge quality, does not compose on its own, and never changes the sc
 `tools/operations.py` is the one registry for Core operations. `mia_core.dispatch`, the CLI (`./music mia OP JSON`) and the loopback UI all use it. Each entry has a name, a purpose, an effect (`read`, `derive`, `mutate`, `create`, `render`, `cache`), availability and, where available, typed argument and result contracts.
 
 - `operations` lists every operation with its contract coverage. `operation_describe` returns the JSON schemas of one operation.
-- Coverage is reported, not hidden. On this branch 129 operations are registered: 46 have complete contracts, 1 has an argument contract only, and 82 legacy operations are untyped. Untyped operations still work exactly as before.
+- Coverage is reported, not hidden. In 0.7.0-alpha 130 operations are registered: 47 have complete contracts, 1 has an argument contract only, and 82 legacy operations are untyped. Untyped operations still work exactly as before.
 - **Incremental typing.** Every operation added since 0.6.0-alpha must declare complete argument and result contracts; a test enforces this and calls each one to check that its actual result matches the declared schema. Legacy operations gain contracts when they are next changed, never in a bulk rewrite. The one documented exception is the legacy `composition_migrate`, which keeps an argument contract only: it predates the registry and returns either a preview or a migrated project in shapes that 0.7 does not change.
 
 ## Knowledge core
@@ -31,7 +31,7 @@ It does not judge quality, does not compose on its own, and never changes the sc
 | `western-tonal-chord-qualities` | Fourteen chord qualities as interval sets |
 | `key-profiles` | Krumhansl–Kessler (1982) and Temperley–Kostka–Payne (2007) profiles with citations |
 
-Each collection names its tradition, assumptions, sources, licence and verification, and has a content digest. Observations record the digests they used, so a changed collection makes dependent results stale. `knowledge_collections` lists them.
+Each collection names its tradition, assumptions, sources, licence and verification, and has a content digest. Research provenance: the key-profile values agree digit for digit with the independent music21 10.5.2 transcription, used only as a cross-check; the printed tables in the primary publications were not re-read for this release, and the Aarden Essen profiles are excluded because the provenance of the commonly circulated minor profile could not be verified. Scale and chord-quality definitions are common music-theory knowledge with textbook and research citations. Collections encode Western tonal assumptions; results that use them are interpretations within that tradition, not general facts about music. Observations record the digests they used, so a changed collection makes dependent results stale. `knowledge_collections` lists them.
 
 ## Musical view and identity
 
@@ -158,12 +158,42 @@ Observations, Proposals, decisions and previews of a private project stay in tha
 - `tests/browser/verify-understanding.cjs` drives Studio on a disposable `MI-SYNTH` workspace at 1280 × 720, 1920 × 1080 and 2560 × 1440, including a detached preview rendered through the subprocess path.
 - `mir_eval` cross-checks are test-only and skip when it is absent; it is never imported by the runtime.
 
-## Known limitations from qualification
+## Rendering guarantees after an edit
 
-- Equal-key overlapping notes on one Track cannot be scheduled faithfully, because MIDI note-off and the sampler are addressed by key only. Such v1 scores stay read-only; see [equal-key overlap](equal-key-overlap.md).
-- The score-level guarantee that unrelated material is unchanged holds, but a polyphonic Faust instrument can sound different after an edit elsewhere in the same Track (deterministic voice allocation and state). This needs its own investigation.
-- A Track without declared pitchedness is treated as pitched by default, so an undeclared kick can produce a large pitch figure; the assumption is shown and `unknown_pitchedness: exclude` or authored Track context avoids it.
-- Previews render the whole project, so auditioning a short change on a long project takes tens of seconds.
+Three guarantees are distinct and are stated separately:
+
+1. **Unrelated authored material is preserved.** An edit changes only the material it names; the Core verifies this on the score, and semantic diffs report it. This holds.
+2. **Identical creative states reproduce.** Rendering the same revision with the same inputs gives the same audio. This holds for the reference projects examined; see the voice-stealing caveat below.
+3. **Acoustic locality is not guaranteed.** A stateful synthesizer can sound different after an edit elsewhere on the same Track. In a private qualification study, an early edit changed a later passage of a polyphonic Faust instrument on the same Track, while the other stems stayed bit-identical.
+
+A controlled comparison against 0.6.0-alpha on disposable copies of that project found identical stems in both versions for both states, so 0.7.0-alpha introduced no rendering change and the effect is pre-existing. Replacing only the instrument's free-running oscillators with phase reset at each note-on confined the difference to the edited notes and their release, and synthetic probes reproduced this: with phase reset the later passage stayed identical in all 24 cases; with free-running phase a pitch edit changed later notes even after a 30-second gap, and a timing-only edit did not. The cause is legitimate synthesizer state: each pooled voice carries its oscillator phase from note to note. With a single voice under heavy voice stealing, repeated renders of identical input were not always byte-identical in synthetic probes; this is a separate open question. Declared per-note phase behaviour, the voice-stealing investigation and an optional per-stem locality report are proposed as follow-up work; none changes the Faust execution architecture in this release.
+
+## Resources
+
+- The preview cache has a 2 GiB budget (`MIA_PREVIEW_BUDGET_MIB`). `proposal_preview_storage` inspects it; `proposal_preview_prune` removes only unreferenced previews or intermediate files, and only with `confirm`. Nothing is evicted automatically; above the budget a new preview is refused with what pruning could reclaim. Identical previews are reused.
+- Each preview renders the whole project in a detached copy, so its time and disk cost grow with the project: tens of seconds and tens of megabytes for a short synthetic project, more for a long arrangement. Partial previews of the changed region are a future opportunity.
+- Stem monitoring keeps its 256 MiB decoded-audio budget.
+
+## Known limitations
+
+- General pitch, key and tempo estimation of imported recordings remains deferred.
+- Polyphonic pitch realization and vocal realization remain unsupported.
+- Western tonal assumptions limit some analytical methods. Key and chord results are interpretations within that tradition; the private eight-project evaluation is not a general accuracy benchmark, and Proposal alternatives are not ranked or claimed to be better.
+- Undeclared pitchedness requires an explicit analytical assumption: a Track without declared pitchedness is treated as pitched, the assumption is shown, and `unknown_pitchedness: exclude` or authored Track context avoids it.
+- Harmonization and bass-line generators remain deferred.
+- Proposals currently perform bounded mechanical transformations.
+- Full-project preview rendering remains resource-intensive.
+- Acoustic locality is not guaranteed for stateful synthesis (see above).
+- Equal-pitch overlap handling remains a separate composition architecture limitation: MIDI note-off and the sampler are addressed by key only, so affected v1 scores stay read-only; see [equal-key overlap](equal-key-overlap.md).
+- Human decision identity is not cryptographically authenticated; the decider name and annotation source are stated by the caller.
+- Most legacy operations remain discoverable but untyped.
+- The implementation digest covers a declared set of modules and runtime versions, not every transitive dependency; other output-changing changes must raise the method version.
+- General tempo maps and non-4/4 meters remain unsupported.
+- Neural source separation and advanced beat warping remain deferred.
+- Native editable Ardour Audio Clip regions remain deferred.
+- Screen-reader and physical-device qualification remain open.
+- Artistic listening and acceptance remain human responsibilities.
+- The synthesis, voice, attribution and licensing restrictions documented for earlier releases remain in force; see [voice licensing](../governance/voice-licensing.md).
 
 ## Deferred
 

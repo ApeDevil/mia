@@ -6,7 +6,15 @@ Music · Intelligence · Art
 
 Mia is a local-first, open-source, programmable studio for exploring sound, shaping it with parameters, arranging musical material, and producing audio. Its ontology connects signals, sound objects, instruments, arrangements, productions and accepted masters. The browser, CLI, Codex and Claude Code use the same file-based project model and Python operations.
 
-## Mia 0.6.0-alpha · Sampling & Remixing
+## Mia 0.7.0-alpha · Musical Intelligence
+
+- **Understanding** in Studio reads the selected Clip, Pattern, Track, section or arrangement and shows typed Observations: key and chord candidates, register, intervals, rhythm and motif recurrence. Each says whether it is authored, derived, estimated or measured, what its score means, and whether it is still current for the score, knowledge and analysis code.
+- **Find related material** locates restatements, transpositions and variations of a placed Pattern and can show them as an optional arrangement overlay.
+- **Alternatives** generates inert, bounded motif variations with constraints, a predicted diff and a detached audio preview. Nothing changes until a person confirms one, which applies it as one revision that undo reverses.
+- **Annotations** record key, chord, motif, phrase, cadence, form and comment assertions with explicit attribution. **Review** adds Realization, retained analysis evidence, annotation status and preview storage.
+- Key and chord results are interpretations within Western tonal assumptions, and alternatives are not ranked as better. Read the [Musical Intelligence guide](.studio/docs/architecture/musical-intelligence.md).
+
+### Sampling & Remixing (0.6.0-alpha)
 
 - **Sample Lab** imports authorized local WAV, FLAC and MP3, preserves exact originals and rights, and supports waveform selection, markers, retained slices, looping and offline transformation recipes. Open recordings from **Library → Recorded audio**.
 - **Sampling in Studio** uses named sampled Instruments and native v2 Audio Clips. The same source can be triggered by a Pattern or placed as audio. Rendered Audio Tracks participate in Mixer, Review and stem-based Ardour export.
@@ -17,7 +25,7 @@ Mia is a local-first, open-source, programmable studio for exploring sound, shap
 - **Voices** lists the six qualified profiles and supports local auditions. Optional runtimes provide German and English speech, German singing and independent ensembles. Project History can retain exact vocal takes for offline replay.
 - **Masters** shows recordings that have received explicit human acceptance.
 
-The pipeline runs on CPU with DawDreamer, Faust, sfizz, Surge XT, Pedalboard and FFmpeg. Project JSON is authoritative. Native Ardour sessions are separate editable projections. Read the [recorded audio guide](.studio/docs/architecture/recorded-audio.md), [ontology](.studio/docs/ontology/sound-and-music.md) and [architecture](.studio/docs/architecture/mia.md).
+The pipeline runs on CPU with DawDreamer, Faust, sfizz, Surge XT, Pedalboard and FFmpeg. Project JSON is authoritative. Native Ardour sessions are separate editable projections. Read the [Musical Intelligence guide](.studio/docs/architecture/musical-intelligence.md), [recorded audio guide](.studio/docs/architecture/recorded-audio.md), [ontology](.studio/docs/ontology/sound-and-music.md) and [architecture](.studio/docs/architecture/mia.md).
 
 ## Set up and launch on Ubuntu
 

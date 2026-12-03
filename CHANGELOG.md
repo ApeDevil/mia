@@ -1,16 +1,15 @@
 # Changelog
 
-## Unreleased · 0.7.0-alpha Musical Intelligence (in development)
+## 0.7.0-alpha · Musical Intelligence
 
-- Added an operation registry with purpose, effect and contract coverage for every Core operation, plus `operations` and `operation_describe`.
+- Added an operation registry with purpose, effect and contract coverage for every Core operation, plus `operations` and `operation_describe` (130 operations; 47 with complete contracts, 1 with arguments only, 82 legacy operations untyped).
 - Added versioned, sourced Knowledge collections for scales, chord qualities and key profiles.
-- Added an identity-preserving musical view and typed Observations with semantic categories, explicit statuses, documented scores and layered currency.
-- Added 14 analysis methods at micro, meso, macro and acoustic levels, including point-set motif recurrence and discovery and render realization.
-- Added optional v2 `annotations` and `track_context`, annotation status, and a previewed legacy key and harmony migration.
+- Added an identity-preserving musical view and typed Observations with semantic categories, explicit statuses, documented scores and layered currency, including a declared implementation digest so corrected code never serves an earlier result. Retained Observations stay as historical evidence and `analysis_evidence` lists them; records without a digest are reported as unverified.
+- Added 14 analysis methods (13 symbolic, 1 acoustic) at micro, meso, macro and acoustic levels, including point-set motif recurrence and discovery and render realization.
+- Added optional v2 `annotations` and `track_context`, annotation status with a historical state for unplaced Pattern revisions, explicit attribution including an `agent` source, and a previewed legacy key and harmony migration.
 - Added `pattern_derive` and atomic `composition_apply`.
-- Added inert Proposals for bounded motif variation with constraints, predicted diffs, detached preview, explicit attested decisions, recovery and duplicate protection.
-- Added Understanding, related material, Alternatives, an optional arrangement overlay and a Review Realization panel to Studio.
-- Added pinned, test-only `mir_eval` cross-checks outside the runtime environment.
+- Added inert Proposals for bounded motif variation with constraints, predicted diffs, detached preview, explicit attested decisions, recovery and duplicate protection, and a bounded preview cache with inspection and confirmed pruning.
+- Added Understanding, related material, Alternatives, an optional arrangement overlay, and Review panels for Realization, retained evidence, annotations and preview storage to Studio.
 
 ## 0.6.0-alpha · Sampling & Remixing
 

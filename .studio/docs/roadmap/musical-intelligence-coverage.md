@@ -1,6 +1,6 @@
 # Musical Intelligence coverage against the approved plan
 
-Status: qualification record for 0.7.0-alpha. Not released. This compares the packages approved for this milestone (P0 to P8, grouped into checkpoints C1 to C6) with what the branch delivers. It changes no scope; differences are listed, not repaired here.
+Status: coverage record for the 0.7.0-alpha release candidate. This compares the packages approved for this milestone (P0 to P8, grouped into checkpoints C1 to C6) with what the branch delivers. It changes no scope; differences are listed, not repaired here.
 
 ## Package definitions and delivery
 
@@ -29,3 +29,24 @@ The investigation compared three published profiles (Krumhansl–Kessler, Temper
 ## Incremental typing
 
 Every operation added since 0.6.0-alpha has complete contracts and is checked against its actual results. Legacy operations are typed when they are next changed. The single exception is `composition_migrate` (argument contract only), documented in the architecture.
+
+## Regression coverage
+
+Each defect found during qualification has a regression test that fails on the earlier behaviour:
+
+| Defect | Test |
+|---|---|
+| The Observation cache served results of earlier code | `test_musical_intelligence.py::test_changed_implementation_never_serves_an_older_cached_result`, `test_observation_currency.py` (five cases: cache invalidation, implementation change without a score edit, helper-module change, retained evidence, pre-digest records) |
+| Detached previews omitted retained vocal takes | `test_proposals.py::test_detached_preview_includes_retained_vocal_takes` |
+| Octave errors in realization looked like large deviations | `test_realization.py::test_octave_errors_are_reported_as_ambiguous_not_as_deviations` |
+| Legacy harmony off the bar grid was compared as if aligned | `test_symbolic_analysis.py::test_legacy_harmony_off_the_bar_grid_is_insufficient_evidence` |
+| A new Pattern revision was diffed against the wrong revision | `test_transaction_integrity.py::test_diff_of_a_revision_compares_with_the_revision_its_clips_played` |
+| An original failing a constraint was unexplained; invalid results were unreadable | `test_proposals.py::test_original_failing_a_constraint_is_explained_and_invalid_results_are_readable` |
+| Unavailable realization did not name bound render runs | `test_realization.py::test_stale_default_render_names_bound_runs`, `::test_missing_default_render_names_bound_runs` |
+| Onset offsets beyond the tolerance were hidden | `test_realization.py::test_calibration_keeps_raw_values_and_does_not_hide_real_offsets` |
+
+Consolidation added `test_transactions.py::test_annotation_attribution_is_explicit_and_never_becomes_human` and `::test_annotation_status_distinguishes_active_historical_changed_and_unresolved`. Track applicability on mixed material is covered by `test_track_applicability.py`; equal-key overlap by `test_equal_key_overlap.py`.
+
+Compatibility with earlier architectures is exercised by the unchanged suites: sound objects and graphs (`test_mia.py`, `test_sound_graph.py`, `test_graph_instruments.py`), composition v1 and v2 with persisted equivalence (`test_composition.py`, `test_studio.py`, `test_public_contract.py`), vocals and ensembles (`test_vocal.py`, `test_singing.py`, `test_vocal_ensembles.py`), sampling and recorded audio (`test_recorded_audio.py`, `test_sampler_pitch.py`), production, review and monitoring (`test_procedural_fixture.py`, `test_mia_review.py`, `test_stem_monitor.py`, `test_workspace.py`). Annotations and track context are excluded from engine input, so 0.6.0-alpha and 0.7.0-alpha render identical stems for the same score.
+
+The browser check `tests/browser/verify-understanding.cjs` covers Understanding with evidence and uncertainty, related material and the overlay, Alternatives with detached preview, explicit confirmation and atomic apply, undo and redo, currency, Keep as evidence and retained evidence, annotations with attribution, Review Realization, and preview storage. Key and chord alternatives are exercised in Core tests (`test_symbolic_analysis.py`).
