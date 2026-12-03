@@ -81,14 +81,24 @@ def realization_request(p, track, duration, implementation, runtime_versions):
                    "implementation": implementation, "runtime": runtime_versions})
 
 
-def realization_class(track, vocal_records=None):
+def realization_class(track, vocal_records=None, p=None):
+    """deterministic (instrumental from a checksummed definition), recorded (Audio Clips), retained (every
+    phrase replays a retained take), synthesized (may differ per run) or external (a plugin whose definition is
+    not a single checksummed file; never reused)."""
     from .audio_tracks import AudioExecutionTrack
+    from .paths import resolve
     from .vocal import VocalTrack
     if isinstance(track, AudioExecutionTrack):
         return "recorded"
     if isinstance(track, VocalTrack):
-        rows = vocal_records or []
+        if vocal_records is None:   # predicted before rendering from the selected takes
+            return "retained" if track.phrases and all(ph.retained_take for ph in track.phrases) else "synthesized"
+        rows = vocal_records
         return "retained" if rows and all(row.get("retained_take") for row in rows) else "synthesized"
+    if p is not None:
+        instrument = next(i for i in p.instruments if i.id == track.instrument)
+        if _file_sha(resolve(instrument.path, p)) is None:
+            return "external"
     return "deterministic"
 
 
@@ -100,8 +110,9 @@ def channel_parameters(track, channel):
 class Recorder:
     """Collects stage records during one render."""
 
-    def __init__(self, p, implementation_digests, runtime_versions):
+    def __init__(self, p, implementation_digests, runtime_versions, store=None):
         self.p = p
+        self.store = store
         self.code = implementation_digests
         self.runtime = runtime_versions
         self.stages = []
@@ -112,12 +123,14 @@ class Recorder:
     def artifact(self, stage_id):
         return next(stage["artifact"] for stage in self.stages if stage["id"] == stage_id)
 
+    def request(self, kind, parameters, inputs):
+        return digest({"stage": kind, "parameters": parameters, "implementation": self.implementation(kind),
+                       "runtime": self.runtime, "inputs": [[name, self.artifact(name)["sha256"]] for name in inputs]})
+
     def add(self, stage_id, kind, signal, *, request=None, parameters=None, inputs=(), **extra):
         """Record a stage whose output is `signal` (channels, frames) or an existing PCM identity."""
         if request is None:
-            request = digest({"stage": kind, "parameters": parameters, "implementation": self.implementation(kind),
-                              "runtime": self.runtime,
-                              "inputs": [[name, self.artifact(name)["sha256"]] for name in inputs]})
+            request = self.request(kind, parameters, inputs)
         artifact = signal if isinstance(signal, dict) else identity(signal.T, self.p.sample_rate)
         record = {"id": stage_id, "kind": kind, "request": request, "artifact": artifact,
                   "inputs": list(inputs), "implementation": self.implementation(kind)}

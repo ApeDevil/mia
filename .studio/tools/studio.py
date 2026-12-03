@@ -317,22 +317,44 @@ def processed_track(p,t,duration, *, recorder=None, channel=None, on_pre_fader=N
     curve, inserts, fader and edge fade. See tools/production.py for tap positions."""
     from .production import channel_signal, legacy_channel
     channel=channel or legacy_channel(t)
-    request=None
+    request=None;store=getattr(recorder,'store',None);hit=None
     if recorder is not None:
-        from .stages import realization_request
+        from .stages import realization_class, realization_request
         request=realization_request(p,t,duration,recorder.implementation('realize'),recorder.runtime)
-    x=raw_track(p,t,duration, **kwargs)
+        predicted=realization_class(t,None,p)
+        if store is not None:hit=store.lookup('realize:'+t.id,request,expected_class=predicted)
+    if hit is not None:
+        # Verified reuse of a deterministic, recorded or retained realization, with its evidence.
+        x,record=hit;evidence=record.get('evidence') or {}
+        if evidence.get('vocals') is not None and kwargs.get('vocal_evidence') is not None:kwargs['vocal_evidence'][t.id]=evidence['vocals']
+        if evidence.get('lanes') is not None and kwargs.get('lane_evidence') is not None:kwargs['lane_evidence'][t.id]=evidence['lanes']
+        recorder.add('realize:'+t.id,'realize',record['artifact'],request=request,realization=record['realization'],reused=True)
+    else:
+        x=raw_track(p,t,duration, **kwargs)
+        if recorder is not None:
+            records=(kwargs.get('vocal_evidence') or {}).get(t.id)
+            realized=realization_class(t,records,p) if records is not None or not isinstance(t,VocalTrack) else realization_class(t,[],p)
+            stage=recorder.add('realize:'+t.id,'realize',x,request=request,realization=realized,reused=False)
+            if store is not None:
+                evidence={k:v for k,v in (('vocals',records),('lanes',(kwargs.get('lane_evidence') or {}).get(t.id))) if v is not None}
+                store.save('realize:'+t.id,request,x,stage['artifact'],realization=realized,evidence=evidence or None)
     if recorder is not None:
-        from .stages import realization_class
-        records=(kwargs.get('vocal_evidence') or {}).get(t.id)
-        recorder.add('realize:'+t.id,'realize',x,request=request,realization=realization_class(t,records))
+        from .stages import channel_parameters
+        parameters=channel_parameters(t,channel);channel_request=recorder.request('channel',parameters,['realize:'+t.id])
+        reusable=next(s for s in recorder.stages if s['id']=='realize:'+t.id)['realization']
+        if store is not None and on_pre_fader is None:
+            cached=store.lookup('channel:'+t.id,channel_request,expected_class=reusable)
+            if cached is not None:
+                recorder.add('channel:'+t.id,'channel',cached[1]['artifact'],request=channel_request,parameters=parameters,
+                             inputs=['realize:'+t.id],reused=True)
+                return cached[0]
     x=apply_gain_curve(x,getattr(t,'gain_curve',None),p.tempo,p.sample_rate)
     # Inserts, then balance of stereo samples (not collapsing to mono) and piecewise-linear automation.
     x=channel_signal(x,channel,p.sample_rate,p.tempo,on_pre_fader=on_pre_fader)
     if not np.isfinite(x).all():raise ValueError('Nonfinite render '+t.id)
     if recorder is not None:
-        from .stages import channel_parameters
-        recorder.add('channel:'+t.id,'channel',x,parameters=channel_parameters(t,channel),inputs=['realize:'+t.id])
+        stage=recorder.add('channel:'+t.id,'channel',x,request=channel_request,parameters=parameters,inputs=['realize:'+t.id],reused=False)
+        if store is not None:store.save('channel:'+t.id,channel_request,x,stage['artifact'],realization=reusable)
     return x
 
 def ffmpeg():
@@ -380,7 +402,7 @@ def normalize(p,loudness):
             'output':{'integrated_lufs':float(after['input_i']),'true_peak_dbtp':float(after['input_tp'])}}
 
 
-def render_project(p,stems=True,performance=None,production=None):
+def render_project(p,stems=True,performance=None,production=None,reuse=True):
     """Render through a Production: the selected (or named) one, or Legacy when none is selected."""
     import dawdreamer as daw
     from . import production as productions
@@ -398,12 +420,12 @@ def render_project(p,stems=True,performance=None,production=None):
     lane_evidence = {}
     identity = render_identity(p, performance, production)
     from . import stages as stage_ids
-    from . import vocal as vocal_module, audio_tracks as audio_module
+    from . import vocal as vocal_module, audio_tracks as audio_module, stage_store
     recorder=stage_ids.Recorder(p,{
         'realize':stage_ids.code(_raw_track,raw_track,check_raw_output,vocal_module.render_track,audio_module.render_track),
         'channel':stage_ids.code(processed_track,apply_gain_curve,productions.channel_signal,productions.run_inserts),
         **{kind:stage_ids.code(render_project,productions.run_inserts) for kind in ('send','bus','mix','master','loudness','delivery')}},
-        stage_ids.runtime(ffmpeg()))
+        stage_ids.runtime(ffmpeg()),store=stage_store.Store(enabled=reuse))
     members={b:[] for b in buses}
     outputs={}
     for t in productions.summation_order(chosen,p.tracks):
@@ -462,6 +484,7 @@ def render_project(p,stems=True,performance=None,production=None):
     manifest={'project':p.id,'project_revision':p.revision,'git_revision':revision,'git_dirty':bool(subprocess.run(['git','status','--porcelain'],cwd=ROOT,capture_output=True,text=True).stdout),'source_checksums':source_snapshot,'versions':versions,'platform':platform.platform(),'seed':p.seed,'sample_rate':p.sample_rate,'block_size':512,'native_engines':{'sfizz':'1.2.3','surge_xt':'1.3.4','faust_cli':'2.81.10','ardour':'9.0.0+ds-1ubuntu2'},'duration':duration,'render_seconds':time.monotonic()-start,'mix_gain':headroom,'stems':'post-track-effects, post-pan/expression; pre-global-headroom and pre-master; bus stems include headroom','outputs':{str(f.relative_to(dest)):sha(f) for f in audio_files(p)}}
     manifest['loudness_stage']=loudness_stage
     manifest['stages']=recorder.manifest()
+    manifest['stage_reuse']=recorder.store.report()
     manifest['production']={'id':authored.id if authored else productions.LEGACY,'name':chosen.name,'measured_headroom':measured_headroom,
                             'configuration':productions.describe(chosen)}
     # Decoded PCM identity of every lossless output; container checksums stay in 'outputs'.

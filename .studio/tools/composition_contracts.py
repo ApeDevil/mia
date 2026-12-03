@@ -401,6 +401,55 @@ class NoArguments(Arguments):
 # Performance read results ------------------------------------------------------------------------
 class ResultModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
+class StorageArguments(Arguments):
+    project_id: StrictStr | None = Field(default=None, description="Also report this project's render and retained audio")
+
+
+class StorageClass(ResultModel):
+    bytes: int
+    files: int | None = None
+    removable: StrictBool
+    meaning: StrictStr
+
+
+class StorageInventory(ResultModel):
+    classes: dict[str, StorageClass]
+    budget_bytes: int
+    over_budget: StrictBool
+    project_id: StrictStr | None = None
+
+
+class StoragePruneArguments(Arguments):
+    scope: Literal["reusable", "disposable"] = Field(description="reusable: production stage store; disposable: passages and interrupted writes")
+    confirm: StrictBool = Field(False, description="Without confirm the result only lists what would be removed")
+    to_budget: StrictBool = Field(False, description="Remove the oldest reusable stages only until the store fits its budget")
+
+
+class StoragePruneResult(ResultModel):
+    scope: StrictStr
+    confirmed: StrictBool
+    removed: list[StrictStr] | None = None
+    would_remove: list[StrictStr] | None = None
+    bytes: int
+
+
+class PassageArguments(ProjectArguments):
+    start: Number = Field(ge=0, description="Beat")
+    end: Number = Field(gt=0, description="Beat")
+    run: Identifier | None = None
+
+
+class PassageResult(ResultModel):
+    file: StrictStr
+    stage: StrictStr
+    start_frame: int
+    end_frame: int
+    sample_rate: int
+    fades: StrictStr
+    source_artifact: dict[str, Any]
+    pcm: dict[str, Any]
+
+
 class ParameterCatalog(ResultModel):
     version: int
     parameters: list[dict[str, Any]]

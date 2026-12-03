@@ -128,10 +128,27 @@ different signal and is not claimed to be sample-identical.
 The browser stem monitor now uses the renderer's linear balance (left and right scaled, never cross-fed)
 instead of Web Audio's `StereoPannerNode`, so temporary balance matches what a render does.
 
-### M5 · Stage reuse (planned)
+### M5 · Stage reuse, passages and storage (done)
 
-Content-addressed stage reuse with verification, atomic records and explicit reporting of reused and computed
-stages; exact passage audition; storage classes, a budget and an explicit prune of disposable artifacts only.
+`tools/stage_store.py` keeps a content-addressed store under `.studio/.cache/mia/stages`: one record per request
+key pointing at a decoded-PCM artifact stored once per digest, so identical outputs never duplicate PCM.
+Realizations classed `deterministic`, `recorded` or `retained`, and the channel stages derived from them, are
+reused; `synthesized` and `external` realizations (a plugin whose definition is not one checksummed file) are
+always computed. A reused artifact is verified (digest and layout) before use; a corrupt artifact is removed
+and recomputed, a missing one is recomputed, and both are reported. Records and audio are written through a
+temporary file and an atomic rename, so concurrent writers and interrupted writes leave either nothing or a
+complete entry. Each render reports `stage_reuse` (reused and computed stages, problems, bytes reused);
+`music render` and the render job reuse by default and `render_project(..., reuse=False)` disables it. Any
+change to a request (input artifact, parameters, implementation or runtime) misses, so invalidation is
+exactly partial.
+
+`production_passage` extracts a passage of the current render's master stage (after master inserts, before
+loudness and delivery) at absolute frames, with no fades, verified against the stage record; it refuses when
+no current render exists rather than synthesizing. `production_storage` reports disk use by class
+(`reusable` stages, `disposable` passages and interrupted writes, and for a project its `render` outputs and
+`retained` History); `production_storage_prune` removes only reusable or disposable entries, lists first and
+removes only with `confirm`, optionally oldest-first down to the budget (`MIA_STAGE_BUDGET_MIB`, default
+4096). Retained and render audio are never removed by it.
 
 ### M6 · Mixer and Review (planned)
 
