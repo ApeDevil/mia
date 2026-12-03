@@ -157,7 +157,7 @@ def _declarations():
         _composition("track_context_set", "Author a Track's musical roles and pitchedness, or clear them."),
         o("annotation_migrate_legacy", "annotations:migrate_legacy", "Preview, or apply with its token, typed annotations proposed from legacy key and harmony text.", M,
           arguments=mi.LegacyAnnotationArguments, result=mi.LegacyMigrationResult),
-        o("annotation_status", "annotations:status", "Report whether each annotation's cited material is current, changed or unresolved.", R,
+        o("annotation_status", "annotations:status", "Report whether each annotation's cited material is current, historical (not placed), changed or unresolved, with its attribution.", R,
           arguments=mi.ProjectRevisionArguments, result=mi.AnnotationStatus),
         _composition("instrument_track_assign", "Assign an Instrument to an instrumental Track."),
         _composition("instrument_track_create", "Create an instrumental Track for an Instrument."),

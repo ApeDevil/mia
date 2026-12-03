@@ -163,7 +163,7 @@ def occurrence(clip, event):
 def test_annotations_cite_material_and_report_changes(workspace):
     added = call("annotation_add", annotation={
         "kind": "motif", "target": {"type": "occurrences", "occurrences": [occurrence("c-motif-1", f"m-{i}") for i in range(5)]},
-        "value": {"label": "Opening figure"}})
+        "value": {"label": "Opening figure"}, "provenance": {"source": "human"}})
     annotation = added["changed"]
     stored = next(a for a in added["project"]["annotations"] if a["id"] == annotation["id"])
     assert len(stored["target"]["fingerprint"]) == 64 and stored["provenance"] == {"source": "human"}
@@ -187,9 +187,9 @@ def test_annotations_cite_material_and_report_changes(workspace):
     assert kept["target"]["occurrences"][0]["clip"] == "c-motif-1"
     with pytest.raises(ValueError, match="no longer exists|does not exist"):
         call("annotation_add", annotation={"kind": "comment", "target": {"type": "occurrences", "occurrences": [occurrence("c-motif-1", "m-0")]},
-                                           "value": {"text": "gone"}})
+                                           "value": {"text": "gone"}, "provenance": {"source": "human"}})
     with pytest.raises(ValueError, match="parseable symbol"):
-        call("annotation_add", annotation={"kind": "chord", "target": {"type": "section", "section": "mi-a"}, "value": {"symbol": "DmC"}})
+        call("annotation_add", annotation={"kind": "chord", "target": {"type": "section", "section": "mi-a"}, "value": {"symbol": "DmC"}, "provenance": {"source": "human"}})
     with pytest.raises(ValueError, match="must cite its Observation"):
         call("annotation_add", annotation={"kind": "key", "target": {"type": "section", "section": "mi-a"},
                                            "value": {"tonic": "D", "mode": "minor"}, "provenance": {"source": "accepted-observation"}})
@@ -259,3 +259,55 @@ def test_typed_annotations_feed_harmony_and_key_comparison(workspace):
     assert [s["authored"] for s in typed["result"]["spans"]] == [s["authored"] for s in legacy["result"]["spans"]]
     key = run("key-candidates")
     assert key["result"]["annotations"][0]["key"] == "D minor" and key["result"]["annotations"][0]["rank"] == 1
+
+
+def test_annotation_attribution_is_explicit_and_never_becomes_human(workspace):
+    section = {"type": "section", "section": "mi-a"}
+    with pytest.raises(ValueError, match="Nothing is assumed"):
+        call("annotation_add", annotation={"kind": "comment", "target": section, "value": {"text": "no source"}})
+    with pytest.raises(ValueError, match="names its agent"):
+        call("annotation_add", annotation={"kind": "comment", "target": section, "value": {"text": "x"}, "provenance": {"source": "agent"}})
+    with pytest.raises(ValueError, match="names its agent"):
+        call("annotation_add", annotation={"kind": "comment", "target": section, "value": {"text": "x"},
+                                           "provenance": {"source": "human", "agent": "Someone"}})
+    added = call("annotation_add", annotation={"kind": "key", "target": section, "value": {"tonic": "D", "mode": "minor"},
+                                               "provenance": {"source": "agent", "agent": "Test agent", "observation": "c" * 64}})
+    annotation = added["changed"]
+    assert annotation["provenance"] == {"source": "agent", "agent": "Test agent", "observation": "c" * 64}
+    reported = next(a for a in dispatch("annotation_status", {"project_id": PROJECT})["annotations"] if a["id"] == annotation["id"])
+    assert reported["source"] == "agent" and reported["agent"] == "Test agent"
+    # Attribution cannot be rewritten into a human assertion, or to another agent.
+    for provenance in ({"source": "human"}, {"source": "accepted-observation", "observation": "c" * 64},
+                       {"source": "agent", "agent": "Other agent"}):
+        with pytest.raises(ValueError, match="attribution cannot be changed"):
+            call("annotation_edit", annotation_id=annotation["id"], changes={"provenance": provenance})
+    edited = call("annotation_edit", annotation_id=annotation["id"], changes={"value": {"tonic": "F", "mode": "major"}})
+    assert edited["changed"]["provenance"]["source"] == "agent"
+
+
+def test_annotation_status_distinguishes_active_historical_changed_and_unresolved(workspace):
+    def status(identifier):
+        return next(a for a in dispatch("annotation_status", {"project_id": PROJECT})["annotations"] if a["id"] == identifier)
+    pinned = next(c["pattern_revision"] for c in state()["project"]["clips"] if c["id"] == "c-motif-1")
+    human = {"source": "human"}
+    on_pattern = call("annotation_add", annotation={"kind": "motif", "target": {"type": "pattern", "pattern": "motif", "pattern_revision": pinned},
+                                                    "value": {"label": "Figure"}, "provenance": human})["changed"]
+    on_events = call("annotation_add", annotation={"kind": "motif", "target": {"type": "occurrences",
+                     "occurrences": [occurrence("c-motif-1", "m-0"), occurrence("c-motif-1", "m-1")]},
+                                                   "value": {"label": "Head"}, "provenance": human})["changed"]
+    assert status(on_pattern["id"])["status"] == "current" and status(on_pattern["id"])["occurrences"]
+    # A new Pattern revision that every Clip now plays leaves the cited revision valid but unplaced.
+    result = call("event_edit", pattern_id="motif", event_id="m-0", changes={"key": 61})
+    newest = max(p["revision"] for p in result["project"]["patterns"] if p["id"] == "motif")
+    for clip in [c["id"] for c in state()["project"]["clips"] if c["pattern"] == "motif" and c["pattern_revision"] == pinned]:
+        call("clip_update", clip_id=clip, pattern_revision=newest)
+    historical = status(on_pattern["id"])
+    assert historical["status"] == "historical" and "no current Clip" in historical["reason"] and historical["occurrences"] == []
+    assert status(on_events["id"])["status"] == "changed"
+    kept = next(a for a in state()["project"]["annotations"] if a["id"] == on_pattern["id"])
+    assert kept["target"]["pattern_revision"] == pinned  # never retargeted
+    # Placing the cited revision again makes it active again.
+    call("clip_update", clip_id="c-motif-1", pattern_revision=pinned)
+    assert status(on_pattern["id"])["status"] == "current"
+    call("clip_remove", clip_id="c-motif-1")
+    assert status(on_events["id"])["status"] == "unresolved"

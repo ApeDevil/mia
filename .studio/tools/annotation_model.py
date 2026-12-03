@@ -100,8 +100,14 @@ class LegacySource(Strict):
 
 
 class Provenance(Strict):
-    """How the assertion came to exist. A confirmed interpretation keeps the Observation it came from."""
-    source: Literal["human", "legacy-migration", "accepted-observation"]
+    """How the assertion came to exist. A confirmed interpretation keeps the Observation it came from.
+
+    `human` and `accepted-observation` are a person's own assertion or acceptance; `agent` is an assertion an
+    agent recorded, which is never a human decision. The source is stated by the caller and is not authenticated.
+    """
+    source: Literal["human", "legacy-migration", "accepted-observation", "agent"]
+    agent: Annotated[str, StringConstraints(min_length=1, max_length=80)] | None = Field(
+        default=None, exclude_if=lambda value: value is None, description="Name of the agent that recorded an agent assertion")
     observation: Sha256 | None = Field(default=None, exclude_if=lambda value: value is None)
     legacy: LegacySource | None = Field(default=None, exclude_if=lambda value: value is None)
     revision: Sha256 | None = Field(default=None, exclude_if=lambda value: value is None,
@@ -114,6 +120,8 @@ class Provenance(Strict):
             raise ValueError("An accepted observation must cite its Observation")
         if self.source == "legacy-migration" and self.legacy is None:
             raise ValueError("A migrated annotation must cite its legacy text")
+        if (self.source == "agent") != (self.agent is not None):
+            raise ValueError("An agent assertion names its agent, and only an agent assertion does")
         return self
 
 

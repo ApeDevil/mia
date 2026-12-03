@@ -77,6 +77,8 @@ def resolve(project, view, annotation):
         missing += pattern_missing(project, target)
     if missing:
         return "unresolved", f"Cited material no longer exists: {missing}", rows
+    if target["type"] == "pattern" and not rows:
+        return "historical", "The cited Pattern revision exists, but no current Clip places it", rows
     if target["type"] == "occurrences" and target.get("fingerprint") not in (None, fingerprint(rows)):
         return "changed", "The cited material's pitch or timing changed after it was annotated", rows
     return "current", None, rows
@@ -120,7 +122,10 @@ def edit_annotations(value, action, args, *, new_id, one, fields, annotated):
     records = value.setdefault("annotations", [])
     if action == "annotation_add":
         annotation = fields(args["annotation"], ANNOTATION_FIELDS)
-        annotation = {"id": new_id(), "provenance": {"source": "human"}, **annotation}
+        if not isinstance(annotation.get("provenance"), dict) or "source" not in annotation["provenance"]:
+            raise ValueError("State who asserts this annotation: provenance.source is human for a person's own assertion, "
+                             "or agent with the agent's name for an assertion an agent records. Nothing is assumed.")
+        annotation = {"id": new_id(), **annotation}
         annotation["target"] = {k: v for k, v in annotation["target"].items() if k != "fingerprint"}
         records.append(annotation)
         annotated.add(annotation["id"])
@@ -131,6 +136,11 @@ def edit_annotations(value, action, args, *, new_id, one, fields, annotated):
         return annotation
     changes = fields(args["changes"], ["target", "value", "provenance", "reconfirm"])
     reconfirm = changes.pop("reconfirm", False)
+    if "provenance" in changes and (not isinstance(changes["provenance"], dict)
+                                    or changes["provenance"].get("source") != annotation["provenance"]["source"]
+                                    or changes["provenance"].get("agent") != annotation["provenance"].get("agent")):
+        raise ValueError("An annotation's attribution cannot be changed. To adopt an agent's assertion as your own, "
+                         "add a new annotation with your own provenance and remove the earlier one.")
     if reconfirm not in (True, False):
         raise ValueError("reconfirm must be a boolean")
     annotation.update(changes)
@@ -150,7 +160,9 @@ def status(project_id, revision=None):
     result = []
     for annotation in project.model_dump().get("annotations", []):
         state, reason, rows = resolve(project, view, annotation)
+        provenance = annotation["provenance"]
         result.append({"id": annotation["id"], "kind": annotation["kind"], "status": state, "reason": reason,
+                       "value": annotation["value"], "target": annotation["target"]["type"], "source": provenance["source"], "agent": provenance.get("agent"),
                        "occurrences": [r["ref"] for r in rows]})
     return {"revision": sha, "annotations": result}
 

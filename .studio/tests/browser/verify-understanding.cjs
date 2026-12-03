@@ -199,6 +199,24 @@ async function main() {
     const storage = await page.locator('.preview-storage').innerText();
     check('preview storage reports use against its budget', /MiB of the [\d.]+ MiB preview budget/.test(storage), storage.slice(0, 300));
     check('preview storage states that nothing is removed automatically', storage.includes('Nothing is removed automatically'));
+    // Annotations: status distinguishes placement; attribution never turns an agent assertion into a human one.
+    await page.evaluate(async () => {
+      const {token} = await fetch('/api/session').then(r => r.json());
+      const call = (operation, args) => fetch('/api/operation', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Mia-Token': token},
+        body: JSON.stringify({operation, arguments: args})}).then(async r => { const d = await r.json(); if (!r.ok) throw Error(d.error); return d.result; });
+      const project_id = 'MI-SYNTH';
+      const revision = async () => (await call('composition_inspect', {project_id})).revision;
+      await call('annotation_add', {project_id, revision: await revision(), annotation: {kind: 'comment', target: {type: 'section', section: 'mi-a'},
+        value: {text: 'Opening statement'}, provenance: {source: 'agent', agent: 'Browser verification agent'}}});
+      await call('annotation_add', {project_id, revision: await revision(), annotation: {kind: 'motif', target: {type: 'pattern', pattern: 'motif', pattern_revision: 1},
+        value: {label: 'Original figure'}, provenance: {source: 'human'}}});
+    });
+    await page.click('.annotation-panel [data-action=understanding][data-value=annotations]');
+    await page.waitForSelector('.annotation-panel tr[data-annotation]', {timeout: 30000});
+    const annotations = await page.locator('.annotation-panel').innerText();
+    check('agent annotations are attributed to the agent, never to a person', /Agent · Browser verification agent · not a human decision/.test(annotations), annotations.slice(0, 500));
+    check('a person\'s annotation is shown as stated, not authenticated', annotations.includes('Person (stated, not authenticated)'));
+    check('annotation status names placement explicitly', /Active in the arrangement|Historical reference: not placed/.test(annotations));
     await noHorizontalOverflow('Review evidence');
     await shot('review-evidence');
     check('no browser errors', errors.length === 0, errors.join(' | '));

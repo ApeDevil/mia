@@ -25,7 +25,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
   const related = new Map();     // pattern placement key -> {revision, result, clip}
   const proposals = new Map();   // pattern id:revision -> inspected Proposal
   const open = {};               // disclosure state survives redraws, but is not persisted
-  let overlay = false, realizationResult = null, evidenceResult = null, storageResult = null, scales = null, busy = false;
+  let overlay = false, realizationResult = null, evidenceResult = null, storageResult = null, annotationResult = null, scales = null, busy = false;
   const short = sha => sha ? sha.slice(0, 12) : "none";
   const btn = (label, command, value = "", extra = "") =>
     `<button type="button" data-action="understanding" data-value="${escape(command + (value ? ":" + value : ""))}" ${extra}>${label}</button>`;
@@ -326,7 +326,27 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
           ${item.currency.status === "current" ? "" : `<small>${escape(item.currency.reason || "")}</small>`}</td></tr>`
         : `<tr><td colspan="3">${escape(item.id)}: unreadable record</td></tr>`).join("")}</tbody></table>`;
     return `<section class="surface evidence-panel"><h2>Retained analysis evidence</h2>${body}
-      <div class="tools">${btn(e ? "Check again" : "Show retained evidence", "evidence")}</div></section>${storagePanel(detail)}`;
+      <div class="tools">${btn(e ? "Check again" : "Show retained evidence", "evidence")}</div></section>${annotationPanel(detail)}${storagePanel(detail)}`;
+  }
+
+  const ANNOTATION_STATUS = {current: "Active in the arrangement", historical: "Historical reference: not placed",
+    changed: "Cited material changed", unresolved: "Unresolved"};
+  function attribution(a) {
+    if (a.source === "agent") return `Agent · ${escape(a.agent || "unnamed")} · not a human decision`;
+    return {human: "Person (stated, not authenticated)", "accepted-observation": "Person, from an Observation",
+            "legacy-migration": "Migrated from legacy text"}[a.source] || escape(a.source || "unknown");
+  }
+  function annotationPanel(detail) {
+    const r = annotationResult?.project === detail.project.id ? annotationResult.result : null;
+    const text = v => escape(v ? v.text || v.label || v.symbol || (v.tonic ? `${v.tonic} ${v.mode}` : JSON.stringify(v)) : "");
+    let body = `<p class="quiet">Annotations cite material and are never retargeted. Their status says whether that material is still placed as cited.</p>`;
+    if (r && !r.annotations.length) body += `<p class="quiet">This revision has no annotations.</p>`;
+    if (r?.annotations.length) body += `<table class="annotation-list"><thead><tr><th>Annotation</th><th>Status</th><th>Asserted by</th></tr></thead><tbody>
+      ${r.annotations.map(a => `<tr data-annotation="${escape(a.id)}"><td>${escape(a.kind)} · ${text(a.value)} <small>${escape(a.target || "")}</small></td>
+        <td><span class="badge ${a.status === "current" ? "good" : "warning"}">${ANNOTATION_STATUS[a.status] || escape(a.status)}</span>
+          ${a.reason ? `<small>${escape(a.reason)}</small>` : ""}</td><td>${attribution(a)}</td></tr>`).join("")}</tbody></table>`;
+    return `<section class="surface annotation-panel"><h2>Annotations</h2>${body}
+      <div class="tools">${btn(r ? "Check again" : "Show annotations", "annotations")}</div></section>`;
   }
 
   function storagePanel(detail) {
@@ -407,6 +427,8 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
       } else if (name === "pin") {
         await op("analysis_pin", {project_id: detail.project.id, observation_id: arg});
         for (const entry of results.values()) for (const item of entry.items) if (item.observation.id === arg) item.pinned = true;
+      } else if (name === "annotations") {
+        annotationResult = {project: detail.project.id, result: await op("annotation_status", {project_id: detail.project.id})};
       } else if (name === "storage") {
         storageResult = {project: detail.project.id, result: await op("proposal_preview_storage", {project_id: detail.project.id})};
       } else if (name === "evidence") {
@@ -416,7 +438,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
           result: await op("realization", {project_id: detail.project.id, revision: detail.revision})};
       }
     });
-    await redraw(["realization", "evidence", "storage"].includes(name) ? undefined : "selection");
+    await redraw(["realization", "evidence", "storage", "annotations"].includes(name) ? undefined : "selection");
   }
 
   async function submit(form, detail, submitter) {

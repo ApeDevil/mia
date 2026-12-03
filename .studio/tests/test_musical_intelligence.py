@@ -328,7 +328,8 @@ def test_actual_results_match_their_declared_contracts(tmp_path, monkeypatch):
     call("realization", {"project_id": PROJECT})  # Unavailable without a render; still the declared shape.
     call("track_context_set", {"project_id": PROJECT, "revision": rev(), "track_id": "kit", "pitchedness": "unpitched"})
     added = call("annotation_add", {"project_id": PROJECT, "revision": rev(), "annotation": {
-        "kind": "comment", "target": {"type": "section", "section": "mi-a"}, "value": {"text": "Opening statement"}}})
+        "kind": "comment", "target": {"type": "section", "section": "mi-a"}, "value": {"text": "Opening statement"},
+        "provenance": {"source": "agent", "agent": "Contract test"}}})
     call("annotation_edit", {"project_id": PROJECT, "revision": rev(), "annotation_id": added["changed"]["id"],
                              "changes": {"value": {"text": "Opening"}}})
     call("annotation_status", {"project_id": PROJECT})

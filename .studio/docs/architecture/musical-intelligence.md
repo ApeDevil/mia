@@ -97,7 +97,8 @@ The query is a set of occurrences. Matches are classified in priority order: exa
 Two additive v2 fields hold authored musical assertions. Both are omitted when empty, so unchanged projects keep their exact bytes, and neither affects rendering.
 
 - `track_context`: per Track, `roles` (melody, bass, harmony, percussion and others) and `pitchedness` (`pitched`, `unpitched`, `mixed`, `unknown`) as separate facts. Set with `track_context_set`.
-- `annotations`: kinds `key`, `chord`, `motif`, `phrase`, `cadence`, `form` and `comment`. A target cites occurrences, a Pattern revision, a beat span or a section. Provenance is `human`, `legacy-migration` or `accepted-observation` (which keeps the Observation ID). Edit with `annotation_add`, `annotation_edit` and `annotation_remove`.
+- `annotations`: kinds `key`, `chord`, `motif`, `phrase`, `cadence`, `form` and `comment`. A target cites occurrences, a Pattern revision, a beat span or a section. Provenance is `human`, `accepted-observation` (a person adopting an Observation, which keeps its ID), `legacy-migration` or `agent` (an assertion an agent recorded, with the agent's name and optionally the Observation it came from). `annotation_add` requires the caller to state the source; nothing is assumed. An `agent` assertion is never a human decision, and `annotation_edit` cannot change attribution: a person who adopts an agent's assertion adds their own annotation. The source is stated by the caller and is not authenticated. Edit with `annotation_add`, `annotation_edit` and `annotation_remove`.
+- `annotation_status` reports each annotation with its attribution and one of four states: `current` (the cited material exists and is placed as cited), `historical` (a cited Pattern revision still exists but no current Clip places it; a valid reference, not an error), `changed` (cited occurrences changed pitch or timing since they were asserted) and `unresolved` (cited material no longer exists). Review lists them.
 
 An annotation cites material and never copies it. Occurrence targets store a fingerprint when asserted. `annotation_status` reports each annotation as `current`, `changed` (the cited material's pitch or timing changed) or `unresolved` (cited material no longer exists). Mia never retargets an annotation; the author reconfirms, edits or removes it.
 
@@ -162,7 +163,6 @@ Observations, Proposals, decisions and previews of a private project stay in tha
 - Equal-key overlapping notes on one Track cannot be scheduled faithfully, because MIDI note-off and the sampler are addressed by key only. Such v1 scores stay read-only; see [equal-key overlap](equal-key-overlap.md).
 - The score-level guarantee that unrelated material is unchanged holds, but a polyphonic Faust instrument can sound different after an edit elsewhere in the same Track (deterministic voice allocation and state). This needs its own investigation.
 - A Track without declared pitchedness is treated as pitched by default, so an undeclared kick can produce a large pitch figure; the assumption is shown and `unknown_pitchedness: exclude` or authored Track context avoids it.
-- Annotation provenance has no `agent` source; agents use `accepted-observation` with a note. `annotation_status` does not yet report that a cited Pattern revision is no longer played by any Clip.
 - Previews render the whole project, so auditioning a short change on a long project takes tens of seconds.
 
 ## Deferred

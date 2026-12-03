@@ -990,16 +990,32 @@
     },
     "Provenance": {
       "additionalProperties": false,
-      "description": "How the assertion came to exist. A confirmed interpretation keeps the Observation it came from.",
+      "description": "How the assertion came to exist. A confirmed interpretation keeps the Observation it came from.\n\n`human` and `accepted-observation` are a person's own assertion or acceptance; `agent` is an assertion an\nagent recorded, which is never a human decision. The source is stated by the caller and is not authenticated.",
       "properties": {
         "source": {
           "enum": [
             "human",
             "legacy-migration",
-            "accepted-observation"
+            "accepted-observation",
+            "agent"
           ],
           "title": "Source",
           "type": "string"
+        },
+        "agent": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the agent that recorded an agent assertion",
+          "title": "Agent"
         },
         "observation": {
           "anyOf": [

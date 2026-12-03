@@ -247,8 +247,15 @@ class ProjectRevisionArguments(Arguments):
 class AnnotationState(Record):
     id: StrictStr
     kind: StrictStr
-    status: Literal["current", "changed", "unresolved"]
+    status: Literal["current", "historical", "changed", "unresolved"] = Field(description=(
+        "current: the cited material exists and is placed as cited; historical: a cited Pattern revision exists but no "
+        "current Clip places it; changed: cited material's pitch or timing changed since it was asserted; unresolved: "
+        "cited material no longer exists"))
     reason: StrictStr | None
+    value: dict[str, Any] | None = None
+    target: StrictStr | None = Field(default=None, description="Target type: occurrences, pattern, span or section")
+    source: StrictStr | None = Field(default=None, description="Provenance source; agent assertions are never human decisions")
+    agent: StrictStr | None = None
     occurrences: list[dict[str, Any]]
 
 
