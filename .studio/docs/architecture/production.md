@@ -56,11 +56,23 @@ historical without deleting it; restoring the expression resolves it again; remo
 deletes audio; undo and redo restore selections. A render's dependency includes only the expressive takes it
 actually uses, so unrelated selections do not outdate it. See [Performances](performance.md).
 
-### M2 · Stage identities (planned)
+### M2 · Stage identities (done)
 
-Each stage has a realization request key distinct from its realized PCM artifact; downstream stages reference
-exact artifact identities, implementation and runtime versions. A stochastic cache entry is not a retained take.
-Inactive Performances, inactive Productions and unrelated take selections do not invalidate a render.
+`tools/stages.py` records every Legacy stage in `render.json` under `stages`: `realize:<track>`,
+`channel:<track>`, `bus:<group>`, `mix`, `master`, `loudness` and `delivery:<codec>`. Each record has a
+**request key** (the digest of the stage's parameters, its inputs' exact artifact digests, its implementation and
+its runtime) and an **artifact** (the decoded-PCM identity of what it produced). A realization request reads
+the performed material and its sound source (Instrument definition and checksum, Voice, clip assets), never
+the mix controls, so a mix edit changes only that Track's channel and its bus. Realizations are classed
+`deterministic` (instrumental), `recorded` (Audio Clips), `retained` (every phrase replays a retained take) or
+`synthesized` (a vocal realization that may differ per run; its cache is not evidence). Implementation identity
+is an explicit stage version plus the digest of the implementing code; runtime identity is the DSP package
+versions and the FFmpeg executable checksum. Inactive Performances and take selections for other intents
+change no request key. The records are evidence only and change no signal.
+
+Acoustic Observation currency now follows the render dependency: a render stays bound to a newer revision while
+its recorded render dependency equals that revision's, so edits the audio does not depend on (track context,
+inactive Performances, unrelated take selections) keep acoustic Observations current.
 
 ### M3 · Productions (planned)
 

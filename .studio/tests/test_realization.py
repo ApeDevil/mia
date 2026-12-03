@@ -95,6 +95,11 @@ def test_skip_reasons_pitchedness_and_render_binding(rendered):
     observation = realize()["observation"]
     dispatch("track_context_set", {"project_id": PROJECT, "revision": revision, "track_id": "low", "pitchedness": "unpitched"})
     currency = dispatch("analysis_inspect", {"project_id": PROJECT, "observation_id": observation["id"]})["currency"]
+    # Track context is not a render dependency (0.10): the render still realizes this revision.
+    assert currency["status"] == "stale" and currency["changed"] == ["track_context"]
+    context_revision = dispatch("composition_inspect", {"project_id": PROJECT})["revision"]
+    dispatch("track_mix_edit", {"project_id": PROJECT, "revision": context_revision, "track_id": "low", "changes": {"gain_db": -3}})
+    currency = dispatch("analysis_inspect", {"project_id": PROJECT, "observation_id": observation["id"]})["currency"]
     assert currency["status"] == "stale" and "render" in currency["changed"]
     # The render now belongs to an older revision: an unavailable result, not a negative one.
     unavailable = realize()["observation"]

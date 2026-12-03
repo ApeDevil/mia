@@ -310,9 +310,17 @@ def apply_gain_curve(x,curve,tempo,rate):
     db=np.interp(beats,[b for b,_ in curve],[d for _,d in curve],left=0.0,right=0.0)
     return (x*(10**(db/20)).astype(np.float32)).astype(x.dtype,copy=False)
 
-def processed_track(p,t,duration, **kwargs):
+def processed_track(p,t,duration, *, recorder=None, **kwargs):
     from pedalboard import Pedalboard,HighpassFilter,LowpassFilter,Reverb
+    request=None
+    if recorder is not None:
+        from .stages import realization_request
+        request=realization_request(p,t,duration,recorder.implementation('realize'),recorder.runtime)
     x=raw_track(p,t,duration, **kwargs)
+    if recorder is not None:
+        from .stages import realization_class
+        records=(kwargs.get('vocal_evidence') or {}).get(t.id)
+        recorder.add('realize:'+t.id,'realize',x,request=request,realization=realization_class(t,records))
     x=apply_gain_curve(x,getattr(t,'gain_curve',None),p.tempo,p.sample_rate)
     fx=t.effects
     x=Pedalboard([HighpassFilter(fx.highpass),LowpassFilter(fx.lowpass),Reverb(room_size=fx.room,damping=.55,wet_level=fx.reverb,dry_level=1-fx.reverb,width=.85)])(x,p.sample_rate)
@@ -324,6 +332,9 @@ def processed_track(p,t,duration, **kwargs):
     # Tiny edge guard only, preserving the long natural decay.
     fade=min(round(.02*p.sample_rate),x.shape[1]);x[:,-fade:]*=np.linspace(1,0,fade)
     if not np.isfinite(x).all():raise ValueError('Nonfinite render '+t.id)
+    if recorder is not None:
+        from .stages import channel_parameters
+        recorder.add('channel:'+t.id,'channel',x,parameters=channel_parameters(t),inputs=['realize:'+t.id])
     return x
 
 def ffmpeg():
@@ -350,20 +361,32 @@ def render_project(p,stems=True,performance=None):
     vocal_evidence = {}
     lane_evidence = {}
     identity = render_identity(p, performance)
+    from . import stages as stage_ids
+    from . import vocal as vocal_module, audio_tracks as audio_module
+    recorder=stage_ids.Recorder(p,{
+        'realize':stage_ids.code(_raw_track,raw_track,check_raw_output,vocal_module.render_track,audio_module.render_track),
+        'channel':stage_ids.code(processed_track,apply_gain_curve),
+        **{kind:stage_ids.code(render_project) for kind in ('bus','mix','master','loudness','delivery')}},
+        stage_ids.runtime(ffmpeg()))
+    members={g:[] for g in groups}
     for t in p.tracks:
-        print('Rendering',t.name,flush=True);x=processed_track(p,t,duration,vocal_evidence=vocal_evidence,lane_evidence=lane_evidence)
-        mix+=x;groups[t.bus]+=x
+        print('Rendering',t.name,flush=True);x=processed_track(p,t,duration,vocal_evidence=vocal_evidence,lane_evidence=lane_evidence,recorder=recorder)
+        mix+=x;groups[t.bus]+=x;members[t.bus].append('channel:'+t.id)
         if stems:sf.write(audio_path(p,t.id+'.wav'),x.T,p.sample_rate,subtype='FLOAT')
     # DawDreamer is also the explicit final bus graph; sums are memory-bounded above.
     e=daw.RenderEngine(p.sample_rate,512);a=e.make_playback_processor('classical',groups['classical']);b=e.make_playback_processor('electronic',groups['electronic']);bus=e.make_add_processor('master',[1.,1.])
     e.load_graph([(a,[]),(b,[]),(bus,['classical','electronic'])])
+    for g in groups:
+        recorder.add('bus:'+g,'bus',groups[g],parameters={'summation':'track order'},inputs=members[g])
     mix=render_frames(e, duration, p.sample_rate)
     peak=float(np.max(np.abs(mix)));headroom=min(1.,10**(-6/20)/max(peak,1e-9));mix*=headroom
+    recorder.add('mix','mix',mix,parameters={'headroom':'legacy peak to -6 dBFS'},inputs=['bus:'+g for g in groups],mix_gain=headroom)
     sf.write(audio_path(p,'unmastered.wav'),mix.T,p.sample_rate,subtype='PCM_24')
     if stems:
         for g,x in groups.items():sf.write(audio_path(p,'bus-'+g+'.wav'),(x*headroom).T,p.sample_rate,subtype='FLOAT')
     compressed=Pedalboard([Compressor(threshold_db=p.mastering.compressor_threshold,ratio=p.mastering.compressor_ratio,attack_ms=30,release_ms=250)])(mix,p.sample_rate)
     sf.write(audio_path(p,'premaster.wav'),compressed.T,p.sample_rate,subtype='FLOAT')
+    recorder.add('master','master',compressed,parameters={'compressor':{'threshold_db':p.mastering.compressor_threshold,'ratio':p.mastering.compressor_ratio,'attack_ms':30,'release_ms':250}},inputs=['mix'])
     # FFmpeg two-pass loudness/true-peak control after the Pedalboard mastering stage.
     target=p.mastering;settings=f'loudnorm=I={target.target_lufs}:TP={target.max_true_peak}:LRA=14'
     r=ff(['-i',audio_path(p,'premaster.wav'),'-af',settings+':print_format=json','-f','null','-']);m=json.JSONDecoder().raw_decode(r.stderr[r.stderr.rfind('{'):])[0]
@@ -376,12 +399,19 @@ def render_project(p,stems=True,performance=None):
                     'first_pass':{k:m[k] for k in ('input_i','input_tp','input_lra','input_thresh','target_offset')},
                     'second_pass_output':{k:second.get(k) for k in ('output_i','output_tp','output_lra')}}
     ff(['-i',audio_path(p,'master.wav'),'-c:a','flac',audio_path(p,'master.flac')]);ff(['-i',audio_path(p,'master.wav'),'-c:a','libmp3lame','-b:a','256k',audio_path(p,'preview.mp3')])
+    from .pcm import identity as pcm_identity
+    recorder.add('loudness','loudness',pcm_identity(audio_path(p,'master.wav')),
+                 parameters={'target':loudness_stage['target'],'requested_mode':'linear','encoding':'pcm_s24le'},inputs=['master'],
+                 actual_mode=loudness_stage['actual_mode'])
+    recorder.add('delivery:flac','delivery',pcm_identity(audio_path(p,'master.flac')),parameters={'codec':'flac'},inputs=['loudness'])
+    recorder.add('delivery:mp3','delivery',recorder.artifact('loudness'),parameters={'codec':'libmp3lame','bitrate':'256k'},inputs=['loudness'],
+                 container_sha256=sha(audio_path(p,'preview.mp3')),lossy=True)
     versions={d.metadata['Name']:d.version for d in importlib.metadata.distributions()}
     source_paths=[locate(p.id),STUDIO/'uv.lock',*sorted((STUDIO/'tools').glob('*.py')),*sorted((ROOT/'Shared/Synthesis').glob('*.dsp'))]
     revision=subprocess.run(['git','rev-parse','HEAD'],cwd=ROOT,capture_output=True,text=True).stdout.strip() or 'uncommitted'
     manifest={'project':p.id,'project_revision':p.revision,'git_revision':revision,'git_dirty':bool(subprocess.run(['git','status','--porcelain'],cwd=ROOT,capture_output=True,text=True).stdout),'source_checksums':source_snapshot,'versions':versions,'platform':platform.platform(),'seed':p.seed,'sample_rate':p.sample_rate,'block_size':512,'native_engines':{'sfizz':'1.2.3','surge_xt':'1.3.4','faust_cli':'2.81.10','ardour':'9.0.0+ds-1ubuntu2'},'duration':duration,'render_seconds':time.monotonic()-start,'mix_gain':headroom,'stems':'post-track-effects, post-pan/expression; pre-global-headroom and pre-master; bus stems include headroom','outputs':{str(f.relative_to(dest)):sha(f) for f in audio_files(p)}}
     manifest['loudness_stage']=loudness_stage
-    from .pcm import identity as pcm_identity
+    manifest['stages']=recorder.manifest()
     # Decoded PCM identity of every lossless output; container checksums stay in 'outputs'.
     manifest['output_pcm']={str(f.relative_to(dest)):pcm_identity(f) for f in audio_files(p) if f.suffix in ('.wav','.flac')}
     if stems:

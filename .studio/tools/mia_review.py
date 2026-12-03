@@ -45,6 +45,24 @@ def manifest(project, run=None, *, spec=None):
     return record if record.get("project") == project.id else {}
 
 
+def render_dependency_current(record, source):
+    """(current, selected Performance): whether a render's recorded dependency equals the current source's.
+
+    A render stays current while everything it depends on is unchanged, even when the manifest has a new
+    revision: an edit to an inactive Performance or Production, an unrelated take selection or context."""
+    from .performance import SELECTED, find, render_dependency
+    identity = record.get("identity") or {}
+    performance = identity.get("performance")
+    if not identity.get("render_dependency") or getattr(source, "schema_version", 1) != 2:
+        return False, performance
+    chosen = find(source, SELECTED)
+    selected = chosen.id if chosen else "neutral"
+    try:
+        return (performance == selected and render_dependency(source, selected) == identity["render_dependency"]), selected
+    except ValueError:
+        return False, selected
+
+
 def production_state(project, record, analysis, source, spec=None):
     revision = record.get("project_revision")
     outputs = record.get("outputs") or {}
@@ -56,21 +74,10 @@ def production_state(project, record, analysis, source, spec=None):
     identity = record.get("identity") or {}
     exact = revision == project.revision and source_digest == source
     performance = identity.get("performance")
-    selected = performance
-    dependency_current = False
+    dependency_current, selected = False, performance
     if identity.get("render_dependency"):
-        # A render stays current while everything it depends on is unchanged, even when the manifest has a
-        # new revision (for example an edit to an inactive Performance or to presentation-free context).
-        from .performance import SELECTED, find, render_dependency
         current_source = studio.read_project((spec or paths.locate(project.id)).read_bytes())
-        if getattr(current_source, "schema_version", 1) == 2:
-            chosen = find(current_source, SELECTED)
-            selected = chosen.id if chosen else "neutral"
-            try:
-                dependency_current = (performance == selected
-                                      and render_dependency(current_source, selected) == identity["render_dependency"])
-            except ValueError:
-                dependency_current = False
+        dependency_current, selected = render_dependency_current(record, current_source)
     return {
         "revision": revision,
         "duration": record.get("duration"),
