@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "western-tonal-scales",
+  "version": "1.0.0",
+  "kind": "scales",
+  "title": "Diatonic modes and common minor scales",
+  "tradition": "Western tonal and modal practice in 12-tone equal temperament",
+  "assumptions": [
+    "Octave equivalence and 12 pitch classes per octave.",
+    "Steps are semitone offsets above the tonic; a scale states membership, not function or hierarchy."
+  ],
+  "purpose": "Scale membership for key constraints, diatonic transposition and diatonic inversion in proposals.",
+  "license": "GPL-3.0-or-later (Mia project data). Scale definitions are common music-theory knowledge.",
+  "sources": [
+    {"role": "scientific", "citation": "Laitz, S. G. (2016). The Complete Musician (4th ed.). Oxford University Press. Chapters on scales and modes."}
+  ],
+  "entries": [
+    {"id": "major", "name": "Major (Ionian)", "steps": [0, 2, 4, 5, 7, 9, 11]},
+    {"id": "natural-minor", "name": "Natural minor (Aeolian)", "steps": [0, 2, 3, 5, 7, 8, 10]},
+    {"id": "harmonic-minor", "name": "Harmonic minor", "steps": [0, 2, 3, 5, 7, 8, 11]},
+    {"id": "melodic-minor-ascending", "name": "Melodic minor, ascending form", "steps": [0, 2, 3, 5, 7, 9, 11]},
+    {"id": "dorian", "name": "Dorian", "steps": [0, 2, 3, 5, 7, 9, 10]},
+    {"id": "phrygian", "name": "Phrygian", "steps": [0, 1, 3, 5, 7, 8, 10]},
+    {"id": "lydian", "name": "Lydian", "steps": [0, 2, 4, 6, 7, 9, 11]},
+    {"id": "mixolydian", "name": "Mixolydian", "steps": [0, 2, 4, 5, 7, 9, 10]},
+    {"id": "locrian", "name": "Locrian", "steps": [0, 1, 3, 5, 6, 8, 10]}
+  ]
+}

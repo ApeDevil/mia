@@ -1,6 +1,6 @@
 # Minimal musical ontology
 
-Historical foundation reference. The current canonical definitions are in [Mia sound and music ontology](sound-and-music.md). Paths and operating rules follow the [workspace contract](../architecture/workspace.md).
+Historical foundation reference from phase 1; do not use it for current work. Pattern and Clip are persisted since the v2 contract (see the [composition contract](composition-contract.md)), and the current canonical definitions are in [Mia sound and music ontology](sound-and-music.md). Paths and operating rules follow the [workspace contract](../architecture/workspace.md).
 
 Stable IDs are explicit, local to this repository, and unique within each production. Quarter-note beats are authoritative timeline units; MIDI ticks, audio samples and Ardour superclocks are derived.
 

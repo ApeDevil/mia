@@ -218,6 +218,10 @@ th { color:var(--quiet); font-weight:600 }
 .studio-page { flex:1; min-height:0; overflow:auto; padding:14px }
 .editor-page { display:grid; grid-template-columns:minmax(165px,28%) minmax(0,1fr); gap:12px; align-items:start }
 .editor-page > .surface .grid { grid-template-columns:1fr }
+@media (min-width:881px) {
+  /* Keep the Pattern list beside long editor content (for example Alternatives) instead of leaving an empty column. */
+  .editor-page > .surface { position:sticky; top:0; max-height:calc(100vh - 190px); overflow:auto }
+}
 .piano-scroll { max-height:240px; overflow:auto; border:1px solid var(--line); border-radius:4px; margin:8px 0 }
 .piano-roll { min-width:var(--roll-width) }
 .piano-row { display:grid; grid-template-columns:71px 1fr; min-height:21px; border-bottom:1px solid #334239 }
@@ -361,3 +365,32 @@ th { color:var(--quiet); font-weight:600 }
   height: 1.15rem;
   display: block;
 }
+/* Musical Intelligence: plain evidence, no decoration. */
+.understanding > summary { color:#e4ebe5; font-weight:600; cursor:pointer }
+.understanding code { font-size:12px }
+.observation { border-top:1px solid var(--line); padding:8px 0; display:grid; gap:4px }
+.observation p { margin:0 }
+.observation-head { display:flex; flex-wrap:wrap; gap:6px; align-items:center }
+.observation small { display:block; overflow-wrap:anywhere }
+.related-list { padding-left:20px; display:grid; gap:4px }
+.related-list li > span { display:inline-grid; min-width:0 }
+.related-list li { display:list-item }
+.related-list li button { margin-left:8px; min-height:26px; font-size:12px }
+.proposal { display:grid; gap:8px; margin-block:10px }
+.alternative { border:1px solid var(--line); border-radius:4px; padding:8px; display:grid; gap:5px }
+.alternative h4 { margin:0; font-size:13px }
+.proposal-staff { height:34px; color:#a8e4bf }
+.alternative.original .proposal-staff { color:#eebd81 }
+.constraints,.decisions { margin:0; padding-left:18px; font-size:12px }
+.alternatives-form,.decision-form { display:grid; gap:6px }
+.alternatives-form fieldset { border:1px solid var(--line); border-radius:4px; display:grid; gap:4px }
+.alternatives-form input[type=number] { width:5.5em }
+label.choice { display:flex; gap:6px; align-items:center; flex-wrap:wrap }
+.arrange-row.overlay-row { min-height:32px }
+.overlay-row .track-head small { display:block }
+.overlay-lane { display:block; position:relative }
+.overlay-mark { position:absolute; left:var(--at); width:var(--length); min-width:6px; height:21px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+  font-size:11px; padding:1px 4px; border:1px dashed #9fc1d4; border-radius:3px; color:#cfe3ee; box-sizing:border-box }
+.overlay-mark.query { border-style:solid; color:#eebd81; border-color:#eebd81 }
+.realization-panel table { width:100%; border-collapse:collapse; font-size:13px }
+.realization-panel th,.realization-panel td { text-align:left; border-bottom:1px solid var(--line); padding:4px 6px; vertical-align:top }

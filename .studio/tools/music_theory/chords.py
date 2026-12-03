@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Chord symbols: parsing authored labels and naming pitch content with chord-quality templates."""
+import re
+
+from pydantic import BaseModel, ConfigDict
+
+from .knowledge import entries
+from .pitch import Spelling, parse_spelling
+
+QUALITIES = "western-tonal-chord-qualities"
+
+
+class ChordSymbol(BaseModel):
+    """A parsed chord label. The root and bass keep their written spelling."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    text: str
+    root: Spelling
+    quality: str
+    bass: Spelling | None = None
+
+    @property
+    def pitch_classes(self):
+        steps = entries(QUALITIES)[self.quality].steps
+        return sorted({(self.root.pitch_class + step) % 12 for step in steps})
+
+    def describe(self):
+        return {"text": self.text, "root": str(self.root), "root_pitch_class": self.root.pitch_class,
+                "quality": self.quality, "bass": None if self.bass is None else str(self.bass),
+                "pitch_classes": self.pitch_classes}
+
+
+HARTE = re.compile(r"^([A-G](?:bb|b|##|#)?):([A-Za-z0-9]+)(?:/([A-G](?:bb|b|##|#)?))?$")
+LEAD = re.compile(r"^([A-G](?:bb|b|##|#)?)([^/]*)(?:/([A-G](?:bb|b|##|#)?))?$")
+
+
+def parse_chord(text):
+    """Parse Harte syntax ('Bb:maj7', 'D:min/C') or a lead-sheet symbol ('Bbmaj7', 'Dm/C', 'A7').
+
+    Returns (ChordSymbol, None) or (None, reason). Unknown or ambiguous labels are never guessed."""
+    if not isinstance(text, str) or not text.strip():
+        return None, "empty label"
+    label = text.strip()
+    table = entries(QUALITIES)
+    match = HARTE.fullmatch(label)
+    if match:
+        quality = next((q.id for q in table.values() if q.harte == match[2]), None)
+    else:
+        match = LEAD.fullmatch(label)
+        if not match:
+            return None, "not a recognized chord symbol"
+        quality = next((q.id for q in table.values() if match[2] in q.suffixes), None)
+    if quality is None:
+        return None, f"unknown chord quality '{match[2]}'"
+    root = parse_spelling(match[1])
+    bass = parse_spelling(match[3]) if match[3] else None
+    return ChordSymbol(text=label, root=root, quality=quality, bass=bass), None
+
+
+def template_candidates(weights, lowest_class=None, top=5):
+    """Rank (root, quality) templates against a duration-weighted pitch-class vector.
+
+    Score = (weight on template tones - weight off template tones) / total weight
+            - 0.15 per template tone with no weight - 0.02 per template tone, + 0.05 if the lowest
+    sounding pitch class is the root. This follows the template idea of Pardo & Birmingham (2002) with
+    Mia's own fixed constants; the score ranks candidates for one span only and is not a probability."""
+    total = float(sum(weights))
+    if total <= 0:
+        return []
+    from .pitch import CLASS_NAMES
+    ranked = []
+    for quality in entries(QUALITIES).values():
+        for root in range(12):
+            tones = {(root + step) % 12 for step in quality.steps}
+            covered = sum(weights[c] for c in tones)
+            missing = sum(1 for c in tones if weights[c] <= 0)
+            score = (2 * covered - total) / total - .15 * missing - .02 * len(tones)
+            if lowest_class is not None and lowest_class == root:
+                score += .05
+            ranked.append((round(score, 6), CLASS_NAMES[root], root, quality.id))
+    ranked.sort(key=lambda item: (-item[0], item[2], item[3]))
+    return [{"root": name, "root_pitch_class": pc, "quality": quality, "score": score}
+            for score, name, pc, quality in ranked[:top]]

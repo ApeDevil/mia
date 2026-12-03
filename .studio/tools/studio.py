@@ -409,7 +409,7 @@ def doctor():
     return {'platform':platform.platform(),'python':sys.version,'cpu_count':os.cpu_count(),'disk_free_gib':shutil.disk_usage(ROOT).free/2**30,'versions':{n:importlib.metadata.version(n) for n in names},'executables':{n:shutil.which(n) for n in ['ffmpeg','faust','rubberband','ardour','audacity','git','git-lfs']},'sfizz':bool(list((STUDIO/'.local/sfizz-build').rglob('libsfizz.so'))),'surge':(STUDIO/'.local/plugins/Surge XT.vst3').exists(),'audio_device_required':False}
 
 def main():
-    if len(sys.argv) > 1 and sys.argv[1] in {'ui','mia','library','sound','experiment','mia-worker','audio-import'}:
+    if len(sys.argv) > 1 and sys.argv[1] in {'ui','mia','library','sound','experiment','mia-worker','mia-proposal-preview','audio-import'}:
         from .mia_cli import run
         run(sys.argv[1:])
         return

@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 from . import mia_core as core, mia_sound as sound, mia_review, paths, studio
 
-STATIC = {"/sample-lab.js": "sample-lab.js", "/graph-instrument-ui.js": "graph-instrument-ui.js", "/sound-lab.js": "sound-lab.js", "/": "index.html", "/app.js": "app.js", "/composition.js": "composition.js", "/style.css": "style.css",
+STATIC = {"/sample-lab.js": "sample-lab.js", "/graph-instrument-ui.js": "graph-instrument-ui.js", "/sound-lab.js": "sound-lab.js", "/": "index.html", "/app.js": "app.js", "/composition.js": "composition.js", "/understanding.js": "understanding.js", "/style.css": "style.css",
           "/ui.js": "ui.js", "/transport.js": "transport.js", "/workspace.js": "workspace.js", "/musical-edit.js": "musical-edit.js", "/studio-gestures.js": "studio-gestures.js", "/vocal-editor.js": "vocal-editor.js", "/stem-monitor.js": "stem-monitor.js"}
 EVIDENCE = {"overview.png", "piano-roll.png", "analysis.json", "rights.json",
             "render.json", "reproducibility.json"}
@@ -52,6 +52,9 @@ def media(query):
         from .audio_assets import owned_project, verified
         project=owned_project(query["project"][0])
         return verified(project,query["audio_asset"][0],permission="use")[1]
+    if "proposal_preview" in query:
+        from .proposals import preview_audio
+        return preview_audio(query["project"][0], query["proposal_preview"][0], query["alternative"][0])
     if "audio_preview" in query:
         from .audio_recipes import preview_file
         return preview_file(query["project"][0],query["audio_preview"][0])
@@ -240,7 +243,13 @@ def serve(port):
                 if not 0 < count <= 65536 or self.headers.get_content_type() != "application/json":
                     raise ValueError("Expected a bounded JSON request")
                 value = json.loads(self.rfile.read(count))
-                self.response(200, {"result": core.dispatch(value["operation"], value["arguments"])})
+                from .operations import TRANSPORT
+                transport = TRANSPORT.set("browser")
+                try:
+                    result = core.dispatch(value["operation"], value["arguments"])
+                finally:
+                    TRANSPORT.reset(transport)
+                self.response(200, {"result": result})
             except (ValueError, TypeError, KeyError, FileNotFoundError, FileExistsError) as error:
                 self.response(400, {"error": str(error)})
             except TimeoutError:

@@ -4,7 +4,7 @@ import {audioClipBeats, clamp, pitchName, roll, snapBeat} from "/musical-edit.js
 import {vocalPhraseMarkup} from "/vocal-editor.js";
 
 // UI selection is ephemeral. Every edit is sent to the shared Core.
-export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, voices, vocalAudition}) {
+export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, voices, vocalAudition, understanding}) {
   const selection = {project:null, audioClip:null, clip:null, pattern:null, revision:null, event:null, track:null, context:"track", snap:preference("snap","0"), zoom:0, rollZoom:48, pitchOffset:0, time:false, phrase:null, vocalNote:null, section:null};
   let preview, saving=false;
 
@@ -102,6 +102,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
           <div class="track-lane ruler" id="arrangement-ruler" data-beats="${p.beats}" title="Seek the playing arrangement">${marks}</div></div>
         <div class="arrange-row section-row"><div class="track-head">Sections</div><div class="track-lane">
           ${p.sections.map((s,i)=>`<button type="button" class="music-block section-marker" data-action="composition" data-command="section" data-value="${i}" aria-pressed="${selection.section===i}" style="--at:${percent(s.start)}%;--length:${percent(s.end-s.start)}%">${escape(s.name)}</button>`).join('')}</div></div>
+        ${understanding?.overlayRow(detail,percent)||''}
         ${rows.join('')||'<p class="empty">This project has no arranged tracks.</p>'}
         <div class="playhead-layer" aria-hidden="true"><div id="arrangement-playhead" hidden></div></div>
       </div></div>`;
@@ -174,7 +175,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       ${btn('Fit song','fit')}${btn('−','zoom_out')}${btn('+','zoom_in')}
       ${btn('Start','jump_start')}${btn('End','jump_end')}
       ${btn('Playhead','jump_playback')}${selection.clip?btn('Selected Clip','jump_clip'):''}
-      ${btn(selection.time?'Show bars':'Show time','toggle_time')}
+      ${btn(selection.time?'Show bars':'Show time','toggle_time')}${p.schema_version===2?understanding?.overlayToggle()||'':''}
       ${p.schema_version===2?`<span class="toolbar-divider"></span>
       ${detail.can_undo?btn(icon('undo')+' Undo','composition_undo'):'<button disabled>Undo</button>'}
       ${detail.can_redo?btn(icon('redo')+' Redo','composition_redo'):'<button disabled>Redo</button>'}
@@ -193,7 +194,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
         ${btn("Preview migration","migration_preview")}
         ${token?`<p>Timed events match exactly. ${token.proposed.patterns.length} Patterns and ${token.proposed.clips.length} Clips proposed.</p>${btn("Apply migration","migration_apply")}`:""}</section>`;
     }
-    return patternEditor(p,pattern,event,versions,!detail.protected);
+    return patternEditor(p,pattern,event,versions,!detail.protected)+(understanding?.editorPanels(detail)||'');
   }
 
   function phraseSelection(detail) {
@@ -452,5 +453,5 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     if(action.startsWith("vocal_note_"))document.querySelector('.piano-event[aria-pressed=true]')?.focus({preventScroll:true});
   }
   return {arrange,toolbar,editor,patterns:detail=>patternLibrary(detail.project,state(detail).pattern),
-    progress,inspector,command,submit,change,gesture,state,selection,vocalMutation};
+    progress,inspector:detail=>inspector(detail)+(understanding?.inspector(detail)||''),command,submit,change,gesture,state,selection,vocalMutation};
 }

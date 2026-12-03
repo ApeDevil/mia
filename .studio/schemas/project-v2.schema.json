@@ -1,5 +1,71 @@
 {
   "$defs": {
+    "Annotation": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "key",
+            "chord",
+            "motif",
+            "phrase",
+            "cadence",
+            "form",
+            "comment"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "target": {
+          "discriminator": {
+            "mapping": {
+              "occurrences": "#/$defs/OccurrenceTarget",
+              "pattern": "#/$defs/PatternTarget",
+              "section": "#/$defs/SectionTarget",
+              "span": "#/$defs/SpanTarget"
+            },
+            "propertyName": "type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/OccurrenceTarget"
+            },
+            {
+              "$ref": "#/$defs/PatternTarget"
+            },
+            {
+              "$ref": "#/$defs/SpanTarget"
+            },
+            {
+              "$ref": "#/$defs/SectionTarget"
+            }
+          ],
+          "title": "Target"
+        },
+        "value": {
+          "additionalProperties": true,
+          "title": "Value",
+          "type": "object"
+        },
+        "provenance": {
+          "$ref": "#/$defs/Provenance"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "target",
+        "value",
+        "provenance"
+      ],
+      "title": "Annotation",
+      "type": "object"
+    },
     "AudioClip": {
       "additionalProperties": false,
       "properties": {
@@ -81,6 +147,27 @@
         "start"
       ],
       "title": "AudioClip",
+      "type": "object"
+    },
+    "AudioClipRef": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "audio-clip",
+          "title": "Kind",
+          "type": "string"
+        },
+        "clip": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Clip",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "clip"
+      ],
+      "title": "AudioClipRef",
       "type": "object"
     },
     "AudioTrack": {
@@ -473,6 +560,43 @@
       "title": "Journal",
       "type": "object"
     },
+    "LegacySource": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "enum": [
+            "key",
+            "harmony"
+          ],
+          "title": "Field",
+          "type": "string"
+        },
+        "index": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Index"
+        },
+        "text": {
+          "maxLength": 200,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "text"
+      ],
+      "title": "LegacySource",
+      "type": "object"
+    },
     "Master": {
       "additionalProperties": false,
       "properties": {
@@ -548,6 +672,63 @@
       "title": "NativeSamplePitch",
       "type": "object"
     },
+    "OccurrenceTarget": {
+      "additionalProperties": false,
+      "description": "Placed material. `fingerprint` is the digest of the cited material when it was asserted.",
+      "properties": {
+        "type": {
+          "const": "occurrences",
+          "title": "Type",
+          "type": "string"
+        },
+        "occurrences": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "audio-clip": "#/$defs/AudioClipRef",
+                "pattern-event": "#/$defs/PatternEventRef",
+                "vocal-note": "#/$defs/VocalNoteRef"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/PatternEventRef"
+              },
+              {
+                "$ref": "#/$defs/VocalNoteRef"
+              },
+              {
+                "$ref": "#/$defs/AudioClipRef"
+              }
+            ]
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "title": "Occurrences",
+          "type": "array"
+        },
+        "fingerprint": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fingerprint"
+        }
+      },
+      "required": [
+        "type",
+        "occurrences"
+      ],
+      "title": "OccurrenceTarget",
+      "type": "object"
+    },
     "Pattern": {
       "additionalProperties": false,
       "properties": {
@@ -607,6 +788,70 @@
         "duration"
       ],
       "title": "Pattern",
+      "type": "object"
+    },
+    "PatternEventRef": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "pattern-event",
+          "title": "Kind",
+          "type": "string"
+        },
+        "clip": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Clip",
+          "type": "string"
+        },
+        "event": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Event",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "clip",
+        "event"
+      ],
+      "title": "PatternEventRef",
+      "type": "object"
+    },
+    "PatternTarget": {
+      "additionalProperties": false,
+      "description": "Material of one immutable Pattern revision, wherever it is placed.",
+      "properties": {
+        "type": {
+          "const": "pattern",
+          "title": "Type",
+          "type": "string"
+        },
+        "pattern": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Pattern",
+          "type": "string"
+        },
+        "pattern_revision": {
+          "minimum": 1,
+          "title": "Pattern Revision",
+          "type": "integer"
+        },
+        "events": {
+          "items": {
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+            "type": "string"
+          },
+          "maxItems": 256,
+          "title": "Events",
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "pattern",
+        "pattern_revision"
+      ],
+      "title": "PatternTarget",
       "type": "object"
     },
     "Phrase": {
@@ -743,6 +988,94 @@
       "title": "Point",
       "type": "object"
     },
+    "Provenance": {
+      "additionalProperties": false,
+      "description": "How the assertion came to exist. A confirmed interpretation keeps the Observation it came from.\n\n`human` and `accepted-observation` are a person's own assertion or acceptance; `agent` is an assertion an\nagent recorded, which is never a human decision. The source is stated by the caller and is not authenticated.",
+      "properties": {
+        "source": {
+          "enum": [
+            "human",
+            "legacy-migration",
+            "accepted-observation",
+            "agent"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "agent": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Name of the agent that recorded an agent assertion",
+          "title": "Agent"
+        },
+        "observation": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Observation"
+        },
+        "legacy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LegacySource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Composition revision the assertion was made against",
+          "title": "Revision"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "Provenance",
+      "type": "object"
+    },
     "Section": {
       "additionalProperties": false,
       "properties": {
@@ -772,6 +1105,63 @@
         "end"
       ],
       "title": "Section",
+      "type": "object"
+    },
+    "SectionTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "section",
+          "title": "Type",
+          "type": "string"
+        },
+        "section": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Section",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "section"
+      ],
+      "title": "SectionTarget",
+      "type": "object"
+    },
+    "SpanTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "span",
+          "title": "Type",
+          "type": "string"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        },
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "number"
+        },
+        "tracks": {
+          "items": {
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Tracks",
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "start",
+        "end"
+      ],
+      "title": "SpanTarget",
       "type": "object"
     },
     "Syllable": {
@@ -860,6 +1250,68 @@
         "instrument"
       ],
       "title": "TrackContext",
+      "type": "object"
+    },
+    "TrackContextEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "track": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Track",
+          "type": "string"
+        },
+        "roles": {
+          "items": {
+            "enum": [
+              "melody",
+              "bass",
+              "harmony",
+              "percussion",
+              "rhythm",
+              "pad",
+              "texture",
+              "countermelody",
+              "accompaniment",
+              "lead",
+              "effect",
+              "other"
+            ],
+            "type": "string"
+          },
+          "maxItems": 6,
+          "title": "Roles",
+          "type": "array"
+        },
+        "pitchedness": {
+          "default": "unknown",
+          "enum": [
+            "pitched",
+            "unpitched",
+            "mixed",
+            "unknown"
+          ],
+          "title": "Pitchedness",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        }
+      },
+      "required": [
+        "track"
+      ],
+      "title": "TrackContextEntry",
       "type": "object"
     },
     "Vibrato": {
@@ -1026,6 +1478,33 @@
         "pitch"
       ],
       "title": "VocalNote",
+      "type": "object"
+    },
+    "VocalNoteRef": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "vocal-note",
+          "title": "Kind",
+          "type": "string"
+        },
+        "phrase": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Phrase",
+          "type": "string"
+        },
+        "note": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "phrase",
+        "note"
+      ],
+      "title": "VocalNoteRef",
       "type": "object"
     },
     "VocalTrack": {
@@ -1306,6 +1785,22 @@
       },
       "maxItems": 512,
       "title": "Audio Clips",
+      "type": "array"
+    },
+    "track_context": {
+      "items": {
+        "$ref": "#/$defs/TrackContextEntry"
+      },
+      "maxItems": 128,
+      "title": "Track Context",
+      "type": "array"
+    },
+    "annotations": {
+      "items": {
+        "$ref": "#/$defs/Annotation"
+      },
+      "maxItems": 2048,
+      "title": "Annotations",
       "type": "array"
     }
   },

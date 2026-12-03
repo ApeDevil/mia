@@ -447,58 +447,28 @@ def recent_sounds():
     return library_summary()["recent"]
 
 
+def sound_inspect(sound_id):
+    return entity(sound.get_sound(sound_id), True)
+
+
+def sound_preview(sound_id, changes):
+    return sound.preview(sound.get_sound(sound_id), changes)
+
+
+def sound_variant(sound_id, name, changes, revision):
+    return entity(sound.variant(sound.get_sound(sound_id), name, changes, revision), True)
+
+
+def graph_sound_list(project_id=None):
+    from .sound_graph_resources import graph_sounds
+    return [value.model_dump() for value in graph_sounds(project_id).values()]
+
+
+def profile_catalog():
+    return PROFILES
+
+
 def dispatch(operation, args):
-    def inspect(sound_id):
-        return entity(sound.get_sound(sound_id), True)
-
-    operations = {
-        "library": library, "coverage": coverage, "library_summary": library_summary,
-        "projects": projects, "project": project_info,
-        "create": workspace.create_project, "assets": assets, "sound": inspect,
-        "preview": lambda sound_id, changes: sound.preview(sound.get_sound(sound_id), changes),
-        "variant": lambda sound_id, name, changes, revision: entity(
-            sound.variant(sound.get_sound(sound_id), name, changes, revision), True),
-        "experiments": experiments, "sweep": experiment, "masters": workspace.list_masters,
-        "add_sound": add_sound, "graph_sample_assign": graph_sample_assign, "render": run_job, "jobs": jobs, "job": job_status,
-        "profiles": lambda: PROFILES, "recent_sounds": recent_sounds,
-    }
-    from .composition_ops import OPERATIONS
-    from .mia_review import production_review, project_catalog
-    from .stem_monitor import manifest as stem_monitor_manifest
-    operations.update(production_review=production_review, project_catalog=project_catalog,
-                      stem_monitor_manifest=stem_monitor_manifest)
-    operations.update(OPERATIONS)
-    if isinstance(operation, str) and operation.startswith("audio_"):
-        from .audio_assets import list_audio
-        from .audio_instruments import audio_instrument_create, audio_instrument_replace
-        from .audio_analysis import audio_measure, audio_waveform
-        from .audio_recipes import materialize_audio
-
-        from .audio_segments import audio_segments, audio_segments_edit, audio_slice_sample
-
-        operations.update(audio_segments=audio_segments, audio_segments_edit=audio_segments_edit,
-                          audio_slice_sample=audio_slice_sample)
-        operations.update(audio_list=list_audio, audio_waveform=audio_waveform, audio_measure=audio_measure,
-                          audio_transform=materialize_audio, audio_instrument_create=audio_instrument_create,
-                          audio_instrument_replace=audio_instrument_replace)
-    from .graph_instruments import graph_instrument_create, graph_instrument_replace, graph_instrument_revisions
-    operations.update(graph_instrument_create=graph_instrument_create, graph_instrument_replace=graph_instrument_replace,
-                      graph_instrument_revisions=graph_instrument_revisions)
-    from .sound_graph_compile import compile_graph, registry
-    from .sound_graph_render import render_graph
-    operations.update(graph_registry=registry, graph_compile=compile_graph, graph_render=render_graph)
-    from .sound_graph_store import graph_fork, graph_inspect, graph_list, graph_save
-    operations.update(graph_list=graph_list, graph_inspect=graph_inspect, graph_save=graph_save,
-                      graph_fork=graph_fork)
-    from .sound_graph_resources import (graph_preset_list, graph_preset_save, graph_sound_save, graph_sounds, graph_sound_inspect,
-                                       graph_sound_preview, graph_sweep)
-    operations.update(graph_preset_list=graph_preset_list, graph_preset_save=graph_preset_save, graph_sound_save=graph_sound_save,
-                      graph_sounds=lambda project_id=None: [value.model_dump() for value in graph_sounds(project_id).values()],
-                      graph_sound_preview=graph_sound_preview, graph_sound_inspect=graph_sound_inspect, graph_sweep=graph_sweep)
-    from .vocal import capabilities
-    from .voice_library import audition
-    operations["vocal_capabilities"] = capabilities
-    operations["voice_audition"] = audition
-    if operation not in operations:
-        raise ValueError(f"Unknown Mia operation {operation}")
-    return operations[operation](**args)
+    """Invoke a registered Core operation; the registry is the source of truth for every client."""
+    from .operations import get
+    return get(operation).invoke(args)

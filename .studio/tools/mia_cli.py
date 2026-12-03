@@ -18,6 +18,11 @@ def run(argv):
         project, job = args
         worker(project, job)
         return
+    if command == "mia-proposal-preview":
+        from .proposals import preview_worker
+        project, proposal, alternative = args
+        preview_worker(project, proposal, alternative)
+        return
     if command == "audio-import":
         from pathlib import Path
         from .audio_assets import import_recording
@@ -69,6 +74,8 @@ def run(argv):
         if op == "variant":
             data.update(name=ns.name, revision=ns.revision)
     try:
+        from .operations import TRANSPORT
+        TRANSPORT.set("cli")
         print(json.dumps(dispatch(op, data), indent=2, allow_nan=False))
     except (TypeError, ValueError, KeyError, FileNotFoundError, FileExistsError) as error:
         parser.exit(2, f"{error}\n")

@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "id": "western-tonal-chord-qualities",
+  "version": "1.0.0",
+  "kind": "chord-qualities",
+  "title": "Tertian chord qualities with Harte shorthands and lead-sheet suffixes",
+  "tradition": "Western tonal and popular harmony in 12-tone equal temperament",
+  "assumptions": [
+    "A quality is a set of semitone offsets above a root; it names pitch content, not harmonic function.",
+    "Enharmonic pitch content can carry several valid names (for example F6 and Dm7 share pitch classes)."
+  ],
+  "purpose": "Chord-symbol parsing for authored annotations and legacy harmony, and template scoring of chord candidates.",
+  "license": "GPL-3.0-or-later (Mia project data). Chord definitions are common music-theory knowledge.",
+  "sources": [
+    {"role": "scientific", "citation": "Harte, C., Sandler, M., Abdallah, S., & Gómez, E. (2005). Symbolic representation of musical chords: A proposed syntax for text annotations. Proc. ISMIR, 66-71."},
+    {"role": "scientific", "citation": "Pardo, B., & Birmingham, W. P. (2002). Algorithms for chordal analysis. Computer Music Journal, 26(2), 27-49."}
+  ],
+  "entries": [
+    {"id": "maj", "name": "major triad", "harte": "maj", "suffixes": ["", "maj", "M"], "steps": [0, 4, 7]},
+    {"id": "min", "name": "minor triad", "harte": "min", "suffixes": ["m", "min", "-"], "steps": [0, 3, 7]},
+    {"id": "dim", "name": "diminished triad", "harte": "dim", "suffixes": ["dim", "o"], "steps": [0, 3, 6]},
+    {"id": "aug", "name": "augmented triad", "harte": "aug", "suffixes": ["aug", "+"], "steps": [0, 4, 8]},
+    {"id": "sus2", "name": "suspended second", "harte": "sus2", "suffixes": ["sus2"], "steps": [0, 2, 7]},
+    {"id": "sus4", "name": "suspended fourth", "harte": "sus4", "suffixes": ["sus4", "sus"], "steps": [0, 5, 7]},
+    {"id": "7", "name": "dominant seventh", "harte": "7", "suffixes": ["7"], "steps": [0, 4, 7, 10]},
+    {"id": "maj7", "name": "major seventh", "harte": "maj7", "suffixes": ["maj7", "M7"], "steps": [0, 4, 7, 11]},
+    {"id": "min7", "name": "minor seventh", "harte": "min7", "suffixes": ["m7", "min7", "-7"], "steps": [0, 3, 7, 10]},
+    {"id": "minmaj7", "name": "minor-major seventh", "harte": "minmaj7", "suffixes": ["mMaj7", "minmaj7", "m(maj7)"], "steps": [0, 3, 7, 11]},
+    {"id": "dim7", "name": "diminished seventh", "harte": "dim7", "suffixes": ["dim7", "o7"], "steps": [0, 3, 6, 9]},
+    {"id": "hdim7", "name": "half-diminished seventh", "harte": "hdim7", "suffixes": ["m7b5", "hdim7", "ø", "ø7"], "steps": [0, 3, 6, 10]},
+    {"id": "maj6", "name": "major sixth", "harte": "maj6", "suffixes": ["6", "maj6"], "steps": [0, 4, 7, 9]},
+    {"id": "min6", "name": "minor sixth", "harte": "min6", "suffixes": ["m6", "min6"], "steps": [0, 3, 7, 9]}
+  ]
+}

@@ -38,6 +38,11 @@ Each editing call takes `project_id` and the exact `revision` source hash return
 | `clip_resize` | `clip_id`, `changes` containing any of `start`, `source_start`, `duration` |
 | `clip_update_many` | `clip_ids` of 1–128 distinct placements of one Pattern, and exact `pattern_revision` |
 | `composition_undo`, `composition_redo` | No additional arguments |
+| `pattern_derive` | `pattern_id`, optional `pattern_revision`, `mode` (`revision` or `family`), complete `events` (an `id` preserves an existing Event), optional `duration`, `name`, `description` |
+| `composition_apply` | `steps` of 1–64 `{action, args}` editing calls, applied as one revision and one undo entry; `{"$ref": [step, "field"]}` reads an earlier step's result; optional `identity_seed` |
+| `track_context_set` | `track_id`, optional `roles`, `pitchedness`, `note` |
+| `annotation_add`, `annotation_edit`, `annotation_remove` | `annotation` with an explicit `provenance.source`, or `annotation_id` with `changes` (`reconfirm` records a new fingerprint; attribution cannot change) |
+| `annotation_migrate_legacy` | Preview without `apply`; apply with the returned `preview_token` and `apply: true` |
 
 ### Vocal operations
 

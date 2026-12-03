@@ -5,6 +5,7 @@ import {loadStemSet, monitorMarkup} from "/stem-monitor.js";
 import {vocalPayload, vocalPhrase, vocalWorkbench} from "/vocal-editor.js";
 import {setupStudioGestures} from "/studio-gestures.js";
 import {createCompositionEditor} from "/composition.js";
+import {createUnderstanding} from "/understanding.js";
 import {$,escape,button,options,json,icon,preference,remember} from "/ui.js";
 import {createTransport} from "/transport.js";
 import {home,projectDirectory,projectDetails,projectSelect,mixer,reviewMarkup} from "/workspace.js";
@@ -209,7 +210,8 @@ function experimentCards(records) {
 const refreshStudio=kind=>{
   if(state.tab==='Studio')return kind==='selection'?renderStudioSelection():renderWorkspace('Studio');
 };
-const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,playbackBeat:detail=>{
+const understanding=createUnderstanding({escape,op,notice,redraw:refreshStudio,editor:()=>composition});
+const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio,understanding,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,playbackBeat:detail=>{
   const context=transport.context();
   if(['Arrangement','Stem monitor'].includes(context?.kind)&&context.project===detail.project.id&&context.source===detail.revision)
     return transport.time()*detail.project.tempo/60;
@@ -375,7 +377,7 @@ function studioFrame(projects, detail, production){
     <div class="studio-heading-actions">${projectSelect(projects,project.id)}${candidate}</div></div>
     <div class="studio-switcher">${tabs}<div class="tools studio-panel-actions">${state.mode==='Arrangement'?
       `<button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}">${icon('library')} Resources</button><button type="button" id="editor-toggle" data-action="panel" data-value="editor" aria-expanded="${panels.editor}">${icon('pattern')} Detail editor</button>`:''}</div></div>`;
-  if(state.mode==='Review')return heading+`<div class="studio-page">${reviewMarkup(detail,production,(state.jobs||[]).filter(job=>job.project===state.project),jobRows)}</div>`;
+  if(state.mode==='Review')return heading+`<div class="studio-page">${reviewMarkup(detail,production,(state.jobs||[]).filter(job=>job.project===state.project),jobRows,understanding.realization(detail)+understanding.evidencePanel(detail))}</div>`;
   if(state.mode==='Mixer')return heading+`<div class="studio-page"><div id="stem-controls">${monitorMarkup(stemState,detail,production)}</div>
     ${mixer(detail,production)}</div>`;
   if(state.mode==='Editor')return heading+`<div class="studio-page editor-page">
@@ -591,6 +593,7 @@ const formValues = form => Object.fromEntries(new FormData(form));
 function changes(){return Object.fromEntries(Object.entries(formValues($('parameters'))).map(([k,v])=>[k,Number(v)]));}
 const actions = {
   composition:(_,button)=>composition.command(button,state.detail),
+  understanding:value=>understanding.command(value,state.detail),
   nav:navigate, select:async id=>{await select(id);if(state.tab==='Atlas')fillLibrary();},
   play:async id=>{await select(id);actions['audition-selected']();},
   'voice-audition':async id=>{const result=await op('voice_audition',{voice_id:id});audition(result.name,audioURL(result.audio));},
@@ -788,6 +791,7 @@ document.addEventListener('submit',async e=>{
       drawMonitorControls();
     }
     if(form.dataset.composeForm) await composition.submit(form,state.detail);
+    if(form.dataset.understandingForm) await understanding.submit(form,state.detail,e.submitter);
     if(form.dataset.vocalForm){
       const [action,args]=vocalPayload(form,state.detail,composition.selection);
       await composition.vocalMutation(state.detail,action,args);

@@ -45,7 +45,7 @@ The loopback interface and CLI share Core operations. The six workspace destinat
 ./music master list
 ```
 
-`music mia OP JSON` accepts the same arguments as the UI adapter. Supported operations include library, coverage, assets, projects, project, create, sound, preview, variant, experiments, sweep, add_sound, profiles, render, jobs, job and masters. `add_sound` takes project_id, exact project revision hash, sound_id, an array of note objects, and optional `sample_pitch`. For example:
+`music mia OP JSON` accepts the same arguments as the UI adapter. The complete list is discoverable: `./music mia operations '{}'` lists every registered operation with its purpose, effect and contract coverage, and `./music mia operation_describe '{"name":"OP"}'` returns its argument and result schemas. Common operations include library, coverage, assets, projects, project, create, sound, preview, variant, experiments, sweep, add_sound, profiles, render, jobs, job and masters. Musical Intelligence operations are described in the [Musical Intelligence architecture](musical-intelligence.md). `add_sound` takes project_id, exact project revision hash, sound_id, an array of note objects, and optional `sample_pitch`. For example:
 
 ```bash
 ./music mia add_sound '{"project_id":"MY-DRAFT","revision":"EXACT_PROJECT_HASH","sound_id":"air-curtain","notes":[{"beat":0,"duration":1,"pitch":60,"velocity":75}],"sample_pitch":{"mode":"native"}}'

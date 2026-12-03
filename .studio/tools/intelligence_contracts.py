@@ -1,0 +1,470 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Typed contracts for operation discovery and Musical Intelligence.
+
+The Observation is Mia's evidence contract. Its `category` is semantic, not a display label:
+
+- authored: asserted by a person in the score (only annotations and track context carry this);
+- measured: read from rendered audio by a declared estimator, with the estimator's limits;
+- derived: deterministic consequence of authored data (counts, intervals, recurrences);
+- estimated: a ranked hypothesis about authored data (keys, chords); stays an estimate even though
+  it is computed deterministically;
+- interpretation: a reading that requires judgement; Mia never produces one automatically;
+- proposal / decision: alternatives offered for change and the explicit human choice about them.
+
+`status` distinguishes a valid result (`ok`, or the valid negative `no_qualifying_result`) from
+results that do not answer the question: `not_applicable`, `insufficient_evidence`, `ambiguous`,
+`unsupported` and `unavailable` (the method could not run, e.g. a missing render). Scores are never
+probabilities; each method documents its score meaning and what scores are comparable with.
+"""
+from typing import Annotated, Any, Literal, Optional, Union
+
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, RootModel, StrictBool, StrictStr
+
+from .composition_contracts import Arguments, CompositionState, Identifier, Number, Sha256
+
+Category = Literal["authored", "measured", "derived", "estimated", "interpretation", "proposal", "decision"]
+Status = Literal["ok", "no_qualifying_result", "not_applicable", "insufficient_evidence", "ambiguous",
+                 "unsupported", "unavailable"]
+
+
+class Record(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class NoArguments(Arguments):
+    pass
+
+
+class CatalogArguments(Arguments):
+    effect: Literal["read", "derive", "mutate", "create", "render"] | None = None
+    contract: Literal["complete", "arguments", "untyped"] | None = None
+
+
+class OperationSummary(Record):
+    name: StrictStr
+    purpose: StrictStr
+    effect: StrictStr
+    availability: StrictStr
+    contract: Literal["complete", "arguments", "untyped"]
+
+
+class Catalog(Record):
+    count: int
+    coverage: dict[str, int]
+    operations: list[OperationSummary]
+
+
+class DescribeArguments(Arguments):
+    name: StrictStr
+
+
+class OperationDescription(OperationSummary):
+    arguments_schema: dict[str, Any] | None
+    result_schema: dict[str, Any] | None
+
+
+class Scope(Arguments):
+    """A musical selection. Without fields the whole project is selected."""
+    tracks: list[Identifier] | None = Field(default=None, max_length=64)
+    section: Identifier | None = None
+    beats: tuple[Number, Number] | None = None
+    occurrences: list[dict[str, Any]] | None = Field(default=None, max_length=4096,
+                                                     description="Occurrence refs exactly as the musical view returns them")
+
+
+class ViewArguments(Arguments):
+    project_id: StrictStr
+    revision: Sha256 | None = Field(default=None, description="Current or retained History revision; omit for current")
+    scope: Scope | None = None
+    include_occurrences: StrictBool = True
+
+
+class MusicalViewResult(Record):
+    view_version: int
+    source: dict[str, Any]
+    tempo: Number
+    meter: StrictStr
+    beats: Number
+    sections: list[dict[str, Any]]
+    authored_context: dict[str, Any]
+    tracks: list[dict[str, Any]]
+    audio_clips: list[dict[str, Any]]
+    selected: int
+    facets: dict[str, Sha256]
+    occurrences: list[dict[str, Any]] | None = None
+
+
+class KnowledgeReference(Record):
+    id: StrictStr
+    version: StrictStr
+    digest: Sha256
+
+
+class MethodReference(Record):
+    id: StrictStr
+    version: int
+
+
+class Source(Record):
+    project_id: StrictStr
+    revision: Sha256 = Field(description="Exact composition revision the observation was computed from (provenance)")
+    project_revision: int
+    render: dict[str, Any] | None = None
+
+
+class Dependencies(Record):
+    facets: dict[str, Sha256]
+    knowledge: list[KnowledgeReference] = []
+    implementation: Sha256 | None = Field(default=None, description=(
+        "Digest of the method's declared code and runtime dependencies; absent in records made before it was introduced"))
+
+
+class Observation(Record):
+    schema_version: Literal[1] = 1
+    id: Sha256 = Field(description="Digest of method, version, implementation, parameters, scope, knowledge and facet dependencies")
+    method: MethodReference
+    category: Category
+    status: Status
+    scope: dict[str, Any]
+    parameters: dict[str, Any]
+    source: Source
+    dependencies: Dependencies
+    assumptions: list[StrictStr]
+    score: dict[str, Any] | None = Field(default=None, description="What scores mean and what they may be compared with")
+    result: Any
+    reason: StrictStr | None = Field(default=None, description="Why the status is not ok")
+
+
+class Currency(Record):
+    status: Literal["current", "stale", "unverified", "unresolved"] = Field(description=(
+        "current: inputs, knowledge and implementation match; stale: one changed (named in changed); unverified: inputs "
+        "match but the record has no implementation digest; unresolved: the selection or method no longer exists"))
+    revision: Sha256 = Field(description="Revision the currency check used")
+    changed: list[StrictStr] = Field(description="Facets, knowledge collections, 'method' or 'implementation' that changed")
+    reason: StrictStr | None = None
+
+
+class EvidenceItem(Record):
+    id: StrictStr
+    readable: StrictBool
+    method: MethodReference | None = None
+    category: Category | None = None
+    status: Status | None = None
+    source: Source | None = None
+    scope: dict[str, Any] | None = None
+    has_implementation_digest: StrictBool | None = None
+    currency: Currency | None = None
+
+
+class EvidenceList(Record):
+    project_id: StrictStr
+    evidence: list[EvidenceItem]
+
+
+class ObservationResult(Record):
+    observation: Observation
+    cache: Literal["hit", "miss", "pinned"]
+    currency: Currency
+    pinned: StrictBool = False
+
+
+class AnalysisArguments(Arguments):
+    project_id: StrictStr
+    method: StrictStr
+    revision: Sha256 | None = None
+    scope: Scope | None = None
+    parameters: dict[str, Any] = {}
+
+
+class ObservationArguments(Arguments):
+    project_id: StrictStr
+    observation_id: Sha256
+
+
+class MethodDescription(Record):
+    id: StrictStr
+    version: int
+    category: Category
+    level: Literal["micro", "meso", "macro", "acoustic"]
+    purpose: StrictStr
+    facets: list[StrictStr]
+    knowledge: list[StrictStr]
+    applicability: StrictStr
+    score: dict[str, Any] | None
+    parameters_schema: dict[str, Any]
+
+
+class MethodCatalog(Record):
+    methods: list[MethodDescription]
+
+
+class KnowledgeCollection(Record):
+    id: StrictStr
+    version: StrictStr
+    kind: StrictStr
+    title: StrictStr
+    tradition: StrictStr
+    assumptions: list[StrictStr]
+    purpose: StrictStr
+    license: StrictStr
+    sources: list[dict[str, Any]]
+    verification: StrictStr | None
+    digest: Sha256
+    entries: list[StrictStr]
+
+
+class KnowledgeCatalog(Record):
+    collections: list[KnowledgeCollection]
+
+
+class LegacyAnnotationArguments(Arguments):
+    project_id: StrictStr
+    revision: Sha256
+    preview_token: Sha256 | None = None
+    apply: StrictBool = False
+
+
+class LegacyMigrationPreview(Record):
+    revision: Sha256
+    preview_token: Sha256
+    proposed: list[dict[str, Any]] = Field(description="Annotations that applying the token would add")
+    kept_as_text: list[dict[str, Any]] = Field(description="Legacy labels that stay text, with the reason")
+    already_migrated: int
+    legacy_text_unchanged: Literal[True]
+    assumptions: list[StrictStr]
+
+
+class LegacyMigrationResult(RootModel):
+    """The preview without `apply`; the applied composition state with `apply` and the token."""
+    root: Union[LegacyMigrationPreview, CompositionState]
+
+
+class ProjectRevisionArguments(Arguments):
+    project_id: StrictStr
+    revision: Sha256 | None = None
+
+
+class AnnotationState(Record):
+    id: StrictStr
+    kind: StrictStr
+    status: Literal["current", "historical", "changed", "unresolved"] = Field(description=(
+        "current: the cited material exists and is placed as cited; historical: a cited Pattern revision exists but no "
+        "current Clip places it; changed: cited material's pitch or timing changed since it was asserted; unresolved: "
+        "cited material no longer exists"))
+    reason: StrictStr | None
+    value: dict[str, Any] | None = None
+    target: StrictStr | None = Field(default=None, description="Target type: occurrences, pattern, span or section")
+    source: StrictStr | None = Field(default=None, description="Provenance source; agent assertions are never human decisions")
+    agent: StrictStr | None = None
+    occurrences: list[dict[str, Any]]
+
+
+class AnnotationStatus(Record):
+    revision: Sha256
+    annotations: list[AnnotationState]
+
+
+# ---- Proposals ----------------------------------------------------------------------------------
+
+class ChromaticTransposition(Arguments):
+    kind: Literal["chromatic-transposition"]
+    semitones: int = Field(ge=-48, le=48, strict=True)
+
+
+class DiatonicTransposition(Arguments):
+    kind: Literal["diatonic-transposition"]
+    steps: int = Field(ge=-28, le=28, strict=True)
+
+
+class Inversion(Arguments):
+    kind: Literal["inversion"]
+    mode: Literal["chromatic", "diatonic"] = "chromatic"
+    axis: int | None = Field(default=None, ge=0, le=127, strict=True, description="MIDI key; the first selected note when omitted")
+
+
+class Retrograde(Arguments):
+    kind: Literal["retrograde"]
+
+
+class Augmentation(Arguments):
+    kind: Literal["augmentation"]
+    factor: Literal[1.5, 2, 3, 4] = 2
+
+
+class Diminution(Arguments):
+    kind: Literal["diminution"]
+    factor: Literal[0.25, 0.5, 0.75] = 0.5
+
+
+class RhythmicDisplacement(Arguments):
+    kind: Literal["rhythmic-displacement"]
+    beats: Number = Field(ge=-16, le=16)
+
+
+Simple = Annotated[Union[ChromaticTransposition, DiatonicTransposition, Inversion, Retrograde, Augmentation,
+                         Diminution, RhythmicDisplacement], Field(discriminator="kind")]
+
+
+class Chain(Arguments):
+    kind: Literal["chain"]
+    steps: list[Simple] = Field(min_length=2, max_length=4)
+
+
+Transformation = Annotated[Union[ChromaticTransposition, DiatonicTransposition, Inversion, Retrograde, Augmentation,
+                                 Diminution, RhythmicDisplacement, Chain], Field(discriminator="kind")]
+
+
+class ScaleConstraint(Arguments):
+    tonic_pitch_class: int = Field(ge=0, le=11, strict=True)
+    scale: StrictStr
+
+
+class Constraints(Arguments):
+    scale: ScaleConstraint | None = None
+    key_range: tuple[int, int] | None = None
+    register_shift: int | None = Field(default=None, ge=0, le=48, description="Largest change of the median key")
+    span: int | None = Field(default=None, ge=0, le=127, description="Largest pitch span in semitones")
+    event_count: tuple[int, int] | None = None
+    duration: Number | None = Field(default=None, gt=0, description="Largest extent in beats")
+
+
+class Placement(Arguments):
+    track: Identifier
+    start: Number = Field(ge=0)
+
+
+class Application(Arguments):
+    mode: Literal["family", "revision"] = "family"
+    update_clips: list[Identifier] | None = Field(default=None, max_length=128)
+    placement: Placement | None = None
+    name: StrictStr | None = None
+
+
+class ProposalGenerateArguments(Arguments):
+    project_id: StrictStr
+    revision: Sha256
+    pattern_id: Identifier
+    pattern_revision: int | None = Field(default=None, ge=1)
+    event_ids: list[Identifier] | None = Field(default=None, min_length=2, max_length=256)
+    transformations: list[Transformation] = Field(min_length=1, max_length=12)
+    constraints: Constraints | None = None
+    application: Application | None = None
+
+
+class ProposalResult(Record):
+    proposal: dict[str, Any]
+    decisions: list[dict[str, Any]]
+    applicability: dict[str, Any]
+    previews: dict[str, Any]
+
+
+class ProjectOnlyArguments(Arguments):
+    project_id: StrictStr
+
+
+class ProposalList(Record):
+    proposals: list[dict[str, Any]]
+
+
+class ProposalArguments(Arguments):
+    project_id: StrictStr
+    proposal_id: Sha256
+
+
+class ProposalPreviewArguments(ProposalArguments):
+    alternative_id: Identifier
+    wait: StrictBool = False
+
+
+class PreviewState(Record):
+    model_config = ConfigDict(extra="allow")
+    state: Literal["running", "rendered", "failed"]
+    alternative: StrictStr
+
+
+class PreviewUsage(Record):
+    proposal_id: StrictStr
+    alternative: StrictStr
+    state: Literal["running", "rendered", "failed"]
+    reason: Literal["running", "failed", "orphaned", "decision-evidence", "unchosen", "open", "stale", "rejected", "withdrawn"]
+    referenced: StrictBool
+    compacted: StrictBool
+    bytes: NonNegativeInt
+    unique_bytes: NonNegativeInt
+    linked_bytes: NonNegativeInt
+    intermediate_bytes: NonNegativeInt
+
+
+class PreviewStorage(Record):
+    project_id: StrictStr
+    previews: list[PreviewUsage]
+    unique_bytes: NonNegativeInt
+    reclaimable_unreferenced_bytes: NonNegativeInt
+    reclaimable_intermediate_bytes: NonNegativeInt
+    cache_bytes: NonNegativeInt
+    budget_bytes: NonNegativeInt
+    over_budget: StrictBool
+    policy: StrictStr
+
+
+class PreviewPruneArguments(ProjectOnlyArguments):
+    scope: Literal["unreferenced", "intermediates"] = Field(
+        description="unreferenced removes whole previews nobody relies on; intermediates keeps listening audio and Review reports")
+    confirm: StrictBool = Field(False, description="Without confirm the result only lists what would be removed")
+
+
+class PlannedRemoval(Record):
+    proposal_id: StrictStr
+    alternative: StrictStr
+    reason: StrictStr
+    removes: StrictStr
+    bytes: NonNegativeInt
+
+
+class PreviewPruneResult(Record):
+    scope: Literal["unreferenced", "intermediates"]
+    confirmed: StrictBool
+    removed: Optional[list[PlannedRemoval]] = None
+    would_remove: Optional[list[PlannedRemoval]] = None
+    bytes: NonNegativeInt
+    kept_referenced: NonNegativeInt
+    cache_bytes: NonNegativeInt
+    budget_bytes: NonNegativeInt
+
+
+class Decision(Arguments):
+    decided_by: StrictStr = Field(min_length=1, max_length=120)
+    channel: Literal["browser", "cli", "agent"]
+    human_confirmed: StrictBool = False
+    statement: StrictStr | None = Field(default=None, max_length=500)
+
+
+class ProposalApplyArguments(ProposalArguments):
+    alternative_id: Identifier
+    revision: Sha256
+    decision: Decision = Field(description="Required explicit decision: who decided (a claim, not verified), the channel, "
+                               "whether a person confirmed it, and an optional statement. The channel must match the "
+                               "transport: browser decisions come only from the loopback UI; an agent decision can "
+                               "never be human-confirmed.")
+
+
+class ProposalApplyResult(Record):
+    model_config = ConfigDict(extra="allow")
+    revision: Sha256
+    project: dict[str, Any]
+    already_applied: StrictBool
+    decision: dict[str, Any]
+    proposal: dict[str, Any]
+
+
+class ProposalRejectArguments(ProposalArguments):
+    decision: Decision
+    kind: Literal["rejected", "withdrawn"] = "rejected"
+    reason: StrictStr | None = Field(default=None, max_length=500)
+
+
+class RealizationArguments(Arguments):
+    project_id: StrictStr
+    revision: Sha256 | None = None
+    scope: Scope | None = None
+    parameters: dict[str, Any] = {}
