@@ -8,6 +8,7 @@
 - Added the host launcher in the repository (`mia start/stop/restart/status/logs/build/update/test/shell/doctor/info/help`, `./music` in the container, optional interactive Ardour) and the Start Mia source.
 - Voice runtimes and test oracles are in the image; voice models are mounted read-only from persistent storage configured in `.studio/state/container.env`.
 - Render manifests, `doctor` and the browser report the execution environment; hosted CI builds, caches and tests the same image.
+- `pattern_create` accepts an optional array of initial Events (the workstation addition, now in main).
 
 ## Production Architecture (0.10)
 
