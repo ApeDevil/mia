@@ -63,6 +63,7 @@ Open or manage Mia. Mia runs in its container; the host keeps the workspace.
   mia shell          an interactive shell inside the container
   mia doctor         check Podman, the image, mounts, port and Mia's runtime
   mia info           source, image and container identities and mounts
+  mia ardour SESSION open an exported Ardour session in Ardour from the image (needs a desktop display)
   mia install-launcher | uninstall-launcher
                      register or remove the `mia` command and the Start Mia shortcut
 
@@ -404,6 +405,35 @@ def run_in_container(config, arguments, *, interactive=None, workdir=None, envir
     return subprocess.run([podman_binary(config), *command]).returncode
 
 
+def ardour(config, arguments):
+    """Interactive Ardour from the image on an exported session: optional, separate from headless export.
+    Only this command passes the desktop's X11 display and the PulseAudio/PipeWire socket into a container."""
+    if not arguments:
+        raise LauncherError("Usage: mia ardour SESSION_FOLDER (a folder under Projects/*/Sessions)")
+    session = Path(arguments[0]).expanduser().resolve()
+    if not session.is_dir() or not session.is_relative_to(ROOT / "Projects"):
+        raise LauncherError(f"{session} is not an exported session folder inside this workspace's Projects")
+    display = os.environ.get("DISPLAY")
+    if not display or not Path("/tmp/.X11-unix").is_dir():
+        raise LauncherError("Interactive Ardour needs an X11 or XWayland display (DISPLAY and /tmp/.X11-unix).")
+    digest, image = required_image(config)
+    options = [option for option in container_options(config, digest, network="none")
+               if option not in ("--read-only",) and not option.startswith("--workdir=")]
+    options += [f"--env=DISPLAY={display}", "--volume=/tmp/.X11-unix:/tmp/.X11-unix:ro"]
+    authority = os.environ.get("XAUTHORITY")
+    if authority and Path(authority).is_file():
+        options += [f"--volume={authority}:/tmp/mia-xauthority:ro", "--env=XAUTHORITY=/tmp/mia-xauthority"]
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
+    pulse = Path(runtime_dir or "/nonexistent") / "pulse/native"
+    if pulse.exists():
+        options += [f"--volume={pulse}:/tmp/mia-pulse:ro", "--env=PULSE_SERVER=unix:/tmp/mia-pulse"]
+    else:
+        print("No PulseAudio/PipeWire socket found: use Ardour's None (Dummy) audio backend.", file=sys.stderr)
+    command = ["run", "--rm", "--interactive", *options, f"--workdir={session}", image,
+               str(STUDIO / "tools/ardour-env"), "/opt/mia/runtime/root/usr/lib/ardour9/ardour-9.0.0~ds", str(session)]
+    return subprocess.run([podman_binary(config), *command]).returncode
+
+
 def doctor(config):
     problems = []
     print(f"Workspace   {ROOT}")
@@ -556,7 +586,7 @@ def install(remove=False):
 # --- Command line ---------------------------------------------------------------------------------------
 
 ACTIONS = ("open", "start", "stop", "restart", "status", "logs", "build", "update", "test", "shell", "doctor",
-           "info", "help", "music", "install-launcher", "uninstall-launcher")
+           "info", "help", "music", "ardour", "install-launcher", "uninstall-launcher")
 
 
 def main(argv=None):
@@ -598,6 +628,8 @@ def main(argv=None):
             return run_in_container(config, rest or ["bash"])
         if action == "doctor":
             return doctor(config)
+        if action == "ardour":
+            return ardour(config, rest)
         if action == "info":
             return info(config)
         RUNTIME.mkdir(mode=0o700, parents=True, exist_ok=True)

@@ -2,8 +2,8 @@
 """Install the synthetic MI-SYNTH fixture into this checkout's Projects folder for a review session.
 
 Use a disposable checkout or worktree. The project is original synthetic material (tests/mi_support.py):
-    cd .studio && .venv/bin/python tests/browser/install_mi_synth.py
-    cd .. && ./music render MI-SYNTH && ./music ui --port 8791
+    cd .studio && mia shell /opt/mia/venv/bin/python tests/browser/install_mi_synth.py
+    cd .. && ./music render MI-SYNTH && MIA_PORT=8791 mia start
 Refuses to overwrite an existing project."""
 import json
 import shutil

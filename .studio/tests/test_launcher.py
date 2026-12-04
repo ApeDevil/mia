@@ -20,6 +20,7 @@ def config(monkeypatch):
 
 def test_server_runs_rootless_on_loopback_with_only_workspace_mounts(config, monkeypatch):
     monkeypatch.setenv("MIA_CONTAINER_NETWORK", "published")
+    monkeypatch.setattr(launcher.os, "geteuid", lambda: 1000)
     command = launcher.server_command(launcher.settings(), "d" * 64, "localhost/mia:env-dddddddddddd")
     joined = " ".join(command)
     assert "--userns=keep-id" in command and "--cap-drop=all" in command and "--read-only" in command
@@ -101,3 +102,8 @@ def test_runtime_identity_prefers_the_launcher_source(monkeypatch):
     assert runtime_identity.source_identity()["commit"] == "b" * 10
     monkeypatch.setenv("MIA_CONTAINER", "1")
     assert runtime_identity.environment()["execution"] == "container"
+
+
+def test_a_root_host_user_gets_no_user_namespace(config, monkeypatch):
+    monkeypatch.setattr(launcher.os, "geteuid", lambda: 0)
+    assert "--userns=keep-id" not in launcher.container_options(config, "d" * 64, network="host")

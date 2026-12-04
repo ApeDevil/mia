@@ -8,4 +8,4 @@ Pedalboard applies high/low-pass filtering and reverb; explicit stereo balance, 
 
 Ardour 9.0's Lua engine creates tracks and saves a native skeleton. A bounded XML adapter inserts portable audio sources and regions, then the Lua engine reopens and checks the projection. This version lacks the desired source-creation bindings. The adapter is version-specific and native MIDI/plugin editing is deferred; separately exported MIDI remains editable. Export refuses overwriting an existing session.
 
-Project-local installations were necessary because sudo is blocked by no-new-privileges. `.local/root` contains extracted official Ubuntu packages, `.python` a managed CPython, `.venv` the locked environment, `.local/plugins` Surge XT, and `.local/sfizz-build` the compiled sampler. These are not system-wide installations.
+All of this runs in the canonical container ([container execution](container.md)). It replaced the earlier project-local installation (`.local/root` with extracted Ubuntu packages, `.python`, `.venv`, `.local/plugins`, `.local/sfizz-build`); the image keeps that runtime layout at `/opt/mia/runtime` so references and checksum keys are unchanged.

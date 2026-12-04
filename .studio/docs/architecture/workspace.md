@@ -32,6 +32,6 @@ Canonical audio copies and acceptance metadata live in project History/AcceptedM
 
 ## Runtime, history and governance
 
-.studio tools, tests, schemas, environment, docs, pyproject.toml and uv.lock are versioned source. .python, .venv, .local, .cache and .pytest_cache are ignored machine state. Rebuild the venv after relocation; never reuse old absolute shebangs. Setup scripts resolve their own location. Audio production works without DISPLAY, sound hardware or GPU. Hosted cloud verification remains unperformed.
+.studio tools, tests, schemas, environment, container, docs, pyproject.toml and uv.lock are versioned source. The runtime is the canonical container image ([container execution](container.md)); .cache and state are ignored, persistent machine state mounted into it. .python, .venv and .local are the retired native installation, removed after the container migration. Audio production works without DISPLAY, sound hardware or GPU.
 
 The former releases/MP-001-reference-r3 is preserved byte-for-byte at project History/MP-001-reference-r3. Its old directory layout and paths are frozen historical evidence, not a parallel live workspace. Foundation/Scripts contains archived MP-001 creation and retention scripts; do not run them against the live workspace. Migration-Baseline preserves pre-migration specification and Review evidence. Active render evidence records relocation transparently without asserting that the old audio was created by new code. Ignored assets and audio still need independent backups; Git alone is not an audio backup.

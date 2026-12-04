@@ -8,4 +8,4 @@ The workspace owner approved [CC0-1.0 for the original fixture score and DSP def
 
 ## Reproduce
 
-From the repository root, run `(cd .studio && .venv/bin/python -m pytest -q -s tests/test_procedural_fixture.py)`. Use `--basetemp` with an unused scratch directory to inspect retained test output. The test copies the fixture to a temporary studio and runs the standard MIDI compiler, Faust/DawDreamer renderer, Pedalboard and FFmpeg delivery chain. The CPU workflow has a required fixture step and requires the named test to pass without a skip. It runs without SFZ, Ardour or recordings.
+From the repository root, run `mia test -q -s tests/test_procedural_fixture.py`. Use `--basetemp` with an unused scratch directory to inspect retained test output. The test copies the fixture to a temporary studio and runs the standard MIDI compiler, Faust/DawDreamer renderer, Pedalboard and FFmpeg delivery chain. The CPU workflow has a required fixture step and requires the named test to pass without a skip. It runs without SFZ, Ardour or recordings.

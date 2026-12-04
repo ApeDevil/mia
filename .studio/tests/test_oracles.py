@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Cross-checks against mir_eval, an independent reference implementation.
 
-mir_eval is test-only: install it explicitly with environment/test-oracles/install.sh. These tests
+mir_eval is test-only: the image provides it beside Mia's environment and `mia test` adds it. These tests
 skip without it, and Mia's runtime never imports it."""
 import numpy as np
 import pytest

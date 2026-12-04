@@ -29,16 +29,17 @@ The pipeline runs on CPU with DawDreamer, Faust, sfizz, Surge XT, Pedalboard and
 
 ## Set up and launch on Ubuntu
 
-Clone the source and install [uv](https://docs.astral.sh/uv/getting-started/installation/) and use the pinned Python environment:
+Mia runs in one container. The host needs rootless [Podman](https://podman.io), Python 3 (the system one) for the launcher, and a browser:
 
 ```bash
 git clone https://github.com/ApeDevil/mia.git
 cd mia
-bash .studio/environment/common.sh
-./music ui
+python3 .studio/tools/launcher.py build            # once, and after dependency changes
+python3 .studio/tools/launcher.py install-launcher # optional: the global `mia` command and Start Mia
+mia                                                # start Mia and open the browser
 ```
 
-Open [Mia on loopback](http://127.0.0.1:8765). On a registered workstation, run `mia` or open **Start Mia** in Files. The browser uses the bundled HTML, CSS, and JavaScript directly. For native production dependencies and CPU-only setup, see the [studio operations guide](.studio/README.md). The complete workstation and hosted-cloud provisioning paths have different requirements.
+Open [Mia on loopback](http://127.0.0.1:8765). `mia help` lists start, stop, restart, status, logs, build, update, test, shell, doctor and info. The browser uses the bundled HTML, CSS, and JavaScript directly. See the [container architecture](.studio/docs/architecture/container.md) and the [studio operations guide](.studio/README.md).
 
 ```bash
 ./music library coverage
@@ -48,7 +49,7 @@ Open [Mia on loopback](http://127.0.0.1:8765). On a registered workstation, run 
 ./music sound render amber-chord --parameters '{"cutoff":900}'
 ./music project list
 ./music doctor
-(cd .studio && .venv/bin/python -m pytest -q)
+mia test -q
 ```
 
 `Projects/` owns compositions and their history. `Shared/` owns reusable creative assets. `Masters/` is the accepted listening collection. `.studio/` owns the software, environment, and documentation. Set up agent sessions with [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md).
