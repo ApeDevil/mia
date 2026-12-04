@@ -1,0 +1,32 @@
+# Ubuntu 26.04 packages of the canonical Mia image, pinned to the versions qualified on the workstation.
+# Format: <stage> <package>=<version>   (stage: runtime, build or dev)
+# The image build fails if the archive no longer offers a pinned version; update the pin deliberately.
+# Transitive dependencies are recorded in the image's runtime identity (/opt/mia/identity.json).
+
+# Ardour 9 headless session export (luasession) and, optionally, the Ardour GUI.
+runtime ardour=1:9.0.0+ds-1ubuntu2
+# Encoding, loudness measurement and delivery formats.
+runtime ffmpeg=7:8.0.1-3ubuntu2
+# eSpeak NG spoken vocals (library and German/English data; no trained weights).
+runtime libespeak-ng1=1.52.0+dfsg-5build1
+runtime espeak-ng-data=1.52.0+dfsg-5build1
+# DawDreamer's JUCE build links libGL even when rendering headless.
+runtime libgl1=1.7.0-3
+# sfizz and Surge XT native libraries.
+runtime libsndfile1=1.2.2-4ubuntu0.26.04.1
+runtime libasound2t64=1.2.15.3-1ubuntu1.3
+runtime libfreetype6=2.14.2+dfsg-1ubuntu0.2
+# .NET globalization for the OpenUtau/DiffSinger runner (culture-aware parsing as qualified).
+runtime libicu78=78.2-2ubuntu1
+runtime ca-certificates=20261130ubuntu0.26.04.1
+# PID 1 that forwards signals and reaps worker processes.
+runtime tini=0.19.0-6
+
+# Native build of sfizz 1.2.3 (build stage only).
+build cmake=4.2.3-2ubuntu2
+build ninja-build=1.13.2-1
+build g++=4:15.2.0-5ubuntu1
+build curl=8.18.0-1ubuntu2.8
+build xz-utils=5.8.3-1ubuntu0.1
+build patch=2.8-2build1
+build git=1:2.53.0-1ubuntu1.2

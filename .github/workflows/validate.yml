@@ -8,102 +8,88 @@ on:
 permissions:
   contents: read
 
+# Every check runs inside the canonical Mia container, built from .studio/container/Containerfile and
+# cached by its environment digest, exactly as `mia` runs it on the workstation.
 jobs:
   cpu:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
+    env:
+      MIA_CONTAINER_NETWORK: auto
+      MIA_BROWSER_OPEN: '0'
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12.13'
-      - name: Install locked dependencies
-        working-directory: .studio
-        run: |
-          python -m pip install uv==0.10.12
-          uv sync --locked --python "$(command -v python)"
       - name: Check browser source
         run: |
-          node --input-type=module --check < .studio/mia-ui/app.js
-          node --input-type=module --check < .studio/mia-ui/composition.js
-          node --input-type=module --check < .studio/mia-ui/graph-instrument-ui.js
-          node --input-type=module --check < .studio/mia-ui/sound-lab.js
-          node --input-type=module --check < .studio/mia-ui/sample-lab.js
-          node --input-type=module --check < .studio/mia-ui/understanding.js
+          for file in app composition graph-instrument-ui sound-lab sample-lab understanding; do
+            node --input-type=module --check < ".studio/mia-ui/$file.js"
+          done
+      - name: Environment digest
+        id: environment
+        run: |
+          digest="$(sh .studio/container/environment-digest)"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Mia environment digest $digest"
+          podman version --format 'Podman {{.Client.Version}}'
+      - name: Restore the Mia image
+        id: image-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/mia-image.tar.zst
+          key: mia-image-${{ steps.environment.outputs.digest }}
+      - name: Load the cached image
+        if: steps.image-cache.outputs.cache-hit == 'true'
+        run: zstd -dc "$RUNNER_TEMP/mia-image.tar.zst" | podman load
+      - name: Build the Mia image
+        if: steps.image-cache.outputs.cache-hit != 'true'
+        run: |
+          python3 .studio/tools/launcher.py build
+          image="localhost/mia:env-$(printf %.12s '${{ steps.environment.outputs.digest }}')"
+          podman image inspect "$image" --format 'Image size {{.Size}} bytes'
+          podman save "$image" | zstd -T0 -3 -q -o "$RUNNER_TEMP/mia-image.tar.zst"
+          ls -lh "$RUNNER_TEMP/mia-image.tar.zst"
+      - name: Save the Mia image
+        if: steps.image-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/mia-image.tar.zst
+          key: mia-image-${{ steps.environment.outputs.digest }}
+      - name: Runtime identity and doctor
+        run: |
+          python3 .studio/tools/launcher.py info
+          python3 .studio/tools/launcher.py doctor
       - name: Verify source-only checkout
         working-directory: .studio
         run: |
-          .venv/bin/python - <<'PY'
+          python3 tools/launcher.py shell /opt/mia/venv/bin/python -c '
           from tools import paths
           from tools.workspace import list_masters
-
           assert not paths.discover(), "The current public baseline must not include project scores"
           assert not list_masters(), "The public checkout must not include accepted recordings"
-          PY
+          '
       - name: Require procedural fixture to render and pass
-        working-directory: .studio
-        env:
-          OMP_NUM_THREADS: '2'
-          OPENBLAS_NUM_THREADS: '2'
         run: |
-          unset DISPLAY WAYLAND_DISPLAY JACK_DEFAULT_SERVER PULSE_SERVER
-          .venv/bin/python -m pytest -ra -s tests/test_procedural_fixture.py::test_procedural_reference_pipeline tests/test_composition.py::test_fixture_projection_matches_real_pipeline tests/test_sound_graph.py::test_graph_fixture_renders_and_repeats tests/test_sound_graph.py::test_graph_fixture_registers_exact_sampler_and_migrates tests/test_graph_instruments.py::test_graph_fixture_registers_in_existing_v2 tests/test_recorded_audio.py::test_recorded_audio_pipeline --junitxml="$RUNNER_TEMP/mia-fixture.xml"
-          .venv/bin/python - "$RUNNER_TEMP/mia-fixture.xml" <<'PY'
-          import sys
-          from xml.etree import ElementTree
-
-          tests = list(ElementTree.parse(sys.argv[1]).iter("testcase"))
-          required = {"test_procedural_reference_pipeline", "test_fixture_projection_matches_real_pipeline",
-                      "test_graph_fixture_renders_and_repeats", "test_graph_fixture_registers_exact_sampler_and_migrates", "test_graph_fixture_registers_in_existing_v2",
-                      "test_recorded_audio_pipeline"}
-          if (len(tests) != len(required) or {test.get("name") for test in tests} != required
-                  or any(test.find(tag) is not None for test in tests for tag in ("skipped", "failure", "error"))):
-              sys.exit("All six mandatory audio and composition fixture tests must execute and pass.")
-          PY
+          mkdir -p .studio/.cache/ci
+          python3 .studio/tools/launcher.py test -ra -s tests/test_procedural_fixture.py::test_procedural_reference_pipeline tests/test_composition.py::test_fixture_projection_matches_real_pipeline tests/test_sound_graph.py::test_graph_fixture_renders_and_repeats tests/test_sound_graph.py::test_graph_fixture_registers_exact_sampler_and_migrates tests/test_graph_instruments.py::test_graph_fixture_registers_in_existing_v2 tests/test_recorded_audio.py::test_recorded_audio_pipeline --junitxml=.cache/ci/fixture.xml
+          python3 .studio/tests/junit_gate.py .studio/.cache/ci/fixture.xml --exactly 6
       - name: Require Musical Intelligence tests without optional oracles
-        working-directory: .studio
-        env:
-          OMP_NUM_THREADS: '2'
-          OPENBLAS_NUM_THREADS: '2'
         run: |
-          unset DISPLAY WAYLAND_DISPLAY JACK_DEFAULT_SERVER PULSE_SERVER
-          .venv/bin/python -m pytest -ra tests/test_musical_intelligence.py tests/test_symbolic_analysis.py tests/test_transactions.py tests/test_transaction_integrity.py tests/test_track_applicability.py tests/test_proposals.py tests/test_preview_storage.py tests/test_observation_currency.py tests/test_realization.py --junitxml="$RUNNER_TEMP/mia-intelligence.xml"
-          .venv/bin/python - "$RUNNER_TEMP/mia-intelligence.xml" <<'PY'
-          import sys
-          from xml.etree import ElementTree
-
-          tests = list(ElementTree.parse(sys.argv[1]).iter("testcase"))
-          bad = [t.get("name") for t in tests for tag in ("skipped", "failure", "error") if t.find(tag) is not None]
-          if len(tests) < 100 or bad:
-              sys.exit(f"Musical Intelligence tests must all execute and pass without optional oracles: {len(tests)} ran; {bad}")
-          PY
+          python3 .studio/tools/launcher.py test -ra -p no:cacheprovider tests/test_musical_intelligence.py tests/test_symbolic_analysis.py tests/test_transactions.py tests/test_transaction_integrity.py tests/test_track_applicability.py tests/test_proposals.py tests/test_preview_storage.py tests/test_observation_currency.py tests/test_realization.py --junitxml=.cache/ci/intelligence.xml
+          python3 .studio/tests/junit_gate.py .studio/.cache/ci/intelligence.xml --at-least 100
       - name: Require Legacy production equivalence and expressive takes
-        working-directory: .studio
-        env:
-          OMP_NUM_THREADS: '2'
-          OPENBLAS_NUM_THREADS: '2'
         run: |
-          unset DISPLAY WAYLAND_DISPLAY JACK_DEFAULT_SERVER PULSE_SERVER
-          .venv/bin/python -m pytest -ra tests/test_legacy_equivalence.py tests/test_expressive_takes.py tests/test_stage_identities.py tests/test_productions.py tests/test_processors_routing.py tests/test_stage_reuse.py --junitxml="$RUNNER_TEMP/mia-production.xml"
-          .venv/bin/python - "$RUNNER_TEMP/mia-production.xml" <<'PY'
-          import sys
-          from xml.etree import ElementTree
-
-          tests = list(ElementTree.parse(sys.argv[1]).iter("testcase"))
-          bad = [t.get("name") for t in tests for tag in ("skipped", "failure", "error") if t.find(tag) is not None]
-          if len(tests) < 42 or bad:
-              sys.exit(f"Legacy equivalence must execute against the 0.9 goldens and pass: {len(tests)} ran; {bad}")
-          PY
-      - name: Run CPU tests and report native-only skips
-        working-directory: .studio
-        env:
-          OMP_NUM_THREADS: '2'
-          OPENBLAS_NUM_THREADS: '2'
+          python3 .studio/tools/launcher.py test -ra tests/test_legacy_equivalence.py tests/test_expressive_takes.py tests/test_stage_identities.py tests/test_productions.py tests/test_processors_routing.py tests/test_stage_reuse.py --junitxml=.cache/ci/production.xml
+          python3 .studio/tests/junit_gate.py .studio/.cache/ci/production.xml --at-least 42
+      - name: Require native engines of the canonical container
         run: |
-          unset DISPLAY WAYLAND_DISPLAY JACK_DEFAULT_SERVER PULSE_SERVER
-          .venv/bin/python -m pytest -ra --ignore=tests/test_procedural_fixture.py --ignore=tests/test_musical_intelligence.py --ignore=tests/test_symbolic_analysis.py --ignore=tests/test_transactions.py --ignore=tests/test_transaction_integrity.py --ignore=tests/test_track_applicability.py --ignore=tests/test_proposals.py --ignore=tests/test_preview_storage.py --ignore=tests/test_observation_currency.py --ignore=tests/test_realization.py --ignore=tests/test_legacy_equivalence.py --ignore=tests/test_expressive_takes.py --ignore=tests/test_stage_identities.py --ignore=tests/test_productions.py --ignore=tests/test_processors_routing.py --ignore=tests/test_stage_reuse.py -k "not test_fixture_projection_matches_real_pipeline and not test_graph_fixture_renders_and_repeats and not test_graph_fixture_registers_exact_sampler_and_migrates and not test_graph_fixture_registers_in_existing_v2 and not test_recorded_audio_pipeline"
+          python3 .studio/tools/launcher.py test -ra tests/test_sampler_pitch.py tests/test_equal_key_overlap.py tests/test_stage_dependencies.py tests/test_vocal.py tests/test_ardour_projection.py tests/test_oracles.py tests/test_launcher.py --junitxml=.cache/ci/native.xml
+          python3 .studio/tests/junit_gate.py .studio/.cache/ci/native.xml --at-least 20
+      - name: Run the complete suite and report skips
+        run: |
+          python3 .studio/tools/launcher.py test -ra --junitxml=.cache/ci/all.xml
+          python3 .studio/tests/junit_gate.py .studio/.cache/ci/all.xml --at-least 400 --allow-skip "Optional Chiaki" --allow-skip "Optional pinned German Piper" --allow-skip "workstation check"

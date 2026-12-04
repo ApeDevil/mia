@@ -1,0 +1,27 @@
+#!/bin/sh
+# Install the pinned Ubuntu packages of one stage from system-packages.txt (all of them, or only the
+# named ones). Fails with the package and pin when the archive no longer offers the pinned version.
+set -eu
+stage="$1"; shift
+manifest="$(dirname "$0")/system-packages.txt"
+pins=$(awk -v stage="$stage" '$1 == stage { print $2 }' "$manifest")
+if [ "$#" -gt 0 ]; then
+  selected=""
+  for name in "$@"; do
+    pin=$(printf '%s\n' $pins | grep "^$name=" || true)
+    [ -n "$pin" ] || { echo "install-system-packages: $name is not pinned for stage $stage" >&2; exit 2; }
+    selected="$selected $pin"
+  done
+  pins="$selected"
+fi
+[ -n "$pins" ] || { echo "install-system-packages: no packages for stage $stage" >&2; exit 2; }
+apt-get update -qq
+if ! apt-get install -y -qq --no-install-recommends $pins; then
+  echo "install-system-packages: a pinned version is unavailable. Pins for $stage:" >&2
+  for pin in $pins; do
+    name="${pin%%=*}"
+    echo "  $pin (archive offers: $(apt-cache policy "$name" | awk '/Candidate/ {print $2}'))" >&2
+  done
+  exit 1
+fi
+rm -rf /var/lib/apt/lists/*

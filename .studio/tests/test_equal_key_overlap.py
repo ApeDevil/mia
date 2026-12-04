@@ -5,7 +5,6 @@ These original synthetic fixtures reproduce the MP-001 migration limitation
 without private material. They document current behavior and must not be
 read as a request to relax validation.
 """
-import ctypes.util
 
 import numpy as np
 import pytest
@@ -50,7 +49,7 @@ def test_repeated_articulation_and_other_keys_migrate(fixture_workspace):
 
 @pytest.fixture
 def sine_sfz(tmp_path):
-    if not list((sfizz.STUDIO / ".local/sfizz-build").rglob("libsfizz.so")) and not ctypes.util.find_library("sfizz"):
+    if sfizz.library_path() is None:
         pytest.skip("Native characterization requires the sfizz C library")
     rate = 48000
     tone = .3*np.sin(2*np.pi*261.63*np.arange(2*rate)/rate)

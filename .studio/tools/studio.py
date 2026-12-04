@@ -41,12 +41,12 @@ def render_identity(p, performance=None, production=None):
             "render_dependency": render_dependency(source, chosen.id if chosen else "neutral", production)}
 
 def runtime_key(f):
-    """Checksum key of a runtime file, stable when .studio/.local is a link to a shared runtime folder."""
+    """Checksum key of a runtime file, spelled .studio/.local/... wherever the runtime folder lives (a link to a
+    shared folder, or the container's MIA_RUNTIME_ROOT)."""
     try:
         return str(f.relative_to(ROOT))
     except ValueError:
-        runtime=(STUDIO/'.local')
-        return str(runtime.relative_to(ROOT)/f.relative_to(runtime.resolve()))
+        return str((STUDIO/'.local').relative_to(ROOT)/f.relative_to(paths.RUNTIME.resolve()))
 def validate(p, *, allow_empty=False):
     if not p.tracks and not allow_empty:raise ValueError("Draft project has no tracks; add creative material before rendering")
     assets=registry(p)
@@ -73,8 +73,8 @@ def validate(p, *, allow_empty=False):
             for f in sorted(path.rglob('*')):
                 if f.is_file():checked[runtime_key(f)]=sha(f)
         if i.engine=='sfizz':
-            libs=list((STUDIO/'.local/sfizz-build').rglob('libsfizz.so'))
-            if libs:checked[str(libs[0].relative_to(ROOT))]=sha(libs[0])
+            libs=list((paths.RUNTIME/'sfizz-build').rglob('libsfizz.so'))
+            if libs:checked[runtime_key(libs[0])]=sha(libs[0])
         for aid in i.assets:
             if aid not in assets:raise ValueError('Unresolved asset '+aid)
             a=assets[aid];file=safe_path(a['path'],p)
@@ -542,8 +542,9 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
                  container_sha256=sha(audio_path(p,'preview.mp3')),lossy=True)
     versions={d.metadata['Name']:d.version for d in importlib.metadata.distributions()}
     source_paths=[locate(p.id),STUDIO/'uv.lock',*sorted((STUDIO/'tools').glob('*.py')),*sorted((ROOT/'Shared/Synthesis').glob('*.dsp'))]
-    revision=subprocess.run(['git','rev-parse','HEAD'],cwd=ROOT,capture_output=True,text=True).stdout.strip() or 'uncommitted'
-    manifest={'project':p.id,'project_revision':p.revision,'git_revision':revision,'git_dirty':bool(subprocess.run(['git','status','--porcelain'],cwd=ROOT,capture_output=True,text=True).stdout),'source_checksums':source_snapshot,'versions':versions,'platform':platform.platform(),'seed':p.seed,'sample_rate':p.sample_rate,'block_size':512,'native_engines':{'sfizz':'1.2.3','surge_xt':'1.3.4','faust_cli':'2.81.10','ardour':'9.0.0+ds-1ubuntu2'},'duration':duration,'render_seconds':time.monotonic()-start,'mix_gain':headroom,'stems':'post-track-effects, post-pan/expression; pre-global-headroom and pre-master; bus stems include headroom','outputs':{str(f.relative_to(dest)):sha(f) for f in audio_files(p)}}
+    from .runtime_identity import source_revision, environment
+    revision,dirty=source_revision()
+    manifest={'project':p.id,'project_revision':p.revision,'git_revision':revision,'git_dirty':dirty,'runtime_environment':environment(),'source_checksums':source_snapshot,'versions':versions,'platform':platform.platform(),'seed':p.seed,'sample_rate':p.sample_rate,'block_size':512,'native_engines':{'sfizz':'1.2.3','surge_xt':'1.3.4','faust_cli':'2.81.10','ardour':'9.0.0+ds-1ubuntu2'},'duration':duration,'render_seconds':time.monotonic()-start,'mix_gain':headroom,'stems':'post-track-effects, post-pan/expression; pre-global-headroom and pre-master; bus stems include headroom','outputs':{str(f.relative_to(dest)):sha(f) for f in audio_files(p)}}
     manifest['loudness_stage']=loudness_stage
     manifest['master_measurement']=master_measurement(p,master.loudness)
     # Strip meters (0.10 Mixer): each channel and bus at its output, the mix after trim and the master stage.
@@ -792,9 +793,13 @@ def report(p):
     page=f'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{html.escape(p.title)}</title><style>body{{background:#10191f;color:#e9eee9;font:17px system-ui;max-width:1120px;margin:48px auto;padding:24px}}h1{{font-size:58px;font-weight:400}}h2{{color:#81d9c4}}audio{{width:100%}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:18px}}article{{background:#1b2a32;padding:20px;border-radius:12px}}a{{color:#e8c986}}img{{width:100%}}td{{padding:8px 32px 8px 0}}small{{color:#acc0c6}}</style><small>MUSIC PRODUCTION / {html.escape(p.id)} / REVISION {p.revision}</small><h1>{html.escape(p.title)}</h1><p>{description}</p><p>{p.tempo:g} BPM · {html.escape(p.key)} · {p.beats/4:g} bars · {render['duration']:g}s including decay</p><h2>Reference master</h2><audio controls preload="metadata" src="{link(audio_path(p,'preview.mp3'))}"></audio><p><a href="{link(audio_path(p,'master.wav'))}">24-bit WAV</a> · <a href="{link(audio_path(p,'master.flac'))}">FLAC</a> · <a href="{link(audio_path(p,'unmastered.wav'))}">Unmastered</a> · <a href="{link(midi_dir(p)/(p.id+'.mid'))}">Multitrack MIDI</a></p><p>{analysis['loudness']['input_i']} LUFS integrated · {analysis['loudness']['input_tp']} dBTP · technical checks: {'PASS' if analysis['passed'] else 'REVIEW'}</p><p>Reference only. Human listening and release approval pending. No claim of agent listening.</p><h2>Musical arc</h2><table>{sections}</table><h2>Explore the stems</h2><p>Post-track effects and expression; pre-master. Independent players are for audition, not synchronized mixing.</p><div class="grid">{cards}</div><h2>Production views</h2><img src="overview.png" alt="Waveform, spectrogram, arrangement and frequency distribution"><img src="piano-roll.png" alt="Piano rolls for all tracks"><h2>Evidence</h2><p><a href="analysis.json">Technical and musical analysis</a> · <a href="rights.json">Provenance</a> · <a href="render.json">Render manifest</a>{(' · <a href="reproducibility.json">Reproducibility</a>' if (dest/'reproducibility.json').exists() else '')}</p></html>'''
     (dest/'index.html').write_text(page);return {'review':str(dest/'index.html')}
 
+def _runtime_environment():
+    from .runtime_identity import environment, source_identity
+    return {**environment(),'source':source_identity()}
+
 def doctor():
     names=['dawdreamer','pedalboard','numpy','scipy','soundfile','librosa','mido','pretty-midi','pydantic','pytest']
-    return {'platform':platform.platform(),'python':sys.version,'cpu_count':os.cpu_count(),'disk_free_gib':shutil.disk_usage(ROOT).free/2**30,'versions':{n:importlib.metadata.version(n) for n in names},'executables':{n:shutil.which(n) for n in ['ffmpeg','faust','rubberband','ardour','audacity','git','git-lfs']},'sfizz':bool(list((STUDIO/'.local/sfizz-build').rglob('libsfizz.so'))),'surge':(STUDIO/'.local/plugins/Surge XT.vst3').exists(),'audio_device_required':False}
+    return {'platform':platform.platform(),'python':sys.version,'cpu_count':os.cpu_count(),'disk_free_gib':shutil.disk_usage(ROOT).free/2**30,'versions':{n:importlib.metadata.version(n) for n in names},'executables':{n:shutil.which(n) for n in ['ffmpeg','faust','rubberband','ardour','audacity','git','git-lfs']},'sfizz':bool(list((paths.RUNTIME/'sfizz-build').rglob('libsfizz.so'))),'surge':(paths.RUNTIME/'plugins/Surge XT.vst3').exists(),'ardour_luasession':(paths.RUNTIME/'root/usr/lib/ardour9/luasession').exists(),'runtime':_runtime_environment(),'audio_device_required':False}
 
 def main():
     if len(sys.argv) > 1 and sys.argv[1] in {'ui','mia','library','sound','experiment','mia-worker','mia-proposal-preview','audio-import'}:

@@ -163,10 +163,9 @@ def test_fractional_audio_timing_and_repeat(project):
 
 
 def test_native_recording_instrument_and_scope(project):
-    import ctypes.util
     from tools import sfizz
 
-    if not list((sfizz.STUDIO / ".local/sfizz-build").rglob("libsfizz.so")) and not ctypes.util.find_library("sfizz"):
+    if sfizz.library_path() is None:
         pytest.skip("Recorded sample Instrument execution requires native sfizz")
     record, _ = recording()
     instrument = operate("audio_instrument_create", project, asset_id=record["id"], expected=record["sha256"],

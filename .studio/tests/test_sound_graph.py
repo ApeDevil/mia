@@ -332,12 +332,11 @@ def test_graph_fixture_registers_exact_sampler_and_migrates(graph,tmp_path,monke
 
 
 def test_native_graph_sampler_production_and_explicit_replacement(graph,tmp_path,monkeypatch,isolated_cache):
-    import ctypes.util
 
     from tools import mia_core
     from tools.sound_graph_store import graph_save
 
-    if not list((sfizz.STUDIO/".local/sfizz-build").rglob("libsfizz.so")) and not ctypes.util.find_library("sfizz"):
+    if sfizz.library_path() is None:
         pytest.skip("Native graph sampler production requires sfizz")
     studio_overlay=tmp_path/".studio"
     studio_overlay.symlink_to(studio.STUDIO,target_is_directory=True)

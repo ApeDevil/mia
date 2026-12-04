@@ -43,3 +43,7 @@ Projects/*/Review/Runs/mia-baseline/
 /.studio/reports/closeout/
 
 !Masters/.gitkeep
+
+# Machine-local launcher state and container configuration (see .studio/container/README.md)
+.studio/state/
+.studio/reports/environment/doctor.json
