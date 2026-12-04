@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The host launcher's container contract, checked without running Podman."""
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tools import launcher
+
+
+@pytest.fixture
+def config(monkeypatch):
+    monkeypatch.setattr(launcher, "source_environment", lambda: {"MIA_SOURCE_COMMIT": "a" * 40})
+    for key in ("MIA_PORT", "MIA_CONTAINER_NETWORK", "MIA_DIFFSINGER_BANK", "MIA_PIPER_MODELS", "MIA_MEMORY"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(launcher, "SETTINGS", Path("/nonexistent/container.env"))
+    return launcher.settings()
+
+
+def test_server_runs_rootless_on_loopback_with_only_workspace_mounts(config, monkeypatch):
+    monkeypatch.setenv("MIA_CONTAINER_NETWORK", "published")
+    monkeypatch.setattr(launcher.os, "geteuid", lambda: 1000)
+    command = launcher.server_command(launcher.settings(), "d" * 64, "localhost/mia:env-dddddddddddd")
+    joined = " ".join(command)
+    assert "--userns=keep-id" in command and "--cap-drop=all" in command and "--read-only" in command
+    assert "--publish=127.0.0.1:8765:8765" in command
+    assert not any(option.startswith("--privileged") for option in command)
+    volumes = [option.split("=", 1)[1] for option in command if option.startswith("--volume=")]
+    sources = {volume.split(":")[0] for volume in volumes}
+    root = launcher.ROOT
+    assert sources == {str(root / name) for name in launcher.WORKSPACE_MOUNTS} | {str(root / "music")}
+    assert all(volume.split(":")[0] == volume.split(":")[1] for volume in volumes), "same absolute paths inside"
+    assert str(root / ".git") not in joined and str(Path.home()) + ":" not in joined
+    assert f"--name={launcher.CONTAINER}" in command and "--rm" in command
+    assert command[-1].endswith(f"ui --port 8765 >> {launcher.LOG} 2>&1")
+
+
+def test_host_network_mode_keeps_the_loopback_binding(config, monkeypatch):
+    monkeypatch.setenv("MIA_CONTAINER_NETWORK", "host")
+    command = launcher.server_command(launcher.settings(), "d" * 64, "image")
+    assert "--network=host" in command
+    assert not any(option.startswith(("--publish", "--env=MIA_BIND_ADDRESS")) for option in command)
+
+
+def test_models_are_mounted_read_only_and_must_exist(config, monkeypatch, tmp_path):
+    (tmp_path / "Chiaki").mkdir()
+    monkeypatch.setenv("MIA_DIFFSINGER_BANK", str(tmp_path / "Chiaki"))
+    assert launcher.model_mounts(launcher.settings()) == [
+        (tmp_path / "Chiaki", "/opt/mia/models/diffsinger/Chiaki", "ro")]
+    monkeypatch.setenv("MIA_PIPER_MODELS", str(tmp_path / "missing"))
+    with pytest.raises(launcher.LauncherError, match="not a directory"):
+        launcher.model_mounts(launcher.settings())
+
+
+def test_one_off_commands_have_no_network(config):
+    options = launcher.container_options(config, "d" * 64, network="none")
+    assert "--network=none" in options
+    assert "--env=MIA_SOURCE_COMMIT=" + "a" * 40 in options
+
+
+def test_environment_digest_covers_the_dependency_definition_only(tmp_path):
+    digest = launcher.environment_digest()
+    assert len(digest) == 64 and digest == launcher.environment_digest()
+    script = (launcher.STUDIO / "container/environment-digest").read_text()
+    for definition in ("uv.lock", "pyproject.toml", "environment/upstream-lock.json"):
+        assert definition in script
+    assert "tools/studio.py" not in script, "source edits must not demand an image rebuild"
+    allowed = [line[1:].rstrip("/") for line in (launcher.STUDIO / ".containerignore").read_text().splitlines()
+               if line.startswith("!")]
+    assert allowed and all(path in script for path in allowed), "every build input is part of the digest"
+
+
+def test_image_name_and_settings_file(tmp_path, monkeypatch):
+    assert launcher.image_name("0123456789abcdef" * 4) == "localhost/mia:env-0123456789ab"
+    settings = tmp_path / "container.env"
+    settings.write_text("# comment\nMIA_PORT=8799\nMIA_PIPER_MODELS=\"/models/piper\"\n")
+    monkeypatch.setattr(launcher, "SETTINGS", settings)
+    monkeypatch.delenv("MIA_PORT", raising=False)
+    monkeypatch.delenv("MIA_PIPER_MODELS", raising=False)
+    values = launcher.settings()
+    assert launcher.url(values) == "http://127.0.0.1:8799" and values["MIA_PIPER_MODELS"] == "/models/piper"
+
+
+def test_music_entry_point_runs_directly_inside_the_container_only():
+    text = (launcher.ROOT / "music").read_text()
+    assert 'if [[ ${MIA_CONTAINER:-} == 1 ]]' in text and "/opt/mia/venv/bin/python" in text
+    assert 'launcher.py" music "$@"' in text, "on the host every Core command goes to the container"
+    assert "uv run" not in text
+
+
+def test_unknown_command_lists_help(capsys):
+    assert launcher.main(["frobnicate"]) == 2
+    assert "mia build" in capsys.readouterr().err
+
+
+def test_runtime_identity_prefers_the_launcher_source(monkeypatch):
+    from tools import runtime_identity
+    monkeypatch.setenv("MIA_SOURCE_COMMIT", "b" * 40)
+    monkeypatch.setenv("MIA_SOURCE_MODIFIED", "1")
+    assert runtime_identity.source_revision() == ("b" * 40, True)
+    assert runtime_identity.source_identity()["commit"] == "b" * 10
+    monkeypatch.setenv("MIA_CONTAINER", "1")
+    assert runtime_identity.environment()["execution"] == "container"
+
+
+def test_a_root_host_user_gets_no_user_namespace(config, monkeypatch):
+    monkeypatch.setattr(launcher.os, "geteuid", lambda: 0)
+    assert "--userns=keep-id" not in launcher.container_options(config, "d" * 64, network="host")

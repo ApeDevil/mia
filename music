@@ -1,12 +1,20 @@
 #!/usr/bin/env bash
+# Mia Core command line. Mia runs inside its canonical container: on the host this runs the same command
+# there (through .studio/tools/launcher.py); inside the container it runs Mia directly.
 set -euo pipefail
 studio_root="$(dirname "$(readlink -f "$0")")/.studio"
-cd "$studio_root"
-export UV_CACHE_DIR="$studio_root/.cache/uv" UV_PYTHON_INSTALL_DIR="$studio_root/.python"
-export PATH="$studio_root/.local/root/usr/bin:$PATH"
-export LD_LIBRARY_PATH="$studio_root/.local/root/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
-if [[ ${1:-} == ui && -n ${MIA_LAUNCH_ID:-} ]]; then
-    # Keep the managed server's PID and command line stable for the local launcher.
+if [[ ${MIA_CONTAINER:-} == 1 ]]; then
+    cd "$studio_root"
+    exec /opt/mia/venv/bin/python -B -m tools.studio "$@"
+fi
+if [[ ${MIA_EXECUTION:-} == fallback ]]; then
+    # Only where no container runtime is available: an environment provisioned from the same definition by
+    # .studio/container/fallback-setup.sh. Never the default.
+    echo "Mia: fallback execution outside the canonical container ($studio_root/.venv)" >&2
+    cd "$studio_root"
     exec "$studio_root/.venv/bin/python" -B -m tools.studio "$@"
 fi
-exec uv run --frozen python -m tools.studio "$@"
+if [[ ${1:-} == install-launcher || ${1:-} == uninstall-launcher ]]; then
+    exec /usr/bin/python3 "$studio_root/tools/launcher.py" "$@"
+fi
+exec /usr/bin/python3 "$studio_root/tools/launcher.py" music "$@"

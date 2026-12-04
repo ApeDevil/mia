@@ -1,0 +1,10 @@
+# The image is built from the dependency definition only; source, caches and creative material stay out.
+*
+!pyproject.toml
+!uv.lock
+!environment/upstream-lock.json
+!environment/build-sfizz.sh
+!environment/optional-vocals/
+!environment/test-oracles/requirements.txt
+!tools/fetch_locked.py
+!container/

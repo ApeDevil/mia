@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Verify the generated mapping through actual sfizz playback when available."""
-import ctypes.util
 
 import numpy as np
 import pytest
@@ -69,7 +68,7 @@ def test_core_persists_mapping_and_checks_sfz(draft, mapping, opcode, monkeypatc
 
 @pytest.fixture
 def native_sfizz():
-    if not list((sfizz.STUDIO / ".local/sfizz-build").rglob("libsfizz.so")) and not ctypes.util.find_library("sfizz"):
+    if sfizz.library_path() is None:
         pytest.skip("Native integration requires the sfizz C library")
 
 

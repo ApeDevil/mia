@@ -31,7 +31,7 @@ from .paths import STUDIO, session_dir, midi_dir, repdir
 
 ARDOUR_MAX_GAIN = 2.0          # Ardour's default fader ceiling (+6.02 dB)
 SUPERCLOCK = 282240000         # Ardour 7+ superclock ticks per second
-LUASESSION = STUDIO / '.local/root/usr/lib/ardour9/luasession'
+LUASESSION = paths.RUNTIME / 'root/usr/lib/ardour9/luasession'
 MASTER_ROUTE = 'Master'
 
 

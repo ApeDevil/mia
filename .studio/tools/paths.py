@@ -4,6 +4,9 @@ import json, os, re
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
 STUDIO=ROOT/'.studio'
+# Native runtime files (sfizz, Surge XT, Ardour). The canonical container provides them at MIA_RUNTIME_ROOT with the
+# same layout; `runtime:` references and checksum keys keep their workstation spelling (.studio/.local/...).
+RUNTIME=Path(os.environ.get('MIA_RUNTIME_ROOT') or STUDIO/'.local')
 RUN=None
 # A disposable output folder (production auditions); overrides Renders when set.
 OUTPUT=None
@@ -35,7 +38,7 @@ def resolve(ref,p=None):
     if not isinstance(ref,str):ref=str(ref)
     scheme,sep,rest=ref.partition(':')
     if sep:
-        bases={'shared':ROOT/'Shared','studio':STUDIO,'runtime':STUDIO/'.local'}
+        bases={'shared':ROOT/'Shared','studio':STUDIO,'runtime':RUNTIME}
         if scheme=='project':
             if p is None:raise ValueError('Project context required')
             base=project_dir(p)
@@ -50,7 +53,7 @@ def resolve(ref,p=None):
 
 def reference(path,p=None):
     path=Path(path).resolve()
-    bases=[('shared',ROOT/'Shared'),('runtime',STUDIO/'.local'),('studio',STUDIO)]
+    bases=[('shared',ROOT/'Shared'),('runtime',RUNTIME),('studio',STUDIO)]
     if p is not None:bases.insert(0,('project',project_dir(p)))
     for prefix,base in bases:
         if path.is_relative_to(base):return prefix+':'+path.relative_to(base).as_posix()

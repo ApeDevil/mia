@@ -1,6 +1,6 @@
 [project]
 name = "music-production-studio"
-version = "0.7.0-alpha"
+version = "0.10.1"
 description = "Mia local-first sound exploration and music production"
 requires-python = ">=3.12,<3.13"
 license = "GPL-3.0-or-later"

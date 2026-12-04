@@ -2,6 +2,13 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Containerization (0.10.1)
+
+- Mia now runs in one canonical rootless Podman container built from `.studio/container/Containerfile`, tagged by the environment digest and carrying its runtime identity; host-side environments (`environment/local`, `environment/cloud`) are removed and `fallback-setup.sh` provisions a reported fallback from the same definition.
+- Added the host launcher in the repository (`mia start/stop/restart/status/logs/build/update/test/shell/doctor/info/help`, `./music` in the container, optional interactive Ardour) and the Start Mia source.
+- Voice runtimes and test oracles are in the image; voice models are mounted read-only from persistent storage configured in `.studio/state/container.env`.
+- Render manifests, `doctor` and the browser report the execution environment; hosted CI builds, caches and tests the same image.
+
 ## Production Architecture (0.10)
 
 - Added named, complete Productions beside Composition and Performance, with Legacy as the frozen 0.9 Production and Legacy-derived Productions sample-identical at every stage.

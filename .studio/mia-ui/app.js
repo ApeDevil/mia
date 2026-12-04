@@ -23,8 +23,10 @@ const state={tab:'Home',project:preference('recent-projects',[])[0]||null,recent
   last:null,mode:'Arrangement',turn:0};
 const session = fetch('/api/session').then(r=>r.json());
 // Development identity, not a release number: the branch and commit of the running source.
-session.then(({build})=>{ if(!build){$('app-version').textContent='source outside Git';return;} if(build){const label=(build.branch?build.branch+' @ ':'')+build.commit+(build.modified?' · modified':'');
-  $('app-version').textContent=build.commit+(build.modified?'*':''); $('app-version').title=label;} }).catch(()=>{});
+session.then(({build,runtime})=>{ const environment=runtime?[runtime.execution,runtime.environment_digest?'environment '+runtime.environment_digest.slice(0,12):'',runtime.os||''].filter(Boolean).join(' · '):'';
+  if(!build){$('app-version').textContent='source outside Git';$('app-version').title=environment;return;}
+  const label=(build.branch?build.branch+' @ ':'')+build.commit+(build.modified?' · modified':'');
+  $('app-version').textContent=build.commit+(build.modified?'*':'')+(runtime&&runtime.execution!=='container'?' · '+runtime.execution:''); $('app-version').title=label+(environment?'\n'+environment:''); }).catch(()=>{});
 const hz = n=>Number(n).toLocaleString('en',{maximumFractionDigits:1});
 const audioURL = args => '/audio?'+new URLSearchParams(args);
 const previewURL = take => audioURL(take.audio||{preview:take.key});

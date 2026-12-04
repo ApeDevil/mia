@@ -31,7 +31,7 @@ The loopback interface and CLI share Core operations. The six workspace destinat
 ## Operations
 
 ```bash
-./music ui
+mia start            # the server, in its container (./music ui runs it in the foreground)
 ./music library search amber
 ./music library coverage
 ./music sound inspect amber-chord

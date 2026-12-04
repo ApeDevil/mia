@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Download pinned official archives, verify SHA256, safely extract. No scripts executed."""
 import hashlib,json,pathlib,tarfile,urllib.request
-from tools.paths import STUDIO as ROOT
+ROOT=pathlib.Path(__file__).resolve().parents[1]  # the .studio directory; no workspace imports (also used by the image build)
 for item in json.loads((ROOT/'environment/upstream-lock.json').read_text()):
     p=ROOT/item['archive'];p.parent.mkdir(parents=True,exist_ok=True)
     if not p.exists():urllib.request.urlretrieve(item['url'],p)

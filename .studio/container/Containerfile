@@ -1,0 +1,120 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The canonical Mia execution environment. Build context: the .studio directory.
+#
+#   podman build -f container/Containerfile --target runtime -t localhost/mia:<environment digest> .studio
+#
+# The image holds software only: Python, the locked Python packages, native engines, voice runtimes and
+# Ardour. Mia's source, projects, shared resources, caches, voice models and evidence stay in the
+# workspace and are mounted at the same absolute path (see container/mia). Use `mia build`, which
+# computes the environment digest and labels the image with it.
+
+ARG UBUNTU=docker.io/library/ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+ARG DOTNET_SDK=mcr.microsoft.com/dotnet/sdk:10.0.404-noble@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff
+ARG DOTNET_RUNTIME=mcr.microsoft.com/dotnet/runtime:10.0.15-noble@sha256:116e9caba2b281671b9157a5ca8d1171ec0868b5cd00272500ab13a6dc384a48
+
+# --- System packages shared by every stage ------------------------------------------------------------
+FROM ${UBUNTU} AS system
+ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 LC_ALL=C.UTF-8
+COPY container/system-packages.txt container/install-system-packages container/build-network-env /opt/mia/build/
+RUN /opt/mia/build/install-system-packages runtime
+
+# --- uv 0.10.12 and Python 3.12.13 (python-build-standalone, as on the workstation) --------------------
+FROM system AS interpreter
+ARG UV_VERSION=0.10.12
+ARG UV_SHA256=ec72570c9d1f33021aa80b176d7baba390de2cfeb1abcbefca346d563bf17484
+ENV UV_PYTHON_INSTALL_DIR=/opt/mia/python UV_PROJECT_ENVIRONMENT=/opt/mia/venv UV_CACHE_DIR=/tmp/uv-cache \
+    UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=manual UV_COMPILE_BYTECODE=1
+RUN /opt/mia/build/install-system-packages build curl \
+ && . /opt/mia/build/build-network-env \
+ && curl -fsSL -o /tmp/uv.tar.gz "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" \
+ && echo "${UV_SHA256}  /tmp/uv.tar.gz" | sha256sum -c - \
+ && tar -xzf /tmp/uv.tar.gz -C /usr/local/bin --strip-components=1 \
+ && rm /tmp/uv.tar.gz \
+ && uv python install 3.12.13
+
+# --- The locked environment (uv.lock is the single Python dependency truth) ------------------------------
+FROM interpreter AS python
+WORKDIR /opt/mia/project
+COPY pyproject.toml uv.lock ./
+RUN . /opt/mia/build/build-network-env && uv sync --frozen --python 3.12.13 --no-install-project \
+ && rm -rf /tmp/uv-cache
+# Optional Piper speech runtime: its own environment, hash-pinned, never mixed into the locked one.
+COPY container/piper-requirements.txt environment/test-oracles/requirements.txt /opt/mia/build/
+# Test-only oracles (mir_eval) beside, never inside, the runtime environment; `mia test` adds them to PYTHONPATH.
+RUN . /opt/mia/build/build-network-env \
+ && uv pip install --python /opt/mia/venv/bin/python --target /opt/mia/test-oracles --no-deps --require-hashes \
+      -r /opt/mia/build/requirements.txt \
+ && rm -rf /tmp/uv-cache
+RUN . /opt/mia/build/build-network-env && uv venv --python 3.12.13 /opt/mia/piper \
+ && uv pip install --python /opt/mia/piper/bin/python --require-hashes --no-deps -r /opt/mia/build/piper-requirements.txt \
+ && rm -rf /tmp/uv-cache
+
+# --- Native engines: sfizz 1.2.3 built from the pinned source, Surge XT 1.3.4 plugin -------------------
+# Uses the same pinned archive list (environment/upstream-lock.json) and build script as before, in a
+# throwaway tree laid out like a workspace.
+# Built from the interpreter stage, so a uv.lock change does not rebuild sfizz.
+FROM interpreter AS natives
+RUN /opt/mia/build/install-system-packages build
+WORKDIR /build/.studio
+COPY environment/upstream-lock.json environment/build-sfizz.sh environment/
+COPY tools/fetch_locked.py tools/
+RUN . /opt/mia/build/build-network-env && "$(uv python find 3.12.13)" -I tools/fetch_locked.py \
+ && STUDIO_BUILD_JOBS="$(nproc)" bash environment/build-sfizz.sh \
+ && mkdir -p /out/sfizz-build /out/plugins \
+ && find .local/sfizz-build -name 'libsfizz.so*' -exec cp -a {} /out/sfizz-build/ \; \
+ && test -e /out/sfizz-build/libsfizz.so \
+ && cp -a ".local/plugins/Surge XT.vst3" /out/plugins/ \
+ && cp .local/sfizz-1.2.3/LICENSE /out/sfizz-build/LICENSE
+
+# --- Chiaki/DiffSinger runner: OpenUtau headless wrapper built from pinned commits and Mia's patches ---
+FROM ${DOTNET_SDK} AS diffsinger-runner
+ARG HEADLESS_COMMIT=22a1d66ef6102b19f56fb6e190584f72f1341ac1
+ARG OPENUTAU_COMMIT=2005b9670ac312aaf0bbf2b42767fb70fe9185dd
+ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+COPY environment/optional-vocals/ou-render.patch environment/optional-vocals/openutau-core.patch container/build-network-env /recipe/
+WORKDIR /src
+RUN . /recipe/build-network-env && git init -q headless && git -C headless fetch -q --depth 1 https://github.com/r3coder/openutau-mcp "${HEADLESS_COMMIT}" \
+ && git -C headless checkout -q FETCH_HEAD \
+ && git init -q headless/external/OpenUtau \
+ && git -C headless/external/OpenUtau fetch -q --depth 1 https://github.com/openutau/OpenUtau "${OPENUTAU_COMMIT}" \
+ && git -C headless/external/OpenUtau checkout -q FETCH_HEAD \
+ && cd headless \
+ && sed -i 's/\r$//' external/OpenUtau/OpenUtau.Core/OpenUtau.Core.csproj \
+ && git apply -p1 /recipe/ou-render.patch \
+ && git -C external/OpenUtau apply -p1 /recipe/openutau-core.patch \
+ && dotnet build src/OuRender.csproj -c Release \
+ && mkdir -p /out && cp -a src/bin/Release/net10.0/linux-x64 /out/runner
+
+FROM ${DOTNET_RUNTIME} AS dotnet-runtime
+
+# --- The canonical runtime image ------------------------------------------------------------------------
+FROM system AS runtime
+COPY --from=python /opt/mia/python /opt/mia/python
+COPY --from=python /opt/mia/venv /opt/mia/venv
+COPY --from=python /opt/mia/piper /opt/mia/piper
+COPY --from=python /opt/mia/test-oracles /opt/mia/test-oracles
+COPY --from=python /opt/mia/project/uv.lock /opt/mia/project/uv.lock
+COPY --from=natives /out/ /opt/mia/runtime/
+# DiffSinger runtime: runner, .NET runtime, wrapper, provenance and notices. The Chiaki bank is a mounted model.
+COPY --from=diffsinger-runner /out/runner /opt/mia/diffsinger/runner
+COPY --from=dotnet-runtime /usr/share/dotnet /opt/mia/diffsinger/dotnet
+COPY environment/optional-vocals/render environment/optional-vocals/provenance.json \
+     environment/optional-vocals/HEADLESS-LICENSE environment/optional-vocals/OPENUTAU-LICENSE /opt/mia/diffsinger/
+COPY container/write-runtime-identity /opt/mia/build/
+# The runtime root keeps the workstation layout (.studio/.local): Ardour's apt installation appears at
+# root/usr and root/etc so tools/ardour-env and existing `runtime:` references resolve unchanged.
+RUN mkdir -p /opt/mia/runtime/root /opt/mia/models \
+ && ln -s /usr /opt/mia/runtime/root/usr && ln -s /etc /opt/mia/runtime/root/etc \
+ && ln -s /opt/mia/models/diffsinger/Chiaki /opt/mia/diffsinger/Chiaki \
+ && /opt/mia/build/write-runtime-identity /opt/mia/identity.json
+ENV MIA_CONTAINER=1 \
+    MIA_RUNTIME_ROOT=/opt/mia/runtime \
+    MIA_PYTHON=/opt/mia/venv/bin/python \
+    MIA_PIPER_PYTHON=/opt/mia/piper/bin/python \
+    MIA_PIPER_MODELS=/opt/mia/models/piper \
+    MIA_DIFFSINGER_HOME=/opt/mia/diffsinger \
+    PATH=/opt/mia/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    PYTHONDONTWRITEBYTECODE=1 \
+    OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["/opt/mia/venv/bin/python", "-c", "import json; print(json.dumps(json.load(open('/opt/mia/identity.json')), indent=1))"]

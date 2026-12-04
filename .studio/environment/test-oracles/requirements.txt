@@ -1,5 +1,5 @@
 # Test-only reference implementations. Never imported by Mia's runtime and not part of uv.lock.
-# Install explicitly with install.sh into the ignored .studio/.local/test-oracles directory.
+# Installed into /opt/mia/test-oracles in the image (container/Containerfile); `mia test` adds it to PYTHONPATH.
 # mir_eval 0.8.2, MIT licence, published 2025-02-25. Its dependencies numpy, scipy and decorator
 # are already pinned by .studio/uv.lock, so it is installed without dependencies.
 mir_eval==0.8.2 --hash=sha256:114cda33d8e17408c170598e0b36ed0d71ff4a2fee8eaf9e165b58ecf1c87170

@@ -1,0 +1,7 @@
+# Sourced by network steps of the image build. When the build host intercepts TLS through its own proxy
+# (as hosted agent sandboxes do), `mia build` mounts that CA bundle at /run/mia-build-ca.pem for the build
+# only; it is never copied into an image layer.
+if [ -f /run/mia-build-ca.pem ]; then
+  export SSL_CERT_FILE=/run/mia-build-ca.pem CURL_CA_BUNDLE=/run/mia-build-ca.pem GIT_SSL_CAINFO=/run/mia-build-ca.pem \
+         REQUESTS_CA_BUNDLE=/run/mia-build-ca.pem NODE_EXTRA_CA_CERTS=/run/mia-build-ca.pem
+fi

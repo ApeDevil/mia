@@ -111,19 +111,9 @@ def media(query):
 
 
 def source_identity():
-    """The running source as a developer sees it (branch and commit), not a release number; None outside Git."""
-    import subprocess
-    def git(*args):
-        result = subprocess.run(["git", "-C", str(paths.ROOT), *args], capture_output=True, text=True, timeout=5)
-        return result.stdout.strip() if result.returncode == 0 else ""
-    try:
-        commit, branch = git("rev-parse", "--short=10", "HEAD"), git("branch", "--show-current")
-        dirty = bool(git("status", "--porcelain", "--untracked-files=no", "--", ".studio"))
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if not commit:
-        return None
-    return {"commit": commit, "branch": branch or None, "modified": dirty}
+    """The running source as a developer sees it; see tools.runtime_identity."""
+    from .runtime_identity import source_identity as identity
+    return identity()
 
 
 def serve(port):
@@ -135,6 +125,8 @@ def serve(port):
     workspace = hashlib.sha256(os.fsencode(paths.ROOT)).hexdigest()
     version = tomllib.loads(paths.resolve("studio:pyproject.toml").read_text())["project"]["version"]
     build = source_identity()
+    from .runtime_identity import environment
+    runtime = environment()
 
     class Handler(BaseHTTPRequestHandler):
         def response_headers(self, status, kind, length):
@@ -208,7 +200,7 @@ def serve(port):
                 elif url.path == "/mia-logo.svg":
                     self.file(paths.resolve("studio:docs/brand/mia-harmonic-ribbon.svg"))
                 elif url.path == "/api/session":
-                    self.response(200, {"token": token, "version": version, "build": build, "workspace": workspace, "pid": os.getpid()})
+                    self.response(200, {"token": token, "version": version, "build": build, "runtime": runtime, "workspace": workspace, "pid": os.getpid()})
                 elif url.path == "/audio":
                     self.file(media(parse_qs(url.query)))
                 elif url.path in {"/review", "/evidence"}:
@@ -298,6 +290,8 @@ def serve(port):
             original(self)
 
     Handler.do_POST = serialized
-    with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
+    # Requests must still name 127.0.0.1:port (Host and Origin checks above). Inside the container the server
+    # listens on the container's own interface, published only to the host's loopback by the launcher.
+    with ThreadingHTTPServer((os.environ.get("MIA_BIND_ADDRESS", "127.0.0.1"), port), Handler) as server:
         print(f"Mia · Open {origin}", flush=True)
         server.serve_forever()

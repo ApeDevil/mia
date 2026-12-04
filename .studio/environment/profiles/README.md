@@ -1,7 +1,9 @@
 # Execution profiles
 
-A — Local Studio: Ubuntu 26.04 x86_64, project-local desktop apps and library paths, user-selected PipeWire/JACK/ALSA backend. No system audio settings changed.
+One environment definition serves every profile: [container/Containerfile](../container/Containerfile). See [container execution](../docs/architecture/container.md).
 
-B — Cloud Studio: Python 3.12, locked wheels, sfizz shared library, Surge VST3, Faust embedded in DawDreamer, pinned CC0 assets. No display, sound card, GPU or Docker needed. Native plugin loading needs Linux runtime libraries. Use 2 build jobs and sequential track renders; actual peak memory and cloud smoke evidence are reported separately. A prepared cache is required if internet is restricted.
+A — Workstation: the canonical image under rootless Podman, the workspace mounted at its own path, the UI in the user's browser on 127.0.0.1:8765. No display, sound card or GPU inside the container; playback happens in the browser.
 
-C — AI Compute Studio: design only. GPU driver/backend, model access, code/weight licenses, memory budgets and output rights must be verified before model adoption. RTX 3070 hardware was enumerated locally but nvidia-smi could not reach its driver. No models installed.
+B — Cloud and CI: the same image. Hosted CI builds and caches it by environment digest. Agent sandboxes run rootless Podman with the host network when user-mode networking is unavailable. Where no container runtime exists at all, `container/fallback-setup.sh` provisions a fallback from the same definition, reported as `fallback`.
+
+C — AI compute: design only. A GPU is never required; any accelerated capability would be an optional, separately qualified addition. No models are installed or downloaded by Mia.

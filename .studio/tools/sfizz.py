@@ -3,14 +3,14 @@
 import ctypes as c
 from pathlib import Path
 import numpy as np
-from .paths import STUDIO
+from .paths import RUNTIME
 from .timemap import TimeMap
 # Event kinds sort note-offs first, then a keyswitch press and release, then note-ons at one frame.
 OFF, KEYSWITCH_ON, KEYSWITCH_OFF, ON = 0, .25, .5, 1
 def library_path():
     """The native library the renderer loads: the local build, else the system library, else None."""
     import ctypes.util
-    candidates=sorted((STUDIO/'.local/sfizz-build').rglob('libsfizz.so'))
+    candidates=sorted((RUNTIME/'sfizz-build').rglob('libsfizz.so'))
     if candidates:return candidates[0].resolve()
     name=ctypes.util.find_library('sfizz')
     if name:

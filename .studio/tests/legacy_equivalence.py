@@ -12,7 +12,7 @@ Every stage is identified by its decoded PCM (``tools.pcm``), never by container
 change. They are bound to an environment fingerprint (DSP wheels and the FFmpeg executable); on another
 environment the comparison reports itself unqualified instead of passing or failing silently.
 
-Regenerate only on purpose:  .venv/bin/python -m tests.legacy_equivalence --write  (from .studio)
+Regenerate only on purpose:  mia shell /opt/mia/venv/bin/python -m tests.legacy_equivalence --write  (from .studio)
 """
 import copy
 import hashlib

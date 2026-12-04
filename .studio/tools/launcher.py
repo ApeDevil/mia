@@ -1,0 +1,671 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Mia's host launcher: the `mia` command, the Start Mia shortcut and the host side of `./music`.
+
+Mia runs inside its canonical container (.studio/container/Containerfile). This launcher only manages that
+container with rootless Podman and stores nothing but its own runtime files; it needs the system Python 3
+standard library and Podman, never Mia's Python environment. Every operation it starts or stops belongs to
+this workspace's container (named mia-<workspace digest>); it never prunes or touches other containers,
+images or volumes.
+
+The workspace is mounted at its own absolute path, so project paths, manifests and messages read the same
+inside and outside. Mounted: Projects, Shared, Masters, .studio (source, caches, reports, local state) and
+the `music` entry point; not mounted: the private Git history, the rest of the home directory, credentials.
+"""
+import argparse
+from collections import deque
+from datetime import datetime
+import fcntl
+import hashlib
+from http.client import HTTPConnection, HTTPException
+import json
+import os
+from pathlib import Path
+import platform
+import shlex
+import shutil
+import subprocess
+import sys
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+import time
+
+ROOT = Path(__file__).resolve().parents[2]
+STUDIO = ROOT / ".studio"
+RUNTIME = STUDIO / ".cache/mia/launcher"
+LOG = RUNTIME / "server.log"
+STATE = STUDIO / "state"
+SETTINGS = STATE / "container.env"
+CONTAINERFILE = STUDIO / "container/Containerfile"
+WORKSPACE = hashlib.sha256(os.fsencode(ROOT)).hexdigest()
+CONTAINER = f"mia-{WORKSPACE[:12]}"
+IMAGE_REPOSITORY = "localhost/mia"
+DIGEST_LABEL = "io.mia.environment-digest"
+WORKSPACE_LABEL = "io.mia.workspace"
+MARKER = "Mia workspace launcher v2"
+OLD_MARKERS = (b"Mia workspace launcher v1",)
+SHORTCUT_MARKER = b"Mia workspace shortcut v1"
+STARTUP_SECONDS = 60
+# Paths inside the image (see Containerfile).
+IMAGE_MODELS = "/opt/mia/models"
+WORKSPACE_MOUNTS = ("Projects", "Shared", "Masters", ".studio")
+
+HELP = """\
+Open or manage Mia. Mia runs in its container; the host keeps the workspace.
+
+  mia                open Mia in the browser, starting it when needed
+  mia start          start Mia without opening a tab (reuses a running Mia)
+  mia stop           stop Mia; the container is removed, the workspace is untouched
+  mia restart        stop and start (picks up source and image changes)
+  mia status         is Mia running, on which source and environment
+  mia logs           the last 100 server log lines
+  mia build          build the Mia image for this workspace's dependency definition
+  mia update         build when the definition changed, then restart a running Mia
+  mia test [ARGS]    run the test suite (pytest ARGS) inside the container
+  mia shell          an interactive shell inside the container
+  mia doctor         check Podman, the image, mounts, port and Mia's runtime
+  mia info           source, image and container identities and mounts
+  mia ardour SESSION open an exported Ardour session in Ardour from the image (needs a desktop display)
+  mia install-launcher | uninstall-launcher
+                     register or remove the `mia` command and the Start Mia shortcut
+
+./music ARGS runs a Mia Core command inside the container. Settings: .studio/state/container.env
+"""
+
+
+class LauncherError(RuntimeError):
+    pass
+
+
+# --- Settings -------------------------------------------------------------------------------------------
+
+def settings():
+    """Machine-local settings: .studio/state/container.env (KEY=VALUE lines), overridden by the environment."""
+    values = {"MIA_PORT": "8765", "MIA_CONTAINER_NETWORK": "auto", "MIA_PODMAN": "podman"}
+    if SETTINGS.is_file():
+        for line in SETTINGS.read_text().splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                values[key.strip()] = value.strip().strip('"')
+    for key in list(values) + ["MIA_DIFFSINGER_BANK", "MIA_PIPER_MODELS", "MIA_BUILD_CA_BUNDLE", "MIA_MEMORY",
+                               "MIA_CPUS", "MIA_BROWSER_OPEN"]:
+        if os.environ.get(key):
+            values[key] = os.environ[key]
+    return values
+
+
+def port(config):
+    value = int(config["MIA_PORT"])
+    if not 1024 <= value <= 65535:
+        raise LauncherError("MIA_PORT must be between 1024 and 65535")
+    return value
+
+
+def url(config):
+    return f"http://127.0.0.1:{port(config)}"
+
+
+def network_mode(config):
+    """`published`: the container's own network with the port published on the host's loopback only.
+    `host`: share the host network (for hosts without user-mode networking, e.g. sandboxes without
+    /dev/net/tun, or whose outbound proxy listens on the host's loopback); the server then binds the loopback
+    itself."""
+    mode = config["MIA_CONTAINER_NETWORK"]
+    if mode == "auto":
+        proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or ""
+        loopback_proxy = any(host in proxy for host in ("127.0.0.1", "localhost", "[::1]"))
+        return "published" if os.access("/dev/net/tun", os.R_OK | os.W_OK) and not loopback_proxy else "host"
+    if mode not in ("published", "host"):
+        raise LauncherError("MIA_CONTAINER_NETWORK must be auto, published or host")
+    return mode
+
+
+# --- Podman ---------------------------------------------------------------------------------------------
+
+def podman_binary(config):
+    binary = shutil.which(config["MIA_PODMAN"])
+    if not binary:
+        raise LauncherError("Podman is not installed. Install the distribution's podman package "
+                            "(rootless use needs uidmap and subuid/subgid entries), then run mia build.")
+    return binary
+
+
+def podman(config, *args, check=True, capture=True, **kwargs):
+    command = [podman_binary(config), *map(str, args)]
+    result = subprocess.run(command, capture_output=capture, text=True, **kwargs)
+    if check and result.returncode:
+        detail = (result.stderr or "").strip().splitlines()
+        raise LauncherError(f"{shlex.join(command[:3])} failed: {detail[-1] if detail else result.returncode}")
+    return result
+
+
+def environment_digest():
+    """The digest of the image's dependency definition (container/environment-digest)."""
+    result = subprocess.run(["sh", str(STUDIO / "container/environment-digest")], capture_output=True, text=True,
+                            check=True)
+    return result.stdout.strip()
+
+
+def image_name(digest):
+    return f"{IMAGE_REPOSITORY}:env-{digest[:12]}"
+
+
+def image_exists(config, image):
+    return podman(config, "image", "exists", image, check=False).returncode == 0
+
+
+def container_state(config):
+    """None when absent, else {"running": bool, "image_digest": label, "image_id": id}."""
+    result = podman(config, "container", "inspect", CONTAINER, check=False)
+    if result.returncode:
+        return None
+    data = json.loads(result.stdout)[0]
+    labels = data.get("Config", {}).get("Labels") or {}
+    return {"running": data["State"]["Running"], "image_digest": labels.get(DIGEST_LABEL),
+            "image_id": data.get("Image"), "status": data["State"].get("Status")}
+
+
+def required_image(config):
+    digest = environment_digest()
+    image = image_name(digest)
+    if not image_exists(config, image):
+        raise LauncherError(f"The Mia image for this workspace's environment ({image}) is not built. "
+                            f"Run: mia build (first build downloads and compiles the runtime; it takes a while).")
+    return digest, image
+
+
+# --- Source identity, passed in because the container does not mount Git history ------------------------
+
+def source_environment():
+    def git(*args):
+        try:
+            result = subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        return result.stdout.strip() if result.returncode == 0 else ""
+    commit = git("rev-parse", "HEAD")
+    if not commit:
+        return {}
+    modified = bool(git("status", "--porcelain", "--untracked-files=no", "--", ".studio"))
+    return {"MIA_SOURCE_COMMIT": commit, "MIA_SOURCE_BRANCH": git("branch", "--show-current"),
+            "MIA_SOURCE_MODIFIED": "1" if modified else "0"}
+
+
+# --- The container's mounts and options -----------------------------------------------------------------
+
+def model_mounts(config):
+    """Voice models stay in persistent storage and are mounted read-only; the image never contains them."""
+    mounts = []
+    for key, target in (("MIA_DIFFSINGER_BANK", f"{IMAGE_MODELS}/diffsinger/Chiaki"),
+                        ("MIA_PIPER_MODELS", f"{IMAGE_MODELS}/piper")):
+        source = config.get(key)
+        if source:
+            path = Path(source).expanduser()
+            if not path.is_dir():
+                raise LauncherError(f"{key}={source} is not a directory (see .studio/state/container.env)")
+            mounts.append((path.resolve(), target, "ro"))
+    return mounts
+
+
+def container_options(config, digest, *, network):
+    """podman run options shared by the server and one-off commands."""
+    tmp = STUDIO / ".cache/container/tmp"
+    for folder in (tmp, STUDIO / ".cache/container/numba", STUDIO / ".cache/container/matplotlib", STATE / "ardour"):
+        folder.mkdir(parents=True, exist_ok=True)
+    for name in ("Projects", "Shared", "Masters"):
+        (ROOT / name).mkdir(exist_ok=True)
+    options = [
+        # Rootless: files belong to the workstation user, never to root. (A root host user, as in some
+        # sandboxes, is already that user; a user namespace there cannot share the host network.)
+        *(["--userns=keep-id"] if os.geteuid() != 0 else []),
+        "--security-opt=no-new-privileges", "--cap-drop=all",
+        "--read-only", "--tmpfs=/tmp:rw,nosuid,nodev,size=512m",
+        f"--label={DIGEST_LABEL}={digest}", f"--label={WORKSPACE_LABEL}={ROOT}",
+        "--env=HOME=/tmp/mia-home",
+        f"--env=TMPDIR={tmp}",                  # large render scratch on disk, inside the workspace
+        f"--env=NUMBA_CACHE_DIR={STUDIO / '.cache/container/numba'}",
+        f"--env=MPLCONFIGDIR={STUDIO / '.cache/container/matplotlib'}",
+        f"--env=MIA_ARDOUR_STATE={STATE / 'ardour'}",
+        f"--env=MIA_ENVIRONMENT_DIGEST={digest}",
+        f"--workdir={ROOT}",
+    ]
+    for name in WORKSPACE_MOUNTS:
+        options.append(f"--volume={ROOT / name}:{ROOT / name}:rw")
+    options.append(f"--volume={ROOT / 'music'}:{ROOT / 'music'}:ro")
+    for source, target, mode in model_mounts(config):
+        options.append(f"--volume={source}:{target}:{mode}")
+    if config.get("MIA_MEMORY"):
+        options.append(f"--memory={config['MIA_MEMORY']}")
+    if config.get("MIA_CPUS"):
+        options.append(f"--cpus={config['MIA_CPUS']}")
+    if network == "none":
+        options.append("--network=none")
+    elif network == "host":
+        options.append("--network=host")
+    for key, value in source_environment().items():
+        options.append(f"--env={key}={value}")
+    return options
+
+
+def server_command(config, digest, image):
+    mode = network_mode(config)
+    options = container_options(config, digest, network="host" if mode == "host" else "published")
+    if mode == "published":
+        options += [f"--publish=127.0.0.1:{port(config)}:{port(config)}", "--env=MIA_BIND_ADDRESS=0.0.0.0"]
+    log = shlex.quote(str(LOG))
+    entry = shlex.quote(str(ROOT / "music"))
+    return ["run", "--detach", "--rm", f"--name={CONTAINER}", "--stop-timeout=10", *options, image,
+            "sh", "-c", f"exec {entry} ui --port {port(config)} >> {log} 2>&1"]
+
+
+# --- Readiness ------------------------------------------------------------------------------------------
+
+def session(config):
+    """("ready", data) for this workspace's Mia, ("free", None) or ("occupied", None)."""
+    client = HTTPConnection("127.0.0.1", port(config), timeout=.35)
+    try:
+        client.request("GET", "/api/session")
+        response = client.getresponse()
+        if response.status == 200:
+            data = json.loads(response.read(8192))
+            if (isinstance(data, dict) and data.get("workspace") == WORKSPACE
+                    and type(data.get("pid")) is int and isinstance(data.get("version"), str) and data.get("token")):
+                return "ready", data
+    except ConnectionRefusedError:
+        return "free", None
+    except (OSError, HTTPException, ValueError):
+        pass
+    finally:
+        client.close()
+    return "occupied", None
+
+
+def conflict(config):
+    return LauncherError(f"Port {port(config)} is in use by another application or workspace. Free it and retry. "
+                         f"Inspect it with ss -ltnp 'sport = :{port(config)}', or set MIA_PORT in {SETTINGS}.")
+
+
+def describe(data, state):
+    build = data.get("build") or {}
+    runtime = data.get("runtime") or {}
+    source = (build.get("commit") or "source outside Git") + ("*" if build.get("modified") else "")
+    environment = runtime.get("environment_digest", "")[:12] or runtime.get("execution", "?")
+    stale = state is not None and state.get("image_digest") not in (None, environment_digest())
+    return f"source {source}, environment {environment}" + (" (image older than the dependency definition: "
+                                                            "run mia update)" if stale else "")
+
+
+# --- Lifecycle ------------------------------------------------------------------------------------------
+
+def start(config):
+    state = container_state(config)
+    ready, data = session(config)
+    if ready == "ready":
+        managed = "in its container" if state and state["running"] else "started outside the launcher"
+        print(f"Mia is ready at {url(config)} ({managed}; {describe(data, state)}).")
+        return
+    if state is not None and state["running"]:
+        raise LauncherError("Mia's container is running but Mia did not respond. Run mia logs or mia restart.")
+    if state is not None:
+        # A stopped leftover (for example after a host crash). It holds nothing persistent: remove it.
+        podman(config, "rm", "--force", CONTAINER)
+    if ready == "occupied":
+        raise conflict(config)
+    digest, image = required_image(config)
+    RUNTIME.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with LOG.open("ab") as log:
+        log.write(f"\n--- Mia start {datetime.now().astimezone().isoformat()} image {image} ---\n".encode())
+    podman(config, *server_command(config, digest, image))
+    deadline = time.monotonic() + STARTUP_SECONDS
+    while time.monotonic() < deadline:
+        ready, data = session(config)
+        if ready == "ready":
+            print(f"Mia is ready at {url(config)} ({describe(data, container_state(config))}).")
+            return
+        state = container_state(config)
+        if state is None or not state["running"]:
+            raise LauncherError(f"Mia exited during startup. Run mia logs ({LOG}).")
+        time.sleep(.1)
+    raise LauncherError(f"Mia did not become ready within {STARTUP_SECONDS} seconds. Run mia logs ({LOG}).")
+
+
+def stop(config):
+    state = container_state(config)
+    if state is None:
+        ready, _ = session(config)
+        if ready == "ready":
+            raise LauncherError("Mia was started outside the launcher. Stop it from its original terminal.")
+        print("Mia is stopped.")
+        return
+    podman(config, "stop", "--time", "10", CONTAINER)
+    podman(config, "rm", "--force", "--ignore", CONTAINER)
+    print("Mia stopped. The workspace is unchanged.")
+
+
+def status(config):
+    state = container_state(config)
+    ready, data = session(config)
+    if ready == "ready":
+        owner = "in its container" if state and state["running"] else "started outside the launcher"
+        print(f"Mia {data['version']} is ready at {url(config)} ({owner}; {describe(data, state)}).")
+        return 0
+    if state is not None and state["running"]:
+        raise LauncherError("Mia's container is running but Mia did not respond. Run mia logs.")
+    if ready == "occupied":
+        raise conflict(config)
+    print("Mia is stopped.")
+    return 1
+
+
+def build(config, *, quiet=False):
+    podman_binary(config)
+    digest = environment_digest()
+    image = image_name(digest)
+    if image_exists(config, image):
+        if not quiet:
+            print(f"{image} is current for this workspace's dependency definition.")
+        return image, False
+    command = ["build", "--file", CONTAINERFILE, "--target", "runtime", "--tag", image,
+               "--label", f"{DIGEST_LABEL}={digest}", "--label", "org.opencontainers.image.title=Mia"]
+    if network_mode(config) == "host":
+        command.append("--network=host")
+    if config.get("MIA_BUILD_CA_BUNDLE"):
+        command.append(f"--volume={Path(config['MIA_BUILD_CA_BUNDLE']).resolve()}:/run/mia-build-ca.pem:ro")
+    command.append(STUDIO)
+    print(f"Building {image} from {CONTAINERFILE.relative_to(ROOT)} ...", flush=True)
+    started = time.monotonic()
+    result = subprocess.run([podman_binary(config), *map(str, command)])
+    if result.returncode:
+        raise LauncherError("The image build failed; the messages above name the failing step. "
+                            "Nothing in the workspace was changed.")
+    print(f"Built {image} in {time.monotonic() - started:.0f} s.")
+    others = [line for line in podman(config, "images", "--format", "{{.Repository}}:{{.Tag}}",
+                                      IMAGE_REPOSITORY).stdout.split() if line != image]
+    if others:
+        print("Older Mia images remain (remove them yourself when unused): " + ", ".join(others))
+    return image, True
+
+
+def run_in_container(config, arguments, *, interactive=None, workdir=None, environment=()):
+    """Run a command inside the container: in the running server's container when it uses the current
+    image, otherwise in a one-off container without network access. Returns the exit status."""
+    digest, image = required_image(config)
+    tty = sys.stdin.isatty() and sys.stdout.isatty() if interactive is None else interactive
+    flags = ["--interactive"] + (["--tty"] if tty else [])
+    cwd = Path(workdir or os.getcwd()).resolve()
+    inside = cwd if any(cwd.is_relative_to(ROOT / name) for name in WORKSPACE_MOUNTS) else ROOT
+    state = container_state(config)
+    if state is not None and state["running"] and state["image_digest"] == digest:
+        variables = [f"--env={key}={value}" for key, value in (*source_environment().items(), *environment)]
+        command = ["exec", *flags, f"--workdir={inside}", *variables, CONTAINER, *arguments]
+    else:
+        options = [option for option in container_options(config, digest, network="none")
+                   if not option.startswith("--workdir=")]
+        variables = [f"--env={key}={value}" for key, value in environment]
+        command = ["run", "--rm", *flags, *options, *variables, f"--workdir={inside}", image, *arguments]
+    return subprocess.run([podman_binary(config), *command]).returncode
+
+
+def ardour(config, arguments):
+    """Interactive Ardour from the image on an exported session: optional, separate from headless export.
+    Only this command passes the desktop's X11 display and the PulseAudio/PipeWire socket into a container."""
+    if not arguments:
+        raise LauncherError("Usage: mia ardour SESSION_FOLDER (a folder under Projects/*/Sessions)")
+    session = Path(arguments[0]).expanduser().resolve()
+    if not session.is_dir() or not session.is_relative_to(ROOT / "Projects"):
+        raise LauncherError(f"{session} is not an exported session folder inside this workspace's Projects")
+    display = os.environ.get("DISPLAY")
+    if not display or not Path("/tmp/.X11-unix").is_dir():
+        raise LauncherError("Interactive Ardour needs an X11 or XWayland display (DISPLAY and /tmp/.X11-unix).")
+    digest, image = required_image(config)
+    options = [option for option in container_options(config, digest, network="none")
+               if option not in ("--read-only",) and not option.startswith("--workdir=")]
+    options += [f"--env=DISPLAY={display}", "--volume=/tmp/.X11-unix:/tmp/.X11-unix:ro"]
+    authority = os.environ.get("XAUTHORITY")
+    if authority and Path(authority).is_file():
+        options += [f"--volume={authority}:/tmp/mia-xauthority:ro", "--env=XAUTHORITY=/tmp/mia-xauthority"]
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
+    pulse = Path(runtime_dir or "/nonexistent") / "pulse/native"
+    if pulse.exists():
+        options += [f"--volume={pulse}:/tmp/mia-pulse:ro", "--env=PULSE_SERVER=unix:/tmp/mia-pulse"]
+    else:
+        print("No PulseAudio/PipeWire socket found: use Ardour's None (Dummy) audio backend.", file=sys.stderr)
+    command = ["run", "--rm", "--interactive", *options, f"--workdir={session}", image,
+               str(STUDIO / "tools/ardour-env"), "/opt/mia/runtime/root/usr/lib/ardour9/ardour-9.0.0~ds", str(session)]
+    return subprocess.run([podman_binary(config), *command]).returncode
+
+
+def doctor(config):
+    problems = []
+    print(f"Workspace   {ROOT}")
+    try:
+        binary = podman_binary(config)
+        version = podman(config, "version", "--format", "{{.Client.Version}}").stdout.strip()
+        rootless = podman(config, "info", "--format", "{{.Host.Security.Rootless}}").stdout.strip()
+        print(f"Podman      {version} at {binary}, rootless={rootless}")
+        if rootless != "true" and os.geteuid() != 0:
+            problems.append("Podman is not rootless")
+    except LauncherError as error:
+        print(f"Podman      missing: {error}")
+        return 1
+    digest = environment_digest()
+    image = image_name(digest)
+    print(f"Environment {digest[:12]} ({'image built' if image_exists(config, image) else 'image not built: run mia build'})")
+    print(f"Network     {network_mode(config)}; port {port(config)} on 127.0.0.1")
+    for source, target, _ in model_mounts(config):
+        print(f"Model       {source} -> {target}")
+    if not config.get("MIA_DIFFSINGER_BANK"):
+        print("Model       Chiaki not configured (MIA_DIFFSINGER_BANK); sung DiffSinger synthesis reports unavailable")
+    if not config.get("MIA_PIPER_MODELS"):
+        print("Model       Piper models not configured (MIA_PIPER_MODELS); Piper speech reports unavailable")
+    ready, _ = session(config)
+    if ready == "occupied":
+        problems.append(str(conflict(config)))
+    if not image_exists(config, image):
+        problems.append("Run mia build.")
+    else:
+        print("Mia runtime (inside the container):", flush=True)
+        if run_in_container(config, [str(ROOT / "music"), "doctor"], interactive=False):
+            problems.append("music doctor failed inside the container")
+    for problem in problems:
+        print(f"Problem     {problem}")
+    return 1 if problems else 0
+
+
+def info(config):
+    digest = environment_digest()
+    image = image_name(digest)
+    state = container_state(config)
+    source = source_environment()
+    print(json.dumps({
+        "workspace": str(ROOT), "container": CONTAINER, "container_state": state,
+        "environment_digest": digest, "image": image, "image_built": image_exists(config, image),
+        "network": network_mode(config), "url": url(config),
+        "source": {"commit": source.get("MIA_SOURCE_COMMIT"), "branch": source.get("MIA_SOURCE_BRANCH"),
+                   "modified": source.get("MIA_SOURCE_MODIFIED") == "1"} if source else None,
+        "mounts": [str(ROOT / name) for name in WORKSPACE_MOUNTS] + [str(ROOT / "music")]
+                  + [f"{s} -> {t}" for s, t, _ in model_mounts(config)],
+    }, indent=1))
+    return 0
+
+
+# --- Browser and desktop integration (unchanged from launcher v1) ----------------------------------------
+
+def atomic_write(path, data, mode):
+    with NamedTemporaryFile(dir=path.parent, delete=False) as output:
+        staged = Path(output.name)
+        try:
+            output.write(data)
+            output.flush()
+            staged.chmod(mode)
+            staged.replace(path)
+        finally:
+            staged.unlink(missing_ok=True)
+
+
+def open_browser(config):
+    target = url(config) + "/"
+    if config.get("MIA_BROWSER_OPEN") == "0":
+        print(f"Open {target}")
+        return
+    # Use the desktop session's opener. This also lets a confined terminal
+    # ask GNOME to launch a browser which cannot start inside that terminal.
+    portal = shutil.which("gdbus")
+    if portal and os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        request = [portal, "call", "--session", "--timeout", "3",
+                   "--dest", "org.freedesktop.portal.Desktop",
+                   "--object-path", "/org/freedesktop/portal/desktop",
+                   "--method", "org.freedesktop.portal.OpenURI.OpenURI", "", target, "{}"]
+        try:
+            result = subprocess.run(request, stdin=subprocess.DEVNULL, capture_output=True, timeout=4)
+            if result.returncode == 0:
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    opener = shutil.which("gio")
+    command = [opener, "open", target] if opener else ["xdg-open", target]
+    try:
+        result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE, text=True, timeout=8)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise LauncherError(f"Could not open the default browser. Open {target} manually. {error}") from error
+    if result.returncode:
+        raise LauncherError(f"Could not open the default browser. Open {target} manually. {result.stderr.strip()}")
+
+
+def owned(path, markers):
+    if not os.path.lexists(path):
+        return False
+    if path.is_symlink() or not path.is_file() or not any(marker in path.read_bytes() for marker in markers):
+        raise LauncherError(f"Refusing to replace an existing file at {path}. Move it aside first.")
+    return True
+
+
+def install(remove=False):
+    bin_path = Path.home() / ".local/bin"
+    command = bin_path / "mia"
+    shortcut = ROOT / "Start Mia"
+    launcher = shlex.quote(str(Path(__file__).resolve()))
+    shim = (f"#!/bin/sh\n# {MARKER}\nlauncher={launcher}\n"
+            'if [ ! -f "$launcher" ]; then\n'
+            '    echo "Mia workspace moved or disappeared. Run ./music install-launcher in its new location." >&2\n'
+            '    exit 1\nfi\nexec /usr/bin/python3 "$launcher" "$@"\n').encode()
+    owned(shortcut, (SHORTCUT_MARKER,))
+    registered = owned(command, (MARKER.encode(), *OLD_MARKERS))
+    if remove:
+        if registered and command.read_bytes() != shim:
+            raise LauncherError(f"{command} is registered to a different workspace. Uninstall from that workspace.")
+        shortcut.unlink(missing_ok=True)
+        command.unlink(missing_ok=True)
+        print("Mia launcher removed. Server logs are retained.")
+        return
+    if platform.machine() != "x86_64" or not all(shutil.which(tool) for tool in ("as", "ld")):
+        raise LauncherError("The Nautilus shortcut requires Linux x86-64 and the as and ld commands from binutils.")
+    source = Path(__file__).with_name("start-mia-x86_64.S")
+    with TemporaryDirectory() as temp:
+        obj = Path(temp) / "start.o"
+        binary = Path(temp) / "start"
+        subprocess.run(["as", "--64", "-o", obj, source], check=True)
+        subprocess.run(["ld", "-s", "-o", binary, obj], check=True)
+        payload = binary.read_bytes()
+    bin_path.mkdir(parents=True, exist_ok=True)
+    if not shortcut.exists() or shortcut.read_bytes() != payload:
+        atomic_write(shortcut, payload, 0o755)
+    shortcut.chmod(0o755)
+    atomic_write(command, shim, 0o755)
+    if shutil.which("gio"):
+        icon = ROOT / ".studio/docs/brand/mia-harmonic-ribbon.svg"
+        result = subprocess.run(["gio", "set", shortcut, "metadata::custom-icon", icon.as_uri()],
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        if result.returncode:
+            print(f"Custom shortcut icon unavailable in this session. {result.stderr.strip()}", file=sys.stderr)
+    print(f"Installed {command} for {ROOT}. Open Start Mia in Files or run mia.")
+    if str(bin_path) not in os.get_exec_path():
+        print(f"Use {command} directly or add {bin_path} to your PATH.")
+
+
+# --- Command line ---------------------------------------------------------------------------------------
+
+ACTIONS = ("open", "start", "stop", "restart", "status", "logs", "build", "update", "test", "shell", "doctor",
+           "info", "help", "music", "ardour", "install-launcher", "uninstall-launcher")
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    desktop = "--desktop" in argv
+    if desktop:
+        argv.remove("--desktop")
+    action = argv[0] if argv else "open"
+    rest = argv[1:]
+    if action in ("-h", "--help"):
+        action = "help"
+    if action not in ACTIONS:
+        print(f"mia: unknown command {action!r}\n\n{HELP}", file=sys.stderr)
+        return 2
+    try:
+        config = settings()
+        if action == "help":
+            print(HELP)
+            return 0
+        if action in ("install-launcher", "uninstall-launcher"):
+            install(remove=action == "uninstall-launcher")
+            return 0
+        if action == "logs":
+            if LOG.is_file():
+                with LOG.open(errors="replace") as stream:
+                    sys.stdout.writelines(deque(stream, maxlen=100))
+                print(f"Log file: {LOG}")
+            else:
+                print("No server log yet. Run mia start first.")
+            return 0
+        if action == "music":
+            return run_in_container(config, [str(ROOT / "music"), *rest])
+        if action == "test":
+            # Test scratch (a full run writes several GiB of disposable renders) goes to one folder that is
+            # emptied after the run, unless the caller chose --basetemp to inspect it.
+            scratch = STUDIO / ".cache/container/pytest"
+            arguments = rest or ["-q"]
+            if not any(argument.startswith("--basetemp") for argument in arguments):
+                arguments = [f"--basetemp={scratch}", *arguments]
+            pytest = ["sh", "-c", 'cd "$1" && scratch="$2" && shift 2 && /opt/mia/venv/bin/python -m pytest "$@"; '
+                      'status=$?; rm -rf "$scratch"; exit $status', "mia-test", str(STUDIO), str(scratch), *arguments]
+            return run_in_container(config, pytest, workdir=STUDIO,
+                                    environment=[("PYTHONPATH", "/opt/mia/test-oracles")])
+        if action == "shell":
+            return run_in_container(config, rest or ["bash"])
+        if action == "doctor":
+            return doctor(config)
+        if action == "ardour":
+            return ardour(config, rest)
+        if action == "info":
+            return info(config)
+        RUNTIME.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with (RUNTIME / "lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if action == "build":
+                build(config)
+                return 0
+            if action == "status":
+                return status(config)
+            if action == "update":
+                _, built = build(config)
+                state = container_state(config)
+                if state is not None and state["running"] and (built or state["image_digest"] != environment_digest()):
+                    stop(config)
+                    start(config)
+                return 0
+            if action in ("stop", "restart"):
+                stop(config)
+            if action in ("open", "start", "restart"):
+                start(config)
+        if action == "open":
+            open_browser(config)
+        return 0
+    except (OSError, LauncherError, subprocess.SubprocessError, ValueError) as error:
+        print(f"Mia: {error}", file=sys.stderr)
+        if desktop and shutil.which("notify-send"):
+            subprocess.run(["notify-send", "Mia", str(error)], check=False)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

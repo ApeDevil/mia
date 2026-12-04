@@ -1,8 +1,8 @@
 # Mia studio operations
 
-Run `./music ui` from the workspace root and open `http://127.0.0.1:8765`. See [Mia Core, UI and CLI operations](docs/architecture/mia.md) and the [sound and music ontology](docs/ontology/sound-and-music.md).
+Run `mia` (or `python3 .studio/tools/launcher.py`) from the workspace and open `http://127.0.0.1:8765`. See [Mia Core, UI and CLI operations](docs/architecture/mia.md) and the [sound and music ontology](docs/ontology/sound-and-music.md).
 
-On a workstation with the local launcher already installed, use `mia` to open the browser or `mia status` to check the server. The public source checkout starts with `./music ui`.
+Use `mia` to start Mia in its container and open the browser, or `mia status` to check it. Register the command and the Start Mia shortcut with `./music install-launcher`.
 
 In the browser, open a project in **Studio** to see its Arrangement. Select a Clip to inspect its pinned Pattern and double-click to open the detail editor. Use **Review** for masters, retained performances and production evidence. Use **Mixer** to load synchronized track stems and make temporary listening adjustments or explicitly save production changes. Library groups Sounds, Instruments, Samples, Voices and project-local Patterns. See the [creative workspace architecture](docs/architecture/creative-workspace.md).
 
@@ -33,17 +33,21 @@ Render without --run updates current derived outputs. Use a new --run name for c
 
 ## Environment
 
+Mia runs in its canonical container; see the [container architecture](docs/architecture/container.md). The host needs rootless Podman, the system Python 3 for the launcher, and a browser.
+
 ```bash
-bash .studio/environment/common.sh
-bash .studio/environment/local/extract-ubuntu.sh
-bash .studio/environment/build-sfizz.sh
-bash .studio/environment/cloud/setup.sh
-(cd .studio && .venv/bin/python -m pytest -q)
+mia build             # build localhost/mia:env-<digest> from container/Containerfile (python3 .studio/tools/launcher.py build)
+mia start | stop | restart | status | logs
+mia test -q           # the test suite inside the container; pytest arguments pass through
+mia shell             # a shell inside the container
+mia doctor            # Podman, image, mounts, port and Mia's runtime
+mia info              # source, environment digest, container and mounts
+mia update            # rebuild when the dependency definition changed, then restart
 ```
 
-Inspect setup scripts and pinned source manifests before provisioning. Common setup requires uv; network access is needed when caches are empty. `uv sync --frozen` runs inside .studio. Its .python and .cache/uv hold the local interpreter and cache. The root wrapper sets runtime search paths. Cloud setup provisions CPU engines; no display, sound device or GPU is required. Actual hosted cloud has not been tested. GUI tools use project-local extracted libraries through `.studio/tools/ardour-env`; Audacity GUI startup and hardware audio remain unresolved from the original foundation.
+Machine-local settings live in `.studio/state/container.env` (`KEY=VALUE`): `MIA_PORT`, `MIA_CONTAINER_NETWORK` (`auto`, `published`, `host`), `MIA_DIFFSINGER_BANK` and `MIA_PIPER_MODELS` (voice model folders mounted read-only), `MIA_BUILD_CA_BUNDLE` (a TLS-intercepting proxy's CA, mounted for the build only), `MIA_MEMORY`, `MIA_CPUS`. Recovery: `mia stop` removes the container but never data; a missing or broken image is rebuilt with `mia build`; logs are in `.studio/.cache/mia/launcher/server.log`.
 
-Python 3.12.13, DawDreamer 0.9.0, Pedalboard 0.9.26, sfizz 1.2.3, Surge XT 1.3.4, FFmpeg 8.0.1, Faust 2.81.10 and Ardour 9.0 remain the tested versions. Lockfile and source/package manifests pin dependencies. No dependency upgrade is part of migration.
+The image pins Ubuntu 26.04 by digest and the qualified versions: Python 3.12.13 with `uv.lock`, DawDreamer 0.9.0, Pedalboard 0.9.26, sfizz 1.2.3 (built from the pinned source), Surge XT 1.3.4, FFmpeg 8.0.1, Ardour 9.0, eSpeak NG 1.52.0, Piper 1.8.0 and the OpenUtau/DiffSinger runner on .NET 10.0.15. `container/system-packages.txt` lists the pinned Ubuntu packages. No display, sound device or GPU is required. Interactive Ardour and Audacity are desktop applications outside Mia's runtime.
 
 ## Retention and continuity
 
@@ -51,7 +55,7 @@ Project Composition/dependencies.json lists required shared resources. Shared/as
 
 ## Public-checkout validation
 
-The GitHub Actions workflow provisions the locked Python dependencies on Ubuntu and runs the schema and shared instrument reference checks, JavaScript syntax check, synthetic project tests and headless procedural renders. It needs no project scores or sample downloads. The three native playback tests require the sfizz C library and report skips when it is unavailable. With sfizz provisioned through the production environment, run them via `(cd .studio && .venv/bin/python -m pytest -q -s tests/test_sampler_pitch.py)`. Full native production, DAW and hardware audio verification are separate.
+The GitHub Actions workflow builds the canonical image (cached by environment digest) and runs every check inside it: the JavaScript syntax check on the runner, then the mandatory fixture, Musical Intelligence, Legacy-equivalence and native-engine groups (sfizz, eSpeak NG, Ardour 9 `luasession`, test oracles) and the complete suite. Only the model-dependent Chiaki and Piper tests and the `--workstation` checks may skip. It needs no project scores, models or sample downloads. Hardware audio verification is separate.
 
 The [procedural reference fixture](tests/fixtures/procedural-reference/README.md) runs the full 11-second delivery pipeline from isolated test inputs. The [composition foundations proposal](docs/ontology/composition-foundations.md) documents the current score model and the proposed definition-to-placement projection.
 

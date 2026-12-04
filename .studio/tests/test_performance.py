@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Performance architecture on original synthetic fixtures: identity, targeting, precedence, lifecycle,
 transactions, capabilities, lanes, timing boundaries and the Faust guard."""
-import ctypes.util
 import json
 import shutil
 from pathlib import Path
@@ -17,7 +16,7 @@ from tools.model import Note
 from tools.performance import NEUTRAL, identities, perform, render_dependency
 from tools.timemap import TimeMap
 
-HAS_SFIZZ = bool(list((sfizz.STUDIO / ".local/sfizz-build").rglob("libsfizz.so")) or ctypes.util.find_library("sfizz"))
+HAS_SFIZZ = sfizz.library_path() is not None
 FIXTURES = Path(__file__).parent / "fixtures/procedural-reference"
 RATE = 48000
 

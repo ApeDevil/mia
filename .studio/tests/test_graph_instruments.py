@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Direct v2 sample dependencies, transactions, and production discrimination."""
-import ctypes.util
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -159,7 +158,7 @@ def test_shared_replacement_fork_undo_and_redo(authored_v2):
 
 
 def test_v2_native_stems_and_undo_reproduction(authored_v2, monkeypatch):
-    if not list((sfizz.STUDIO/".local/sfizz-build").rglob("libsfizz.so")) and not ctypes.util.find_library("sfizz"):
+    if sfizz.library_path() is None:
         pytest.skip("Native v2 graph sampler production requires sfizz")
     _, head = authored_v2
     instrument_id = create()
