@@ -359,8 +359,10 @@ def job_root():
     return paths.resolve("studio:.cache/mia/jobs")
 
 
-def run_job(project_id, wait=False, performance=None, production=None):
-    """Render in an isolated job; `production` renders a named Production (or 'legacy') without selecting it."""
+def run_job(project_id, wait=False, performance=None, production=None, audition=None):
+    """Render in an isolated job; `production` renders a named Production (or 'legacy') without selecting it.
+    `audition` ({start, end} beats) renders only up to the master stage into a disposable folder and returns
+    that passage: the edited Production heard exactly, before whole-program loudness and delivery."""
     if performance is not None:
         paths.identifier(performance)
     if production is not None:
@@ -378,6 +380,10 @@ def run_job(project_id, wait=False, performance=None, production=None):
         record["performance"] = performance
     if production is not None:
         record["production"] = production
+    if audition is not None:
+        if not (0 <= audition["start"] < audition["end"]):
+            raise ValueError("A passage needs 0 <= start < end (beats)")
+        record["audition"] = {"start": audition["start"], "end": audition["end"]}
     sound.atomic_json(folder / "job.json", record)
     with (folder / "output.log").open("wb") as fd:
         try:
@@ -435,6 +441,31 @@ def jobs():
             key=lambda f: f.stat().st_mtime, reverse=True)][:25]
 
 
+def audition(p, record, performance):
+    """The audition branch of a worker: stages up to master (reusing stored realizations and stages), then an
+    exact excerpt of that master stage. Nothing is written to Renders or Review."""
+    from . import stage_store
+    folder = stage_store.passages_root() / "auditions" / record["id"]
+    paths.OUTPUT = folder
+    try:
+        manifest = studio.render_project(p, performance=performance, production=record.get("production"), until="master")
+    finally:
+        paths.OUTPUT = None
+    stage = next(s for s in manifest["stages"]["stages"] if s["id"] == "master")
+    passage = stage_store.excerpt(p, manifest["premaster"], stage["artifact"], record["audition"]["start"], record["audition"]["end"])
+    reuse = manifest["stage_reuse"]
+    return {"state": "passed", "audition": {
+        **passage, "production": manifest["production"], "render_seconds": manifest["render_seconds"],
+        "master_request": stage["request"], "stage_reuse": {key: len(reuse.get(key) or []) for key in ("reused", "computed", "corrupt")},
+        "exactness": "exact master stage of the current source: a full render of this revision produces the same master stage",
+        "not_included": ["loudness normalization (whole-program)", "delivery encoding"]}}
+
+
+def production_audition(project_id, start, end, production_id=None, performance_id=None):
+    """Start an audition job of the current source (the edited Production) for a passage."""
+    return run_job(project_id, performance=performance_id, production=production_id, audition={"start": start, "end": end})
+
+
 def worker(project_id, job, performance=None):
     record = job_status(job)
     paths.RUN = job
@@ -445,6 +476,10 @@ def worker(project_id, job, performance=None):
             p = studio.load(project_id, performance)
             if record["source"] != studio.sha(paths.locate(p.id)) or record["project"] != p.id:
                 raise ValueError("Project changed before render")
+            if record.get("audition"):
+                result = audition(p, record, performance)
+                sound.atomic_json(job_root() / job / "result.json", result, replace=True)
+                return result
             studio.render_project(p, performance=performance, production=record.get("production"))
             analysis = studio.analyze(p)
             studio.report(p)

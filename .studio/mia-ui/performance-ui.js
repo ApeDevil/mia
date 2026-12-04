@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {icon, preference, remember} from "/ui.js";
+import {createCurveEditor} from "/curve-editor.js";
 
 // Performances: authored interpretations of unchanged composition material. Every change is an exact-revision
 // Core transaction; this module only stages forms and shows what the Core reports (applicability, realization).
@@ -19,7 +20,16 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
   const suggestions = new Map(); // revision:target -> inspected Performance Proposal
   const performed = new Map();   // revision:performance -> whole performance_view (lanes)
   let showLanes = preference("performance-lanes", false);
-  let boundProject = null, busy = false;
+  let boundProject = null, busy = false, current = null;
+  // Graphical curve editing: staged locally, one directive_edit on Apply (the same editor as Production lanes).
+  const curves = createCurveEditor({escape, notice, commit: async (curveKey, points) => {
+    const [, performance, directive] = curveKey.split("|");
+    const d = selected(current.project)?.directives.find(item => item.id === directive);
+    const field = d.parameter === "dynamics.curve" ? "db" : "value";
+    await transact(current, "directive_edit", {performance_id: performance, directive_id: directive,
+      changes: {value: {...d.value, points: points.map(p => ({beat: p.beat, [field]: p.value}))}}});
+    await redraw();
+  }});
 
   const selected = p => (p.performances || []).find(item => item.id === p.selected_performance) || null;
   const key = (detail, id) => detail.revision + ":" + id;
@@ -220,6 +230,7 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
     const p = detail.project;
     if (p.schema_version !== 2) return "";
     bind(detail);
+    current = detail;
     const aims = targets(detail);
     if (!aims.length) return "";
     const active = selected(p);
@@ -237,7 +248,7 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
         <span class="badge ${OUTCOME[state] || ""}" title="${escape(reasons)}">${escape(state)}</span>
         ${detail.protected ? "" : `${r?.applicability === "changed" ? `<button type="button" data-action="performance" data-value="reconfirm:${escape(d.id)}" title="Apply to the Clip's current Pattern revision">Reconfirm</button>` : ""}
         <button type="button" class="icon-button" data-action="performance" data-value="directive_remove:${escape(d.id)}" title="Remove directive" aria-label="Remove ${LABEL[d.parameter]} directive">${icon("delete")}</button>`}
-        ${d.value.points && !detail.protected && d.provenance.source !== "proposal" ? curveEditor(d) : ""}</li>`;
+        ${d.value.points ? curveEditor(d, active, detail) : ""}</li>`;
     }).join("");
     const errors = status?.errors?.length ? `<p class="notice-inline error">${icon("error")} This Performance cannot be rendered: ${escape(status.errors[0])}${status.errors.length > 1 ? ` (and ${status.errors.length - 1} more)` : ""}</p>` : "";
     return `<section class="performance-panel"><h3>${icon("expression")} ${escape(active.name)}</h3>${errors}
@@ -245,18 +256,19 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
       ${comparison(detail, active.id)}${authoring(detail, aims)}${suggest(detail, aims)}</section>`;
   }
 
-  // Curve points as an editable table: keyboard-operable, one exact-revision edit on save.
-  function curveEditor(d) {
-    const field = d.parameter === "dynamics.curve" ? "db" : "value";
-    const [low, high] = field === "db" ? [-36, 12] : [-100, 100];
-    const row = (point, i) => `<tr><td><input type="number" name="beat-${i}" value="${point?.beat ?? ""}" min="0" step="0.25" aria-label="Point ${i + 1} beat"></td>
-      <td><input type="number" name="value-${i}" value="${point?.[field] ?? ""}" min="${low}" max="${high}" step="0.5" aria-label="Point ${i + 1} ${field === "db" ? "dB" : "amount"}"></td></tr>`;
-    return `<details class="curve-edit"><summary>Edit points</summary>
-      <form data-performance-form="curve_edit" data-directive="${escape(d.id)}" data-field="${field}">
-      <table><thead><tr><th scope="col">Beat</th><th scope="col">${field === "db" ? "dB" : "Amount"}</th></tr></thead>
-      <tbody>${[...d.value.points.map(row), row(null, d.value.points.length)].join("")}</tbody></table>
-      <small class="quiet">Leave a row empty to remove its point. Beats count from the start of the target.</small>
-      <button>Save curve</button></form></details>`;
+  // Curve points in the shared graphical editor: keyboard-operable, numeric fields for the selected point,
+  // staged until Apply sends one exact-revision directive_edit.
+  function curveEditor(d, active, detail) {
+    const level = d.parameter === "dynamics.curve";
+    const field = level ? "db" : "value";
+    let length = null;
+    try { length = ["clip", "section"].includes(d.target.kind) ? span(detail, d.target) : null; } catch { length = null; }
+    return `<details class="curve-edit" ${detail.protected ? "" : "open"}><summary>${level ? "Level curve" : LABEL[d.parameter] + " curve"}</summary>
+      ${curves.markup({key: `perf|${active.id}|${d.id}`, label: LABEL[d.parameter], unit: level ? "dB" : "",
+        valueLabel: level ? "Level" : "Amount", low: level ? -36 : -100, high: level ? 12 : 100, step: level ? 0.5 : 1,
+        span: length, points: d.value.points.map(p => ({beat: p.beat, value: p[field]})), minimum: 1,
+        disabled: detail.protected || d.provenance.source === "proposal"})}
+      <small class="quiet">Beats count from the start of the target; the first and last values hold outside the points.</small></details>`;
   }
 
   // ---- Performance Proposals: inert alternatives that only add directives -------------------------------
@@ -360,15 +372,6 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
       await op("performance_select", {project_id: detail.project.id, revision: copy.revision, performance_id: copy.changed.id});
     } else if (action === "performance_edit") {
       await transact(detail, "performance_edit", {performance_id: active.id, changes: {name: values.name.trim()}});
-    } else if (action === "curve_edit") {
-      const field = form.dataset.field, points = [];
-      for (let i = 0; values[`beat-${i}`] !== undefined; i++) {
-        if (values[`beat-${i}`] === "" || values[`value-${i}`] === "") continue;
-        points.push({beat: Number(values[`beat-${i}`]), [field]: Number(values[`value-${i}`])});
-      }
-      points.sort((a, b) => a.beat - b.beat);
-      if (!points.length) throw new Error("A curve keeps at least one point; remove the directive instead.");
-      await transact(detail, "directive_edit", {performance_id: active.id, directive_id: form.dataset.directive, changes: {value: {points}}});
     } else if (action === "proposal_generate") {
       const aim = targets(detail).find(a => PROPOSABLE.includes(a.kind));
       const args = {project_id: detail.project.id, revision: detail.revision, target: aim};

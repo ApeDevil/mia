@@ -16,6 +16,7 @@ from pydantic import Field, StringConstraints, model_validator
 
 from .model import Point, Strict
 from . import processors
+from .automation import Lane, validate as validate_automation
 
 EntityId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")]
 LEGACY = "legacy"
@@ -77,8 +78,9 @@ class Loudness(Strict):
     """Explicit normalization. `legacy-loudnorm` is FFmpeg two-pass loudnorm (requests linear; its actual mode
     is recorded). `gain` applies one static gain toward the target and never uses dynamic processing: when the
     true peak would exceed the ceiling the gain is reduced and the shortfall reported (`peak_policy` limit-gain)
-    or the render is refused (`refuse`). `none` delivers the master unchanged."""
-    mode: Literal["none", "gain", "legacy-loudnorm"] = "none"
+    or the render is refused (`refuse`). `loudnorm-dynamic` is explicitly selected dynamic normalization (FFmpeg
+    two-pass loudnorm in its dynamic mode, recorded as such). `none` delivers the master unchanged."""
+    mode: Literal["none", "gain", "loudnorm-dynamic", "legacy-loudnorm"] = "none"
     target_lufs: float = Field(default=-16, ge=-30, le=-8)
     max_true_peak: float = Field(default=-1, ge=-6, le=-.1)
     peak_policy: Literal["limit-gain", "refuse"] = "limit-gain"
@@ -107,10 +109,13 @@ class Production(Strict):
     buses: list[Bus] = Field(min_length=1, max_length=64)
     default_channel: DefaultChannel
     master: Master = Field(default_factory=Master)
+    # T1: Production automation lanes; omitted when empty so earlier Productions keep their exact bytes.
+    automation: list[Lane] = Field(default_factory=list, max_length=256, exclude_if=lambda value: not value)
 
     @model_validator(mode="after")
     def routing(self):
         validate_routing(self)
+        validate_automation(self)
         return self
 
 
@@ -236,21 +241,38 @@ def summation_order(production, tracks):
 
 # ---------------------------------------------------------------------------------------------- Signal
 
-def run_inserts(inserts, x, rate):
+def run_inserts(inserts, x, rate, lanes=None, tempo=None):
+    """An insert chain; an insert with an automated parameter runs through tools.automation."""
+    from .automation import apply_insert
     for insert in inserts:
-        if not insert.bypass:
-            x = processors.apply(insert.processor, insert.parameters, x, rate)
+        if insert.bypass:
+            continue
+        lane = next((lane for key, lane in (lanes or {}).items() if key[0] == "insert" and key[4] == insert.id), None)
+        x = apply_insert(insert, lane, x, rate, tempo) if lane is not None else processors.apply(insert.processor, insert.parameters, x, rate)
     return x
 
 
-def channel_signal(x, channel, rate, tempo, *, on_pre_fader=None):
-    """Inserts, fader (gain, linear balance, automation), edge fade. Legacy arithmetic order and dtype."""
-    x = run_inserts(channel.inserts, x, rate)
+def channel_signal(x, channel, rate, tempo, *, on_pre_fader=None, lanes=None):
+    """Inserts, fader (gain, linear balance, automation), edge fade. Legacy arithmetic order and dtype.
+    Production automation lanes (T1) replace the static fader gain or balance per sample."""
+    from .automation import control, gain_envelope
+    x = run_inserts(channel.inserts, x, rate, lanes, tempo)
     if on_pre_fader is not None:
         on_pre_fader(x.copy())
-    x *= 10 ** (channel.gain_db / 20)
-    x[0] *= min(1, 1 - channel.pan)
-    x[1] *= min(1, 1 + channel.pan)
+    lanes = lanes or {}
+    fader = lanes.get(("channel", channel.track, None, None, None, "gain_db"))
+    balance = lanes.get(("channel", channel.track, None, None, None, "pan"))
+    if fader is None:
+        x *= 10 ** (channel.gain_db / 20)
+    else:
+        x *= gain_envelope(fader, x.shape[1], rate, tempo)
+    if balance is None:
+        x[0] *= min(1, 1 - channel.pan)
+        x[1] *= min(1, 1 + channel.pan)
+    else:
+        pan = control(balance, x.shape[1], rate, tempo)
+        x[0] *= np.minimum(1, 1 - pan).astype(np.float32)
+        x[1] *= np.minimum(1, 1 + pan).astype(np.float32)
     if channel.automation:
         env = np.interp(np.arange(x.shape[1]) / rate * tempo / 60, [v.beat for v in channel.automation],
                         [v.value for v in channel.automation]).astype(np.float32)

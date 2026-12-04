@@ -312,7 +312,7 @@ def apply_gain_curve(x,curve,tempo,rate):
     db=np.interp(beats,[b for b,_ in curve],[d for _,d in curve],left=0.0,right=0.0)
     return (x*(10**(db/20)).astype(np.float32)).astype(x.dtype,copy=False)
 
-def processed_track(p,t,duration, *, recorder=None, channel=None, on_pre_fader=None, **kwargs):
+def processed_track(p,t,duration, *, recorder=None, channel=None, on_pre_fader=None, lanes=None, **kwargs):
     """One Track through its Production channel (the Legacy channel by default): realization, Performance level
     curve, inserts, fader and edge fade. See tools/production.py for tap positions."""
     from .production import channel_signal, legacy_channel
@@ -340,7 +340,11 @@ def processed_track(p,t,duration, *, recorder=None, channel=None, on_pre_fader=N
                 store.save('realize:'+t.id,request,x,stage['artifact'],realization=realized,evidence=evidence or None)
     if recorder is not None:
         from .stages import channel_parameters
-        parameters=channel_parameters(t,channel);channel_request=recorder.request('channel',parameters,['realize:'+t.id])
+        parameters=channel_parameters(t,channel)
+        automated=[lane.model_dump(mode='json') for key,lane in sorted((lanes or {}).items(),key=lambda kv:kv[1].id)
+                   if (key[0]=='channel' and key[1]==t.id) or (key[0]=='insert' and key[4] in {i.id for i in channel.inserts})]
+        if automated:parameters['automation']=automated   # absent without lanes: earlier request keys are unchanged
+        channel_request=recorder.request('channel',parameters,['realize:'+t.id])
         reusable=next(s for s in recorder.stages if s['id']=='realize:'+t.id)['realization']
         if store is not None and on_pre_fader is None:
             cached=store.lookup('channel:'+t.id,channel_request,expected_class=reusable)
@@ -350,7 +354,7 @@ def processed_track(p,t,duration, *, recorder=None, channel=None, on_pre_fader=N
                 return cached[0]
     x=apply_gain_curve(x,getattr(t,'gain_curve',None),p.tempo,p.sample_rate)
     # Inserts, then balance of stereo samples (not collapsing to mono) and piecewise-linear automation.
-    x=channel_signal(x,channel,p.sample_rate,p.tempo,on_pre_fader=on_pre_fader)
+    x=channel_signal(x,channel,p.sample_rate,p.tempo,on_pre_fader=on_pre_fader,lanes=lanes)
     if not np.isfinite(x).all():raise ValueError('Nonfinite render '+t.id)
     if recorder is not None:
         stage=recorder.add('channel:'+t.id,'channel',x,request=channel_request,parameters=parameters,inputs=['realize:'+t.id],reused=False)
@@ -374,6 +378,18 @@ def normalize(p,loudness):
     def measure(path):
         r=ff(['-i',path,'-af',f'loudnorm=I={loudness.target_lufs}:TP={loudness.max_true_peak}:LRA=14:print_format=json','-f','null','-'])
         return json.JSONDecoder().raw_decode(r.stderr[r.stderr.rfind('{'):])[0]
+    if loudness.mode=='loudnorm-dynamic':
+        # Explicitly selected dynamic normalization: the same two-pass measurement, dynamic mode requested.
+        settings=f'loudnorm=I={loudness.target_lufs}:TP={loudness.max_true_peak}:LRA=14'
+        r=ff(['-i',source,'-af',settings+':print_format=json','-f','null','-']);m=json.JSONDecoder().raw_decode(r.stderr[r.stderr.rfind('{'):])[0]
+        opts=settings+':linear=false:'+':'.join(f'{a}={m[b]}' for a,b in [('measured_I','input_i'),('measured_TP','input_tp'),('measured_LRA','input_lra'),('measured_thresh','input_thresh'),('offset','target_offset')])
+        applied=ff(['-i',source,'-af',opts+':print_format=json','-ar',p.sample_rate,'-c:a','pcm_s24le',target])
+        second=json.JSONDecoder().raw_decode(applied.stderr[applied.stderr.rfind('{'):])[0]
+        record['target']['lra']=14
+        return {'processor':'ffmpeg-loudnorm-two-pass','requested_mode':'dynamic','actual_mode':second.get('normalization_type'),**record,
+                'dynamic_processing':True,
+                'first_pass':{k:m[k] for k in ('input_i','input_tp','input_lra','input_thresh','target_offset')},
+                'second_pass_output':{k:second.get(k) for k in ('output_i','output_tp','output_lra')}}
     if loudness.mode=='legacy-loudnorm':
         # FFmpeg two-pass loudness/true-peak control after the master inserts (the 0.9 behavior).
         settings=f'loudnorm=I={loudness.target_lufs}:TP={loudness.max_true_peak}:LRA=14'
@@ -402,8 +418,13 @@ def normalize(p,loudness):
             'output':{'integrated_lufs':float(after['input_i']),'true_peak_dbtp':float(after['input_tp'])}}
 
 
-def render_project(p,stems=True,performance=None,production=None,reuse=True):
-    """Render through a Production: the selected (or named) one, or Legacy when none is selected."""
+def render_project(p,stems=True,performance=None,production=None,reuse=True,until=None):
+    """Render through a Production: the selected (or named) one, or Legacy when none is selected.
+
+    until='master' is an audition: the same stages, reuse and code up to the master stage (after master inserts),
+    without stems, loudness, delivery or a render record. Its master stage is the one a full render produces."""
+    if until not in (None,'master'):raise ValueError('until must be master')
+    if until:stems=False
     import dawdreamer as daw
     from . import production as productions
     validation=validate(p);compile_project(p);dest=outdir(p);dest.mkdir(parents=True,exist_ok=True)
@@ -421,30 +442,48 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True):
     identity = render_identity(p, performance, production)
     from . import stages as stage_ids
     from . import vocal as vocal_module, audio_tracks as audio_module, stage_store
+    from . import sfizz as sfizz_module, timemap as timemap_module, vocal_takes as takes_module, processors as processor_module
+    # Implementation identity: the realization and channel code and every helper module they execute, so a change
+    # to an engine adapter, the time map, take replay, clip rendering or a processor invalidates reuse.
     recorder=stage_ids.Recorder(p,{
-        'realize':stage_ids.code(_raw_track,raw_track,check_raw_output,vocal_module.render_track,audio_module.render_track),
-        'channel':stage_ids.code(processed_track,apply_gain_curve,productions.channel_signal,productions.run_inserts),
+        'realize':stage_ids.code(_raw_track,raw_track,check_raw_output,render_frames,_lanes,faust_voice_budget,faust_guard,
+                                 vocal_module.render_track,vocal_module.synthesize,audio_module,sfizz_module,timemap_module,takes_module),
+        'channel':stage_ids.code(processed_track,apply_gain_curve,productions.channel_signal,productions.run_inserts,processor_module),
         **{kind:stage_ids.code(render_project,productions.run_inserts) for kind in ('send','bus','mix','master','loudness','delivery')}},
         stage_ids.runtime(ffmpeg()),store=stage_store.Store(enabled=reuse))
+    from . import automation as automation_module
+    lanes=automation_module.index(chosen)
     members={b:[] for b in buses}
     outputs={}
+    from . import mastering as mastering_module
+    meters={}
     for t in productions.summation_order(chosen,p.tracks):
         channel=productions.channel_for(chosen,t);outputs[t.id]=channel.output
         taps={}
         def pre_fader(signal,taps=taps):taps['pre-fader']=signal
         print('Rendering',t.name,flush=True)
-        x=processed_track(p,t,duration,vocal_evidence=vocal_evidence,lane_evidence=lane_evidence,recorder=recorder,channel=channel,
+        x=processed_track(p,t,duration,vocal_evidence=vocal_evidence,lane_evidence=lane_evidence,recorder=recorder,channel=channel,lanes=lanes,
                           on_pre_fader=pre_fader if any(send.tap=='pre-fader' for send in channel.sends) else None)
         buses[channel.output]+=x;members[channel.output].append('channel:'+t.id)
+        meters['channel:'+t.id]=mastering_module.meter(x,p.sample_rate)
         for send in channel.sends:
             source_signal=taps['pre-fader'] if send.tap=='pre-fader' else x
-            sent=productions.gain(source_signal.copy(),send.level_db);buses[send.target]+=sent;members[send.target].append(f'send:{t.id}:{send.id}')
-            recorder.add(f'send:{t.id}:{send.id}','send',sent,parameters=send.model_dump(mode='json'),inputs=['channel:'+t.id])
+            level=lanes.get(('send',t.id,send.id,None,None,'level_db'))
+            sent=productions.gain(source_signal.copy(),send.level_db) if level is None else \
+                source_signal*automation_module.gain_envelope(level,source_signal.shape[1],p.sample_rate,p.tempo)
+            buses[send.target]+=sent;members[send.target].append(f'send:{t.id}:{send.id}')
+            recorder.add(f'send:{t.id}:{send.id}','send',sent,parameters={**send.model_dump(mode='json'),**({'automation':level.model_dump(mode='json')} if level else {})},inputs=['channel:'+t.id])
         if stems:sf.write(audio_path(p,t.id+'.wav'),x.T,p.sample_rate,subtype='FLOAT')
     # Buses in routing order: inserts and gain, then into the parent group; master inputs keep authored bus order.
     for bus in productions.bus_order(chosen):
-        signal=productions.gain(productions.run_inserts(bus.inserts,buses[bus.id],p.sample_rate),bus.gain_db);buses[bus.id]=signal
-        recorder.add('bus:'+bus.id,'bus',signal,parameters={'summation':'channel order','bus':bus.model_dump(mode='json')},inputs=members[bus.id])
+        level=lanes.get(('bus',None,None,bus.id,None,'gain_db'))
+        processed=productions.run_inserts(bus.inserts,buses[bus.id],p.sample_rate,lanes,p.tempo)
+        signal=productions.gain(processed,bus.gain_db) if level is None else \
+            processed*automation_module.gain_envelope(level,processed.shape[1],p.sample_rate,p.tempo)
+        buses[bus.id]=signal
+        meters['bus:'+bus.id]=mastering_module.meter(signal,p.sample_rate)
+        bus_lanes=[l.model_dump(mode='json') for k,l in lanes.items() if (k[0]=='bus' and k[3]==bus.id) or (k[0]=='insert' and k[4] in {i.id for i in bus.inserts})]
+        recorder.add('bus:'+bus.id,'bus',signal,parameters={'summation':'channel order','bus':bus.model_dump(mode='json'),**({'automation':bus_lanes} if bus_lanes else {})},inputs=members[bus.id])
         if bus.output!=productions.MASTER:
             buses[bus.output]+=signal;members[bus.output].append('bus:'+bus.id)
     to_master=[b.id for b in chosen.buses if b.output==productions.MASTER]
@@ -457,21 +496,33 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True):
         peak=float(np.max(np.abs(mix)));headroom=min(1.,10**(-6/20)/max(peak,1e-9));mix*=headroom
     else:
         headroom=10**(master.trim_db/20)
-        if master.trim_db:mix*=headroom
+        trim=lanes.get(('master',None,None,None,None,'trim_db'))
+        if trim is not None:mix*=automation_module.gain_envelope(trim,mix.shape[1],p.sample_rate,p.tempo)
+        elif master.trim_db:mix*=headroom
     measured=float(np.max(np.abs(mix)))
     measured_headroom={'peak_dbfs':20*np.log10(max(measured,1e-12)),'clipping':measured>1}
-    recorder.add('mix','mix',mix,parameters={'headroom':master.headroom,'trim_db':master.trim_db,'summation':master.summation},
+    trim_lane=lanes.get(('master',None,None,None,None,'trim_db')) if master.headroom!='legacy-peak' else None
+    recorder.add('mix','mix',mix,parameters={'headroom':master.headroom,'trim_db':master.trim_db,'summation':master.summation,
+                                             **({'automation':trim_lane.model_dump(mode='json')} if trim_lane else {})},
                  inputs=['bus:'+b for b in to_master],mix_gain=headroom,measured=measured_headroom)
-    sf.write(audio_path(p,'unmastered.wav'),mix.T,p.sample_rate,subtype='PCM_24')
+    if not until:sf.write(audio_path(p,'unmastered.wav'),mix.T,p.sample_rate,subtype='PCM_24')
     if stems:
         # Bus stems belong to the Production rendered: drop those of another Production's buses from this output.
         for stale in audio_path(p,'bus-x.wav').parent.glob('bus-*.wav'):
             if stale.name[4:-4] not in buses:stale.unlink()
-        for g,x in buses.items():sf.write(audio_path(p,'bus-'+g+'.wav'),(x*headroom).T,p.sample_rate,subtype='FLOAT')
-    compressed=productions.run_inserts(master.inserts,mix,p.sample_rate)
+        stem_gain=automation_module.gain_envelope(trim_lane,mix.shape[1],p.sample_rate,p.tempo) if trim_lane else headroom
+        for g,x in buses.items():sf.write(audio_path(p,'bus-'+g+'.wav'),(x*stem_gain).T,p.sample_rate,subtype='FLOAT')
+    compressed=productions.run_inserts(master.inserts,mix,p.sample_rate,lanes,p.tempo)
     if compressed is mix:compressed=mix.copy()
+    meters['mix']=mastering_module.meter(mix,p.sample_rate);meters['master']=mastering_module.meter(compressed,p.sample_rate)
     sf.write(audio_path(p,'premaster.wav'),compressed.T,p.sample_rate,subtype='FLOAT')
-    recorder.add('master','master',compressed,parameters={'inserts':[i.model_dump(mode='json') for i in master.inserts]},inputs=['mix'])
+    master_lanes=[l.model_dump(mode='json') for k,l in lanes.items() if k[0]=='insert' and k[4] in {i.id for i in master.inserts}]
+    recorder.add('master','master',compressed,parameters={'inserts':[i.model_dump(mode='json') for i in master.inserts],
+                                                          **({'automation':master_lanes} if master_lanes else {})},inputs=['mix'])
+    if until=='master':
+        return {'audition':True,'project':p.id,'project_revision':p.revision,'duration':duration,'render_seconds':time.monotonic()-start,
+                'production':{'id':authored.id if authored else productions.LEGACY,'name':chosen.name},
+                'stages':recorder.manifest(),'stage_reuse':recorder.store.report(),'premaster':str(audio_path(p,'premaster.wav'))}
     loudness_stage=normalize(p,master.loudness)
     ff(['-i',audio_path(p,'master.wav'),'-c:a','flac',audio_path(p,'master.flac')]);ff(['-i',audio_path(p,'master.wav'),'-c:a','libmp3lame','-b:a','256k',audio_path(p,'preview.mp3')])
     from .pcm import identity as pcm_identity
@@ -486,6 +537,9 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True):
     revision=subprocess.run(['git','rev-parse','HEAD'],cwd=ROOT,capture_output=True,text=True).stdout.strip() or 'uncommitted'
     manifest={'project':p.id,'project_revision':p.revision,'git_revision':revision,'git_dirty':bool(subprocess.run(['git','status','--porcelain'],cwd=ROOT,capture_output=True,text=True).stdout),'source_checksums':source_snapshot,'versions':versions,'platform':platform.platform(),'seed':p.seed,'sample_rate':p.sample_rate,'block_size':512,'native_engines':{'sfizz':'1.2.3','surge_xt':'1.3.4','faust_cli':'2.81.10','ardour':'9.0.0+ds-1ubuntu2'},'duration':duration,'render_seconds':time.monotonic()-start,'mix_gain':headroom,'stems':'post-track-effects, post-pan/expression; pre-global-headroom and pre-master; bus stems include headroom','outputs':{str(f.relative_to(dest)):sha(f) for f in audio_files(p)}}
     manifest['loudness_stage']=loudness_stage
+    manifest['master_measurement']=master_measurement(p,master.loudness)
+    # Strip meters (0.10 Mixer): each channel and bus at its output, the mix after trim and the master stage.
+    manifest['meters']={'basis':'channel and bus outputs before master trim; mix after trim; master after master inserts','strips':meters}
     manifest['stages']=recorder.manifest()
     manifest['stage_reuse']=recorder.store.report()
     manifest['production']={'id':authored.id if authored else productions.LEGACY,'name':chosen.name,'measured_headroom':measured_headroom,
@@ -510,6 +564,21 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True):
     if lane_evidence:
         manifest['execution_lanes'] = lane_evidence
     dump(repdir(p)/'render.json',manifest);return manifest
+
+def master_measurement(p, loudness):
+    """T2 measurements of the float master stage and the fixed-point delivery: loudness, true peak, PLR,
+    correlation and the five signal-integrity conditions, plus gain-only feasibility and target compliance.
+    Evidence only; nothing here changes the signal."""
+    from . import mastering
+    premaster,rate=sf.read(audio_path(p,'premaster.wav'),dtype='float32',always_2d=True)
+    delivered,_=sf.read(audio_path(p,'master.wav'),dtype='float32',always_2d=True)
+    declared=loudness.model_dump(mode='json')
+    before=mastering.measure(premaster.T,rate,ceiling_dbtp=loudness.max_true_peak)
+    after=mastering.measure(delivered.T,rate,ceiling_dbtp=loudness.max_true_peak,fixed_point=True)
+    return {'declared':declared,'premaster':before,'delivery':after,
+            'feasibility':mastering.feasibility(before,declared) if loudness.mode!='none' else {'status':'not-requested'},
+            'compliance':mastering.compliance(after,declared)}
+
 
 def analysis_production(p, rendered):
     """The Production a render used and the loudness it was asked to reach (None when normalization is off)."""

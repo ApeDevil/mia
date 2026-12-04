@@ -7,9 +7,19 @@ from .paths import STUDIO
 from .timemap import TimeMap
 # Event kinds sort note-offs first, then a keyswitch press and release, then note-ons at one frame.
 OFF, KEYSWITCH_ON, KEYSWITCH_OFF, ON = 0, .25, .5, 1
+def library_path():
+    """The native library the renderer loads: the local build, else the system library, else None."""
+    import ctypes.util
+    candidates=sorted((STUDIO/'.local/sfizz-build').rglob('libsfizz.so'))
+    if candidates:return candidates[0].resolve()
+    name=ctypes.util.find_library('sfizz')
+    if name:
+        for folder in ('/usr/lib/x86_64-linux-gnu','/usr/lib/aarch64-linux-gnu','/usr/local/lib','/usr/lib','/lib'):
+            if (Path(folder)/name).is_file():return (Path(folder)/name).resolve()
+    return None
 def render(path,notes,tempo,sr,duration):
-    candidates=list((STUDIO/'.local/sfizz-build').rglob('libsfizz.so'))
-    lib=c.CDLL(str(candidates[0]) if candidates else 'libsfizz.so')
+    library=library_path()
+    lib=c.CDLL(str(library) if library else 'libsfizz.so')
     ptr=c.c_void_p
     for name,args,result in [('sfizz_create_synth',[],ptr),('sfizz_free',[ptr],None),('sfizz_enable_freewheeling',[ptr],None),('sfizz_set_sample_rate',[ptr,c.c_float],None),('sfizz_set_samples_per_block',[ptr,c.c_int],None),('sfizz_load_string',[ptr,c.c_char_p,c.c_char_p],c.c_bool),('sfizz_send_note_on',[ptr,c.c_int,c.c_int,c.c_int],None),('sfizz_send_note_off',[ptr,c.c_int,c.c_int,c.c_int],None),('sfizz_send_hd_note_on',[ptr,c.c_int,c.c_int,c.c_float],None),('sfizz_render_block',[ptr,c.POINTER(c.POINTER(c.c_float)),c.c_int,c.c_int],None)]:
         fn=getattr(lib,name);fn.argtypes=args;fn.restype=result

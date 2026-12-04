@@ -6,7 +6,7 @@ import copy
 from .production import LEGACY, LEGACY_GROUPS, Production, blank
 
 ACTIONS = {"production_create", "production_edit", "production_duplicate", "production_remove", "production_select"}
-EDITABLE = ["name", "description", "channels", "buses", "default_channel", "master"]
+EDITABLE = ["name", "description", "channels", "buses", "default_channel", "master", "automation"]
 
 
 def legacy_from_manifest(value):
@@ -73,6 +73,10 @@ def edit_production(value, action, args, *, new_id, one, fields):
         updated = {**production, **{k: v for k, v in changes.items() if v is not None}}
         if "description" in changes and changes["description"] is None:
             updated.pop("description", None)
+        if changes.get("automation") is None:
+            # A structural edit that removes a channel, send, bus or insert removes the lanes on it in the same
+            # revision (visible in the diff); an explicitly supplied lane list is validated as given.
+            updated["automation"] = [lane for lane in updated.get("automation", []) if _target_exists(updated, lane["target"])]
         updated = Production.model_validate(updated).model_dump(mode="json")
         production.clear()
         production.update(updated)
@@ -90,6 +94,23 @@ def edit_production(value, action, args, *, new_id, one, fields):
     raise ValueError(f"Unknown Production action {action}")
 
 
+def _target_exists(production, target):
+    channels = {c["track"]: c for c in production.get("channels", [])}
+    inserts = {i["id"] for i in production.get("master", {}).get("inserts", [])}
+    inserts |= {i["id"] for b in production.get("buses", []) for i in b.get("inserts", [])}
+    inserts |= {i["id"] for c in channels.values() for i in c.get("inserts", [])}
+    kind = target["kind"]
+    if kind == "channel":
+        return target.get("track") in channels
+    if kind == "send":
+        return target.get("send") in {s["id"] for s in channels.get(target.get("track"), {}).get("sends", [])}
+    if kind == "bus":
+        return target.get("bus") in {b["id"] for b in production.get("buses", [])}
+    if kind == "insert":
+        return target.get("insert") in inserts
+    return production.get("master", {}).get("headroom", "none") == "none"
+
+
 def _track_ids(value):
     return {t["id"] for key in ("tracks", "vocal_tracks", "audio_tracks") for t in value.get(key, [])}
 
@@ -100,3 +121,7 @@ def prune_channels(before, value):
     removed = _track_ids(before) - _track_ids(value)
     for production in value.get("productions", []):
         production["channels"] = [c for c in production["channels"] if c["track"] not in removed]
+        if production.get("automation"):
+            production["automation"] = [lane for lane in production["automation"] if _target_exists(production, lane["target"])]
+            if not production["automation"]:
+                production.pop("automation")

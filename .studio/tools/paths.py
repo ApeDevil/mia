@@ -5,6 +5,8 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
 STUDIO=ROOT/'.studio'
 RUN=None
+# A disposable output folder (production auditions); overrides Renders when set.
+OUTPUT=None
 
 def identifier(value):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*',value):raise ValueError('Unsafe identifier: '+value)
@@ -109,7 +111,7 @@ def registry(p=None):
             records[record['id']]=record
     return records
 
-def outdir(p):return project_dir(p)/'Renders' if not RUN else project_dir(p)/'Renders/Runs'/identifier(RUN)
+def outdir(p):return Path(OUTPUT) if OUTPUT else project_dir(p)/'Renders' if not RUN else project_dir(p)/'Renders/Runs'/identifier(RUN)
 def repdir(p):return project_dir(p)/'Review' if not RUN else project_dir(p)/'Review/Runs'/identifier(RUN)
 def midi_dir(p):return project_dir(p)/'Composition/MIDI' if not RUN else outdir(p)/'MIDI'
 def audio_path(p,name, *, spec=None):

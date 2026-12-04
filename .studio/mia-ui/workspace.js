@@ -92,6 +92,16 @@ export function mixer(detail, review) {
 const abFile = r => r.audio.find(f=>f.group==='Masters'&&f.name.endsWith('.flac'))||r.audio.find(f=>f.group==='Masters'&&f.name.endsWith('.mp3'));
 const abLabel = (r, performed) => `${r.run||'Project candidate'} · ${r.production?.name||'Legacy'}${performed?' · '+performed:''}`;
 
+// Two decoded masters as aligned peak envelopes on one time axis (drawn from the audio being compared).
+function waveCompare(ab) {
+  const W=600, H=44, length=Math.max(ab.waves[0].seconds,ab.waves[1].seconds)||1;
+  const shape=(wave,row)=>{const mid=row*H+H/2, n=wave.peaks.length, scale=wave.seconds/length*W/n;
+    return 'M'+wave.peaks.map((v,i)=>`${(i*scale).toFixed(1)},${(mid-v*H/2).toFixed(1)}`).join('L')+'L'+wave.peaks.map((v,i)=>[i,v]).reverse().map(([i,v])=>`${(i*scale).toFixed(1)},${(mid+v*H/2).toFixed(1)}`).join('L')+'Z';};
+  return `<figure class="wave-compare"><svg viewBox="0 0 ${W} ${2*H+4}" role="img" aria-label="Peak envelopes of A (top) and B (bottom) on one time axis">
+    <path class="wave ${ab.active===0?'active':''}" d="${shape(ab.waves[0],0)}"/><path class="wave ${ab.active===1?'active':''}" transform="translate(0 4)" d="${shape(ab.waves[1],1)}"/></svg>
+    <figcaption class="quiet">A above, B below; ${length.toFixed(1)} s. Envelopes are sample peaks of the decoded masters, before loudness matching.</figcaption></figure>`;
+}
+
 export function abMarkup(ab) {
   const slot=(i,name)=>ab.slots[i]?`<span class="badge">${name}</span> ${escape(ab.slots[i].label)}${Number.isFinite(ab.slots[i].lufs)?` · ${ab.slots[i].lufs.toFixed(1)} LUFS`:''}`:`<span class="badge">${name}</span> <span class="quiet">Choose a render below</span>`;
   const ready=ab.slots[0]&&ab.slots[1];
@@ -101,36 +111,56 @@ export function abMarkup(ab) {
       <button type="button" data-action="ab-choose" data-value="0" aria-pressed="${ab.active===0}">Hear A</button>
       <button type="button" data-action="ab-choose" data-value="1" aria-pressed="${ab.active===1}">Hear B</button>
       <label><input type="checkbox" id="ab-match" ${ab.match?'checked':''} ${ab.matchable===false?'disabled':''}> Match loudness</label></div>
+      ${ab.waves?.every(Boolean)?waveCompare(ab):''}
       <p class="quiet">Both renders play on one clock; switching changes only which one you hear. Matching lowers the louder render to the quieter one's measured integrated loudness and never boosts, so it cannot clip. Nothing is saved.${ab.matchable===false?' Loudness was not measured for both renders, so matching is unavailable.':''}</p>`:''}</section>`;
 }
 
 export function reviewMarkup(detail, production, jobs, jobRows, realization='', ab=null) {
   const p=detail.project;
-  const renderCards=production.renders.map(r=>{
+  const performanceName=r=>r.performance?(r.performance==='neutral'?'Neutral':(p.performances||[]).find(item=>item.id===r.performance)?.name||'Removed Performance'):'Neutral';
+  // Human-readable names; the run identity stays in the row's details.
+  const base=r=>`${r.production?.name||'Legacy'} · ${performanceName(r)}`;
+  const seen=new Map();
+  const named=production.renders.map(r=>{const key=base(r)+' r'+(r.revision??'?');const n=(seen.get(key)||0)+1;seen.set(key,n);return [r,n];});
+  const label=(r,n)=>`${base(r)} · r${r.revision??'?'}${seen.get(base(r)+' r'+(r.revision??'?'))>1?' #'+n:''}`;
+  const num=(value,digits=1)=>Number.isFinite(value)?value.toFixed(digits):'—';
+  const order=named.slice().sort(([a],[b])=>(b.current-a.current)||(b.production_current-a.production_current)||((b.revision??-1)-(a.revision??-1)));
+  const rows=order.map(([r,n])=>{
     const reportQuery=new URLSearchParams({project:p.id,...(r.run?{archive:r.run}:{})});
     const candidate=r.audio.find(f=>f.group==='Masters'&&f.name.endsWith('.mp3'));
     const media=f=>button(icon('play')+' '+escape(f.name),'render-media',JSON.stringify({run:r.run,file:f,revision:r.revision,source:r.source_revision,composition:r.composition}));
-    const performed=r.performance?(r.performance==='neutral'?'Neutral performance':(p.performances||[]).find(item=>item.id===r.performance)?.name||'Removed Performance'):null;
-    return `<article class="surface"><div class="section-heading"><h3>${escape(r.run||'Project candidate')}</h3>
-      <span class="badge ${r.current?'good':''}">${stateLabel(r)}</span></div>
-      <p class="quiet">${revisionLabel(r)}${performed?' · '+escape(performed):''} · ${icon('structure')} ${escape(r.production?.name||'Legacy')} · ${duration(r.duration)} · ${r.validation||'Validation evidence unavailable'}</p>
-      ${!r.current&&r.outdated?.length?`<p class="quiet">Outdated: ${r.outdated.map(escape).join(', ')}${r.production_current?' · still current as an alternative render':''}</p>`:''}
-      <dl class="facts production-facts">${r.loudness_mode?`<div><dt>Loudness</dt><dd>${escape(r.loudness_mode)}</dd></div>`:''}
-        ${r.measured_headroom?`<div><dt>Mix peak</dt><dd class="${r.measured_headroom.clipping?'warning':''}">${r.measured_headroom.peak_dbfs.toFixed(1)} dBFS${r.measured_headroom.clipping?' (clips)':''}</dd></div>`:''}
-        ${r.stage_reuse?`<div><dt>Stages</dt><dd>${r.stage_reuse.reused} reused · ${r.stage_reuse.computed} computed${r.stage_reuse.corrupt?` · ${r.stage_reuse.corrupt} recomputed after a failed check`:''}</dd></div>`:''}</dl>
-      <div class="tools">${candidate?button(icon('play')+' Audition candidate','render-media',JSON.stringify({run:r.run,file:candidate,revision:r.revision,source:r.source_revision,composition:r.composition}),'primary'):''}
-      ${r.audio.some(file=>file.group==='Stems'&&!file.name.startsWith('bus-'))?button('Monitor stems','run-monitor',r.run||'base'):''}
-      ${abFile(r)?button(icon('compare')+' Use as A','ab-pick',JSON.stringify({slot:0,run:r.run,file:abFile(r),label:abLabel(r,performed),lufs:Number(r.loudness?.input_i)}))+
-        button('Use as B','ab-pick',JSON.stringify({slot:1,run:r.run,file:abFile(r),label:abLabel(r,performed),lufs:Number(r.loudness?.input_i)})):''}
-      ${r.report?`<a href="/review?${reportQuery}" target="_blank" rel="noopener">Production report ${icon('export')}</a>`:''}</div>
-      <details><summary>Stems and audio files</summary><div class="record-list">${r.audio.map(media).join('')||'<p>No indexed audio files.</p>'}</div></details>
-      ${r.loudness?`<details><summary>Technical loudness analysis</summary>${json(r.loudness)}</details>`:''}</article>`;
+    const m=r.master_measurement||{};
+    const status=r.current?'<span class="badge good">Current</span>':r.production_current?`<span class="badge good" title="Current for its own Performance and Production">Current alternative</span>${r.outdated?.length?`<small class="quiet"> ${r.outdated.map(escape).join(', ')}</small>`:''}`
+      :`<span class="badge historical">Outdated</span>${r.outdated?.length?`<small class="quiet"> ${r.outdated.map(escape).join(', ')}</small>`:''}`;
+    const targets=(m.compliance||[]).length?m.compliance.map(row=>`<span class="badge ${row.met?'good':'warning'}" title="${escape(row.target)}">${row.met?'Met':'Missed'} ${row.target==='true_peak_dbtp'?'TP':'LUFS'}</span>`).join(' ')
+      :m.feasibility==='not-requested'?'<span class="quiet">No target</span>':'<span class="quiet">—</span>';
+    const name=label(r,n), lufs=Number(m.integrated_lufs??r.loudness?.input_i);
+    const pick=slot=>abFile(r)?button(slot?'B':'A','ab-pick',JSON.stringify({slot,run:r.run,file:abFile(r),label:name,lufs})):'';
+    return `<tr class="${r.current||r.production_current?'':'historical-row'}"><th scope="row"><span class="candidate-name">${escape(name)}</span>
+        <details class="candidate-details"><summary>Details</summary><dl class="facts">
+          <div><dt>Render</dt><dd><code>${escape(r.run||'project render folder')}</code></dd></div>
+          <div><dt>Revision</dt><dd>${revisionLabel(r)} · ${duration(r.duration)}</dd></div>
+          <div><dt>Validation</dt><dd>${r.validation||'Evidence unavailable'}</dd></div>
+          <div><dt>Loudness stage</dt><dd>${escape(r.loudness_mode||'—')}${m.feasibility&&m.feasibility!=='not-requested'?' · '+escape(m.feasibility):''}</dd></div>
+          ${r.stage_reuse?`<div><dt>Realizations</dt><dd>${r.stage_reuse.reused} stages reused · ${r.stage_reuse.computed} computed${r.stage_reuse.corrupt?` · ${r.stage_reuse.corrupt} recomputed after a failed check`:''}</dd></div>`:''}
+          ${r.measured_headroom?`<div><dt>Mix peak</dt><dd>${num(r.measured_headroom.peak_dbfs)} dBFS${r.measured_headroom.clipping?' (float over 0 dBFS)':''}</dd></div>`:''}</dl>
+          ${r.report?`<a href="/review?${reportQuery}" target="_blank" rel="noopener">Production report ${icon('export')}</a>`:''}
+          <div class="record-list">${r.audio.map(media).join('')||'<p>No indexed audio files.</p>'}</div>
+          ${r.loudness?`<details><summary>Loudness normalization log</summary>${json(r.loudness)}</details>`:''}</details></th>
+      <td>${status}</td><td class="num">${num(m.integrated_lufs)}</td><td class="num">${num(m.true_peak_dbtp)}</td><td class="num">${num(m.loudness_range_lu)}</td>
+      <td class="num">${num(m.peak_to_loudness_ratio_db)}</td><td class="num">${num(m.correlation,2)}</td><td>${targets}${m.clipped?' <span class="badge warning">Clipped samples</span>':''}</td>
+      <td class="row-actions">${candidate?button(icon('play')+'<span class="sr-only"> Play '+escape(name)+'</span>','render-media',JSON.stringify({run:r.run,file:candidate,revision:r.revision,source:r.source_revision,composition:r.composition})):''}
+        ${pick(0)}${pick(1)}${r.audio.some(file=>file.group==='Stems'&&!file.name.startsWith('bus-'))?button('Stems','run-monitor',r.run||'base'):''}</td></tr>`;
   }).join('');
+  const renderCards=rows?`<div class="table-scroll"><table class="review-table"><caption class="sr-only">Render candidates with delivery measurements</caption>
+    <thead><tr><th scope="col">Candidate</th><th scope="col">Status</th><th scope="col" class="num">Integrated LUFS</th><th scope="col" class="num">True peak dBTP</th>
+    <th scope="col" class="num">LRA LU</th><th scope="col" class="num">PLR dB</th><th scope="col" class="num">Correlation</th><th scope="col">Targets</th><th scope="col">Listen</th></tr></thead>
+    <tbody>${rows}</tbody></table></div><p class="quiet">Measurements of each delivered master (BS.1770 loudness, 4× oversampled true peak). They describe the signal; they do not rank artistic quality. Play keeps the listening position between renders of one composition.</p>`:'';
   return `<div class="review-layout"><section class="surface review-state"><div><h2>Production review</h2>
     <p class="quiet">Creative r${p.revision} · ${detail.acceptance.length?'Acceptance recorded':'Pending artistic acceptance'}</p></div>
     ${detail.renderable?button('Render candidate','render-project','','primary'):''}</section>
     ${ab?abMarkup(ab):''}
-    <section><h2>Render candidates</h2><div class="review-candidates">${renderCards||'<p class="empty">There are no recorded render candidates.</p>'}</div></section>
+    <section class="surface"><h2>Render candidates</h2>${renderCards||'<p class="empty">There are no recorded render candidates.</p>'}</section>
     ${realization}
     <section class="surface"><h2>Production activity</h2><div id="jobs">${jobRows(jobs,[{id:p.id,title:p.title}])}</div></section>
     <section class="surface"><h2>Retained vocal takes</h2>

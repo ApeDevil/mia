@@ -101,7 +101,23 @@ def production_state(project, record, analysis, source, spec=None):
         "measured_headroom": produced.get("measured_headroom"),
         "stage_reuse": {key: len(reuse.get(key) or []) for key in ("reused", "computed", "corrupt")} if reuse else None,
         "outdated": outdated,
+        "meters": (record.get("meters") or {}).get("strips"),
+        "master_measurement": _master_summary(record.get("master_measurement")),
     }
+
+
+def _master_summary(measured):
+    """The aligned delivery numbers Review compares; the full measurement stays in render.json."""
+    if not measured:
+        return None
+    delivery = measured.get("delivery") or {}
+    rows = (measured.get("compliance") or {}).get("rows") or []
+    return {key: delivery.get(key) for key in ("integrated_lufs", "true_peak_dbtp", "loudness_range_lu", "peak_to_loudness_ratio_db",
+                                               "short_term_max_lufs")} | {
+        "correlation": (delivery.get("correlation") or {}).get("overall"),
+        "clipped": bool(((delivery.get("integrity") or {}).get("clipped_samples") or {}).get("present")),
+        "compliance": [{"target": row.get("target"), "met": row.get("met")} for row in rows],
+        "feasibility": (measured.get("feasibility") or {}).get("status")}
 
 
 def _outdated(record, source, selected):

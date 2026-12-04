@@ -16,6 +16,8 @@ Storage classes: ``retained`` (project History takes and accepted Masters: never
 (Review outputs of the project: never removed here), ``reusable`` (this store) and ``disposable`` (passage
 auditions). ``prune`` removes only reusable or disposable entries, explicitly, and reports first.
 """
+import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -45,6 +47,19 @@ def budget_bytes():
         return max(0, int(value)) * 1024 * 1024 if value else DEFAULT_BUDGET_MIB * 1024 * 1024
     except ValueError:
         return DEFAULT_BUDGET_MIB * 1024 * 1024
+
+
+@contextlib.contextmanager
+def _lock(exclusive):
+    """Advisory store lock: writers share it, pruning takes it exclusively."""
+    folder = root()
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / ".lock", "a+b") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def _atomic(file, data):
@@ -116,15 +131,16 @@ class Store:
         self.computed.append(stage_id)
         if not self.enabled or (realization is not None and realization not in REUSABLE):
             return
-        pcm = _pcm_file(artifact["sha256"])
-        if not pcm.exists():
-            _atomic(pcm, np.ascontiguousarray(signal.T, dtype="<f4").tobytes())
         record = {"request": request, "stage": stage_id.split(":")[0], "artifact": artifact, "created": time.time()}
         if realization is not None:
             record["realization"] = realization
         if evidence is not None:
             record["evidence"] = evidence
-        _atomic(_record_file(request), json.dumps(record, sort_keys=True).encode())
+        with _lock(exclusive=False):   # the artifact and its record appear together for a concurrent prune
+            pcm = _pcm_file(artifact["sha256"])
+            if not pcm.exists():
+                _atomic(pcm, np.ascontiguousarray(signal.T, dtype="<f4").tobytes())
+            _atomic(_record_file(request), json.dumps(record, sort_keys=True).encode())
 
     def report(self):
         return {"enabled": self.enabled, "reused": self.reused, "computed": self.computed, "corrupt": self.corrupt,
@@ -137,9 +153,12 @@ def _size(folder):
     total, count = 0, 0
     if folder.exists():
         for file in folder.rglob("*"):
-            if file.is_file():
-                total += file.stat().st_size
-                count += 1
+            try:
+                if file.is_file():
+                    total += file.stat().st_size
+                    count += 1
+            except FileNotFoundError:   # removed by a concurrent prune
+                continue
     return total, count
 
 
@@ -166,53 +185,89 @@ def inventory(project_id=None):
     return result
 
 
+def _records():
+    """(record file, artifact digest or None, size) for every record, oldest use first."""
+    rows = []
+    for file in (root() / "records").glob("*.json") if root().exists() else []:
+        try:
+            status = file.stat()
+            sha = json.loads(file.read_text())["artifact"]["sha256"]
+        except (ValueError, KeyError, TypeError, OSError):
+            sha, status = None, file.stat() if file.exists() else None
+        if status is not None:
+            rows.append((file, sha, status.st_size, status.st_mtime))
+    return sorted(rows, key=lambda row: row[3])
+
+
 def prune(scope, confirm=False, to_budget=False):
     """Remove disposable entries (`disposable`) or reusable stages (`reusable`), oldest first down to the
-    budget when `to_budget`, otherwise all of that class. Reports first; removes only with `confirm`."""
+    budget when `to_budget`, otherwise all of that class. Reports first; removes only with `confirm`.
+
+    The budget is a pruning target, not an enforced limit: renders never delete anything by themselves. Budget
+    accounting counts a stage's PCM only when no remaining record shares it. Removal holds the store's exclusive
+    lock, and every write of a PCM artifact and its record holds the shared lock, so a concurrent render never
+    loses an artifact between writing it and recording it, and only abandoned temporary files are removed."""
     if scope not in {"reusable", "disposable"}:
         raise ValueError("Only reusable stages or disposable entries can be pruned; retained and render audio cannot")
-    candidates = []
+    with _lock(exclusive=True):
+        return _prune(scope, confirm, to_budget)
+
+
+def _prune(scope, confirm, to_budget):
     if scope == "disposable":
         candidates = [f for f in passages_root().rglob("*") if f.is_file()] if passages_root().exists() else []
         candidates += [f for f in root().rglob(".partial-*") if f.is_file()] if root().exists() else []
+        total = sum(f.stat().st_size for f in candidates)
     else:
-        records = sorted((root() / "records").glob("*.json"), key=lambda f: f.stat().st_mtime) if root().exists() else []
-        candidates = records
-    total = sum(f.stat().st_size for f in candidates)
-    if scope == "reusable" and to_budget:
-        allowed = budget_bytes()
+        rows = _records()
+        users = {}
+        for _, sha, _, _ in rows:
+            users[sha] = users.get(sha, 0) + 1
+        pcm_size = {}
+        for sha in users:
+            try:
+                pcm_size[sha] = _pcm_file(sha).stat().st_size if sha else 0
+            except FileNotFoundError:
+                pcm_size[sha] = 0
+        chosen, freed = [], 0
         used = _size(root())[0]
-        chosen = []
-        for record in candidates:
-            if used <= allowed:
+        for file, sha, size, _ in rows:
+            if to_budget and used - freed <= budget_bytes():
                 break
-            chosen.append(record)
-            used -= record.stat().st_size
-        candidates = chosen
+            chosen.append(file)
+            users[sha] -= 1
+            freed += size + (pcm_size.get(sha, 0) if users[sha] == 0 else 0)
+        candidates, total = chosen, freed
     planned = [str(f.relative_to(paths.resolve("studio:.cache/mia"))) for f in candidates]
     if not confirm:
-        return {"scope": scope, "confirmed": False, "would_remove": planned, "bytes": total}
+        return {"scope": scope, "confirmed": False, "would_remove": planned, "bytes": total,
+                "budget_bytes": budget_bytes()}
+    removed = 0
     for file in candidates:
-        file.unlink(missing_ok=True)
-    removed_pcm = _collect_unreferenced_pcm() if scope == "reusable" else 0
-    return {"scope": scope, "confirmed": True, "removed": planned, "bytes": total + removed_pcm}
+        try:
+            removed += file.stat().st_size
+            file.unlink()
+        except FileNotFoundError:
+            continue
+    if scope == "reusable":
+        removed += _collect_unreferenced_pcm()
+    return {"scope": scope, "confirmed": True, "removed": planned, "bytes": removed, "budget_bytes": budget_bytes()}
 
 
 def _collect_unreferenced_pcm():
-    """Remove stored PCM that no remaining record references."""
+    """Remove stored PCM that no remaining record references (the caller holds the exclusive lock)."""
     if not root().exists():
         return 0
-    referenced = set()
-    for record in (root() / "records").glob("*.json"):
-        try:
-            referenced.add(json.loads(record.read_text())["artifact"]["sha256"])
-        except (ValueError, KeyError, OSError):
-            continue
+    referenced = {sha for _, sha, _, _ in _records()}
     freed = 0
     for pcm in (root() / "pcm").glob("*.f32"):
         if pcm.stem not in referenced:
-            freed += pcm.stat().st_size
-            pcm.unlink(missing_ok=True)
+            try:
+                size = pcm.stat().st_size
+                pcm.unlink()
+                freed += size
+            except FileNotFoundError:
+                continue
     return freed
 
 
@@ -240,19 +295,27 @@ def passage(project_id, start, end, run=None):
     stage = next((s for s in (record.get("stages") or {}).get("stages", []) if s["id"] == "master"), None)
     if stage is None:
         raise ValueError("This render has no stage records; render again")
+    file = mia_review.archived_audio(project, run, "Mixes", "premaster.wav", record=record)
+    return excerpt(project, file, stage["artifact"], start, end)
+
+
+def excerpt(project, file, artifact, start, end):
+    """Absolute frames [start, end) in beats of a master-stage file, verified against its stage artifact."""
+    import soundfile as sf
+    from .pcm import identity
+    from .timemap import TimeMap
     if not (0 <= start < end):
         raise ValueError("A passage needs 0 <= start < end (beats)")
-    file = mia_review.archived_audio(project, run, "Mixes", "premaster.wav", record=record)
     data, rate = sf.read(file, dtype="float32", always_2d=True)
-    if identity(data, rate)["sha256"] != stage["artifact"]["sha256"]:
+    if identity(data, rate)["sha256"] != artifact["sha256"]:
         raise ValueError("The master stage audio differs from its record; render again")
     time_map = TimeMap(project.tempo, rate)
     first, last = time_map.engine_frame(time_map.seconds(start)), min(time_map.engine_frame(time_map.seconds(end)), len(data))
     if first >= len(data):
         raise ValueError("The passage starts after the end of the render")
-    excerpt = np.ascontiguousarray(data[first:last])
-    out = passages_root() / f"{stage['artifact']['sha256'][:16]}-{first}-{last}.wav"
+    part = np.ascontiguousarray(data[first:last])
+    out = passages_root() / f"{artifact['sha256'][:16]}-{first}-{last}.wav"
     out.parent.mkdir(parents=True, exist_ok=True)
-    sf.write(out, excerpt, rate, subtype="FLOAT")
+    sf.write(out, part, rate, subtype="FLOAT")
     return {"file": str(out), "stage": "master", "start_frame": first, "end_frame": last, "sample_rate": rate,
-            "fades": "none", "source_artifact": stage["artifact"], "pcm": identity(excerpt, rate)}
+            "fades": "none", "source_artifact": artifact, "pcm": identity(part, rate)}

@@ -295,7 +295,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       trackColour(detail,track)+fields([['Source',instrument?.name||p.voices?.find(v=>v.id===track.voice)?.name||track.instrument||'Recorded audio'],['Bus',group?group.name+' → '+group.bus:track.bus],['Gain',track.gain_db+' dB'],['Pan',track.pan]])+disclose(track);
     return header(p.title,'Project')+fields([['Tempo',p.tempo+' BPM'],['Key',p.key],['Meter',p.meter],
       ['Tracks',`${p.tracks.length} instrumental · ${p.vocal_tracks?.length||0} vocal`],['Creative revision',p.revision],
-      ['Render',detail.rendered_revision==null?'No candidate':`r${detail.rendered_revision}${detail.render_stale?' · outdated':''}`]])+
+      ['Render',detail.current_candidate?'Current':detail.rendered_revision==null?'No candidate':`r${detail.rendered_revision}${detail.render_stale?' · outdated':''}`]])+
       `<p class="quiet">Select a section, track, clip or vocal phrase to inspect it.</p>`;
   }
 

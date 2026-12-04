@@ -67,67 +67,98 @@ async function main() {
     await noHorizontalOverflow('Arrangement with Production');
     await shot('arrangement');
 
-    // Mixer: one channel strip per Track, buses and master, measured insert curves.
+    // Mixer: compact vertical strips, one per Track, then buses and master; every edit is staged.
     await page.click('[data-action=studio-mode][data-value=Mixer]');
-    await page.waitForSelector('.production-mixer .channels article.channel');
+    await page.waitForSelector('.production-mixer .strip-channel');
     await page.waitForTimeout(500);
-    const strips = await page.locator('.production-mixer .channels').first().locator('article.channel').count();
+    const strips = await page.locator('.production-mixer .strip-channel').count();
     check('one channel strip per Track', strips === created.project.tracks.length, `${strips} strips`);
     check('the legacy mixer is replaced while a Production is selected', await page.locator('.production-header h2').innerText() === 'Clean mix');
+    check('strip kinds are named in words', (await page.locator('.strip-master .strip-kind').innerText()).toLowerCase() === 'master');
+    check('meters state that no render of this Production exists yet', /meters unavailable/i.test(await page.locator('.mixer-status').innerText())
+      && await page.locator('.strip-meter[data-state=unavailable]').count() > 0);
     const firstTrack = created.project.tracks[0].id;
-    const channel = page.locator(`form[data-production-form=channel][data-track="${firstTrack}"]`).locator('xpath=..');
-    await channel.locator('details > summary', {hasText: 'Inserts'}).click();
-    await channel.locator('form[data-production-form=add-insert] [name=processor]').selectOption('highpass');
-    await channel.locator('form[data-production-form=add-insert] button').click();
-    await orFail(page.waitForFunction(track => {
-      const form = document.querySelector(`form[data-production-form=channel][data-track="${track}"]`);
-      return form?.parentElement.querySelectorAll('.insert').length === 2;
-    }, firstTrack, {timeout: 20000}));
-    const strip = page.locator(`form[data-production-form=channel][data-track="${firstTrack}"]`).locator('xpath=..');
-    if (!await strip.locator('details > summary', {hasText: 'Inserts'}).evaluate(el => el.parentElement.open))
-      await strip.locator('details > summary', {hasText: 'Inserts'}).click();
-    const highpass = strip.locator('.insert').nth(1);
-    await highpass.locator('details > summary').first().click();
-    await orFail(highpass.locator('.processor-curve polyline').waitFor({timeout: 30000}));
-    const caption = await highpass.locator('.processor-curve figcaption').innerText();
+    const strip = () => page.locator(`.strip[data-strip="channel:${firstTrack}"]`);
+    const revisionAtStart = (await inspect()).revision;
+
+    // Fader by keyboard (staged), exact value by number, balance, then one transaction.
+    await strip().locator('[data-mix-field=gain]').fill('-3');
+    await strip().locator('[data-mix-field=gain]').press('Enter');
+    await strip().locator('[data-mix-field=gain]').evaluate(input => input.dispatchEvent(new Event('change', {bubbles: true})));
+    await strip().locator('[data-mix-field=pan]').focus();
+    const startPan = Number(await strip().locator('[data-mix-field=pan]').inputValue());
+    const steps = Math.round((startPan + 0.25) / 0.01);                                    // 0.01 per step, to -0.25
+    for (let i = 0; i < Math.abs(steps); i++) await page.keyboard.press(steps > 0 ? 'ArrowLeft' : 'ArrowRight');
+    await strip().locator('[data-mix-field=pan]').evaluate(input => input.dispatchEvent(new Event('change', {bubbles: true})));
+    check('balance keeps keyboard focus while staging', await page.evaluate(() => document.activeElement?.dataset?.mixField) === 'pan');
+    check('strip gestures are staged, not written', (await inspect()).revision === revisionAtStart && await page.locator('.mixer-pending').count() === 1);
+
+    // Insert from the strip: the contextual inspector shows the measured curve.
+    await strip().locator('.chip.add', {hasText: 'Insert'}).click();
+    await page.selectOption('.strip-inspector form[data-production-form=add-insert] [name=processor]', 'highpass');
+    await page.click('.strip-inspector form[data-production-form=add-insert] button');
+    await orFail(page.locator('.strip-inspector .processor-curve polyline').waitFor({timeout: 30000}));
+    const caption = await page.locator('.strip-inspector .processor-curve figcaption').innerText();
     check('the insert curve is measured from the processor', /measured/i.test(caption), caption);
-    const points = await highpass.locator('.processor-curve polyline').getAttribute('points');
+    const points = await page.locator('.strip-inspector .processor-curve polyline').getAttribute('points');
     check('the curve has points', points.trim().split(/\s+/).length > 16);
 
-    // Fader and balance through one revision-checked transaction.
-    await strip.locator('[name=gain_db]').fill('-3');
-    await strip.locator('[name=pan]').fill('-0.25');
-    await strip.locator('form[data-production-form=channel] button').click();
-    await orFail(page.waitForFunction(async () => true));
-    await page.waitForTimeout(500);
-    const edited = (await inspect()).project.productions.find(p => p.id === production.id);
-    const editedChannel = edited.channels.find(c => c.track === firstTrack);
-    check('fader and balance were saved', editedChannel.gain_db === -3 && editedChannel.pan === -0.25, JSON.stringify(editedChannel));
-
-    // Wet-only aux return and a post-fader send.
+    // Wet-only aux return and a post-fader send, staged with the rest.
     await page.fill('form[data-production-form=add-bus] [name=name]', 'Room');
     await page.selectOption('form[data-production-form=add-bus] [name=kind]', 'aux');
     await page.click('form[data-production-form=add-bus] button');
-    await orFail(page.waitForSelector('form[data-production-form=bus][data-bus=room]', {timeout: 20000}));
-    const withAux = (await inspect()).project.productions.find(p => p.id === production.id);
-    check('the aux return carries a wet-only reverb', withAux.buses.find(b => b.id === 'room')?.inserts[0]?.processor === 'reverb_wet');
-    const strip2 = page.locator(`form[data-production-form=channel][data-track="${firstTrack}"]`).locator('xpath=..');
-    await strip2.locator('details > summary', {hasText: 'Sends'}).click();
-    await strip2.locator('form[data-production-form=add-send] [name=level_db]').fill('-12');
-    await strip2.locator('form[data-production-form=add-send] button').click();
-    await page.waitForTimeout(800);
-    const withSend = (await inspect()).project.productions.find(p => p.id === production.id);
-    check('the send targets the aux return', withSend.channels.find(c => c.track === firstTrack)?.sends?.[0]?.target === 'room');
+    await page.waitForSelector('.strip-aux[data-strip="bus:room"]');
+    await strip().locator('.chip.add', {hasText: 'Send'}).click();
+    await strip().locator('[data-mix-field=send]').fill('-12');
+    await strip().locator('[data-mix-field=send]').evaluate(input => input.dispatchEvent(new Event('change', {bubbles: true})));
 
-    // Master: explicit static-gain loudness.
-    await page.selectOption('form[data-production-form=master] [name=headroom]', 'none');
-    await page.selectOption('form[data-production-form=master] [name=mode]', 'gain');
-    await page.click('form[data-production-form=master] button');
-    await page.waitForTimeout(800);
-    const mastered = (await inspect()).project.productions.find(p => p.id === production.id);
+    // Master: explicit trim and static-gain loudness.
+    await page.selectOption('.strip-master [data-mix-field=headroom]', 'none');
+    await page.locator('.strip-master .chip', {hasText: 'Loudness'}).click();
+    await page.selectOption('.strip-inspector form[data-production-form=master] [name=mode]', 'gain');
+    await page.click('.strip-inspector form[data-production-form=master] button');
+    check('still nothing written before Apply', (await inspect()).revision === revisionAtStart);
+    await noHorizontalOverflow('Mixer with staged edits');
+    await shot('mixer-staged');
+
+    await page.click('.mixer-pending [data-value=apply]');
+    await orFail(page.waitForFunction(() => !document.querySelector('.mixer-pending'), null, {timeout: 20000}));
+    const applied = await inspect();
+    check('all staged strip edits became exactly one revision', applied.project.revision === created.project.revision + 1, `${created.project.revision} -> ${applied.project.revision}`);
+    const mastered = applied.project.productions.find(p => p.id === production.id);
+    const editedChannel = mastered.channels.find(c => c.track === firstTrack);
+    check('fader and balance were saved', editedChannel.gain_db === -3 && editedChannel.pan === -0.25, JSON.stringify(editedChannel));
+    check('the insert was saved', editedChannel.inserts.some(i => i.processor === 'highpass'));
+    check('the aux return carries a wet-only reverb', mastered.buses.find(b => b.id === 'room')?.inserts[0]?.processor === 'reverb_wet');
+    check('the send targets the aux return', editedChannel.sends?.[0]?.target === 'room' && editedChannel.sends[0].level_db === -12);
     check('master loudness mode and headroom were saved', mastered.master.loudness.mode === 'gain' && mastered.master.headroom === 'none');
-    await noHorizontalOverflow('Mixer');
-    await shot('mixer');
+
+    // Automation: a fader lane drawn and moved in the curve editor, applied as one revision.
+    await strip().locator('.chip.lanes').click();
+    await page.selectOption('.strip-inspector form[data-production-form=add-lane] [name=target]', {label: 'Fader'});
+    await page.click('.strip-inspector form[data-production-form=add-lane] button');
+    const lane = page.locator('.strip-inspector .lane-editor .curve-editor').first();
+    await lane.waitFor();
+    await lane.locator('.curve-plot').evaluate(node => node.scrollIntoView({block: 'center'}));
+    const plotBox = await lane.locator('.curve-plot').boundingBox();
+    await page.mouse.click(plotBox.x + plotBox.width * .75, plotBox.y + plotBox.height * .5);
+    await shot('lane-click');
+    check('a click on the lane stages a point', await lane.locator('.curve-point').count() === 2,
+      (await page.locator('.strip-inspector').innerHTML().catch(() => '')).slice(0, 1500) + ' ' + errors.join(' | '));
+    const point = lane.locator('.curve-point').nth(1);
+    const pointBox = await point.boundingBox();
+    await page.mouse.move(pointBox.x + pointBox.width / 2, pointBox.y + pointBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(pointBox.x + pointBox.width / 2, pointBox.y + pointBox.height / 2 + 15, {steps: 4});
+    await page.mouse.up();
+    check('the fader shows that a lane replaces it', await strip().locator('.strip-fader.automated').count() === 1);
+    await page.click('.strip-inspector .lane-editor [data-curve-command=apply]');
+    await orFail(page.waitForFunction(() => !document.querySelector('.mixer-pending') && !document.querySelector('.curve-editor.staged'), null, {timeout: 20000}));
+    const automated = (await inspect()).project.productions.find(p => p.id === production.id);
+    const fade = automated.automation?.find(l => l.target.kind === 'channel' && l.target.track === firstTrack && l.target.parameter === 'gain_db');
+    check('the lane was saved with its drawn points', fade?.points.length === 2 && fade.points[1].beat > fade.points[0].beat, JSON.stringify(fade));
+    await noHorizontalOverflow('Mixer with automation');
+    await shot('mixer-automation');
 
     // Invalid input is refused, never clamped.
     const known = errors.length;
@@ -141,26 +172,29 @@ async function main() {
     await page.click('[data-action=studio-mode][data-value=Review]');
     await page.waitForSelector('.review-layout');
     await page.click('[data-action=render-project]');
-    const rendered = () => page.evaluate(() => [...document.querySelectorAll('.review-candidates article')]
-      .some(a => a.innerText.includes('Clean mix') && a.innerText.includes('Technical loudness analysis')));   // analysis follows the render
+    const rows = () => page.locator('.review-table tbody tr');
+    const rendered = () => page.evaluate(() => [...document.querySelectorAll('.review-table tbody tr')]
+      .some(row => row.innerText.includes('Clean mix') && /Current/.test(row.innerText)));
     for (let i = 0; i < 120; i++) {
       await page.waitForTimeout(2000);
       if (await rendered()) break;
       await page.click('[data-action=studio-mode][data-value=Review]');   // Review reloads its render records
     }
     if (!await rendered()) await shot('review-timeout');
-    check('the Production render appears in Review', await rendered(),
-      (await failNotice()) + ' ' + (await page.locator('.review-candidates').innerText().catch(() => '')));
-    const cards = page.locator('.review-candidates article');
-    const texts = await cards.allInnerTexts();
+    check('the Production render appears in Review as current', await rendered(), (await failNotice()) + ' ' + (await page.locator('.review-layout').innerText().catch(() => '')).slice(0, 400));
+    const texts = await rows().allInnerTexts();
     const clean = texts.find(t => t.includes('Clean mix'));
-    check('the Production render shows its loudness mode, mix peak and stage reuse', /gain/.test(clean) && /dBFS/.test(clean) && /reused/.test(clean), clean);
-    check('the Legacy render is reported as outdated with reasons', texts.some(t => t.includes('Legacy') && /Outdated: /.test(t)), texts.join(' | ').slice(0, 400));
-    await page.locator('.review-candidates article', {hasText: 'Legacy'}).first().locator('[data-action=ab-pick]').first().click();
-    await page.locator('.review-candidates article', {hasText: 'Clean mix'}).first().locator('[data-action=ab-pick]').nth(1).click();
+    check('candidates have readable names and aligned measurements', /Clean mix · Neutral · r\d+/.test(clean) && /-?\d+\.\d/.test(clean), clean);
+    check('the Legacy render stays a current alternative and says why it is not selected', texts.some(t => t.includes('Legacy') && /Current alternative/.test(t) && /another Production is selected/.test(t)), texts.join(' | ').slice(0, 400));
+    check('run identities stay out of the row text', !texts.some(t => /mia-[0-9a-f]{16}/.test(t.split('Details')[0])));
+    const header = await page.locator('#context-actions').innerText();
+    check('the header names the current render, not an earlier one', /Current render/.test(header) && !/outdated/i.test(header), header);
+    await page.locator('.review-table tbody tr', {hasText: 'Legacy'}).first().locator('[data-action=ab-pick]').first().click();
+    await page.locator('.review-table tbody tr', {hasText: 'Clean mix'}).first().locator('[data-action=ab-pick]').nth(1).click();
     await page.waitForSelector('.ab-compare [data-action=ab-play]');
     await page.click('.ab-compare [data-action=ab-play]');
-    await page.waitForTimeout(1500);
+    await orFail(page.waitForSelector('.wave-compare svg path.wave', {timeout: 20000}));
+    check('both decoded renders are drawn on one time axis', await page.locator('.wave-compare path.wave').count() === 2);
     await page.click('.ab-compare [data-action=ab-choose][data-value="1"]');
     check('B is the audible render', await page.getAttribute('.ab-compare [data-action=ab-choose][data-value="1"]', 'aria-pressed') === 'true');
     const matchable = await page.isEnabled('#ab-match');
@@ -169,6 +203,28 @@ async function main() {
     await noHorizontalOverflow('Review with A/B');
     await shot('review');
     await page.click('.ab-compare [data-action=ab-stop]');
+
+    // Mixer after the render: meters show measurements of the current render.
+    await page.click('[data-action=studio-mode][data-value=Mixer]');
+    await page.waitForSelector('.strip-meter[data-state=measured]', {timeout: 20000});
+    check('meters are measured from the current render', /Meters: current render/.test(await page.locator('.mixer-status').innerText()));
+    const label = await page.locator(`.strip[data-strip="channel:${firstTrack}"] .strip-meter`).getAttribute('aria-label');
+    check('a strip meter reads a measured peak', /peak -?\d+\.\d dBFS/.test(label), label);
+    await shot('mixer-metered');
+    // Passage audition of the saved Production: exact master stage, reusing stored stages, no render record.
+    const renderCount = (await call('production_review', {project_id: 'MI-SYNTH'})).renders.length;
+    await page.fill('form[data-production-form=audition] [name=start]', '4');
+    await page.fill('form[data-production-form=audition] [name=end]', '8');
+    await page.click('form[data-production-form=audition] button');
+    await orFail(page.waitForFunction(() => /Exact master stage|Audition failed/.test(document.querySelector('.mixer-audition')?.innerText || ''), null, {timeout: 120000}));
+    const auditioned = await page.locator('.mixer-audition').innerText();
+    check('the audition renders the master stage exactly and reuses stages', /Exact master stage/.test(auditioned) && /\d+ stages reused/.test(auditioned), auditioned);
+    check('the audition adds no render candidate', (await call('production_review', {project_id: 'MI-SYNTH'})).renders.length === renderCount);
+    await page.waitForFunction(() => /Audition/.test(document.querySelector('.transport-source, #transport, footer')?.innerText || document.body.innerText), null, {timeout: 10000});
+    await shot('mixer-audition');
+    // The logo stays legible on its tile, and the sidebar shows a development identity, not a release number.
+    const version = await page.locator('#app-version').innerText();
+    check('the sidebar names the running source, not 0.7.0-alpha', !/0\.7\.0/.test(version) && /^[0-9a-f]{7,}\*?$/.test(version), version);
     const final = await inspect();
     check('A/B listening wrote nothing', final.revision === (await inspect()).revision);
     check('no browser errors', errors.length === 0, errors.join('\n'));

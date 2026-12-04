@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Loopback adapter. Explicit routes serve only indexed project and preview media."""
 import hashlib
+from pathlib import Path
 import html
 import json
 import mimetypes
@@ -14,7 +15,7 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 from . import mia_core as core, mia_sound as sound, mia_review, paths, studio
 
 STATIC = {"/sample-lab.js": "sample-lab.js", "/graph-instrument-ui.js": "graph-instrument-ui.js", "/sound-lab.js": "sound-lab.js", "/": "index.html", "/app.js": "app.js", "/composition.js": "composition.js", "/understanding.js": "understanding.js", "/performance-ui.js": "performance-ui.js", "/style.css": "style.css", "/tokens.css": "tokens.css", "/theme.js": "theme.js",
-          "/ui.js": "ui.js", "/transport.js": "transport.js", "/workspace.js": "workspace.js", "/musical-edit.js": "musical-edit.js", "/studio-gestures.js": "studio-gestures.js", "/vocal-editor.js": "vocal-editor.js", "/stem-monitor.js": "stem-monitor.js", "/production-ui.js": "production-ui.js"}
+          "/ui.js": "ui.js", "/transport.js": "transport.js", "/workspace.js": "workspace.js", "/musical-edit.js": "musical-edit.js", "/studio-gestures.js": "studio-gestures.js", "/vocal-editor.js": "vocal-editor.js", "/stem-monitor.js": "stem-monitor.js", "/production-ui.js": "production-ui.js", "/curve-editor.js": "curve-editor.js"}
 EVIDENCE = {"overview.png", "piano-roll.png", "analysis.json", "rights.json",
             "render.json", "reproducibility.json"}
 
@@ -89,6 +90,13 @@ def media(query):
         return mia_review.retained_audio(project, query["take"][0], query.get("performance", [None])[0])
     if "archive" in query:
         return mia_review.archived_audio(project, query["archive"][0], query["group"][0], query["name"][0])
+    if "audition" in query:
+        from .stage_store import passages_root
+        job = core.job_status(query["audition"][0])
+        file = Path((job.get("audition") or {}).get("file") or "") if job.get("state") == "passed" else None
+        if job["project"] != project.id or file is None or not file.resolve().is_relative_to(passages_root().resolve()) or not file.is_file():
+            raise ValueError("Unknown completed audition")
+        return file
     if "run" in query:
         job = core.job_status(query["run"][0])
         if job["project"] != project.id or job["state"] not in {"passed", "review"}:
@@ -102,6 +110,22 @@ def media(query):
     raise ValueError("Unknown project audio")
 
 
+def source_identity():
+    """The running source as a developer sees it (branch and commit), not a release number; None outside Git."""
+    import subprocess
+    def git(*args):
+        result = subprocess.run(["git", "-C", str(paths.ROOT), *args], capture_output=True, text=True, timeout=5)
+        return result.stdout.strip() if result.returncode == 0 else ""
+    try:
+        commit, branch = git("rev-parse", "--short=10", "HEAD"), git("branch", "--show-current")
+        dirty = bool(git("status", "--porcelain", "--untracked-files=no", "--", ".studio"))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not commit:
+        return None
+    return {"commit": commit, "branch": branch or None, "modified": dirty}
+
+
 def serve(port):
     if not 1024 <= port <= 65535:
         raise ValueError("Use a port between 1024 and 65535")
@@ -110,6 +134,7 @@ def serve(port):
     token = secrets.token_urlsafe(32)
     workspace = hashlib.sha256(os.fsencode(paths.ROOT)).hexdigest()
     version = tomllib.loads(paths.resolve("studio:pyproject.toml").read_text())["project"]["version"]
+    build = source_identity()
 
     class Handler(BaseHTTPRequestHandler):
         def response_headers(self, status, kind, length):
@@ -183,7 +208,7 @@ def serve(port):
                 elif url.path == "/mia-logo.svg":
                     self.file(paths.resolve("studio:docs/brand/mia-harmonic-ribbon.svg"))
                 elif url.path == "/api/session":
-                    self.response(200, {"token": token, "version": version, "workspace": workspace, "pid": os.getpid()})
+                    self.response(200, {"token": token, "version": version, "build": build, "workspace": workspace, "pid": os.getpid()})
                 elif url.path == "/audio":
                     self.file(media(parse_qs(url.query)))
                 elif url.path in {"/review", "/evidence"}:

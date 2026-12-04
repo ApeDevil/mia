@@ -112,13 +112,28 @@ async function main() {
     check('a level curve is authored on a Section and reported applied', curve.includes('-12 dB @16') && curve.includes('applied'), curve);
     await shot('curve');
 
-    // Curve editing in the directive row: change the end point, keyboard-operable table.
-    await page.locator('.directive-row:has-text("Level curve") .curve-edit > summary').click();
-    await page.fill('form[data-performance-form=curve_edit] [name=value-1]', '-9');
-    await page.press('form[data-performance-form=curve_edit] [name=value-1]', 'Enter');
+    // Curve editing in the shared graphical editor: staged gestures, keyboard operation, cancel and one revision on Apply.
+    const editor = '.directive-row:has-text("Level curve") .curve-editor';
+    const revisionBefore = (await revision()).revision;
+    const plot = page.locator(`${editor} .curve-plot`);
+    await plot.evaluate(node => node.scrollIntoView({block: 'center'}));
+    const box = await plot.boundingBox();
+    await page.mouse.click(box.x + box.width * .5, box.y + box.height * .5);             // click adds a staged point
+    check('a click stages a new point', await page.locator(`${editor} .curve-point`).count() === 3);
+    check('staged points are not written', (await revision()).revision === revisionBefore);
+    await page.keyboard.press('Escape');                                                 // cancel restores the committed curve
+    check('Escape cancels the staged change', await page.locator(`${editor} .curve-point`).count() === 2 && !(await page.locator(editor).getAttribute('class')).includes('staged'));
+    await page.locator(`${editor} .curve-point`).nth(1).focus();
+    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowUp');                   // 0.5 dB per step: -12 -> -9
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Control+z');                                              // staged undo of the last gesture
+    check('the selected point shows its staged value', await page.inputValue(`${editor} [data-curve-field=value]`) === '-9');
+    await page.click(`${editor} [data-curve-command=apply]`);
     await page.waitForFunction(() => [...document.querySelectorAll('.directive-row')].some(row => row.innerText.includes('-9 dB @16')), null, {timeout: 20000})
       .catch(async error => { throw new Error(error.message + ' ' + await failNotice()); });
-    check('curve points are edited as one revision', true);
+    const curveApplied = await revision();
+    check('curve points are edited as one revision', curveApplied.revision !== revisionBefore);
+    await shot('curve-editor');
 
     // Expression lanes under each Track: velocity, timing shifts, articulation glyphs and the level curve.
     await page.click('[data-action=performance][data-value=lanes]');

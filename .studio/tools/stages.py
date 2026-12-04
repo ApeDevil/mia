@@ -18,6 +18,9 @@ import hashlib
 import importlib.metadata
 import inspect
 import json
+import os
+import re
+from pathlib import Path
 
 from .pcm import identity
 
@@ -77,12 +80,184 @@ def _file_sha(path):
     try:
         with open(path, "rb") as handle:
             return hashlib.sha256(handle.read()).hexdigest()
-    except (FileNotFoundError, IsADirectoryError, PermissionError):
+    except (FileNotFoundError, IsADirectoryError, PermissionError, NotADirectoryError):
+        return None
+
+
+class Unqualified(ValueError):
+    """A realization whose complete input set cannot be established; it is never reused."""
+
+
+_SFZ_TOKEN = re.compile(r'#include\s+"([^"]+)"|#define\s+(\$\w+)\s+(\S+)|<(\w+)>|'
+                        r'([A-Za-z0-9_]+)=((?:(?!\s+[A-Za-z0-9_]+=|\s*<|\s*#).)*)', re.S)
+
+
+def _sfz_files(definition):
+    """Every file an SFZ definition reads: the definition, its #includes and every region sample, resolved as
+    sfizz resolves them (relative to the top-level file, after `default_path` and `#define`). Built-in
+    generators (`*sine`, `*noise`, ...) read no file. Unresolvable references raise Unqualified."""
+    root = definition.parent
+    files, defines, default_path, seen = {}, {}, "", set()
+
+    def substitute(value):
+        for name in sorted(defines, key=len, reverse=True):
+            value = value.replace(name, defines[name])
+        if "$" in value:
+            raise Unqualified(f"SFZ variable not defined in {value!r}")
+        return value.replace("\\", "/")
+
+    def visit(file):
+        nonlocal default_path
+        file = file.resolve()
+        if file in seen:
+            raise Unqualified(f"SFZ #include cycle at {file.name}")
+        seen.add(file)
+        sha = _file_sha(file)
+        if sha is None:
+            raise Unqualified(f"SFZ file {file} is missing")
+        files[str(file)] = sha
+        text = re.sub(r"//[^\n]*", "", file.read_text(errors="replace"))
+        header = None
+        for token in _SFZ_TOKEN.finditer(text):
+            include, define, defined, tag, key, value = token.groups()
+            if include is not None:
+                visit(root / substitute(include))
+            elif define is not None:
+                defines[define] = defined
+            elif tag is not None:
+                header = tag
+            elif key == "default_path" and header == "control":
+                default_path = substitute(value.strip())
+            elif key == "sample":
+                sample = substitute(value.strip())
+                if sample.startswith("*"):
+                    continue
+                path = root / default_path / sample
+                sha = _file_sha(path)
+                if sha is None:
+                    raise Unqualified(f"SFZ sample {sample!r} is missing")
+                files[str(path.resolve())] = sha
+        seen.discard(file)
+
+    visit(definition)
+    return files
+
+
+_FAUST_IMPORT = re.compile(r'\b(import|library|component)\s*\(\s*"([^"]+)"\s*\)')
+
+
+def faust_library_dir():
+    import dawdreamer
+    from pathlib import Path
+    return Path(dawdreamer.__file__).parent / "faustlibraries"
+
+
+def _faust_files(definition):
+    """Every Faust source a DSP definition reads: the definition and the Faust libraries bundled with the
+    DawDreamer runtime that it imports, transitively, by content. An import the runtime cannot resolve (DawDreamer
+    does not search beside the DSP) and a `soundfile` primitive (audio Mia does not track) are Unqualified."""
+    files, pending = {}, [definition.resolve()]
+    libraries = faust_library_dir()
+    while pending:
+        file = pending.pop()
+        if str(file) in files:
+            continue
+        sha = _file_sha(file)
+        if sha is None:
+            raise Unqualified(f"Faust source {file} is missing")
+        files[str(file)] = sha
+        text = re.sub(r"//[^\n]*|/\*.*?\*/", "", file.read_text(errors="replace"), flags=re.S)
+        if re.search(r"\bsoundfile\s*\(", text) and file.parent != libraries:
+            raise Unqualified(f"Faust soundfile in {file.name} reads audio outside the definition")
+        for kind, name in _FAUST_IMPORT.findall(text):
+            # DawDreamer resolves imports only in its bundled Faust library folder, never beside the DSP.
+            for base in (libraries,):
+                if (base / name).is_file():
+                    pending.append((base / name).resolve())
+                    break
+            else:
+                if kind == "import" and file.parent != libraries:
+                    raise Unqualified(f"Faust import {name!r} cannot be resolved")
+                # library() and component() load lazily, and so does everything a bundled library imports;
+                # an absent one fails compilation if used. Its absence is part of the identity.
+                files[f"missing:{name}"] = None
+    return files
+
+
+def sfizz_library():
+    """The native sfizz library the renderer loads (tools.sfizz), or None when it cannot be identified."""
+    from .sfizz import library_path
+    return library_path()
+
+
+_DEPENDENCY_CACHE = {}
+
+
+def _stamp(names):
+    """Cheap change detection for cached dependency sets (a missing library is stamped by its absence)."""
+    return [(name, (faust_library_dir() / name[8:]).is_file() if name.startswith("missing:") else _mtime(name))
+            for name in names]
+
+
+def definition_dependencies(instrument, p):
+    """Content identity of everything an Instrument's realization reads besides the performed material:
+    {"files": {relative path: sha256}, "engine": {...}}. Raises Unqualified when it cannot be established."""
+    from .paths import ROOT, resolve
+    if instrument.engine not in {"sfizz", "faust"}:
+        raise Unqualified(f"{instrument.engine} plugin state is not a checksummed definition")
+    definition = resolve(instrument.path, p)
+    key = (instrument.engine, str(definition))
+    cached = _DEPENDENCY_CACHE.get(key)
+    if cached is not None and _stamp(cached[0]) == cached[1]:
+        files = cached[2]
+    else:
+        found = _sfz_files(definition) if instrument.engine == "sfizz" else _faust_files(definition)
+
+        def label(name):
+            if name.startswith("missing:"):
+                return name
+            path = Path(name)
+            for base, prefix in ((ROOT, ""), (faust_library_dir(), "faust:")):
+                try:
+                    return prefix + path.relative_to(base).as_posix()
+                except ValueError:
+                    continue
+            return path.as_posix()
+        files = {label(name): sha for name, sha in sorted(found.items())}
+        _DEPENDENCY_CACHE[key] = (list(found), _stamp(found), files)
+    engine = {}
+    if instrument.engine == "sfizz":
+        library = sfizz_library()
+        if library is None:
+            raise Unqualified("The native sfizz library cannot be identified")
+        engine = {"sfizz_library_sha256": _library_sha(library)}
+    return {"files": files, "engine": engine}
+
+
+_LIBRARY_SHA = {}
+
+
+def _library_sha(path):
+    stamp = _mtime(str(path))
+    cached = _LIBRARY_SHA.get(str(path))
+    if cached is None or cached[0] != stamp:
+        cached = _LIBRARY_SHA[str(path)] = (stamp, _file_sha(path))
+    return cached[1]
+
+
+def _mtime(name):
+    try:
+        status = os.stat(name)
+        return (status.st_mtime_ns, status.st_size, status.st_ino)
+    except OSError:
         return None
 
 
 def realization_request(p, track, duration, implementation, runtime_versions):
-    """What a Track's realization reads: performed material and its sound source, never its mix controls."""
+    """What a Track's realization reads: performed material and its sound source, never its mix controls.
+    An instrumental source includes the content of every file its definition reads (SFZ includes and samples,
+    Faust imports) and the native engine library; a source whose inputs cannot be established is recorded as
+    unqualified and is never reused."""
     from .audio_tracks import AudioExecutionTrack
     from .paths import resolve
     from .vocal import VocalTrack
@@ -97,17 +272,34 @@ def realization_request(p, track, duration, implementation, runtime_versions):
         instrument = next(i for i in p.instruments if i.id == track.instrument)
         source = {"kind": "instrumental", "instrument": instrument.model_dump(mode="json"),
                   "definition_sha256": _file_sha(resolve(instrument.path, p))}
+        try:
+            source["dependencies"] = definition_dependencies(instrument, p)
+        except Unqualified as error:
+            source["unqualified"] = str(error)
     return digest({"stage": "realize", "material": material, "source": source, "tempo": p.tempo,
                    "sample_rate": p.sample_rate, "frames": round(duration * p.sample_rate), "seed": p.seed,
                    "implementation": implementation, "runtime": runtime_versions})
 
 
-def realization_class(track, vocal_records=None, p=None):
-    """deterministic (instrumental from a checksummed definition), recorded (Audio Clips), retained (every
-    phrase replays a retained take), synthesized (may differ per run) or external (a plugin whose definition is
-    not a single checksummed file; never reused)."""
+def unqualified_reason(track, p):
+    """Why an instrumental realization cannot be reused, or None."""
     from .audio_tracks import AudioExecutionTrack
-    from .paths import resolve
+    from .vocal import VocalTrack
+    if isinstance(track, (AudioExecutionTrack, VocalTrack)) or p is None:
+        return None
+    instrument = next(i for i in p.instruments if i.id == track.instrument)
+    try:
+        definition_dependencies(instrument, p)
+    except Unqualified as error:
+        return str(error)
+    return None
+
+
+def realization_class(track, vocal_records=None, p=None):
+    """deterministic (instrumental, every input file checksummed and the engine qualified as repeatable),
+    recorded (Audio Clips), retained (every phrase replays a retained take), synthesized (may differ per run)
+    or external (a plugin, or a definition whose complete inputs cannot be established; never reused)."""
+    from .audio_tracks import AudioExecutionTrack
     from .vocal import VocalTrack
     if isinstance(track, AudioExecutionTrack):
         return "recorded"
@@ -116,10 +308,8 @@ def realization_class(track, vocal_records=None, p=None):
             return "retained" if track.phrases and all(ph.retained_take for ph in track.phrases) else "synthesized"
         rows = vocal_records
         return "retained" if rows and all(row.get("retained_take") for row in rows) else "synthesized"
-    if p is not None:
-        instrument = next(i for i in p.instruments if i.id == track.instrument)
-        if _file_sha(resolve(instrument.path, p)) is None:
-            return "external"
+    if p is not None and unqualified_reason(track, p) is not None:
+        return "external"
     return "deterministic"
 
 

@@ -22,7 +22,9 @@ const state={tab:'Home',project:preference('recent-projects',[])[0]||null,recent
   zoom:1,dx:0,dy:0,libraryView:'Grid',directoryFormat:preference('project-format','grid'),projectSort:'name',
   last:null,mode:'Arrangement',turn:0};
 const session = fetch('/api/session').then(r=>r.json());
-session.then(({version})=>{ $('app-version').textContent=version; }).catch(()=>{});
+// Development identity, not a release number: the branch and commit of the running source.
+session.then(({build})=>{ if(!build){$('app-version').textContent='source outside Git';return;} if(build){const label=(build.branch?build.branch+' @ ':'')+build.commit+(build.modified?' · modified':'');
+  $('app-version').textContent=build.commit+(build.modified?'*':''); $('app-version').title=label;} }).catch(()=>{});
 const hz = n=>Number(n).toLocaleString('en',{maximumFractionDigits:1});
 const audioURL = args => '/audio?'+new URLSearchParams(args);
 const previewURL = take => audioURL(take.audio||{preview:take.key});
@@ -45,6 +47,13 @@ const chart = (take, kind='waveform') => {
   }
   return `<svg class="chart" viewBox="0 0 320 48" role="img" aria-label="Peak envelope waveform"><path class="axis" d="M0 24H320"/><path d="${take.profile.waveform.map(([a,b],i)=>`M${i*2.5} ${24-a*70}V${24-b*70}`).join('')}" class="wave" stroke-width="1.7"/></svg>`;
 };
+// A bounded peak envelope (400 columns) of a decoded buffer for the A/B waveform comparison.
+function envelope(buffer){
+  const columns=400, step=Math.max(1,Math.floor(buffer.length/columns)), peaks=new Array(Math.ceil(buffer.length/step)).fill(0);
+  for(let c=0;c<buffer.numberOfChannels;c++){const data=buffer.getChannelData(c);
+    for(let i=0;i<data.length;i++){const v=Math.abs(data[i]);const k=(i/step)|0;if(v>peaks[k])peaks[k]=v;}}
+  return {peaks:peaks.map(v=>Math.min(1,v)),seconds:buffer.duration};
+}
 function closeAB(){ab.graph?.close();ab.graph=null;ab.context?.close();ab.context=null;}
 async function op(operation, arguments_={}) {
   const {token}=await session;
@@ -228,7 +237,7 @@ const refreshStudio=kind=>{
 };
 const understanding=createUnderstanding({escape,op,notice,redraw:refreshStudio,editor:()=>composition});
 const performanceUI=createPerformanceUI({escape,op,notice,redraw:refreshStudio,editor:()=>composition});
-const productionUI=createProductionUI({escape,op,notice,redraw:refreshStudio});
+const productionUI=createProductionUI({escape,op,notice,redraw:refreshStudio,listen:(name,query,source)=>transport.load(name,audioURL(query),null,source)});
 // A/B listening state is temporary and local to this page.
 const ab={slots:[null,null],active:0,match:true,matchable:null,graph:null,context:null,buffers:[null,null]};
 const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio,understanding,performance:performanceUI,production:productionUI,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,playbackBeat:detail=>{
@@ -352,9 +361,17 @@ function contextBar(){
   const title=state.detail?.project.id===state.project?state.detail.project.title:state.projects?.find(p=>p.id===state.project)?.title;
   $('context').innerHTML=`<span>${escape(parent)}</span>${title&&['Studio','Projects'].includes(parent)?`<span class="crumb">/</span><strong>${escape(title)}</strong>`:''}`;
   $('context-actions').innerHTML=state.tab==='Studio'&&state.detail?`<span class="context-revision">Creative r${state.detail.project.revision}</span>
-    ${state.detail.rendered_revision!=null?`<span class="badge ${state.detail.render_stale?'warning':'good'}">Render r${state.detail.rendered_revision}${state.detail.render_stale?' · outdated':''}</span>`:''}
+    ${renderBadge(state.detail)}
     ${state.jobs?.some(job=>job.project===state.project&&job.state==='running')?'<span class="badge warning">Rendering</span>':''}
     ${state.detail.renderable?button('Render','render-project','','primary'):''}`:'';
+}
+// The header names the newest render of the current source wherever it was written (the project folder or a
+// job run); only when none exists does it name the project folder's earlier render as outdated. Review lists all.
+function renderBadge(detail){
+  const current=detail.current_candidate;
+  if(current)return `<span class="badge good" title="${escape(current.run?'Job run '+current.run:'Project render folder')}">Current render</span>`;
+  if(detail.rendered_revision==null)return '<span class="badge">Not rendered</span>';
+  return `<span class="badge ${detail.render_stale?'warning':'good'}" title="The newest render in the project folder">Render r${detail.rendered_revision}${detail.render_stale?' · outdated':''}</span>`;
 }
 function jobRows(jobs,projects=[]){
   const names=new Map(projects.map(p=>[p.id,p.title]));
@@ -403,7 +420,7 @@ function studioFrame(projects, detail, production){
       ${projectSelect(projects,project.id)}${candidate}</div></div>`;
   if(state.mode==='Review')return heading+`<div class="studio-page">${reviewMarkup(detail,production,(state.jobs||[]).filter(job=>job.project===state.project),jobRows,understanding.realization(detail)+understanding.evidencePanel(detail),ab)}</div>`;
   if(state.mode==='Mixer')return heading+`<div class="studio-page"><div id="stem-controls">${monitorMarkup(stemState,detail,production)}</div>
-    ${productionUI.mixer(detail)}${project.selected_production?'':mixer(detail,production)}</div>`;
+    ${productionUI.mixer(detail,production,{loaded:stemState.deck?.stems.map(item=>item.id)||[],settings:stemState.settings})}${project.selected_production?'':mixer(detail,production)}</div>`;
   if(state.mode==='Editor')return heading+`<div class="studio-page editor-page">
     ${project.schema_version===2?composition.patterns(detail):''}<div class="detail-stack"><div id="detail-content">${composition.editor(detail)+studioInstruments(detail)}</div>
       ${vocalWorkbench(detail,state.vocalVoices,composition.selection)}</div></div>`;
@@ -767,7 +784,7 @@ const actions = {
   'ab-pick':async value=>{
     const choice=JSON.parse(value);
     closeAB();
-    ab.slots[choice.slot]=choice;ab.buffers[choice.slot]=null;
+    ab.slots[choice.slot]=choice;ab.buffers[choice.slot]=null;ab.waves=null;
     ab.matchable=ab.slots.every(item=>item&&Number.isFinite(item.lufs))?true:ab.slots.every(Boolean)?false:null;
     await refreshStudio();
   },
@@ -783,6 +800,8 @@ const actions = {
     const [a,b]=await Promise.all(ab.slots.map(decode));
     ab.graph=createABGraph(ab.context,{buffer:a,lufs:ab.slots[0].lufs},{buffer:b,lufs:ab.slots[1].lufs});
     ab.graph.setMatching(ab.match);ab.graph.choose(ab.active);ab.graph.start(0);
+    ab.waves=[a,b].map(envelope);
+    await refreshStudio();
   },
   'ab-stop':()=>closeAB(),
   'ab-choose':async value=>{ab.active=Number(value);ab.graph?.choose(ab.active);await refreshStudio();},

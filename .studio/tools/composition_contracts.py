@@ -270,6 +270,7 @@ class ProductionChanges(Arguments):
     buses: list[dict[str, Any]] | None = None
     default_channel: dict[str, Any] | None = None
     master: dict[str, Any] | None = None
+    automation: list[dict[str, Any]] | None = Field(default=None, description="Complete list of Production automation lanes (T1); see production_automation_parameters")
 
 
 class ProductionEdit(ProductionTarget):
@@ -449,12 +450,30 @@ class StoragePruneResult(ResultModel):
     removed: list[StrictStr] | None = None
     would_remove: list[StrictStr] | None = None
     bytes: int
+    budget_bytes: int | None = None
 
 
 class PassageArguments(ProjectArguments):
     start: Number = Field(ge=0, description="Beat")
     end: Number = Field(gt=0, description="Beat")
     run: Identifier | None = None
+
+
+class AuditionArguments(ProjectArguments):
+    start: Number = Field(ge=0, description="Beat")
+    end: Number = Field(gt=0, description="Beat")
+    production_id: Identifier | None = Field(default=None, description="A named Production or legacy; default: the selected one")
+    performance_id: Identifier | None = None
+
+
+class AuditionJob(ResultModel):
+    model_config = ConfigDict(extra="allow")
+    id: StrictStr
+    project: StrictStr
+    revision: int
+    source: StrictStr
+    audition: dict[str, Any]
+    state: StrictStr
 
 
 class PassageResult(ResultModel):
@@ -466,6 +485,37 @@ class PassageResult(ResultModel):
     fades: StrictStr
     source_artifact: dict[str, Any]
     pcm: dict[str, Any]
+
+
+class MasterReportArguments(ProjectArguments):
+    run: Identifier | None = Field(default=None, description="A render job; default: the project's latest render")
+
+
+class MasterReport(ResultModel):
+    project_id: StrictStr
+    run: StrictStr | None = None
+    production: StrictStr | None = None
+    current: StrictBool
+    declared: dict[str, Any] | None = None
+    premaster: dict[str, Any] | None = None
+    delivery: dict[str, Any] | None = None
+    feasibility: dict[str, Any] | None = None
+    compliance: dict[str, Any] | None = None
+    available: StrictBool
+    reason: StrictStr | None = None
+
+
+class AutomationParameters(ResultModel):
+    parameters: list[dict[str, Any]]
+    interpolation: list[StrictStr]
+    smoothing_ms: list[Number]
+    block_frames: int
+    semantics: StrictStr
+
+
+class MasterReferences(ResultModel):
+    references: list[dict[str, Any]]
+    note: StrictStr
 
 
 class ParameterCatalog(ResultModel):

@@ -147,6 +147,26 @@ complete entry. Each render reports `stage_reuse` (reused and computed stages, p
 change to a request (input artifact, parameters, implementation or runtime) misses, so invalidation is
 exactly partial.
 
+**Dependency integrity.** A checksummed definition file alone does not establish what a realization reads, so
+the request also carries the content of every file the definition reads, resolved as the engine resolves it:
+for SFZ the `#include`d files and every region sample after `#define` and `default_path` (built-in `*`
+generators read nothing); for Faust every library the DSP imports from the Faust libraries bundled with the
+DawDreamer runtime (DawDreamer never resolves an import beside the DSP; lazily loaded libraries that are absent
+are recorded as absent). The native sfizz library is identified by checksum, and the implementation digest of a
+realization covers the engine adapters, the time map, Audio Clip rendering and take replay as well as the
+render functions; the channel digest covers the processor registry. Faust and sfizz realizations are
+repeatable within one runtime and CPU class (sfizz is checked natively by test), which is what `deterministic`
+means. A plugin (Surge XT) or a definition whose inputs cannot be established (an unresolvable import or
+sample, an undefined SFZ variable, a Faust `soundfile`) is `external` and never reused. Retained takes are
+content-addressed by their WAV checksum and are part of the phrase material; the effective vocal intent is the
+phrase's expression, so a changed expression changes the request. Audio Clips carry their asset checksums.
+
+**Budget and concurrency.** The budget is a pruning target, not a limit: renders never delete anything, and
+`production_storage` reports `over_budget`. Budget pruning counts a stage's PCM only when no remaining record
+shares it. Writers hold a shared store lock while they write an artifact and its record; pruning holds it
+exclusively, so it never removes an artifact whose record is about to be written, and only abandoned temporary
+files count as disposable.
+
 `production_passage` extracts a passage of the current render's master stage (after master inserts, before
 loudness and delivery) at absolute frames, with no fades, verified against the stage record; it refuses when
 no current render exists rather than synthesizing. `production_storage` reports disk use by class
@@ -190,6 +210,96 @@ the Legacy and Production renders in A/B. It checks for no page overflow and no 
 
 After M0–M6, in order and only if they do not destabilize the foundation: mastering, automation with shared
 graphical curve editing, Ardour exchange, and Production Intelligence.
+
+### T2 · Mastering and delivery (done)
+
+Master processing is explicit: master inserts are authored processors (compressor and limiter included), and the
+loudness stage is one of `none` (no normalization), `gain` (static gain only, with `limit-gain` or `refuse`
+at the true-peak ceiling), `loudnorm-dynamic` (explicitly selected dynamic normalization, recorded with
+`dynamic_processing: true`) or `legacy-loudnorm` (0.9 behavior, Legacy only by default). Mia never adds dynamics
+processing to reach a target.
+
+`tools/mastering.py` measures the float master stage and the fixed-point delivery of every render
+(`master_measurement` in `render.json`, `production_master_report`): integrated loudness (ITU-R BS.1770-4,
+gated), maximum momentary and short-term loudness and loudness range (EBU Tech 3341/3342), 4x oversampled true
+peak, sample peak, peak-to-loudness and peak-to-short-term ratios, left/right correlation (overall, worst 400 ms
+window and the fraction of negative windows) and DC offset. The measurement agrees with FFmpeg's independent
+`ebur128` filter to 0.1 LU (integrated), 0.2 LU (range) and 0.2 dB (true peak) on test signals.
+
+Signal integrity keeps five conditions apart: a float signal above 0 dBFS (intact, not clipped),
+insufficient headroom (true peak above the ceiling), clipped samples (runs of samples held at the extreme
+value: clipping that already happened), delivery clipping (samples a fixed-point delivery would clip) and a
+true-peak ceiling violation of the delivery. Feasibility states whether the declared target and ceiling can
+both be reached by gain alone (the peak-to-loudness ratio must not exceed ceiling − target); an infeasible
+combination is reported with its shortfall and the options, never silently fixed. Compliance compares the
+delivery with the declared targets. `production_master_references` lists reference configurations (preserve,
+−14 and −16 LUFS gain-only, EBU R 128) as starting points; none is an artistic requirement.
+
+### T1 · Production automation (backend done)
+
+A Production carries `automation`: lanes of beat-positioned breakpoints, each targeting one qualified parameter
+(`production_automation_parameters` lists them with unit, range and resolution): channel fader `gain_db` and
+balance `pan`, send `level_db`, group and aux bus `gain_db`, master `trim_db` (explicit trim only), and the
+processor parameters `gain.gain_db` (per sample) and `highpass`/`lowpass` `cutoff_hz` (128-frame control blocks
+with persistent filter state). Peak and shelf gains switch biquad coefficients discontinuously in the runtime
+and are not offered. A lane replaces its target's static value; the first and last values hold outside the
+points; `linear` interpolates in the parameter's unit (log-frequency for cutoffs), `step` holds; `smoothing_ms`
+(0 to 100) is a centred moving average that never leaves the range of the control. Out-of-range values,
+unsorted points, unknown or unqualified targets and two lanes on one target are refused, never clamped.
+
+Lanes live in the Production, never in the score: a Performance curve shapes how the music is played, a
+Production lane how it is mixed; both share one breakpoint representation and one editor. Lanes enter the
+request key of exactly the stage they affect (channel, send, bus, mix), so a lane recomputes only its own stage
+and what lies downstream; Legacy and lane-free Productions keep their request keys. Removing a channel, send,
+bus or insert removes its lanes in the same revision; undo restores both. Tests: `tests/test_automation.py`.
+
+### T1 · Curve editing, Mixer strips and Review comparison (done)
+
+One graphical breakpoint editor (`mia-ui/curve-editor.js`) serves Performance curves (level, breath, tension)
+and Production lanes. Clicking adds a point, dragging or the arrow keys move the selected point (Shift for
+coarse steps, snap off, 1/16, 1/8, beat or bar), Delete removes it, and numeric fields edit it exactly. Gestures
+change only a local staging area: the committed curve stays visible as a dashed line, Escape or Cancel discards,
+Ctrl+Z and Ctrl+Shift+Z step through staged gestures, and Apply sends one exact-revision Core transaction. After
+that, Core undo and redo (new validated revisions) apply. A gesture stops at the boundary of the declared range;
+a typed value outside it is refused, not clamped.
+
+The Mixer shows compact vertical strips: channels in their entity family, then groups (solid side rule), aux
+returns (dashed frame) and the master (double top rule), each also named in words. A strip has its output
+routing, insert chips (bypassed inserts struck through) opening a contextual processor inspector with the
+measured response, sends with levels, balance, a graphical fader with its exact dB value, temporary mute and
+solo of the loaded stem set, and its automation lanes. Meters show measurements recorded by the render
+(`meters` in `render.json`: per-channel sample peak, loudest 300 ms RMS and float overs of each channel and bus
+output before master trim, of the mix after trim and of the master stage). They are marked as measured in the
+current render, from an earlier render of this Production (dashed, with the reason), silent, or unavailable when
+no render of this Production exists; they are never simulated. Every strip gesture, including structural ones
+(inserts, sends, buses, lanes), is staged in one working copy of the Production; the Mixer shows how many parts
+are unapplied, and Apply validates them together as one revision. A fader with a lane is disabled and marked
+automated because the lane replaces it. Removing a channel, send, bus or insert drops its lanes in the staging
+copy, as the Core does.
+
+Review lists render candidates in one comparison table: a readable name (Production, Performance, revision),
+status (current, current alternative with the reason it is not selected, or outdated with its dependency
+reasons), aligned delivery measurements (integrated loudness, true peak, loudness range, PLR, correlation),
+target compliance and clipped samples, and listening actions. Run identities, files, stage reuse and the
+normalization log are in each row's details. A/B listening draws both decoded masters as peak envelopes on one
+time axis. The Studio header and the inspector name the newest render of the current source wherever it was
+written (the project folder or a job run); earlier the header read only the project folder and showed an
+outdated render while Review held a current one. The sidebar shows the running source's commit (with `*` when
+modified, and the branch in its tooltip) instead of the package's release number, and the ribbon logo sits on a
+dark tile in both themes.
+
+### L · Passage audition (done)
+
+`production_passage` stays the exact excerpt of a current render's master stage. `production_audition` is the
+separate path for hearing an edited Production before a full render: a job renders the current source with the
+same stages, code and reuse up to the master stage (after master inserts) into a disposable folder, then returns
+the verified excerpt. Stored realizations and unchanged stages are reused, so only the stages the edit touched
+are reprocessed over the whole timeline: windowed processing of filters, compressors, delays and reverbs would
+need history before the passage, and Mia does not approximate that state. The audition's master-stage request
+key and passage PCM equal those of the full render of the same revision (tested bit for bit). Loudness
+normalization and delivery are not applied: they depend on the whole program, so no passage-local equivalence is
+claimed for them. Auditions write nothing to Renders or Review and are `disposable` storage. On the synthetic
+fixture an audition after a fader change took 1.7 s with 10 stages reused and none computed.
 
 ## Measured facts
 

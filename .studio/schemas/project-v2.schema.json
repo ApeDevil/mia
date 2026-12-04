@@ -1144,6 +1144,72 @@
       "title": "KeyswitchArticulation",
       "type": "object"
     },
+    "Lane": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/$defs/Target"
+        },
+        "points": {
+          "items": {
+            "$ref": "#/$defs/LanePoint"
+          },
+          "maxItems": 4096,
+          "minItems": 1,
+          "title": "Points",
+          "type": "array"
+        },
+        "interpolation": {
+          "default": "linear",
+          "enum": [
+            "linear",
+            "step"
+          ],
+          "title": "Interpolation",
+          "type": "string"
+        },
+        "smoothing_ms": {
+          "default": 0,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Smoothing Ms",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "target",
+        "points"
+      ],
+      "title": "Lane",
+      "type": "object"
+    },
+    "LanePoint": {
+      "additionalProperties": false,
+      "properties": {
+        "beat": {
+          "maximum": 100000,
+          "minimum": 0,
+          "title": "Beat",
+          "type": "number"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "beat",
+        "value"
+      ],
+      "title": "LanePoint",
+      "type": "object"
+    },
     "LegacySource": {
       "additionalProperties": false,
       "properties": {
@@ -1183,13 +1249,14 @@
     },
     "Loudness": {
       "additionalProperties": false,
-      "description": "Explicit normalization. `legacy-loudnorm` is FFmpeg two-pass loudnorm (requests linear; its actual mode\nis recorded). `gain` applies one static gain toward the target and never uses dynamic processing: when the\ntrue peak would exceed the ceiling the gain is reduced and the shortfall reported (`peak_policy` limit-gain)\nor the render is refused (`refuse`). `none` delivers the master unchanged.",
+      "description": "Explicit normalization. `legacy-loudnorm` is FFmpeg two-pass loudnorm (requests linear; its actual mode\nis recorded). `gain` applies one static gain toward the target and never uses dynamic processing: when the\ntrue peak would exceed the ceiling the gain is reduced and the shortfall reported (`peak_policy` limit-gain)\nor the render is refused (`refuse`). `loudnorm-dynamic` is explicitly selected dynamic normalization (FFmpeg\ntwo-pass loudnorm in its dynamic mode, recorded as such). `none` delivers the master unchanged.",
       "properties": {
         "mode": {
           "default": "none",
           "enum": [
             "none",
             "gain",
+            "loudnorm-dynamic",
             "legacy-loudnorm"
           ],
           "title": "Mode",
@@ -1691,6 +1758,14 @@
         },
         "master": {
           "$ref": "#/$defs/tools__production__Master"
+        },
+        "automation": {
+          "items": {
+            "$ref": "#/$defs/Lane"
+          },
+          "maxItems": 256,
+          "title": "Automation",
+          "type": "array"
         }
       },
       "required": [
@@ -1973,6 +2048,86 @@
         "take"
       ],
       "title": "TakeSelection",
+      "type": "object"
+    },
+    "Target": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "channel",
+            "send",
+            "bus",
+            "master",
+            "insert"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "parameter": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Parameter",
+          "type": "string"
+        },
+        "track": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Track"
+        },
+        "send": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Send"
+        },
+        "bus": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bus"
+        },
+        "insert": {
+          "anyOf": [
+            {
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Insert"
+        }
+      },
+      "required": [
+        "kind",
+        "parameter"
+      ],
+      "title": "Target",
       "type": "object"
     },
     "TrackContext": {

@@ -142,3 +142,32 @@ def test_storage_classes_and_explicit_prune(project):
         dispatch("production_storage_prune", {"scope": "retained", "confirm": True})
     _, reuse = render()
     assert reuse["reused"] == []   # pruned stages are simply computed again
+
+
+def test_audition_of_an_edited_production_is_exact_and_writes_no_render(project):
+    """Auditioning an edit reuses stored realizations, renders only to the master stage and leaves Renders and
+    Review untouched; the full render of the same revision then has the identical master-stage passage."""
+    from tools import mia_core
+    identity_of = lambda folder: sorted((f.relative_to(folder).as_posix(), f.stat().st_mtime_ns) for f in folder.rglob("*") if f.is_file())
+    render()
+    created = act("production_create", name="Edit", derive="legacy")["changed"]["id"]
+    if dispatch("composition_inspect", {"project_id": PROJECT})["project"].get("selected_production") != created:
+        act("production_select", production_id=created)
+    item = next(p for p in dispatch("composition_inspect", {"project_id": PROJECT})["project"]["productions"] if p["id"] == created)
+    item["channels"][0]["gain_db"] -= 1.5
+    act("production_edit", production_id=created, changes={"channels": item["channels"]})
+    p = studio.load(PROJECT)
+    folder = paths.project_dir(paths.locate(PROJECT))
+    before = identity_of(folder / "Renders"), identity_of(folder / "Review")
+    record = {"id": "mia-0123456789abcdef", "audition": {"start": 4, "end": 8}}
+    result = mia_core.audition(p, record, None)["audition"]
+    assert (identity_of(folder / "Renders"), identity_of(folder / "Review")) == before
+    assert paths.OUTPUT is None and result["stage_reuse"]["reused"] > 0
+    assert result["fades"] == "none" and "loudness normalization (whole-program)" in result["not_included"]
+    manifest, _ = render()
+    master = next(s for s in manifest["stages"]["stages"] if s["id"] == "master")
+    assert master["request"] == result["master_request"]
+    full = dispatch("production_passage", {"project_id": PROJECT, "start": 4, "end": 8})
+    assert full["pcm"]["sha256"] == result["pcm"]["sha256"] and full["start_frame"] == result["start_frame"]
+    with pytest.raises(ValueError, match="start < end"):
+        mia_core.run_job(PROJECT, audition={"start": 8, "end": 4})
