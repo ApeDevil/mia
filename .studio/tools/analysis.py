@@ -82,8 +82,8 @@ def register(method):
 
 
 def registry():
-    from . import (analysis_acoustic, analysis_audio, analysis_motif, analysis_performance,  # noqa: F401  Registers the methods.
-                   analysis_production, analysis_symbolic)
+    from . import (analysis_acoustic, analysis_audio, analysis_development, analysis_harmony, analysis_motif,  # noqa: F401  Registers the methods.
+                   analysis_performance, analysis_production, analysis_symbolic)
     return _METHODS
 
 
@@ -161,7 +161,8 @@ def read_rows(view, rows, selected, typed):
 IMPLEMENTATION_COMMON = ("analysis.py", "musical_view.py", "music_theory/__init__.py", "music_theory/chords.py",
                          "music_theory/interval.py", "music_theory/keys.py", "music_theory/knowledge.py",
                          "music_theory/pcset.py", "music_theory/pitch.py")
-IMPLEMENTATION_MODULES = {"tools.analysis_motif": ("analysis_symbolic.py",),
+IMPLEMENTATION_MODULES = {"tools.analysis_motif": ("analysis_symbolic.py",), "tools.analysis_harmony": ("analysis_symbolic.py",),
+                          "tools.analysis_development": ("analysis_symbolic.py", "analysis_motif.py"),
                           "tools.analysis_performance": ("performance.py", "capabilities.py", "timemap.py",
                                                          "vocal_expression.py", "composition.py"),
                           "tools.analysis_production": ("analysis_acoustic.py", "mastering.py", "production.py"),

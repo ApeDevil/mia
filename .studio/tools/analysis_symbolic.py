@@ -343,6 +343,10 @@ def sounding(rows, low, high):
 
 class ChordParameters(Tonal):
     segmentation: Literal["bars", "beats", "sections", "authored-harmony", "annotations"] = "bars"
+    vocabulary: Literal["basic", "extended"] = Field(default="basic", description="basic: triads, sixths and sevenths; extended "
+                                                     "adds ninths, added tones, 7sus4, 7b9 and power chords (0.11)")
+    inversions: bool = Field(default=False, description="Name the sounding bass of each reading: root position, an inversion "
+                                                        "(slash chord) or a bass outside the chord (0.11)")
     span: float = Field(default=4, gt=0, le=64, description="Span in beats for 'beats'; 'bars' uses 4")
     ambiguity_margin: float = Field(default=.05, ge=0, le=1)
     top: int = Field(default=3, ge=1, le=168)
@@ -363,7 +367,10 @@ def chord_spans(view, rows, parameters):
     result = []
     for low, high, label in spans:
         weights, lowest = sounding(tonal, low, high)
-        candidates = template_candidates(weights, None if lowest is None else lowest % 12, top=max(parameters.top, 2))
+        from .music_theory.chords import EXTENDED, QUALITIES
+        candidates = template_candidates(weights, None if lowest is None else lowest % 12, top=max(parameters.top, 2),
+                                         collection=EXTENDED if parameters.vocabulary == "extended" else QUALITIES,
+                                         inversions=parameters.inversions)
         item = {"start": _n(low), "end": _n(high), "candidates": candidates[:parameters.top], "weights": [round(w, 6) for w in weights]}
         if label is not None:
             item["authored"] = label
@@ -388,11 +395,12 @@ def compute_chords(view, rows, parameters):
 
 
 register(Method(
-    id="chord-candidates", version=2, category="estimated", level="meso",
-    purpose="Rank chord root and quality templates for each span of sounding pitched material.",
+    id="chord-candidates", version=3, category="estimated", level="meso",
+    purpose="Rank chord root and quality templates for each span of sounding pitched material, optionally with ninths, suspensions and the sounding bass (inversions).",
     # Segmentation reads authored harmony, chord annotations, sections or the arrangement length and meter.
     facets=("selection", "pitch", "timing", "track_context", "legacy_tonal", "annotations", "sections", "tempo"), compute=compute_chords,
-    parameters=ChordParameters, knowledge=lambda p: ("western-tonal-chord-qualities",), score=CHORD_SCORE,
+    parameters=ChordParameters, score=CHORD_SCORE,
+    knowledge=lambda p: ("western-tonal-chord-qualities-extended" if p.vocabulary == "extended" else "western-tonal-chord-qualities",),
     applicability="Tertian and suspended chords in the collection; other sonorities rank poorly. Spans are not musical phrase boundaries."))
 
 

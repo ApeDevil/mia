@@ -8,6 +8,8 @@ from .knowledge import entries
 from .pitch import Spelling, parse_spelling
 
 QUALITIES = "western-tonal-chord-qualities"
+EXTENDED = "western-tonal-chord-qualities-extended"
+INVERSIONS = ("root position", "first inversion", "second inversion", "third inversion", "fourth inversion")
 
 
 class ChordSymbol(BaseModel):
@@ -56,7 +58,19 @@ def parse_chord(text):
     return ChordSymbol(text=label, root=root, quality=quality, bass=bass), None
 
 
-def template_candidates(weights, lowest_class=None, top=5):
+def bass_reading(root, quality_steps, bass_class):
+    """How a sounding bass relates to a chord reading: root position, an inversion, or a bass outside the chord."""
+    if bass_class is None:
+        return None
+    if bass_class == root:
+        return {"bass_pitch_class": bass_class, "position": "root position"}
+    tones = list(dict.fromkeys((root + s) % 12 for s in quality_steps))   # Chord tones from the root upward.
+    if bass_class in tones:
+        return {"bass_pitch_class": bass_class, "position": INVERSIONS[min(tones.index(bass_class), len(INVERSIONS) - 1)]}
+    return {"bass_pitch_class": bass_class, "position": "bass outside the chord"}
+
+
+def template_candidates(weights, lowest_class=None, top=5, collection=QUALITIES, inversions=False):
     """Rank (root, quality) templates against a duration-weighted pitch-class vector.
 
     Score = (weight on template tones - weight off template tones) / total weight
@@ -68,7 +82,7 @@ def template_candidates(weights, lowest_class=None, top=5):
         return []
     from .pitch import CLASS_NAMES
     ranked = []
-    for quality in entries(QUALITIES).values():
+    for quality in entries(collection).values():
         for root in range(12):
             tones = {(root + step) % 12 for step in quality.steps}
             covered = sum(weights[c] for c in tones)
@@ -78,5 +92,15 @@ def template_candidates(weights, lowest_class=None, top=5):
                 score += .05
             ranked.append((round(score, 6), CLASS_NAMES[root], root, quality.id))
     ranked.sort(key=lambda item: (-item[0], item[2], item[3]))
-    return [{"root": name, "root_pitch_class": pc, "quality": quality, "score": score}
-            for score, name, pc, quality in ranked[:top]]
+    result = [{"root": name, "root_pitch_class": pc, "quality": quality, "score": score}
+              for score, name, pc, quality in ranked[:top]]
+    if inversions and lowest_class is not None:
+        table = entries(collection)
+        for item in result:
+            reading = bass_reading(item["root_pitch_class"], table[item["quality"]].steps, lowest_class)
+            suffix = table[item["quality"]].suffixes[0] if table[item["quality"]].suffixes else item["quality"]
+            symbol = f"{item['root']}{suffix}"
+            if reading["position"] != "root position":
+                symbol += f"/{CLASS_NAMES[lowest_class]}"
+            item.update(bass=reading, symbol=symbol)
+    return result
