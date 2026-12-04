@@ -283,7 +283,7 @@ def _declarations():
           arguments=mi.NoArguments, result=mi.KnowledgeCatalog),
         o("musical_view", "musical_view:inspect_view", "Read the identity-preserving musical view of a project with its layered digests.", D,
           arguments=mi.ViewArguments, result=mi.MusicalViewResult),
-        o("analysis_run", "analysis:run", "Run one analysis method on an exact musical scope and return a typed Observation.", D,
+        o("analysis_run", "analysis:run", "Run one analysis method on an exact musical scope, or an audio method on one exact audio subject, and return a typed Observation.", D,
           arguments=mi.AnalysisArguments, result=mi.ObservationResult),
         o("analysis_inspect", "analysis:inspect", "Read a cached or pinned Observation and whether its inputs are still current.", R,
           arguments=mi.ObservationArguments, result=mi.ObservationResult),

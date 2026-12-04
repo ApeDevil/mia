@@ -874,7 +874,7 @@ document.addEventListener('submit',async e=>{
     if(form.dataset.composeForm) await composition.submit(form,state.detail);
     if(form.dataset.understandingForm) await understanding.submit(form,state.detail,e.submitter);
     if(form.dataset.performanceForm) await performanceUI.submit(form,state.detail,e.submitter);
-    if(form.dataset.productionForm) await productionUI.submit(form,state.detail);
+    if(form.dataset.productionForm) await productionUI.submit(form,state.detail,e.submitter);
     if(form.dataset.vocalForm){
       const [action,args]=vocalPayload(form,state.detail,composition.selection);
       await composition.vocalMutation(state.detail,action,args);

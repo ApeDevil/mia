@@ -136,6 +136,18 @@ class Observation(Record):
     score: dict[str, Any] | None = Field(default=None, description="What scores mean and what they may be compared with")
     result: Any
     reason: StrictStr | None = Field(default=None, description="Why the status is not ok")
+    subject: dict[str, Any] | None = Field(default=None, description=(
+        "Audio methods only (0.11): the exact audio analysed: kind, id, file checksum, frame interval, channel policy and "
+        "decoded PCM digest. Absent for methods that read the score"))
+    cost: dict[str, Any] | None = Field(default=None, description="Audio methods only: measured seconds of computation and of audio")
+
+    def model_dump(self, **kwargs):
+        """Records without an audio subject keep their exact earlier shape (no null subject or cost keys)."""
+        data = super().model_dump(**kwargs)
+        for key in ("subject", "cost"):
+            if key in data and data[key] is None:
+                del data[key]
+        return data
 
 
 class Currency(Record):
@@ -150,6 +162,7 @@ class Currency(Record):
 class EvidenceItem(Record):
     id: StrictStr
     readable: StrictBool
+    subject: dict[str, Any] | None = None
     method: MethodReference | None = None
     category: Category | None = None
     status: Status | None = None
@@ -177,6 +190,8 @@ class AnalysisArguments(Arguments):
     revision: Sha256 | None = None
     scope: Scope | None = None
     parameters: dict[str, Any] = {}
+    subject: dict[str, Any] | None = Field(default=None, description=(
+        "Audio methods only: {kind: asset|vocal-take|render, id, expected?, run?, frames?: [start, end], channel?: 'mix'|index}"))
 
 
 class ObservationArguments(Arguments):
@@ -195,6 +210,7 @@ class MethodDescription(Record):
     applicability: StrictStr
     score: dict[str, Any] | None
     parameters_schema: dict[str, Any]
+    subject: Literal["score", "audio"] = Field(default="score", description="What the method reads: the musical view or one audio subject")
 
 
 class MethodCatalog(Record):

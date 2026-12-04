@@ -651,3 +651,24 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .wave-compare .wave.active { fill:var(--text); opacity:1 }
 .mixer-audition { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:6px 0; font-size:var(--text-sm) }
 .mixer-audition input { width:5em }
+
+/* Production Intelligence (0.11): measured evidence and suggestions beside the Mixer strips. */
+.production-intelligence { margin-top:var(--space-2); padding:8px 10px; border:1px solid var(--border); border-radius:var(--radius); background:var(--surface-panel) }
+.production-intelligence > summary { cursor:pointer; color:var(--text); font-size:var(--text-sm) }
+.production-intelligence section { margin-top:var(--space-2) }
+.intel-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:12px; align-items:start }
+.intel-table { width:100%; border-collapse:collapse; font-size:var(--text-xs); margin-block:var(--space-2) }
+.intel-table caption { text-align:left; color:var(--text-2); padding-bottom:4px }
+.intel-facts { display:grid; grid-template-columns:max-content 1fr; gap:2px 12px; font-size:var(--text-xs); margin:0 0 var(--space-2) }
+.intel-facts dt { color:var(--text-2) }
+.intel-facts dd { margin:0 }
+.intel-bands { margin:0; font-size:var(--text-xs) }
+.intel-bands figcaption { color:var(--text-2); margin-bottom:4px }
+.intel-band { display:grid; grid-template-columns:minmax(120px,max-content) 1fr 56px; gap:8px; align-items:center }
+.intel-band meter { width:100% }
+.intel-band output { text-align:right; font-variant-numeric:tabular-nums }
+.intel-alternatives { list-style:none; padding:0; margin:0; display:grid; gap:8px }
+.intel-alternatives .alternative { border:1px solid var(--border-subtle); border-radius:var(--radius-sm); padding:8px }
+.intel-generate { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:end }
+.intel-generate fieldset { border:1px solid var(--border-subtle); border-radius:var(--radius-sm) }
+.intel-generate .quiet { flex-basis:100% }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {button, icon, options} from "/ui.js";
 import {createCurveEditor} from "/curve-editor.js";
+import {createProductionIntelligence} from "/production-intelligence.js";
 
 // Productions: how the performed music becomes delivered audio. Every change is one exact-revision Core
 // transaction (production_edit replaces one part of the Production); temporary monitoring lives elsewhere.
@@ -11,6 +12,7 @@ const LOUDNESS = [["none", "None (unchanged)"], ["gain", "Static gain to target"
 
 export function createProductionUI({escape, op, redraw, notice, listen = () => {}}) {
   let registry = null, busy = false;
+  const intelligence = createProductionIntelligence({escape, op, notice});
   const responses = new Map(), pending = new Set();
 
   const selected = p => (p.productions || []).find(item => item.id === p.selected_production) || null;
@@ -298,7 +300,7 @@ export function createProductionUI({escape, op, redraw, notice, listen = () => {
       <div class="mixer-status">${status}<span class="quiet">Measured levels of the rendered strips (channel and bus outputs before master trim). Mute and solo are temporary monitoring.</span></div>
       ${pendingBar}${auditionBar(detail, production)}
       <div class="mixer-strips" role="group" aria-label="Channel strips">${channelStrips}<span class="strip-divider" aria-hidden="true"></span>${busStrips}${masterStrip}${addBus}</div>
-      ${inspectorPanel(detail, production, editable)}</section></div>`;
+      ${inspectorPanel(detail, production, editable)}${intelligence.panel(detail, committed, editable)}</section></div>`;
   }
 
   // Passage audition of the saved (applied) Production: a job that reuses stored realizations and stages and stops
@@ -490,9 +492,11 @@ export function createProductionUI({escape, op, redraw, notice, listen = () => {
   document.addEventListener("input", liveInput);
   document.addEventListener("change", changeInput);
 
-  async function submit(form, detail) {
+  async function submit(form, detail, submitter) {
     const values = Object.fromEntries(new FormData(form));
     const kind = form.dataset.productionForm;
+    const active = selected(detail.project);
+    if (active && await intelligence.submit(kind, form, detail, active, submitter)) return redraw("production");
     const p = detail.project;
     const immediate = ["create", "duplicate", "rename"].includes(kind);
     try {
@@ -571,6 +575,7 @@ export function createProductionUI({escape, op, redraw, notice, listen = () => {
     const p = detail.project;
     const active = selected(p);
     const [name, ...rest] = value.split(":");
+    if (active && await intelligence.command(name, rest.join(":"), detail, active)) return redraw("production");
     try {
       if (name === "remove" && active) {
         await transact(detail, "production_remove", {production_id: active.id});
