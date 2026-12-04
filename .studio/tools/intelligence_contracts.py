@@ -58,9 +58,35 @@ class DescribeArguments(Arguments):
     name: StrictStr
 
 
+class Failure(Record):
+    kind: StrictStr
+    meaning: StrictStr
+
+
 class OperationDescription(OperationSummary):
     arguments_schema: dict[str, Any] | None
     result_schema: dict[str, Any] | None
+    resources: dict[str, StrictStr] = Field(description="Where the operation runs and how its work is bounded")
+    failures: list[Failure] = Field(description="Documented error kinds")
+
+
+class SearchArguments(Arguments):
+    query: StrictStr = Field(min_length=1, max_length=200)
+    limit: int = Field(default=10, ge=1, le=50)
+
+
+class SearchHit(Record):
+    operation: StrictStr
+    purpose: StrictStr
+    match: Literal["alias", "text"]
+    method: StrictStr | None = None
+    method_purpose: StrictStr | None = None
+    alias: StrictStr | None = None
+
+
+class SearchResult(Record):
+    query: StrictStr
+    results: list[SearchHit]
 
 
 class Scope(Arguments):
@@ -228,6 +254,8 @@ class KnowledgeCollection(Record):
     license: StrictStr
     sources: list[dict[str, Any]]
     verification: StrictStr | None
+    claims: list[StrictStr] | None = Field(default=None, description="Claim kinds of the entries (Mia 0.11)")
+    depends_on: list[StrictStr] | None = None
     digest: Sha256
     entries: list[StrictStr]
 
@@ -347,6 +375,32 @@ class Constraints(Arguments):
     duration: Number | None = Field(default=None, gt=0, description="Largest extent in beats")
 
 
+# The shared creative constraint contract (Mia 0.11); its checks live in tools/creative_constraints.py.
+Preserve = Literal["tracks", "melody", "rhythm"]
+Preference = Literal["stepwise", "common_tones", "contrary_motion", "smooth_bass", "root_position", "contrast",
+                     "simplicity", "convention"]
+
+class Hard(Arguments):
+    scale: ScaleConstraint | None = None
+    key_range: tuple[int, int] | None = Field(default=None, description="Lowest and highest MIDI key of generated notes")
+    register_shift: int | None = Field(default=None, ge=0, le=48, description="Largest change of the median key")
+    span: int | None = Field(default=None, ge=0, le=127, description="Largest pitch span in semitones")
+    event_count: tuple[int, int] | None = None
+    duration: Number | None = Field(default=None, gt=0, description="Largest extent in beats")
+    density: Number | None = Field(default=None, gt=0, le=32, description="Most generated note onsets per beat")
+    preserve: list[Preserve] = Field(default_factory=lambda: ["tracks"], max_length=3,
+                                     description="What the applied alternative must leave untouched: existing Tracks "
+                                                 "and their Clips, the given melody's pitches, or its rhythm")
+
+
+class CreativeConstraints(Arguments):
+    hard: Hard = Field(default_factory=Hard)
+    prefer: dict[Preference, Number] = Field(default_factory=dict, description="Weights from 0 to 10; omitted terms use "
+                                                                                "the generator's documented defaults")
+    tradition: StrictStr | None = Field(default=None, description="Convention collection set, e.g. common-practice")
+
+
+
 class Placement(Arguments):
     track: Identifier
     start: Number = Field(ge=0)
@@ -395,6 +449,7 @@ class ProductionProposalArguments(Arguments):
     peak_dbfs: Number = Field(default=-6, description="Requested sample peak for master-trim and gain-staging")
     target_lufs: Number = Field(default=-16, description="Integrated loudness target for loudness-target")
     max_true_peak: Number = Field(default=-1, description="True-peak ceiling for loudness-target")
+    run: Identifier | None = Field(default=None, description="Render job of the Production to measure; the project's current render when omitted")
 
 
 class ProductionProposalKinds(Record):

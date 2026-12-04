@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "id": "cadence-patterns-common-practice",
+  "version": "1.0.0",
+  "kind": "cadence-patterns",
+  "title": "Cadence types as function successions at a phrase end",
+  "tradition": "Western common-practice tonal harmony (about 1650-1900) in 12-tone equal temperament, as taught in harmony textbooks",
+  "assumptions": [
+    "A cadence is recognized only where a phrase end is given or estimated; the same succession in mid-phrase is not called a cadence.",
+    "Melodic conditions of the perfect authentic cadence (tonic in the top voice) are checked only where voices are known."
+  ],
+  "purpose": "Cadence candidates and the phrase endings of harmonization Proposals.",
+  "license": "GPL-3.0-or-later (Mia project data). The entries state common music-theory knowledge in Mia's own words; no table is copied from a cited work.",
+  "sources": [
+    {
+      "role": "scientific",
+      "citation": "Piston, W. (1941). Harmony. New York: W. W. Norton."
+    },
+    {
+      "role": "scientific",
+      "citation": "Aldwell, E., & Schachter, C. (2003). Harmony and Voice Leading (3rd ed.). Belmont: Schirmer."
+    }
+  ],
+  "claims": [
+    "convention"
+  ],
+  "depends_on": [
+    "harmonic-functions-common-practice"
+  ],
+  "entries": [
+    {
+      "id": "perfect-authentic",
+      "name": "perfect authentic cadence",
+      "penultimate": [
+        "V",
+        "V7"
+      ],
+      "final": [
+        "I",
+        "i"
+      ],
+      "final_bass_degree": 0,
+      "description": "Dominant to tonic with both chords in root position."
+    },
+    {
+      "id": "imperfect-authentic",
+      "name": "imperfect authentic cadence",
+      "penultimate": [
+        "V",
+        "V7",
+        "vii°",
+        "viiø7",
+        "vii°7"
+      ],
+      "final": [
+        "I",
+        "i"
+      ],
+      "description": "Dominant-function chord to tonic where the root-position or melodic conditions of the perfect form are not met."
+    },
+    {
+      "id": "half",
+      "name": "half cadence",
+      "penultimate": [
+        "*"
+      ],
+      "final": [
+        "V"
+      ],
+      "description": "A phrase that ends on the dominant."
+    },
+    {
+      "id": "plagal",
+      "name": "plagal cadence",
+      "penultimate": [
+        "IV",
+        "iv"
+      ],
+      "final": [
+        "I",
+        "i"
+      ],
+      "final_bass_degree": 0,
+      "description": "Subdominant to tonic."
+    },
+    {
+      "id": "deceptive",
+      "name": "deceptive cadence",
+      "penultimate": [
+        "V",
+        "V7"
+      ],
+      "final": [
+        "vi",
+        "VI"
+      ],
+      "description": "Dominant resolving to the submediant instead of the tonic."
+    }
+  ]
+}

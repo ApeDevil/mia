@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "id": "voice-leading-conventions-common-practice",
+  "version": "1.0.0",
+  "kind": "voice-leading-conventions",
+  "title": "Common-practice voice-leading conventions",
+  "tradition": "Western common-practice tonal harmony (about 1650-1900) in 12-tone equal temperament, as taught in harmony textbooks; four-part chorale texture",
+  "assumptions": [
+    "The conventions describe a style of independent vocal parts. Doubling lines, power chords and parallel textures in other styles deliberately differ from them.",
+    "A difference is reported as 'differs from convention X of the common-practice tradition', never as an error."
+  ],
+  "purpose": "Voice-leading observations and the convention cost of countermelody alternatives.",
+  "license": "GPL-3.0-or-later (Mia project data). The entries state common music-theory knowledge in Mia's own words; no table is copied from a cited work.",
+  "sources": [
+    {
+      "role": "scientific",
+      "citation": "Fux, J. J. (1725). Gradus ad Parnassum. Vienna. (English: Mann, A., 1965, The Study of Counterpoint.)"
+    },
+    {
+      "role": "scientific",
+      "citation": "Aldwell, E., & Schachter, C. (2003). Harmony and Voice Leading (3rd ed.). Belmont: Schirmer."
+    },
+    {
+      "role": "scientific",
+      "citation": "Huron, D. (2001). Tone and voice: A derivation of the rules of voice-leading from perceptual principles. Music Perception, 19(1), 1-64."
+    }
+  ],
+  "claims": [
+    "convention"
+  ],
+  "entries": [
+    {
+      "id": "parallel-fifths",
+      "name": "parallel perfect fifths",
+      "check": "parallel",
+      "intervals": [
+        7
+      ],
+      "description": "Two voices a perfect fifth apart both move in the same direction to another perfect fifth."
+    },
+    {
+      "id": "parallel-octaves",
+      "name": "parallel octaves and unisons",
+      "check": "parallel",
+      "intervals": [
+        0
+      ],
+      "description": "Two voices an octave or unison apart both move in the same direction to another octave or unison."
+    },
+    {
+      "id": "hidden-perfect",
+      "name": "hidden (direct) fifths and octaves in the outer voices",
+      "check": "hidden",
+      "intervals": [
+        0,
+        7
+      ],
+      "description": "The outer voices reach a perfect fifth or octave by similar motion with a leap in the upper voice."
+    },
+    {
+      "id": "voice-crossing",
+      "name": "voice crossing",
+      "check": "crossing",
+      "description": "A lower voice sounds above a higher voice."
+    },
+    {
+      "id": "voice-overlap",
+      "name": "voice overlap",
+      "check": "overlap",
+      "description": "A voice moves past the previous pitch of an adjacent voice."
+    },
+    {
+      "id": "upper-spacing",
+      "name": "spacing of adjacent upper voices",
+      "check": "spacing",
+      "limit": 12,
+      "description": "Adjacent upper voices are more than an octave apart."
+    },
+    {
+      "id": "large-leap",
+      "name": "leaps larger than an octave",
+      "check": "leap",
+      "limit": 12,
+      "description": "A voice leaps by more than an octave."
+    }
+  ]
+}
