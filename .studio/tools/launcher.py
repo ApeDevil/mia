@@ -620,8 +620,14 @@ def main(argv=None):
         if action == "music":
             return run_in_container(config, [str(ROOT / "music"), *rest])
         if action == "test":
-            pytest = ["sh", "-c", 'cd "$1" && shift && exec /opt/mia/venv/bin/python -m pytest "$@"', "mia-test",
-                      str(STUDIO), *(rest or ["-q"])]
+            # Test scratch (a full run writes several GiB of disposable renders) goes to one folder that is
+            # emptied after the run, unless the caller chose --basetemp to inspect it.
+            scratch = STUDIO / ".cache/container/pytest"
+            arguments = rest or ["-q"]
+            if not any(argument.startswith("--basetemp") for argument in arguments):
+                arguments = [f"--basetemp={scratch}", *arguments]
+            pytest = ["sh", "-c", 'cd "$1" && scratch="$2" && shift 2 && /opt/mia/venv/bin/python -m pytest "$@"; '
+                      'status=$?; rm -rf "$scratch"; exit $status', "mia-test", str(STUDIO), str(scratch), *arguments]
             return run_in_container(config, pytest, workdir=STUDIO,
                                     environment=[("PYTHONPATH", "/opt/mia/test-oracles")])
         if action == "shell":
