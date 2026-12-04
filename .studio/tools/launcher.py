@@ -63,6 +63,8 @@ Open or manage Mia. Mia runs in its container; the host keeps the workspace.
   mia shell          an interactive shell inside the container
   mia doctor         check Podman, the image, mounts, port and Mia's runtime
   mia info           source, image and container identities and mounts
+  mia record-source --commit SHA --export DIR
+                     record the exact export overlaid into this workspace as its source identity
   mia ardour SESSION open an exported Ardour session in Ardour from the image (needs a desktop display)
   mia install-launcher | uninstall-launcher
                      register or remove the `mia` command and the Start Mia shortcut
@@ -175,7 +177,26 @@ def required_image(config):
 
 # --- Source identity, passed in because the container does not mount Git history ------------------------
 
+def _source_record():
+    """tools/source_record.py, loaded by path: the launcher runs on the host's system Python."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("mia_source_record", STUDIO / "tools/source_record.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def source_environment():
+    """The running source. An overlaid workspace's installed-source record wins over its Git HEAD, which then
+    names a private history rather than the running software."""
+    try:
+        recorded = _source_record().identity(ROOT)
+    except OSError:
+        recorded = None
+    if recorded:
+        return {"MIA_SOURCE_COMMIT": recorded["commit"], "MIA_SOURCE_BRANCH": recorded["branch"] or "",
+                "MIA_SOURCE_MODIFIED": "1" if recorded["modified"] else "0", "MIA_SOURCE_KIND": "overlay"}
+
     def git(*args):
         try:
             result = subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, timeout=5)
@@ -586,7 +607,7 @@ def install(remove=False):
 # --- Command line ---------------------------------------------------------------------------------------
 
 ACTIONS = ("open", "start", "stop", "restart", "status", "logs", "build", "update", "test", "shell", "doctor",
-           "info", "help", "music", "ardour", "install-launcher", "uninstall-launcher")
+           "info", "help", "music", "ardour", "install-launcher", "uninstall-launcher", "record-source")
 
 
 def main(argv=None):
@@ -608,6 +629,17 @@ def main(argv=None):
             return 0
         if action in ("install-launcher", "uninstall-launcher"):
             install(remove=action == "uninstall-launcher")
+            return 0
+        if action == "record-source":
+            parser = argparse.ArgumentParser(prog="mia record-source", description="Record the exact export "
+                                             "overlaid into this workspace as its running source identity.")
+            parser.add_argument("--commit", required=True, help="full commit the export was made from")
+            parser.add_argument("--export", required=True, type=Path, help="the git archive of that commit")
+            parser.add_argument("--branch", default="main")
+            options = parser.parse_args(rest)
+            record, modified = _source_record().write(ROOT, options.commit, options.export, options.branch)
+            print(f"Recorded {record['commit'][:10]} ({len(record['files'])} files) in .studio/state/source.json"
+                  + ("; this workspace differs from the export (shown as modified)" if modified else ""))
             return 0
         if action == "logs":
             if LOG.is_file():

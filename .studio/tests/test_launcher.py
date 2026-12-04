@@ -107,3 +107,34 @@ def test_runtime_identity_prefers_the_launcher_source(monkeypatch):
 def test_a_root_host_user_gets_no_user_namespace(config, monkeypatch):
     monkeypatch.setattr(launcher.os, "geteuid", lambda: 0)
     assert "--userns=keep-id" not in launcher.container_options(config, "d" * 64, network="host")
+
+
+def test_an_overlaid_workspace_reports_its_recorded_source_not_its_private_head(tmp_path, monkeypatch):
+    """A workstation keeps its private Git history; the running source is the recorded public export."""
+    from tools import source_record
+    export, workspace = tmp_path / "export", tmp_path / "workspace"
+    for root in (export, workspace):
+        (root / ".studio/tools").mkdir(parents=True)
+        (root / "music").write_text("#!/bin/sh\n")
+        (root / ".studio/tools/core.py").write_text("VALUE = 1\n")
+        (root / "README.md").write_text("not software\n")
+    (workspace / ".studio/state").mkdir()
+    (workspace / "README.md").write_text("workstation readme\n")
+    commit = "c" * 40
+    with pytest.raises(ValueError, match="40-character"):
+        source_record.write(workspace, "c0ffee", export)
+    record, modified = source_record.write(workspace, commit, export)
+    assert not modified and record["files"] == [".studio/tools/core.py", "music"]
+    monkeypatch.setattr(launcher, "ROOT", workspace)
+    assert launcher.source_environment() == {"MIA_SOURCE_COMMIT": commit, "MIA_SOURCE_BRANCH": "main",
+                                             "MIA_SOURCE_MODIFIED": "0", "MIA_SOURCE_KIND": "overlay"}
+    (workspace / ".studio/tools/core.py").write_text("VALUE = 2\n")
+    assert launcher.source_environment()["MIA_SOURCE_MODIFIED"] == "1"
+    from tools import paths, runtime_identity
+    monkeypatch.delenv("MIA_SOURCE_COMMIT", raising=False)
+    monkeypatch.setattr(paths, "ROOT", workspace)
+    assert runtime_identity.source_identity() == {"commit": "c" * 10, "branch": "main", "modified": True,
+                                                  "installed": "overlay"}
+    assert runtime_identity.source_revision() == (commit, True)
+    (workspace / source_record.RECORD).unlink()
+    assert "MIA_SOURCE_KIND" not in launcher.source_environment()

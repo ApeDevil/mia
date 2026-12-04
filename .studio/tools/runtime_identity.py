@@ -14,7 +14,7 @@ import subprocess
 from functools import lru_cache
 from pathlib import Path
 
-from . import paths
+from . import paths, source_record
 
 IMAGE_IDENTITY = Path("/opt/mia/identity.json")
 
@@ -33,6 +33,9 @@ def source_revision():
     """Full commit and whether tracked files differ, for render manifests: ('uncommitted', False) when unknown."""
     if os.environ.get("MIA_SOURCE_COMMIT"):
         return os.environ["MIA_SOURCE_COMMIT"], os.environ.get("MIA_SOURCE_MODIFIED") == "1"
+    recorded = source_record.identity(paths.ROOT)
+    if recorded:
+        return recorded["commit"], recorded["modified"]
     try:
         revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=paths.ROOT, capture_output=True, text=True).stdout.strip()
         dirty = bool(subprocess.run(["git", "status", "--porcelain"], cwd=paths.ROOT, capture_output=True, text=True).stdout)
@@ -46,7 +49,11 @@ def source_identity():
     number; None when neither the launcher nor Git can tell."""
     if os.environ.get("MIA_SOURCE_COMMIT"):
         return {"commit": os.environ["MIA_SOURCE_COMMIT"][:10], "branch": os.environ.get("MIA_SOURCE_BRANCH") or None,
-                "modified": os.environ.get("MIA_SOURCE_MODIFIED") == "1"}
+                "modified": os.environ.get("MIA_SOURCE_MODIFIED") == "1",
+                "installed": os.environ.get("MIA_SOURCE_KIND") or "git"}
+    recorded = source_record.identity(paths.ROOT)
+    if recorded:
+        return {**recorded, "commit": recorded["commit"][:10], "installed": "overlay"}
 
     def git(*args):
         result = subprocess.run(["git", "-C", str(paths.ROOT), *args], capture_output=True, text=True, timeout=5)
@@ -58,7 +65,7 @@ def source_identity():
         return None
     if not commit:
         return None
-    return {"commit": commit, "branch": branch or None, "modified": dirty}
+    return {"commit": commit, "branch": branch or None, "modified": dirty, "installed": "git"}
 
 
 @lru_cache(maxsize=1)
