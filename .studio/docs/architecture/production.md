@@ -301,6 +301,37 @@ normalization and delivery are not applied: they depend on the whole program, so
 claimed for them. Auditions write nothing to Renders or Review and are `disposable` storage. On the synthetic
 fixture an audition after a fader change took 1.7 s with 10 stages reused and none computed.
 
+### T4 · Ardour projection (done in the cloud, native check pending)
+
+`music session export PROJECT [--production ID]` projects one Production (the selected one, a named one or
+`legacy`) as an Ardour 9 session. It is one-way: nothing is read back, and an existing session folder is never
+overwritten (a named Production exports to `Sessions/Ardour/<project>-<production>`). The session is rendered
+from the current source through the shared renderer up to the master stage, with stage reuse, into a disposable
+folder, so the project's current render and Review are untouched (`render_project(..., capture=...)`).
+
+- **Channels** become audio tracks named after their Tracks, carrying the post-fader stem: inserts, fader,
+  balance, Legacy expression, lanes and the edge fade are in the audio. The Ardour fader stays at unity and the
+  panner is bypassed, so nothing is applied twice; the route comment records the Mia fader and balance.
+- **Editable group buses** (no inserts, no lane, gain within Ardour's +6 dB fader range, every parent editable)
+  become Ardour audio buses with the Mia gain on their fader and their members routed into them.
+- **Baked buses** (inserts, a lane, out-of-range gain, and every aux return) become one track carrying the bus
+  output after inserts and gain. Everything that feeds a baked group is exported as inactive reference tracks
+  with no output, so it is not heard twice. Sends are recorded in the projection, not recreated.
+- **Master**: the fader carries the static trim or the Legacy headroom gain. A trim lane, or a trim beyond the
+  fader range, is baked into every stem and the master stays at unity. Master inserts, loudness and delivery are
+  listed as not included. Every Production lane is recorded as baked audio; Ardour automation is not written,
+  because its gain interpolation cannot reproduce Mia's dB-linear lanes exactly.
+- Section markers, the session range and the tempo are written as before; compiled MIDI is copied as a reference.
+
+`tools/session.py` computes the projection (`plan`) and, before writing anything, sums it as Ardour would
+(`simulate`: active routes, faders and routing) against the captured Mia mix stage; the deviation is recorded in
+`mia-projection.json` and `Review/session.json`. On the synthetic fixture it stays below 1e-5 for Legacy, nested
+editable and baked groups, an aux return and a static trim, and for baked bus and master lanes. Ardour then opens
+the generated session, checks every route's kind, activity, fader and single aligned region, and re-saves it;
+the re-saved XML must keep the projected connections. Without Ardour's `luasession` the export refuses before
+creating anything. Tests: `tests/test_ardour_projection.py`; the native load test is skipped where Ardour 9 is
+not installed and runs on the workstation.
+
 ## Measured facts
 
 - Pedalboard `Reverb` adds the dry signal twice relative to its parameters: Mia reverb 0 → +6.02 dB, 0.1 →

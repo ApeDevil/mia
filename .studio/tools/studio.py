@@ -418,11 +418,14 @@ def normalize(p,loudness):
             'output':{'integrated_lufs':float(after['input_i']),'true_peak_dbtp':float(after['input_tp'])}}
 
 
-def render_project(p,stems=True,performance=None,production=None,reuse=True,until=None):
+def render_project(p,stems=True,performance=None,production=None,reuse=True,until=None,capture=None):
     """Render through a Production: the selected (or named) one, or Legacy when none is selected.
 
     until='master' is an audition: the same stages, reuse and code up to the master stage (after master inserts),
-    without stems, loudness, delivery or a render record. Its master stage is the one a full render produces."""
+    without stems, loudness, delivery or a render record. Its master stage is the one a full render produces.
+
+    capture (a dict) receives the signals the Ardour projection needs: each channel's post-fader output, each
+    bus output (after inserts and gain, before master trim), the trimmed mix and the master gain applied."""
     if until not in (None,'master'):raise ValueError('until must be master')
     if until:stems=False
     import dawdreamer as daw
@@ -473,6 +476,7 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
                 source_signal*automation_module.gain_envelope(level,source_signal.shape[1],p.sample_rate,p.tempo)
             buses[send.target]+=sent;members[send.target].append(f'send:{t.id}:{send.id}')
             recorder.add(f'send:{t.id}:{send.id}','send',sent,parameters={**send.model_dump(mode='json'),**({'automation':level.model_dump(mode='json')} if level else {})},inputs=['channel:'+t.id])
+        if capture is not None:capture.setdefault('channels',{})[t.id]=x.copy()
         if stems:sf.write(audio_path(p,t.id+'.wav'),x.T,p.sample_rate,subtype='FLOAT')
     # Buses in routing order: inserts and gain, then into the parent group; master inputs keep authored bus order.
     for bus in productions.bus_order(chosen):
@@ -486,6 +490,7 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
         recorder.add('bus:'+bus.id,'bus',signal,parameters={'summation':'channel order','bus':bus.model_dump(mode='json'),**({'automation':bus_lanes} if bus_lanes else {})},inputs=members[bus.id])
         if bus.output!=productions.MASTER:
             buses[bus.output]+=signal;members[bus.output].append('bus:'+bus.id)
+    if capture is not None:capture['buses']={b:x.copy() for b,x in buses.items()}
     to_master=[b.id for b in chosen.buses if b.output==productions.MASTER]
     # DawDreamer is the explicit final bus graph (the 0.9 summation); sums are memory-bounded above.
     e=daw.RenderEngine(p.sample_rate,512);players=[e.make_playback_processor(b,buses[b]) for b in to_master];bus=e.make_add_processor('master',[1.]*len(to_master))
@@ -505,6 +510,9 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
     recorder.add('mix','mix',mix,parameters={'headroom':master.headroom,'trim_db':master.trim_db,'summation':master.summation,
                                              **({'automation':trim_lane.model_dump(mode='json')} if trim_lane else {})},
                  inputs=['bus:'+b for b in to_master],mix_gain=headroom,measured=measured_headroom)
+    if capture is not None:
+        capture.update(production=chosen,mix=mix.copy(),mix_gain=headroom,
+                       trim_envelope=automation_module.gain_envelope(trim_lane,mix.shape[1],p.sample_rate,p.tempo) if trim_lane else None)
     if not until:sf.write(audio_path(p,'unmastered.wav'),mix.T,p.sample_rate,subtype='PCM_24')
     if stems:
         # Bus stems belong to the Production rendered: drop those of another Production's buses from this output.
@@ -824,7 +832,7 @@ def main():
         if ns.command=='project':result=load_source(name).model_dump()
         elif ns.command=='session':
             from .session import export
-            result=export(p)
+            result=export(p,ns.production,ns.performance)
         elif ns.command=='render':result=render_project(p,performance=ns.performance,production=ns.production)
         else:result={'validate':validate,'compile':compile_project,'analyze':analyze,'audit':audit,'report':report,'reproduce':reproduce}[ns.command](p)
     print(json.dumps(result,indent=2))

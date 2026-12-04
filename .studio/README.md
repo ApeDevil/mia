@@ -29,7 +29,7 @@ Run the following commands from the workspace root. The project-specific example
 
 In the private workspace, the candidate is `Projects/MP-001-Echoes-of-Tomorrow/Renders/Masters/Echoes of Tomorrow.flac`; open it in an OS audio player or use `xdg-open` with that path. MP-001 is not accepted. Read the architecture before supplying human acceptance. The acceptance JSON binds the SHA-256 of Review/render.json (or Review/Runs/NAME/render.json when promoting with --run NAME). A candidate's validation is not artistic approval.
 
-Render without --run updates current derived outputs. Use a new --run name for comparisons; never overwrite retained references or human DAW edits. Session export rejects an existing session. Ardour contains editable audio stems with baked track processing and separate MIDI-reference files, not a native MIDI/instrument round trip.
+Render without --run updates current derived outputs. Use a new --run name for comparisons; never overwrite retained references or human DAW edits. Session export rejects an existing session. Ardour contains a one-way projection of one Production (`--production ID`): post-fader channel stems, editable plain group buses, baked buses and aux returns, the master fader, and separate MIDI-reference files, not a native MIDI/instrument round trip. See docs/architecture/production.md (T4).
 
 ## Environment
 
