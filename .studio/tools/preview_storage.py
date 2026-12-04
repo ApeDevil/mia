@@ -239,6 +239,9 @@ def reuse_original(project_id, record, target):
         status = json.loads((other / "result.json").read_bytes())
         if status.get("state") != "rendered" or status.get("source_revision") != revision:
             continue
+        scope = record.get("scope") or {}
+        if status.get("production") != (scope.get("production_id") if scope.get("kind") == "production" else None):
+            continue   # An original heard through another Production is a different render.
         audio = other / status["audio"]
         if not audio.exists():
             continue

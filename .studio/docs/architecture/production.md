@@ -332,6 +332,46 @@ the re-saved XML must keep the projected connections. Without Ardour's `luasessi
 creating anything. Tests: `tests/test_ardour_projection.py`; the native load test is skipped where Ardour 9 is
 not installed and runs on the workstation.
 
+### T3 · Production Intelligence (done, Core and CLI)
+
+Production evidence reuses the Observation architecture. The `production-mix` method (category `measured`, run
+through `analysis_run`) reads one render of exactly the analysed revision: the strip meters the render recorded
+and its premaster. It reports gain staging per strip (sample peak, loudest 300 ms RMS, headroom, crest, float
+overs, inserts and whether they are nonlinear), headroom of the mix and master and the level change across the
+master inserts, signal balance (each channel relative to the mix and its share of summed channel power),
+loudness and dynamics (integrated, momentary and short-term maxima, loudness range, PLR, PSR) of premaster and
+delivery, the premaster's power in seven fixed bands with its spectral centroid, stereo correlation and the
+side-to-mid ratio, and the five signal-integrity conditions with gain-only feasibility and target compliance.
+Without such a render the Observation is `unavailable`, never a negative result. Its score is documented as
+measurements, never a quality score.
+
+Production Proposals reuse the Proposal architecture (`production_proposal_generate`, `production_proposal_kinds`,
+`production_proposal_verify`; inspect, preview, apply and reject are the shared `proposal_*` operations). A
+Proposal needs a current render of the named Production at the exact revision and cites the `production-mix`
+Observation it was computed from. Legacy is frozen and refused. Each alternative is one `production_edit` of that
+Production, predicted with diff and digest, and states what a new render is expected to measure, with tolerances,
+and what it does not predict:
+
+- `master-trim`: the trim that puts the mix (after trim) at a requested sample peak (exact: trim is a scalar).
+- `gain-staging`: every channel fader and pre-fader send down by the same amount so no channel peaks above the
+  requested level, and the master trim up by that amount. Where every stage in between is linear the mix is
+  expected unchanged; nonlinear bus inserts are listed as not predicted.
+- `loudness-target`: static-gain normalization to a target with `refuse` at the ceiling, offered only when gain
+  alone reaches both (otherwise excluded with the shortfall and options; Mia never adds dynamics). Expected
+  within the 0.5 LU compliance tolerance, because the loudness stage measures with FFmpeg and blocks that cross
+  the absolute gate change the gated integral.
+- `balance-reference`: every audible channel's loudest 300 ms at the median level. A reference for listening;
+  the record says it is not a recommendation.
+
+Values outside their ranges are refused. Alternatives that cannot be realized (an automated target, a range
+limit, Legacy headroom) are excluded with the reason. Applying needs an explicit attested decision, happens at
+most once, and undo is a new revision. Previews render the detached copy through the proposed Production even
+when another is selected, and an "original" preview is reused only from a render of the same Production.
+`production_proposal_verify` compares a later render with the expectations and reports whether that render is
+current for its Production; it states technical consequences, not approval. Tests:
+`tests/test_production_intelligence.py`. The browser does not yet show Production Proposals; they run through
+`./music mia` and the Core.
+
 ## Measured facts
 
 - Pedalboard `Reverb` adds the dry signal twice relative to its parameters: Mia reverb 0 → +6.02 dB, 0.1 →

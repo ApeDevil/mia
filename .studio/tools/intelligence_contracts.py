@@ -370,6 +370,43 @@ class PerformanceProposalStyles(Record):
     vocal: dict[str, str]
 
 
+class ProductionProposalArguments(Arguments):
+    project_id: StrictStr
+    revision: Sha256
+    production_id: Identifier = Field(description="A named Production with a current render at this revision")
+    kinds: list[Identifier] | None = Field(default=None, min_length=1, max_length=4,
+                                           description="Kinds of production_proposal_kinds; omitted offers every kind")
+    peak_dbfs: Number = Field(default=-6, description="Requested sample peak for master-trim and gain-staging")
+    target_lufs: Number = Field(default=-16, description="Integrated loudness target for loudness-target")
+    max_true_peak: Number = Field(default=-1, description="True-peak ceiling for loudness-target")
+
+
+class ProductionProposalKinds(Record):
+    generator: dict[str, Any]
+    kinds: dict[str, str]
+    rationale: str
+
+
+class ProductionProposalVerifyArguments(Arguments):
+    project_id: StrictStr
+    proposal_id: Sha256
+    alternative_id: Identifier
+    run: Identifier | None = Field(default=None, description="Render job; the current render when omitted")
+
+
+class ProductionProposalVerification(Record):
+    state: Literal["compared", "unavailable"]
+    reason: str | None = None
+    applied: bool | None = None
+    render_current: bool | None = None
+    render_production: str | None = None
+    production_matches: bool | None = None
+    rows: list[dict[str, Any]] = Field(default_factory=list)
+    met: bool | None = None
+    not_predicted: list[str] = Field(default_factory=list)
+    meaning: str | None = None
+
+
 class EmptyArguments(Arguments):
     pass
 

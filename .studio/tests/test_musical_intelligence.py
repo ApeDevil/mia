@@ -311,11 +311,13 @@ NEW |= {"vocal_take_unselect", "production_create", "production_edit", "producti
         "production_processor_response"}
 # Mastering (T2) and Production automation (T1).
 NEW |= {"production_master_report", "production_master_references", "production_automation_parameters", "production_audition"}
+# Production Intelligence (T3).
+NEW |= {"production_proposal_generate", "production_proposal_kinds", "production_proposal_verify"}
 
 
 def test_every_new_operation_has_a_complete_contract():
     """Incremental typing: every operation added since 0.6.0-alpha declares arguments and results."""
-    assert len(NEW) == 60 and not (NEW & LEGACY)
+    assert len(NEW) == 63 and not (NEW & LEGACY)
     assert {name for name in NEW if operations.get(name).contract != "complete"} == set()
     assert set(operations.registry()) == LEGACY | NEW
 

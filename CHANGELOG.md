@@ -2,6 +2,16 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Production Architecture (0.10)
+
+- Added named, complete Productions beside Composition and Performance, with Legacy as the frozen 0.9 Production and Legacy-derived Productions sample-identical at every stage.
+- Added intent-keyed expressive vocal takes, stage identities with decoded-PCM artifacts, verified stage reuse with realization dependency identity, and explicit storage classes and pruning.
+- Added the qualified processor registry, group and aux routing with pre/post-fader sends, and explicit loudness modes (none, gain, loudnorm-dynamic, legacy-loudnorm).
+- Added master and delivery measurement: integrated, momentary and short-term loudness, loudness range, true peak, PLR, correlation, separate signal-integrity conditions, feasibility and compliance.
+- Added Production automation lanes, a shared graphical curve editor, compact Mixer strips with measured meters, comparison-oriented Review and passage audition of an edited Production.
+- Added a one-way Ardour projection of a Production (`session export --production`) that never applies fader gain or effects twice and checks its routing against the Mia mix.
+- Added Production Intelligence: the `production-mix` Observation and bounded Production Proposals (`production_proposal_generate`, `production_proposal_kinds`, `production_proposal_verify`) with measured, verified consequences.
+
 ## Musical Expression (0.9)
 
 - Added named Performances to v2 (`performances`, `selected_performance`) with typed, sparse directives, a versioned parameter registry, deterministic resolution order and realization outcomes; Neutral reproduces the written score and earlier renders exactly.

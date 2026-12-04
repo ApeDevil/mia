@@ -79,7 +79,7 @@ def register(method):
 
 
 def registry():
-    from . import analysis_acoustic, analysis_motif, analysis_performance, analysis_symbolic  # noqa: F401  Registers the methods.
+    from . import analysis_acoustic, analysis_motif, analysis_performance, analysis_production, analysis_symbolic  # noqa: F401  Registers the methods.
     return _METHODS
 
 
@@ -159,8 +159,9 @@ IMPLEMENTATION_COMMON = ("analysis.py", "musical_view.py", "music_theory/__init_
                          "music_theory/pcset.py", "music_theory/pitch.py")
 IMPLEMENTATION_MODULES = {"tools.analysis_motif": ("analysis_symbolic.py",),
                           "tools.analysis_performance": ("performance.py", "capabilities.py", "timemap.py",
-                                                         "vocal_expression.py", "composition.py")}
-IMPLEMENTATION_RUNTIME = {"tools.analysis_acoustic": ("librosa", "numpy", "scipy")}
+                                                         "vocal_expression.py", "composition.py"),
+                          "tools.analysis_production": ("analysis_acoustic.py", "mastering.py", "production.py")}
+IMPLEMENTATION_RUNTIME = {"tools.analysis_acoustic": ("librosa", "numpy", "scipy"), "tools.analysis_production": ("numpy", "scipy")}
 
 
 @lru_cache(maxsize=None)
