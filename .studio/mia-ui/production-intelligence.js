@@ -16,6 +16,7 @@ export function createProductionIntelligence({escape, op, notice}) {
   let verification = {};    // alternative id -> verify result
   let kinds = null;
   let busy = null;
+  let render = null;        // the render row the Mixer meters show for this Production (its run identifies it)
 
   const short = value => String(value || "").slice(0, 10);
   const num = (value, unit = "", digits = 1) => value == null ? "—" : `${Number(value).toFixed(digits)}${unit ? " " + unit : ""}`;
@@ -31,7 +32,8 @@ export function createProductionIntelligence({escape, op, notice}) {
   function measurement(detail, production) {
     const entry = mine(measured, detail, production) ? measured : null;
     const run = `<button type="button" data-action="production" data-value="intel-measure" ${busy ? "disabled" : ""}>${icon("observe")} ${entry ? "Measure again" : "Measure the current render"}</button>`;
-    if (!entry) return `<div class="tools">${run}</div><p class="quiet">Reads the render's own strip meters, master measurement and premaster spectrum. Measurements, not judgments.</p>`;
+    if (!render) return `<p class="quiet">Render this Production first; its measurements come from a render, never from a simulation.</p>`;
+    if (!entry) return `<div class="tools">${run}</div><p class="quiet">Reads the strip meters, master measurement and premaster spectrum of the render the Mixer shows${render.state === "outdated" ? " (an earlier render: render again for the current state)" : ""}. Measurements, not judgments.</p>`;
     const observation = entry.result.observation;
     const header = `<p>${icon("structure")} <code title="${escape(observation.id)}">${short(observation.id)}</code> · production-mix v${observation.method.version}
       · measured · source r${observation.source.project_revision} <code>${short(observation.source.revision)}</code> ${currencyBadge(entry.result.currency)}
@@ -118,8 +120,9 @@ export function createProductionIntelligence({escape, op, notice}) {
     </section>`;
   }
 
-  function panel(detail, production, editable) {
+  function panel(detail, production, editable, source = null) {
     if (!production) return "";
+    render = source?.render || null;
     return `<details class="production-intelligence f-structure" ${measured || proposal ? "open" : ""}><summary>${icon("observe")} Measured evidence and suggestions</summary>
       <section aria-label="Measured evidence">${measurement(detail, production)}</section>
       <section aria-label="Production suggestions"><h3>Suggestions</h3>${proposals(detail, production, editable)}</section></details>`;
@@ -140,7 +143,8 @@ export function createProductionIntelligence({escape, op, notice}) {
     if (!name.startsWith("intel-")) return false;
     try {
       if (name === "intel-measure") {
-        const result = await guarded("measure", () => op("analysis_run", {project_id: detail.project.id, revision: detail.revision, method: "production-mix"}));
+        const parameters = render?.run ? {run: render.run} : {};
+        const result = await guarded("measure", () => op("analysis_run", {project_id: detail.project.id, revision: detail.revision, method: "production-mix", parameters}));
         measured = {project: detail.project.id, revision: detail.revision, production: production.id, result};
       } else if (name === "intel-pin") {
         await op("analysis_pin", {project_id: detail.project.id, observation_id: arg});
@@ -153,7 +157,8 @@ export function createProductionIntelligence({escape, op, notice}) {
       } else if (name === "intel-refresh") {
         await refresh(detail);
       } else if (name === "intel-verify") {
-        verification[arg] = await op("production_proposal_verify", {project_id: detail.project.id, proposal_id: proposal.inspected.proposal.id, alternative_id: arg});
+        verification[arg] = await op("production_proposal_verify", {project_id: detail.project.id, proposal_id: proposal.inspected.proposal.id, alternative_id: arg,
+          ...(render?.run ? {run: render.run} : {})});
       }
     } catch (error) { notice(error.message, true); }
     return true;
@@ -168,7 +173,7 @@ export function createProductionIntelligence({escape, op, notice}) {
         if (!chosen.length) throw new Error("Choose at least one kind.");
         const inspected = await guarded("generate", () => op("production_proposal_generate", {project_id: detail.project.id, revision: detail.revision,
           production_id: production.id, kinds: chosen, peak_dbfs: Number(values.peak_dbfs), target_lufs: Number(values.target_lufs),
-          max_true_peak: Number(values.max_true_peak)}));
+          max_true_peak: Number(values.max_true_peak), ...(render?.run ? {run: render.run} : {})}));
         proposal = {project: detail.project.id, production: production.id, inspected};
         verification = {};
       } else if (kind === "intel-decision") {

@@ -300,7 +300,7 @@ export function createProductionUI({escape, op, redraw, notice, listen = () => {
       <div class="mixer-status">${status}<span class="quiet">Measured levels of the rendered strips (channel and bus outputs before master trim). Mute and solo are temporary monitoring.</span></div>
       ${pendingBar}${auditionBar(detail, production)}
       <div class="mixer-strips" role="group" aria-label="Channel strips">${channelStrips}<span class="strip-divider" aria-hidden="true"></span>${busStrips}${masterStrip}${addBus}</div>
-      ${inspectorPanel(detail, production, editable)}${intelligence.panel(detail, committed, editable)}</section></div>`;
+      ${inspectorPanel(detail, production, editable)}${intelligence.panel(detail, committed, editable, source && {render: {...source.render, state: source.state}})}</section></div>`;
   }
 
   // Passage audition of the saved (applied) Production: a job that reuses stored realizations and stages and stops

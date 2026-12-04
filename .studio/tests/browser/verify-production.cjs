@@ -228,14 +228,14 @@ async function main() {
     for (const k of ['gain-staging', 'loudness-target']) await page.uncheck(`form[data-production-form=intel-generate] [value=${k}]`);
     await page.fill('form[data-production-form=intel-generate] [name=peak_dbfs]', '-9');
     await page.click('form[data-production-form=intel-generate] button');
-    await orFail(page.waitForSelector('.production-intelligence .proposal', {timeout: 60000}));
-    const offeredText = await page.locator('.production-intelligence .proposal').innerText();
+    await orFail(page.waitForSelector('.production-intelligence section.proposal', {timeout: 60000}));
+    const offeredText = await page.locator('.production-intelligence section.proposal').innerText();
     check('a master-trim alternative is offered with its evidence and prediction', /master-trim/.test(offeredText) && /Predicted after rendering/.test(offeredText), offeredText.slice(0, 400));
     check('generating suggestions wrote nothing', (await inspect()).revision === beforeProposal.revision);
     await page.fill('form[data-production-form=intel-decision] [name=decided_by]', 'Browser check');
     await page.check('form[data-production-form=intel-decision] [name=confirm]');
     await page.click('form[data-production-form=intel-decision] button[value=apply]');
-    await page.waitForFunction(() => /Applied/.test(document.querySelector('.production-intelligence .proposal')?.innerText || ''), null, {timeout: 30000});
+    await page.waitForFunction(() => /Applied/.test(document.querySelector('.production-intelligence section.proposal')?.innerText || ''), null, {timeout: 30000});
     const afterProposal = await inspect();
     const trimmed = afterProposal.project.productions.find(p => p.id === afterProposal.project.selected_production);
     check('applying wrote exactly one revision of the Production', afterProposal.project.revision === beforeProposal.project.revision + 1);
@@ -243,7 +243,7 @@ async function main() {
       && JSON.stringify(afterProposal.project.performances || []) === JSON.stringify(beforeProposal.project.performances || []));
     check('the master trim follows the prediction', trimmed.master.trim_db !== beforeProposal.project.productions.find(p => p.id === trimmed.id).master.trim_db, String(trimmed.master.trim_db));
     await page.click('.production-intelligence [data-action=production][data-value^=intel-verify]');
-    await page.waitForFunction(() => /Promised and measured|render/i.test(document.querySelector('.production-intelligence .alternative')?.innerText || ''), null, {timeout: 20000});
+    await page.waitForFunction(() => /Promised and measured|No render|unavailable/i.test(document.querySelector('.production-intelligence .alternative')?.innerText || ''), null, {timeout: 20000});
     check('verification reports promise against the stale render honestly', /not current|not all met|No render/i.test(await page.locator('.production-intelligence .alternative').first().innerText()));
     await shot('mixer-proposal-applied');
     // Passage audition of the saved Production: exact master stage, reusing stored stages, no render record.
