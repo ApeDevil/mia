@@ -469,6 +469,56 @@ class TranscriptionProposalArguments(Arguments):
     constraints: CreativeConstraints | None = None
 
 
+class HarmonizationArguments(Arguments):
+    project_id: StrictStr
+    revision: Sha256
+    pattern_id: Identifier = Field(description="The melody Pattern; the accompaniment is placed wherever its revision is placed")
+    pattern_revision: int | None = Field(default=None, ge=1)
+    key: StrictStr | None = Field(default=None, description="Major or minor key; estimated from the melody when omitted")
+    harmonic_rhythm: Literal["bar", "half-bar"] = "bar"
+    complexity: Literal["triads", "sevenths", "chromatic"] = "sevenths"
+    alternatives: int = Field(default=4, ge=1, le=6)
+    instrument_id: Identifier | None = None
+    track_id: Identifier | None = None
+    track_name: Annotated[str, StringConstraints(min_length=1, max_length=80)] | None = None
+    annotations: StrictBool = Field(default=False, description="Also add chord annotations with provenance 'proposal'")
+    velocity: int = Field(default=70, ge=1, le=127)
+    constraints: CreativeConstraints | None = None
+
+
+class ChordSource(Arguments):
+    kind: Literal["annotations", "proposal", "observation"]
+    start: Number | None = Field(default=None, ge=0)
+    end: Number | None = Field(default=None, gt=0)
+    proposal_id: Sha256 | None = None
+    alternative_id: Identifier | None = None
+    observation_id: Sha256 | None = None
+
+
+class BassLineArguments(Arguments):
+    project_id: StrictStr
+    revision: Sha256
+    chords: ChordSource
+    styles: list[Literal["sustained-root", "root-fifth", "inversion-led", "approach", "arpeggio", "pedal", "rhythm"]] | None = Field(
+        default=None, min_length=1, max_length=7)
+    register: tuple[int, int] | None = Field(default=None, description="Lowest and highest MIDI key; the instrument's practical range when omitted")
+    range_entry: Identifier = Field(default="electric-bass", description="An instrument-ranges entry for range checks")
+    instrument_id: Identifier | None = None
+    track_id: Identifier | None = None
+    track_name: Annotated[str, StringConstraints(min_length=1, max_length=80)] | None = None
+    rhythm_track: Identifier | None = Field(default=None, description="A Track whose onsets give the rhythm style its rhythm")
+    velocity: int = Field(default=96, ge=1, le=127)
+    key: StrictStr | None = Field(default=None, description="Key for the pedal style; the project key when omitted")
+    constraints: CreativeConstraints | None = None
+
+
+class CreativeStyles(Record):
+    generator: dict[str, Any]
+    styles: dict[str, str]
+    harmonization: dict[str, Any]
+    constraints: dict[str, Any]
+
+
 class ProductionProposalKinds(Record):
     generator: dict[str, Any]
     kinds: dict[str, str]

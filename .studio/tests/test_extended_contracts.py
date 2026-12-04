@@ -112,3 +112,11 @@ def test_search_falls_back_to_purpose_words_and_needs_text():
     assert result and all(r["match"] == "text" for r in result)
     with pytest.raises(ValueError):
         operations.search("  ")
+
+
+def test_every_alias_points_to_an_existing_operation_or_method():
+    from tools.analysis import registry as methods
+    for alias, targets in operations.ALIASES.items():
+        for name, method in targets:
+            assert name in operations.registry(), alias
+            assert method is None or method in methods(), alias

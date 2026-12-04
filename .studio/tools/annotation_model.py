@@ -103,12 +103,16 @@ class Provenance(Strict):
     """How the assertion came to exist. A confirmed interpretation keeps the Observation it came from.
 
     `human` and `accepted-observation` are a person's own assertion or acceptance; `agent` is an assertion an
-    agent recorded, which is never a human decision. The source is stated by the caller and is not authenticated.
+    agent recorded, which is never a human decision. `proposal` (0.11) labels material an applied Proposal wrote, such
+    as the chords of a harmonization; it cites that Proposal and can only be written by the Proposal's own batch. The
+    source is stated by the caller and is not authenticated.
     """
-    source: Literal["human", "legacy-migration", "accepted-observation", "agent"]
+    source: Literal["human", "legacy-migration", "accepted-observation", "agent", "proposal"]
     agent: Annotated[str, StringConstraints(min_length=1, max_length=80)] | None = Field(
         default=None, exclude_if=lambda value: value is None, description="Name of the agent that recorded an agent assertion")
     observation: Sha256 | None = Field(default=None, exclude_if=lambda value: value is None)
+    proposal: Sha256 | None = Field(default=None, exclude_if=lambda value: value is None,
+                                    description="The applied Proposal whose material the annotation labels")
     legacy: LegacySource | None = Field(default=None, exclude_if=lambda value: value is None)
     revision: Sha256 | None = Field(default=None, exclude_if=lambda value: value is None,
                                     description="Composition revision the assertion was made against")
@@ -122,6 +126,8 @@ class Provenance(Strict):
             raise ValueError("A migrated annotation must cite its legacy text")
         if (self.source == "agent") != (self.agent is not None):
             raise ValueError("An agent assertion names its agent, and only an agent assertion does")
+        if (self.source == "proposal") != (self.proposal is not None):
+            raise ValueError("A Proposal annotation cites its Proposal, and only a Proposal annotation does")
         return self
 
 

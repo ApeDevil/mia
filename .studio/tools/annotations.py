@@ -125,6 +125,10 @@ def edit_annotations(value, action, args, *, new_id, one, fields, annotated):
         if not isinstance(annotation.get("provenance"), dict) or "source" not in annotation["provenance"]:
             raise ValueError("State who asserts this annotation: provenance.source is human for a person's own assertion, "
                              "or agent with the agent's name for an assertion an agent records. Nothing is assumed.")
+        if annotation["provenance"].get("source") == "proposal":
+            from .performance_proposals import APPLYING
+            if APPLYING.get() is None or APPLYING.get() != annotation["provenance"].get("proposal"):
+                raise ValueError("Only an applied Proposal's own transaction can add an annotation citing it")
         annotation = {"id": new_id(), **annotation}
         annotation["target"] = {k: v for k, v in annotation["target"].items() if k != "fingerprint"}
         records.append(annotation)
