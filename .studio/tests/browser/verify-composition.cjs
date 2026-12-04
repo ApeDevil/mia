@@ -74,9 +74,20 @@ async function main(){
    await wait("document.querySelectorAll('.composition-mini').length===3");
    await click('[data-command=composition_redo]');
    await wait("document.querySelectorAll('.composition-mini').length===4");
+   const originalBeats=await js("Number(document.querySelector('#arrangement-ruler').dataset.beats)");
+   await click('details.section-append summary');
+   await edit('section_append','name','Browser coda');
+   await edit('section_append','duration',4);
+   await submit('section_append');
+   const coda="Number(document.querySelector('#arrangement-ruler')?.dataset.beats)==="+(originalBeats+4);
+   await wait(coda);
+   await click('[data-command=composition_undo]');
+   await wait("Number(document.querySelector('#arrangement-ruler')?.dataset.beats)==="+originalBeats);
+   await click('[data-command=composition_redo]');
+   await wait(coda);
    await shot('arrangement');
    await call('Page.reload',{});
-   await wait("document.querySelectorAll('.music-block[data-command=clip]').length===4 && document.querySelectorAll('.composition-mini').length===4");
+   await wait(coda+" && document.querySelectorAll('.music-block[data-command=clip]').length===4 && document.querySelectorAll('.composition-mini').length===4");
    await click('[data-action=studio-mode][data-value=Review]');
    await wait(is('.review-state [data-action=render-project]'));
    await click('.review-state [data-action=render-project]');
@@ -87,7 +98,7 @@ async function main(){
    await call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point});
    await wait("document.querySelector('audio').readyState>=2 && !document.querySelector('audio').paused && document.querySelector('audio').currentTime>0 && document.querySelector('audio').duration>10");
    await shot('playback');
-   console.log("PASS: explicit conversion, Pattern creation and event edit, two placements, move, unique variation, undo/redo, reload, rendering, muted playback");
+   console.log("PASS: explicit conversion, Pattern creation and event edit, two placements, move, unique variation, section append, undo/redo, reload, rendering, muted playback");
  }finally{ws.close();}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

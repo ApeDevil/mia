@@ -115,10 +115,15 @@ def test_append_section_is_a_revision_checked_edit(migrated):
     assert undone["project"]["beats"] == end and undone["project"]["sections"] == original["sections"]
     redone = change("composition_redo", undone)
     assert redone["project"]["sections"] == appended["project"]["sections"]
-    phrase = change("pattern_create", redone, name="Coda phrase", duration=4)
+    event = {"kind": "note", "beat": 1.5, "duration": .5, "key": 69, "velocity": 71}
+    with pytest.raises(ValueError, match="exceeds pattern duration"):
+        change("pattern_create", redone, name="Overlong", duration=1, events=[event])
+    phrase = change("pattern_create", redone, name="Coda phrase", duration=4, events=[event])
+    assert [{k: v for k, v in e.items() if k != "id"} for e in phrase["changed"]["events"]] == [event]
     track = original["tracks"][0]["id"]
     placed = change("clip_place", phrase, pattern=phrase["changed"]["id"], track=track, start=end)
     assert placed["project"]["clips"][-1]["start"] == end
+    assert studio.load("MIA-FIXTURE").tracks[0].notes[-1].beat == end + 1.5
 
 
 def test_edits_rotate_full_undo_history(migrated):
@@ -132,6 +137,8 @@ def test_edits_rotate_full_undo_history(migrated):
         state = change("composition_undo", state)
     assert not state["can_undo"] and state["can_redo"]
     assert state["project"]["beats"] == migrated["project"]["beats"] + 4
+    state = change("composition_redo", state)
+    assert state["project"]["beats"] == migrated["project"]["beats"] + 8
 
 
 def test_versioned_moves_unique_and_history(migrated):

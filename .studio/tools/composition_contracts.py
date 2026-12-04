@@ -66,6 +66,7 @@ class PatternCreate(RevisionArguments):
     name: StrictStr
     duration: Number
     description: StrictStr | None = None
+    events: list[EventFields] | None = None
 
 
 class SectionAppend(RevisionArguments):

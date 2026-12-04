@@ -301,8 +301,14 @@ def edit(value, action, args):
         track.update(changes)
         return track
     if action == "pattern_create":
-        args = choose_fields(args, ["name","duration","description"])
-        pattern = {"id":entity_id(), "revision":1, "events":[], **args}
+        args = choose_fields(args, ["name","duration","description","events"])
+        events = args.get("events") or []
+        if not isinstance(events, list):
+            raise ValueError("Pattern events must be an array")
+        pattern = {"id":entity_id(), "revision":1, **args, "events":[
+            {"id":entity_id(), **choose_fields(event, ["beat","duration","kind","key","velocity"])}
+            for event in events
+        ]}
         patterns.append(pattern)
         _fresh().add(pattern["id"])
         return pattern

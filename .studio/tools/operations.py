@@ -140,7 +140,7 @@ def _declarations():
         o("composition_apply", "composition_ops:apply_batch", "Apply a bounded batch of semantic edits as one revision and one undo step.", M,
           arguments=contracts.ApplyArguments, result=contracts.CompositionState),
         _composition("section_append", "Append a named Section at the end of the arrangement without moving existing material."),
-        _composition("pattern_create", "Create an empty Pattern family."),
+        _composition("pattern_create", "Create a Pattern family, optionally with initial Events."),
         _composition("pattern_edit", "Create a new Pattern revision with changed name, length or description."),
         _composition("pattern_duplicate", "Copy a Pattern revision into a new independent family with new Event identities."),
         _composition("pattern_derive", "Write one complete new Pattern revision, or a new family, from an explicit Event list."),
