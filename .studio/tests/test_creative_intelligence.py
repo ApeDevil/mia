@@ -136,7 +136,7 @@ def test_bass_line_range_and_sources_are_checked(project):
     harmony = harmonize(call, key="C major", alternatives=1)
     proposal = call("bass_line_proposal_generate", {
         "project_id": PROJECT, "revision": revision(call), "instrument_id": "mi-sine", "styles": ["sustained-root"],
-        "register": [70, 90], "range_entry": "double-bass",
+        "bass_range": [70, 90], "range_entry": "double-bass",
         "chords": {"kind": "proposal", "proposal_id": harmony["id"], "alternative_id": "alt-1"}})["proposal"]
     alternative = proposal["alternatives"][0]
     assert alternative["status"] == "excluded" and "instrument_range" in alternative["reason"]

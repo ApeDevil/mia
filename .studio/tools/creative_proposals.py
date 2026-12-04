@@ -488,7 +488,7 @@ def _line(style, chords, low, high, tonic, rhythm_onsets):
     return notes, warnings
 
 
-def bass_line(project_id, revision, chords, styles=None, register=None, range_entry="electric-bass", instrument_id=None,
+def bass_line(project_id, revision, chords, styles=None, bass_range=None, range_entry="electric-bass", instrument_id=None,
               track_id=None, track_name=None, rhythm_track=None, velocity=96, key=None, constraints=None):
     project = _source(project_id, revision)
     spans, basis = _chords_from(project_id, project, chords)
@@ -502,7 +502,7 @@ def bass_line(project_id, revision, chords, styles=None, register=None, range_en
     practical, extreme = ranges[range_entry].practical, ranges[range_entry].extreme
     constraints = constraints or {}
     hard = constraints.get("hard") or {}
-    low, high = register or hard.get("key_range") or practical
+    low, high = bass_range or hard.get("key_range") or practical
     if high - low < 12:
         raise ValueError("The bass register must span at least an octave")
     chosen = list(dict.fromkeys(styles or [s for s in STYLES if s != "rhythm" or rhythm_track]))

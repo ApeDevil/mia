@@ -2,6 +2,17 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Extended Intelligence (0.11)
+
+- Added audio subjects for analysis (registered assets, retained vocal takes and render files, verified by checksum, with currency that follows the audio) and five acoustic methods: `pitch-contour`, `note-candidates`, `onsets`, `tempo-candidates` and `tonal-candidates`, using only the already locked librosa, NumPy and SciPy.
+- Added transcription Proposals (`transcription_proposal_generate`): measured, quantized and quantized-with-Performance alternatives; the project tempo never changes and out-of-bound timing is listed, not clamped.
+- Added `harmonic-function`, `cadence-candidates`, `voice-leading`, `voice-leading-inferred`, `motif-development` and `section-contrast`; `chord-candidates` (version 3) gains an extended vocabulary and inversions.
+- Added harmonization and bass-line Proposals (`harmonization_proposal_generate`, `bass_line_proposal_generate`, `creative_proposal_styles`), the shared creative constraint contract with named, bounded preferences, and the annotation provenance `proposal`.
+- Added seven Knowledge collections (intervals, extended chord qualities, harmonic functions, cadence patterns, progression preferences, voice-leading conventions, instrument ranges) with stated claim kinds and dependencies.
+- Added `operation_search` with common aliases, and resources and failure kinds in `operation_describe`.
+- Studio: Understanding shows functional harmony, cadences and voice leading; the Editor offers Harmonize… and Bass line…; Sample Lab analyses the selection and offers Transcribe…. Production Intelligence measures and proposes from the Mixer's own render run.
+- Fixed: Proposal sections no longer style their badges as blocks; transcription alternative ids are valid identifiers.
+
 ## Containerization (0.10.1)
 
 - Mia now runs in one canonical rootless Podman container built from `.studio/container/Containerfile`, tagged by the environment digest and carrying its runtime identity; host-side environments (`environment/local`, `environment/cloud`) are removed and `fallback-setup.sh` provisions a reported fallback from the same definition.

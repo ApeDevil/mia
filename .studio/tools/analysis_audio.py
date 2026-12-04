@@ -32,6 +32,7 @@ ONSET_HOP = 128
 BLOCK_SECONDS = 30.0
 OVERLAP_SECONDS = 1.0
 CONTOUR_POINTS = 4000
+REATTACK_LEAD = 0.1  # seconds; repeated notes closer than this are reported as one note
 
 NOT_PROBABILITY = {"probability": False, "kind": "measurement"}
 
@@ -172,16 +173,19 @@ def _segment(y, times, f0, voiced, prob, parameters, minimum_note=0.05, switch=6
         if before > 0 and dip < before * 0.7 and after > 1.25 * max(dip, 1e-6):
             attacks.add(i)
     # Pitch evidence starts after the attack (the estimator needs periods to lock), so a note candidate's onset moves
-    # to the latest acoustic onset found up to 70 ms before it, when there is one.
+    # to the earliest acoustic onset found up to 70 ms before it, when there is one: an attack that settles can give a
+    # second spectral-flux peak, and the attack is the first.
     acoustic = np.asarray(raw)
 
     def attack_time(seconds):
         earlier = acoustic[(acoustic <= seconds + 0.01) & (acoustic >= seconds - 0.07)]
-        return float(earlier[-1]) if len(earlier) else seconds
+        return float(earlier[0]) if len(earlier) else seconds
 
     notes, transitions, start = [], [], 0
     for i in range(1, n + 1):
-        boundary = i == n or path[i] != path[start] or (path[i] != rest and i in attacks and (i - start) / fps > minimum_note)
+        # A repeated note splits only after REATTACK_LEAD of its own sound: pitch evidence leads an attack by up to half
+        # the 93 ms pYIN window, so a shorter same-pitch run before a re-attack is the window reaching the new note.
+        boundary = i == n or path[i] != path[start] or (path[i] != rest and i in attacks and (i - start) / fps > max(minimum_note, REATTACK_LEAD))
         if not boundary:
             continue
         if path[start] != rest:
@@ -298,7 +302,7 @@ def note_candidates(signal, rate, subject, parameters):
               "notes": notes if status == "ok" else [], "withheld_notes": [] if status == "ok" else notes,
               "transitions": transitions}
     assumptions = ["Monophonic material: one sounding pitch at a time",
-                   "Notes are semitone states of a Viterbi segmentation of pYIN frames; repeated notes split only at a clear re-attack",
+                   "Notes are semitone states of a Viterbi segmentation of pYIN frames; repeated notes split only at a clear re-attack at least 100 ms into the note",
                    "Onsets and offsets are acoustic estimates in seconds of the interval; they are not quantized and carry no meter",
                    "Vibrato is reported inside a note and never split; steady glides are transitions, not notes",
                    f"Stretches shorter than {parameters.minimum_note_ms:g} ms (for example grace notes) are reported as transitions only"]
@@ -331,14 +335,18 @@ register(Method(
 class OnsetParameters(Parameters):
     maximum_seconds: float = Field(default=600, gt=0, le=3600)
     delta: float = Field(default=0.07, ge=0.0, le=1.0, description="Peak-picking threshold above the local mean of normalized onset strength")
+    minimum_interval_seconds: float = Field(default=0.03, ge=0.0, le=1.0, description=(
+        "Shortest time between two reported onsets; a later peak inside it is ignored. Raise it (e.g. 0.12) for "
+        "synthetic or legato material where the settling of one attack gives a second peak"))
 
 
-def _onsets(y, delta=0.07):
+def _onsets(y, delta=0.07, minimum_interval=0.03):
     import librosa
     envelope = librosa.onset.onset_strength(y=y, sr=RATE, hop_length=ONSET_HOP)
     if envelope.max(initial=0) <= 1e-9:
         return envelope, np.array([]), np.array([])
-    frames = librosa.onset.onset_detect(onset_envelope=envelope, sr=RATE, hop_length=ONSET_HOP, delta=delta)
+    frames = librosa.onset.onset_detect(onset_envelope=envelope, sr=RATE, hop_length=ONSET_HOP, delta=delta,
+                                        wait=max(1, int(round(minimum_interval * RATE / ONSET_HOP))))
     return envelope, librosa.frames_to_time(frames, sr=RATE, hop_length=ONSET_HOP), envelope[frames] / envelope.max()
 
 
@@ -348,7 +356,7 @@ def onsets(signal, rate, subject, parameters):
         return Outcome("unsupported", None, [], f"The interval is longer than maximum_seconds ({parameters.maximum_seconds} s)")
     if _silent(y):
         return Outcome("no_qualifying_result", {"onsets": []}, [], "The interval is silent")
-    _, times, strength = _onsets(y, parameters.delta)
+    _, times, strength = _onsets(y, parameters.delta, parameters.minimum_interval_seconds)
     rows = [{"seconds": round(float(t), 4), "source_frame": _source_frame(subject, float(t)), "strength": round(float(s), 3)}
             for t, s in zip(times, strength)]
     seconds = len(y) / RATE

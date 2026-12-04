@@ -501,7 +501,7 @@ class BassLineArguments(Arguments):
     chords: ChordSource
     styles: list[Literal["sustained-root", "root-fifth", "inversion-led", "approach", "arpeggio", "pedal", "rhythm"]] | None = Field(
         default=None, min_length=1, max_length=7)
-    register: tuple[int, int] | None = Field(default=None, description="Lowest and highest MIDI key; the instrument's practical range when omitted")
+    bass_range: tuple[int, int] | None = Field(default=None, description="Lowest and highest MIDI key of the line; the instrument's practical range when omitted")
     range_entry: Identifier = Field(default="electric-bass", description="An instrument-ranges entry for range checks")
     instrument_id: Identifier | None = None
     track_id: Identifier | None = None

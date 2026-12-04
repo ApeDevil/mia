@@ -59,9 +59,11 @@ def test_generation_is_inert_and_offers_three_kinds(project):
     assert project.read_bytes() == before, "generating writes nothing to the score"
     proposal = inspected["proposal"]
     offered = {a["id"]: a for a in proposal["alternatives"] if a["status"] == "offered"}
-    assert set(offered) == {"measured", "quantized-1/8", "quantized-1/16", "performed-1/8", "performed-1/16"}
+    assert set(offered) == {"measured", "quantized-1-8", "quantized-1-16", "performed-1-8", "performed-1-16"}
+    import re
+    assert all(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}", a["id"]) for a in proposal["alternatives"]), "ids pass proposal_apply's contract"
     assert offered["measured"]["layers"] == ["composition"]
-    assert offered["performed-1/16"]["layers"] == ["composition", "performance"]
+    assert offered["performed-1-16"]["layers"] == ["composition", "performance"]
     assert proposal["limits"] and proposal["scope"]["subject"]["kind"] == "asset"
     assert "unchanged" in " ".join(proposal["notes"])
     # The same request is the same Proposal.
@@ -70,7 +72,7 @@ def test_generation_is_inert_and_offers_three_kinds(project):
 
 def test_quantization_lists_each_displacement(project):
     proposal = generate(project, observe())["proposal"]
-    quantized = next(a for a in proposal["alternatives"] if a["id"] == "quantized-1/8")
+    quantized = next(a for a in proposal["alternatives"] if a["id"] == "quantized-1-8")
     written = [p["written_beat"] for p in quantized["placements"]]
     assert written == [0, 1, 2, 3, 4]
     second = quantized["placements"][1]   # Played early: moved later to the grid.
@@ -84,7 +86,7 @@ def test_quantization_lists_each_displacement(project):
 def test_applying_the_performed_alternative_keeps_tempo_and_restores_timing(project):
     tempo = json.loads(project.read_bytes())["tempo"]
     proposal = generate(project, observe())["proposal"]
-    result = proposals.apply(PROJECT, proposal["id"], "performed-1/16", revision(project), DECISION)
+    result = proposals.apply(PROJECT, proposal["id"], "performed-1-16", revision(project), DECISION)
     assert result["decision"]["verified"] is True
     value = json.loads(project.read_bytes())
     assert value["tempo"] == tempo, "the project tempo never changes"
@@ -119,5 +121,5 @@ def test_out_of_bounds_timing_is_reported_not_clamped(project):
     played = [(.0, .3, 60), (2.1, .3, 62), (4.2, .3, 64)]   # 1.4 beats at 40 BPM: 600 ms from the grid.
     proposal = transcription_proposals.generate(PROJECT, revision(project), observe(played)["id"], instrument_id="fixture-sine",
                                                 grids=["1/4"], tempo=40, measured=False)["proposal"]
-    performed = next(a for a in proposal["alternatives"] if a["id"] == "performed-1/4")
+    performed = next(a for a in proposal["alternatives"] if a["id"] == "performed-1-4")
     assert performed["unrestored"] and all("±500 ms" in u["reason"] for u in performed["unrestored"] if u["parameter"] == "timing.onset")

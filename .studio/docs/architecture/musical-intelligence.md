@@ -1,6 +1,6 @@
 # Musical Intelligence architecture
 
-Status: development for 0.7.0-alpha. Not released. The published application version is unchanged.
+Status: 0.7 baseline, extended in 0.11 (Extended Intelligence: acoustic evidence of recordings, transcription, functional harmony, harmonization and bass-line Proposals). Mia has no numbered releases; version names identify bodies of work.
 
 Musical Intelligence lets a person or an agent ask what is in a score, where material recurs, how a render realizes the score, and what bounded variations of selected material would sound like. Mia owns both the authored score and the renderer, so it starts from the score and uses audio only to check realization.
 
@@ -9,7 +9,8 @@ It does not judge quality, does not compose on its own, and never changes the sc
 ## Boundaries
 
 - The authoritative score stays `Composition/project.json` (v2). Analysis results, Proposals and previews are derived or retained evidence and never a second score.
-- No language models, neural models, transcription, tempo maps or non-4/4 meter in this milestone. No MCP server. No upload of private material to external services.
+- No language models or neural models. No tempo maps or non-4/4 meter. 0.11 adds no dependency: acoustic methods use librosa, NumPy and SciPy, which were already locked. No MCP server. No upload of private material to external services.
+- Estimated material reaches the score only through a Proposal and an explicit decision; transcription never changes the project tempo.
 - MP-001 and MP-002 stay read-only. Mutation and proposal-application tests use synthetic fixtures or disposable copies.
 - `music21` and `partitura` are optional research oracles in a separate environment and never part of startup. `mir_eval` is a pinned test-only dependency (see Verification).
 
@@ -30,6 +31,15 @@ It does not judge quality, does not compose on its own, and never changes the sc
 | `western-tonal-scales` | Nine diatonic and minor scales as semitone steps |
 | `western-tonal-chord-qualities` | Fourteen chord qualities as interval sets |
 | `key-profiles` | Krumhansl–Kessler (1982) and Temperley–Kostka–Payne (2007) profiles with citations |
+| `western-tonal-intervals` (0.11) | Interval names, sizes and consonance classes (mathematical and terminology claims) |
+| `western-tonal-chord-qualities-extended` (0.11) | The fourteen qualities plus ninths, add9, 7sus4, 7♭9 and power chords |
+| `harmonic-functions-common-practice` (0.11) | Roman numerals per mode with function, kind (diatonic, secondary, mixture, chromatic) and target |
+| `cadence-patterns-common-practice` (0.11) | Authentic, half, plagal and deceptive cadence patterns |
+| `progression-preferences-common-practice` (0.11) | Function-pair costs; a stylistic heuristic, not a rule |
+| `voice-leading-conventions-common-practice` (0.11) | Parallel and hidden perfects, crossing, overlap, spacing and leaps as conventions |
+| `instrument-ranges` (0.11) | Practical and extreme ranges of sixteen instruments and voices |
+
+Since 0.11 every collection may state its `claims` (mathematical, terminology, convention, historical-theory, stylistic-heuristic, preference) and its `depends_on` collections, which `load` validates. The three 0.7 collections are byte-identical, so their Observations stay current.
 
 Each collection names its tradition, assumptions, sources, licence and verification, and has a content digest. Research provenance: the key-profile values agree digit for digit with the independent music21 10.5.2 transcription, used only as a cross-check; the printed tables in the primary publications were not re-read for this release, and the Aarden Essen profiles are excluded because the provenance of the commonly circulated minor profile could not be verified. Scale and chord-quality definitions are common music-theory knowledge with textbook and research citations. Collections encode Western tonal assumptions; results that use them are interpretations within that tradition, not general facts about music. Observations record the digests they used, so a changed collection makes dependent results stale. `knowledge_collections` lists them.
 
@@ -85,6 +95,17 @@ Consequences:
 | `motif-recurrence` | derived | meso | Where selected material recurs (point-set matching) |
 | `motif-discovery` | estimated | meso | Repeated compact point patterns per Track (windowed SIA) |
 | `realization` | measured | acoustic | How a render of the same revision realizes pitch and onsets |
+| `motif-development` | derived | meso | Sequences, fragments, expansions, contractions, interval substitutions and embellished statements of a motif (0.11) |
+| `section-contrast` | estimated | macro | Changes of density, register, texture, instrumentation and harmonic rhythm between sections, each separately (0.11) |
+| `harmonic-function` | estimated | meso | Roman numerals and tonic, predominant or dominant function in a given or estimated key, with modulation candidates (0.11) |
+| `cadence-candidates` | estimated | macro | Authentic, half, plagal and deceptive cadence candidates at phrase ends (0.11) |
+| `voice-leading` | derived | micro | Motion types, common tones and differences from voice-leading conventions between monophonic Tracks (0.11) |
+| `voice-leading-inferred` | estimated | micro | The same with voices inferred from polyphonic Tracks of constant texture (0.11) |
+| `pitch-contour` | measured | acoustic | f0 over time, voicing, range and tuning offset of an audio subject (0.11) |
+| `note-candidates` | estimated | acoustic | Candidate notes and transitions of monophonic audio (0.11) |
+| `onsets` | measured | acoustic | Onset times, strengths and density of an audio subject (0.11) |
+| `tempo-candidates` | estimated | acoustic | Ranked tempo candidates with metrical relations and beat candidates (0.11) |
+| `tonal-candidates` | estimated | acoustic | Pitch-class distribution, key readings and optional chord candidates of audio (0.11) |
 
 `analysis_methods` returns each method's parameters schema, inputs, knowledge and applicability. Tonal methods exclude triggers and Tracks authored as unpitched. Tracks without authored pitchedness are included with a recorded assumption unless `unknown_pitchedness` is `exclude`.
 
@@ -97,7 +118,7 @@ The query is a set of occurrences. Matches are classified in priority order: exa
 Two additive v2 fields hold authored musical assertions. Both are omitted when empty, so unchanged projects keep their exact bytes, and neither affects rendering.
 
 - `track_context`: per Track, `roles` (melody, bass, harmony, percussion and others) and `pitchedness` (`pitched`, `unpitched`, `mixed`, `unknown`) as separate facts. Set with `track_context_set`.
-- `annotations`: kinds `key`, `chord`, `motif`, `phrase`, `cadence`, `form` and `comment`. A target cites occurrences, a Pattern revision, a beat span or a section. Provenance is `human`, `accepted-observation` (a person adopting an Observation, which keeps its ID), `legacy-migration` or `agent` (an assertion an agent recorded, with the agent's name and optionally the Observation it came from). `annotation_add` requires the caller to state the source; nothing is assumed. An `agent` assertion is never a human decision, and `annotation_edit` cannot change attribution: a person who adopts an agent's assertion adds their own annotation. The source is stated by the caller and is not authenticated. Edit with `annotation_add`, `annotation_edit` and `annotation_remove`.
+- `annotations`: kinds `key`, `chord`, `motif`, `phrase`, `cadence`, `form` and `comment`. A target cites occurrences, a Pattern revision, a beat span or a section. Provenance is `human`, `accepted-observation` (a person adopting an Observation, which keeps its ID), `legacy-migration` `agent` (an assertion an agent recorded, with the agent's name and optionally the Observation it came from) or, since 0.11, `proposal` (written by an applied Proposal, naming it; only that Proposal's application can write it). `annotation_add` requires the caller to state the source; nothing is assumed. An `agent` assertion is never a human decision, and `annotation_edit` cannot change attribution: a person who adopts an agent's assertion adds their own annotation. The source is stated by the caller and is not authenticated. Edit with `annotation_add`, `annotation_edit` and `annotation_remove`.
 - `annotation_status` reports each annotation with its attribution and one of four states: `current` (the cited material exists and is placed as cited), `historical` (a cited Pattern revision still exists but no current Clip places it; a valid reference, not an error), `changed` (cited occurrences changed pitch or timing since they were asserted) and `unresolved` (cited material no longer exists). Review lists them.
 
 An annotation cites material and never copies it. Occurrence targets store a fingerprint when asserted. `annotation_status` reports each annotation as `current`, `changed` (the cited material's pitch or timing changed) or `unresolved` (cited material no longer exists). Mia never retargets an annotation; the author reconfirms, edits or removes it.
@@ -137,6 +158,22 @@ Storage is project-owned and private: `Experiments/Proposals/<id>/proposal.json`
 - **Sections**: RMS energy per section.
 - Skips are explicit: vocal Tracks, polyphonic material for pitch, mixed or unpitched Tracks for pitch, and missing stems. Tempo is the authored tempo; none is estimated from audio.
 
+## Extended Intelligence (0.11)
+
+0.11 widens what Mia can read and offer while keeping the Observation and Proposal architecture. The approved decisions: no new dependency; additive Observation `subject` and score `kind`; transcription is a Proposal with three kinds of alternative and never changes the project tempo; a new annotation provenance `proposal`; musical-time changes deferred.
+
+- **Audio subjects.** An audio method reads one `subject` instead of a musical scope: a registered project asset (`asset`, with its expected checksum), a retained vocal take (`vocal-take`) or a file of a finished render (`render`, with the run and a manifest-relative path such as `Stems/<track>.wav`), optionally a frame interval and a channel. `tools/audio_subjects.py` verifies the checksum against the asset registry or render manifest and records the file checksum and the decoded-PCM identity of the interval. Currency follows the audio, not the score: a changed or missing file makes the Observation `stale` or `unresolved`, and a score edit does not.
+- **Acoustic methods** (`tools/analysis_audio.py`, 22.05 kHz analysis): `pitch-contour` (pYIN), `note-candidates` (Viterbi over semitone states with a rest state; a repeated note splits only at a re-attack with a level dip and rise at least 100 ms into the note; onsets move to the earliest acoustic onset up to 70 ms before the pitch evidence), `onsets` (spectral flux; `minimum_interval_seconds` controls the shortest spacing), `tempo-candidates` (onset-autocorrelation candidates with metrical relations, grid support and onset coverage; ambiguity between metrical levels is reported, not resolved) and `tonal-candidates` (CQT chroma with the 0.7 key profiles). Estimates are hypotheses; none changes a project.
+- **Qualification on Mia's own renders.** `tests/test_render_qualification.py` renders an original legato phrase through the production pipeline and uses the authored score as reference: all 14 pitches recovered, note onsets within 30 ms, the project tempo among the top tempo candidates and C major among the top two key readings. Measured limit on that material: each settling attack also gives a second spectral-flux peak 45–110 ms later at the default spacing; a 120 ms minimum interval removes them. This qualifies the measurement chain on easy synthetic material, not transcription of recorded performances.
+- **Transcription** (`transcription_proposal_generate`): a `note-candidates` Observation becomes an inert Proposal with up to three kinds of alternative: `measured` (every note at its measured time at the interpretation tempo), `quantized-<grid>` (grids 1/4, 1/8, 1/16, 1/8T, 1/16T, spelled as identifiers such as `quantized-1-16t`, each Event's displacement listed) and `performed-<grid>` (the quantized Pattern plus a new named Performance whose `timing.onset` and `timing.gate` directives restore the measured timing; corrections outside a directive's bounds are listed, never clamped). Each adds a new Track. The interpretation tempo converts seconds to beats; the project tempo is unchanged. The record lists its limits: constant tempo and 4/4, monophonic only, no pitch bends, no measured velocity.
+- **Functional harmony** (`tools/analysis_harmony.py`): `harmonic-function` reads `chord-candidates` (version 3: extended vocabulary and inversions) as Roman numerals in a given or estimated key; a chord the collection does not list is `unexplained`, not wrong. Local key windows are modulation candidates. `cadence-candidates` finds listed cadence patterns at phrase ends (section ends, the end of scope and an optional phrase grid; Mia does not detect phrases). `voice-leading` compares authored voices with the conventions collection and calls each finding a difference from convention.
+- **Development** (`tools/analysis_development.py`): `motif-development` relates a motif to its sequences, fragments, expansions and contractions, interval substitutions and embellishments (which must keep the structural onsets); `section-contrast` reports each factor of change separately and computes no tension score.
+- **Creative Proposals** (`tools/creative_proposals.py`): `harmonization_proposal_generate` searches progressions for a placed melody over the functions collection (span fit, transition cost from the preferences heuristic, an ending on the tonic), voices them below the melody with minimal motion, lists non-chord tones, places the accompaniment at every Clip of the melody and offers up to four alternatives that differ in at least a quarter of their spans. `bass_line_proposal_generate` writes one line per style (sustained root, root and fifth, inversion-led, approach tones, arpeggio, pedal and a rhythm taken from a percussion Track) from chord annotations, a harmonization alternative or an Observation, with instrument-range checks. `creative_proposal_styles` lists styles, complexities and constraints.
+- **Creative constraints** (`tools/creative_constraints.py`, `CreativeConstraints` contract): hard constraints (scale, key range, register shift, span, event count, duration, density and `preserve` of Tracks, melody or rhythm checked against the predicted manifest) exclude an alternative with the reason; named preferences are bounded weights from 0 to 10. When no alternative meets every hard constraint the Proposal names the conflicting ones; nothing is relaxed.
+- **Proposal provenance.** Annotations written by an applied Proposal carry `provenance: {source: "proposal", proposal: <id>}`. Core refuses that source outside the application of that exact Proposal, so it cannot be forged.
+- **Discovery.** `operation_describe` reports each operation's resources (inline or worker, bound, cost) and documented failure kinds. `operation_search` resolves common names (BPM, detect key, audio to MIDI, pitch tracking, LUFS, onset detection and others) to the canonical operation and method, then falls back to purpose words.
+- **Costs** (cloud CPU, 4 cores, fallback environment, 60 s of synthetic monophonic audio): `pitch-contour` 4.5 s, `note-candidates` 3.6 s, `onsets` 0.2 s, `tempo-candidates` 0.7 s, `tonal-candidates` 0.2 s, peak memory about 550 MB. Pitch methods dominate; the interval limit is 3600 s.
+
 ## Studio
 
 Musical Intelligence adds no navigation destination. In Studio:
@@ -145,6 +182,8 @@ Musical Intelligence adds no navigation destination. In Studio:
 - The Editor adds Understanding for the selected Pattern placement, **Find related material** (motif recurrence of the placed Pattern), and **Alternatives**: original and each alternative as a pitch-time plot, rationale, constraint results, predicted change, a detached audio preview, and Apply or Reject with a named decider and explicit confirmation.
 - The arrangement can show related passages as an overlay row. It is off by default and shows only results computed from the current revision.
 - The inspector's results offer **Keep as evidence** (`analysis_pin`).
+- Since 0.11 Understanding also runs `harmonic-function`, `cadence-candidates` and `voice-leading`. The Editor adds **Harmonize and bass line**: Harmonize… for a placed melody, and Bass line… from chord annotations or an offered harmonization alternative, each with progression, non-chord tones, style, range, constraints, predicted change, detached preview and the same explicit decision.
+- Sample Lab adds **Analysis** of the selected interval: a pitch-time plot with the measured contour solid, note candidates hollow and dashed, measured onset ticks and estimated beat candidates, plus tempo and key candidate lists with category, status and assumptions. **Transcribe…** generates a transcription Proposal from the note candidates with an Instrument, an interpretation tempo (the project tempo or a consistent tempo candidate), a start beat and grids, and shows its alternatives with displacements, predicted change, preview and the decision form.
 - Review has a **Realization** panel that names the score revision and the render revision, a **Retained analysis evidence** list (`analysis_evidence`) that shows each kept Observation's source revision and explicit currency (current, historical evidence, unverified or unresolved), and a **Preview storage** panel that reports cache use against its budget and what pruning could reclaim. Pruning itself stays an explicit, confirmed Core operation.
 
 ## Privacy and retention
@@ -157,6 +196,7 @@ Observations, Proposals, decisions and previews of a private project stay in tha
 - Hosted CPU CI runs these modules in their own step and fails on any skip, so they never depend on optional oracles.
 - `tests/browser/verify-understanding.cjs` drives Studio on a disposable `MI-SYNTH` workspace at 1280 × 720, 1920 × 1080 and 2560 × 1440, including a detached preview rendered through the subprocess path.
 - `mir_eval` cross-checks are test-only and skip when it is absent; it is never imported by the runtime.
+- 0.11: `test_extended_contracts.py`, `test_acoustic_intelligence.py` (held-out synthetic material for every acoustic method), `test_render_qualification.py`, `test_transcription.py`, `test_compositional_intelligence.py` and `test_creative_intelligence.py`; `tests/browser/verify-extended.cjs` drives Understanding, Harmonize, Bass line, Sample Lab analysis and a transcription decision on a disposable `MI-SYNTH` workspace.
 
 ## Rendering guarantees after an edit
 
@@ -176,12 +216,12 @@ A controlled comparison against 0.6.0-alpha on disposable copies of that project
 
 ## Known limitations
 
-- General pitch, key and tempo estimation of imported recordings remains deferred.
+- Acoustic estimation of recordings (0.11) is monophonic for pitch and notes, assumes a steady pulse for tempo and Western tonal profiles for key; it is qualified on synthetic material and Mia's own renders, not on a corpus of recorded performances.
+- Transcription assumes constant tempo and 4/4 and writes no pitch bends or measured velocity.
 - Polyphonic pitch realization and vocal realization remain unsupported.
 - Western tonal assumptions limit some analytical methods. Key and chord results are interpretations within that tradition; the private eight-project evaluation is not a general accuracy benchmark, and Proposal alternatives are not ranked or claimed to be better.
 - Undeclared pitchedness requires an explicit analytical assumption: a Track without declared pitchedness is treated as pitched, the assumption is shown, and `unknown_pitchedness: exclude` or authored Track context avoids it.
-- Harmonization and bass-line generators remain deferred.
-- Proposals currently perform bounded mechanical transformations.
+- Harmonization follows one tradition's functions and a stylistic heuristic for progressions; it does not model style, melody-harmony interaction beyond chord tones, or voice-leading beyond nearest motion. Bass-line styles are rule-based.
 - Full-project preview rendering remains resource-intensive.
 - Acoustic locality is not guaranteed for stateful synthesis (see above).
 - Equal-pitch overlap handling remains a separate composition architecture limitation: MIDI note-off and the sampler are addressed by key only, so affected v1 scores stay read-only; see [equal-key overlap](equal-key-overlap.md).
@@ -197,4 +237,4 @@ A controlled comparison against 0.6.0-alpha on disposable copies of that project
 
 ## Deferred
 
-Language-model interpretation, transcription, tempo and meter estimation, tempo maps, non-4/4 meter, pitch spelling, voice-leading rules, harmonization and bass-line generators, and promotion of Patterns or annotations to Shared remain future work. Performance timing is still baked into authored beats.
+Language-model interpretation, polyphonic transcription, tempo maps and Musical Time (deferred by decision in 0.11), non-4/4 meter, pitch spelling, and promotion of Patterns or annotations to Shared remain future work. Performance timing is still baked into authored beats.

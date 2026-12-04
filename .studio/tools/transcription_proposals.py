@@ -4,7 +4,7 @@
 The generator reads one current `note-candidates` Observation of an audio subject and offers inert alternatives:
 
 - `measured`: Events at the measured times converted with the interpretation tempo, unquantized;
-- `quantized-<grid>`: Events moved to a grid, with each Event's displacement listed;
+- `quantized-<grid>` (grid spelled as an identifier, e.g. `quantized-1-16t`): Events moved to a grid, with each Event's displacement listed;
 - `performed-<grid>`: the quantized Pattern plus a new named Performance whose `timing.onset` (ms) and `timing.gate`
   directives restore the measured timing. The written score stays on the grid; the interpretation lives in the
   Performance layer, and the record shows both layer diffs.
@@ -156,8 +156,10 @@ def generate(project_id, revision, observation_id, instrument_id=None, track_id=
     subject = observation["subject"]
     name = track_name or "Transcription"
     hard = (constraints or {}).get("hard") or {}
-    plans = ([("measured", None)] if measured else []) + [(f"quantized-{g}", g) for g in grids] \
-        + ([(f"performed-{g}", g) for g in grids] if performed else [])
+    # Alternative ids are identifiers: the grid 1/16T is spelled 1-16t ("quantized-1-16t"); the grid stays in "grid".
+    slug = lambda g: g.replace("/", "-").lower()
+    plans = ([("measured", None)] if measured else []) + [(f"quantized-{slug(g)}", g) for g in grids] \
+        + ([(f"performed-{slug(g)}", g) for g in grids] if performed else [])
     if not plans:
         raise ValueError("Offer at least one alternative")
     alternatives, checks_seen = [], []

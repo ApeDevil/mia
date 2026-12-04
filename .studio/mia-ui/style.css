@@ -434,7 +434,7 @@ meter::-webkit-meter-even-less-good-value { background:var(--meter-clip) }
 .related-list li > span { display:inline-grid; min-width:0 }
 .related-list li { display:list-item }
 .related-list li button { margin-left:8px; min-height:26px; font-size:var(--text-sm) }
-.proposal { display:grid; gap:8px; margin-block:10px }
+section.proposal { display:grid; gap:8px; margin-block:10px }
 .alternative { border:1.5px dashed var(--intent-mark); border-radius:var(--radius); padding:8px; display:grid; gap:5px }
 .alternative.original { border:1px solid var(--border) }
 .alternative h4 { margin:0; font-size:var(--text-md) }
@@ -672,3 +672,20 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .intel-generate { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:end }
 .intel-generate fieldset { border:1px solid var(--border-subtle); border-radius:var(--radius-sm) }
 .intel-generate .quiet { flex-basis:100% }
+/* Acoustic evidence (0.11): measurements solid, estimates hollow and dashed (visual-language.md). */
+.acoustic-plot { max-height:180px }
+.acoustic-plot .acoustic-grid { stroke:var(--grid-bar) }
+.acoustic-plot .acoustic-label { fill:var(--text-3); font-size:9px }
+.acoustic-plot .acoustic-contour { stroke:var(--analysis-ink); stroke-width:1.5; fill:none }
+.acoustic-plot .acoustic-note { fill:none; stroke:var(--analysis-line); stroke-dasharray:3 2 }
+.acoustic-plot .acoustic-onset { stroke:var(--analysis-ink) }
+.acoustic-plot .acoustic-beat { stroke:var(--analysis-line); stroke-dasharray:2 4; opacity:.6 }
+.acoustic-evidence .legend .key { display:inline-block; width:14px; height:8px; margin-inline:4px 2px; vertical-align:middle }
+.acoustic-evidence .legend .key.contour { border-top:2px solid var(--analysis-ink) }
+.acoustic-evidence .legend .key.note { border:1px dashed var(--analysis-line) }
+.acoustic-evidence .legend .key.onset { width:2px; background:var(--analysis-ink) }
+.acoustic-evidence .legend .key.beat { border-left:1px dashed var(--analysis-line); width:1px }
+.acoustic-evidence .observation { margin-block:var(--space-2) }
+.acoustic-evidence fieldset { border:1px solid var(--border-subtle); border-radius:var(--radius); display:flex; gap:var(--space-2) }
+.proposal .progression { display:flex; flex-wrap:wrap; gap:4px; font-family:var(--font-code); font-size:var(--text-sm) }
+.proposal small.warning { display:block; color:var(--state-warning) }

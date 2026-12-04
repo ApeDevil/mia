@@ -281,7 +281,7 @@
     },
     "Channel": {
       "additionalProperties": false,
-      "description": "A Track's channel. Order of the inserts is processing order; the fader is gain, balance and automation.\n\nTap positions: realization \u2192 Performance level curve \u2192 inserts \u2192 [pre-fader send] \u2192 gain \u2192 linear balance \u2192\nautomation \u2192 edge fade \u2192 [post-fader send] \u2192 output bus.",
+      "description": "A Track's channel. Order of the inserts is processing order; the fader is gain, balance and automation.\n\nTap positions: realization → Performance level curve → inserts → [pre-fader send] → gain → linear balance →\nautomation → edge fade → [post-fader send] → output bus.",
       "properties": {
         "track": {
           "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
@@ -1779,14 +1779,15 @@
     },
     "Provenance": {
       "additionalProperties": false,
-      "description": "How the assertion came to exist. A confirmed interpretation keeps the Observation it came from.\n\n`human` and `accepted-observation` are a person's own assertion or acceptance; `agent` is an assertion an\nagent recorded, which is never a human decision. The source is stated by the caller and is not authenticated.",
+      "description": "How the assertion came to exist. A confirmed interpretation keeps the Observation it came from.\n\n`human` and `accepted-observation` are a person's own assertion or acceptance; `agent` is an assertion an\nagent recorded, which is never a human decision. `proposal` (0.11) labels material an applied Proposal wrote, such\nas the chords of a harmonization; it cites that Proposal and can only be written by the Proposal's own batch. The\nsource is stated by the caller and is not authenticated.",
       "properties": {
         "source": {
           "enum": [
             "human",
             "legacy-migration",
             "accepted-observation",
-            "agent"
+            "agent",
+            "proposal"
           ],
           "title": "Source",
           "type": "string"
@@ -1818,6 +1819,20 @@
           ],
           "default": null,
           "title": "Observation"
+        },
+        "proposal": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The applied Proposal whose material the annotation labels",
+          "title": "Proposal"
         },
         "legacy": {
           "anyOf": [
