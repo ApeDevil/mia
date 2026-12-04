@@ -65,10 +65,11 @@ def _lanes(production):
     return index(production)
 
 
-def _bound_render(project_id, revision, production_id):
-    """The production-mix Observation of the current render of exactly this Production at this revision."""
+def _bound_render(project_id, revision, production_id, render=None):
+    """The production-mix Observation of a render (the current one by default) of exactly this Production at this revision."""
     from .analysis import run
-    observed = run(project_id, "production-mix", revision=revision, parameters={"spectrum": "skip"})
+    observed = run(project_id, "production-mix", revision=revision,
+                   parameters={"spectrum": "skip", **({"run": render} if render else {})})
     observation = observed["observation"]
     if observation["status"] != "ok":
         raise ValueError(f"No measured render to propose from: {observation.get('reason')}")
@@ -76,7 +77,7 @@ def _bound_render(project_id, revision, production_id):
     if rendered != production_id:
         raise ValueError(f"The current render is of Production {rendered}; render {production_id} first")
     from . import mia_review, studio
-    record = mia_review.manifest(studio.load(project_id), None)
+    record = mia_review.manifest(studio.load(project_id), render)
     return observation, record
 
 
@@ -213,7 +214,7 @@ def _balance_reference(production, project, record, parameters):
                                 for _ in [0] if _linear_downstream(production))]}, None
 
 
-def generate(project_id, revision, production_id, kinds=None, peak_dbfs=-6.0, target_lufs=-16.0, max_true_peak=-1.0):
+def generate(project_id, revision, production_id, kinds=None, peak_dbfs=-6.0, target_lufs=-16.0, max_true_peak=-1.0, run=None):
     from .composition_ops import apply_batch, checksum
     from . import production as productions
     project = proposals._source(project_id, revision)
@@ -229,9 +230,9 @@ def generate(project_id, revision, production_id, kinds=None, peak_dbfs=-6.0, ta
                                    ("max_true_peak", max_true_peak, -6, -.1)):
         if not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
             raise ValueError(f"{name} must be between {low} and {high}; values are refused, never clamped")
-    observation, record = _bound_render(project_id, revision, production_id)
+    observation, record = _bound_render(project_id, revision, production_id, run)
     parameters = {"peak_dbfs": float(peak_dbfs), "target_lufs": float(target_lufs), "max_true_peak": float(max_true_peak)}
-    request = {"production_id": production_id, "kinds": chosen, "parameters": parameters}
+    request = {"production_id": production_id, "kinds": chosen, "parameters": parameters, **({"run": run} if run else {})}
     proposal_id = digest({"project": project.id, "source": revision, "generator": GENERATOR, "request": request,
                           "evidence": observation["id"]})
     existing = proposals.folder(project_id, proposal_id) / "proposal.json"
@@ -267,7 +268,8 @@ def generate(project_id, revision, production_id, kinds=None, peak_dbfs=-6.0, ta
         "scope": {"kind": "production", "production_id": production_id, "evidence": observation["id"]},
         "generator": GENERATOR, "request": request, "rationale": NOT_BETTER, "created_at": proposals.now(),
         "alternatives": alternatives, "notes": [
-            f"Computed from Observation {observation['id']} (production-mix) of the current render of {production.name}.",
+            f"Computed from Observation {observation['id']} (production-mix) of "
+            + (f"render {run} of {production.name}." if run else f"the current render of {production.name}."),
             "Applying an alternative edits only this Production; Composition and Performances stay unchanged. "
             "Render again and use production_proposal_verify to compare the result with the expectations."],
     }

@@ -5,7 +5,7 @@
 // an explicit, revision-checked proposal_apply.
 import {json, preference, remember} from "/ui.js";
 
-const METHODS = ["key-candidates", "register", "melodic-intervals", "rhythm-profile"];
+const METHODS = ["key-candidates", "register", "melodic-intervals", "rhythm-profile", "harmonic-function", "cadence-candidates", "voice-leading"];
 const CATEGORY = {
   authored: "Authored", measured: "Measured", derived: "Derived", estimated: "Estimated",
   interpretation: "Interpretation", proposal: "Proposal", decision: "Decision",
@@ -26,6 +26,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
   const results = new Map();     // scope key -> {revision, items:[ObservationResult], currency}
   const related = new Map();     // pattern placement key -> {revision, result, clip}
   const proposals = new Map();   // pattern id:revision -> inspected Proposal
+  const creative = new Map();    // proposal id -> {pattern: id:revision it was generated from, inspected}
   const open = {};               // disclosure state survives redraws, but is not persisted
   let boundProject = null;
   // Every result above belongs to one project; switching projects forgets them rather than showing them elsewhere.
@@ -33,7 +34,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
     const id = detail?.project?.id;
     if (id === boundProject) return;
     boundProject = id;
-    results.clear(); related.clear(); proposals.clear();
+    results.clear(); related.clear(); proposals.clear(); creative.clear();
     realizationResult = evidenceResult = storageResult = annotationResult = null;
   };
   let overlay = false, realizationResult = null, evidenceResult = null, storageResult = null, annotationResult = null, scales = null, busy = false;
@@ -112,6 +113,17 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
       const onsets = tracks.reduce((n, t) => n + t.onsets, 0), syncopated = tracks.reduce((n, t) => n + t.syncopated_onsets, 0);
       return `${onsets} onsets in ${r.meter} · ${syncopated} syncopated`;
     }
+    if (id === "harmonic-function") {
+      const readings = (r.spans || []).filter(s => s.readings?.length).map(s => s.readings[0].numeral);
+      return `${escape(r.keys?.[0]?.key || "")} · ${escape(readings.slice(0, 12).join(" ") || "no readings")}${readings.length > 12 ? " …" : ""}` +
+        ` · ${r.counts?.unexplained || 0} unexplained in this tradition` +
+        (r.modulation_candidates?.length ? ` · ${r.modulation_candidates.length} modulation candidates` : "");
+    }
+    if (id === "cadence-candidates")
+      return (r.cadences || []).slice(0, 6).map(c => `${escape(c.cadence)} at beat ${escape(String(c.end))} (${escape(c.key)})`).join(" · ") || "No cadence candidates";
+    if (id === "voice-leading")
+      return `${(r.order_high_to_low || []).length} voices · ${r.differences_total} differences from convention (not errors)` +
+        (r.not_separated?.length ? ` · ${r.not_separated.length} Tracks not separable into voices` : "");
     return "See the evidence below";
   }
 
@@ -221,7 +233,81 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
       <p class="quiet">Alternatives are inert until you apply one. They are variations, not improvements.</p></form>`;
   }
 
+  function decisionMarkup(detail, inspected) {
+    const record = inspected.proposal, state_ = inspected.applicability;
+    const offered = record.alternatives.filter(a => a.status === "offered");
+    const decisions = inspected.decisions.map(d => `<li>${escape(d.kind)} by ${escape(d.attestation?.decided_by || "")} via ${escape(d.attestation?.channel || "")}${d.alternative ? " · " + escape(d.alternative) : ""}</li>`).join("");
+    return `${state_.state === "open" && offered.length && !detail.protected ? `<form class="decision-form" data-understanding-form="decision" data-proposal="${escape(record.id)}">
+        <label>Alternative <select name="alternative">${offered.map(a => `<option value="${escape(a.id)}">${escape(a.id)}${a.style ? " · " + escape(a.style) : ""}</option>`).join("")}</select></label>
+        <label>Decided by <input name="decided_by" value="${escape(preference("decided-by", ""))}" maxlength="120" required></label>
+        <label class="choice"><input type="checkbox" name="confirm" required> I reviewed this alternative and choose to apply it</label>
+        <div class="tools"><button name="intent" value="apply">Apply as one revision</button><button name="intent" value="reject" formnovalidate>Reject Proposal</button></div>
+        <small>Decisions are recorded locally with the name you enter; Mia does not authenticate it.</small></form>` : ""}
+      ${decisions ? `<ul class="decisions">${decisions}</ul>` : ""}`;
+  }
+
+  function previewButtons(record, inspected, id) {
+    const p = inspected.previews[id];
+    if (!p) return btn("Render preview", "preview", `${record.id}:${id}`);
+    if (p.state === "running") return `<span class="badge">Rendering preview…</span> ${btn("Refresh", "inspect", record.id)}`;
+    if (p.state === "failed") return `<span class="badge error">Preview failed</span> <small>${escape(p.error)}</small>`;
+    const src = "/audio?" + new URLSearchParams({project: record.project_id, proposal_preview: record.id, alternative: id});
+    return `<audio controls preload="none" src="${escape(src)}"></audio><small>Rendered in a detached copy · ${p.passed ? "technical checks passed" : "technical checks did not pass"}</small>`;
+  }
+
+  // Harmonization and bass-line Proposals (0.11): progression, non-chord tones, style, range, constraints, diff.
+  function creativeMarkup(detail, inspected) {
+    const record = inspected.proposal, state_ = inspected.applicability;
+    const what = record.scope.kind === "harmonization" ? "Harmonization" : "Bass line";
+    const status = {open: "Open", stale: "Stale: the project changed after generation", applied: "Applied", rejected: "Rejected", withdrawn: "Withdrawn"}[state_.state];
+    const alternative = a => `<div class="alternative" data-alternative="${escape(a.id)}">
+      <h4>${escape(a.id)}${a.style ? " · " + escape(a.style) : ""}</h4><p>${escape(a.rationale || "")}</p>
+      ${a.progression ? `<p class="progression">${a.progression.map(s => `<span title="${escape(s.function)} · beats ${s.start}–${s.end}">${escape(s.numeral)} <small>${escape(s.symbol)}</small></span>`).join(" · ")}</p>` : ""}
+      ${a.non_chord_tones?.length ? `<small>${a.non_chord_tones.reduce((n, s) => n + s.notes.length, 0)} melody notes are non-chord tones under this progression</small>` : ""}
+      ${a.range ? `<small>Range MIDI ${a.range.lowest}–${a.range.highest} (${escape(a.range.entry)})${a.range.outside_practical ? ` · ${a.range.outside_practical} outside the practical range` : ""}</small>` : ""}
+      ${(a.warnings || []).map(w => `<small class="warning">${escape(w)}</small>`).join("")}
+      ${a.status === "excluded" ? `<p class="quiet">Excluded: ${escape(a.reason)}</p>` : `
+      <ul class="constraints">${(a.constraints || []).map(c => `<li>${c.passed ? "Meets" : "Fails"} ${escape(c.name)}: ${escape(c.detail)}</li>`).join("") || "<li>No constraints requested</li>"}</ul>
+      <details><summary>Predicted change (${a.predicted.diff.length})</summary><ul>${a.predicted.diff.slice(0, 60).map(d => `<li>${escape(d.type.replaceAll("_", " "))} · ${escape(d.id || "")}</li>`).join("")}</ul>
+        <small>Predicted revision <code>${short(a.predicted.revision)}</code></small></details>
+      <div class="tools">${previewButtons(record, inspected, a.id)}</div>`}</div>`;
+    return `<section class="proposal" data-proposal="${escape(record.id)}">
+      <p>${what} Proposal <code>${short(record.id)}</code> from r${record.source.project_revision}
+        <span class="badge ${state_.state === "stale" ? "historical" : ""}">${escape(status)}</span> <span class="badge proposal">Proposal · not applied</span></p>
+      <p class="quiet">${escape(record.rationale)}</p>
+      ${(record.notes || []).length ? `<ul class="quiet">${record.notes.map(n => `<li>${escape(n)}</li>`).join("")}</ul>` : ""}
+      ${record.alternatives.map(alternative).join("")}${decisionMarkup(detail, inspected)}</section>`;
+  }
+
+  function creativeForms(detail, pattern) {
+    if (detail.protected) return "";
+    const instruments = (detail.project.instruments || []).map(i => `<option value="${escape(i.id)}">${escape(i.name || i.id)}</option>`).join("");
+    if (!instruments) return `<p class="quiet">Harmonize and Bass line need an Instrument for the new Track.</p>`;
+    const notes = pattern.events.filter(e => e.kind === "note");
+    const placed = placement(detail);
+    const harmonize = notes.length >= 2 && placed ? `<form class="alternatives-form" data-understanding-form="harmonize">
+      <fieldset><legend>Harmonize this melody</legend>
+        <label>Key <input name="key" placeholder="${escape(detail.project.key || "From key candidates")}" maxlength="40"></label>
+        <label>Harmonic rhythm <select name="rhythm"><option value="bar">One chord per bar</option><option value="half-bar">Two per bar</option></select></label>
+        <label>Complexity <select name="complexity"><option value="triads">Triads</option><option value="sevenths" selected>Sevenths</option><option value="chromatic">Secondary, mixture and chromatic</option></select></label>
+        <label>Instrument <select name="instrument">${instruments}</select></label>
+        <label class="choice"><input type="checkbox" name="annotations"> Also annotate the chords</label></fieldset>
+      <button>Harmonize…</button></form>` : "";
+    const chords = (detail.project.annotations || []).some(a => a.kind === "chord");
+    const harmonies = [...creative.values()].map(c => c.inspected).filter(i => i.proposal.scope.kind === "harmonization");
+    const bass = chords || harmonies.length ? `<form class="alternatives-form" data-understanding-form="bass">
+      <fieldset><legend>Bass line from chords</legend>
+        <label>Chords <select name="chords">${chords ? '<option value="annotations">Chord annotations</option>' : ""}
+          ${harmonies.flatMap(i => i.proposal.alternatives.filter(a => a.status === "offered").map(a =>
+            `<option value="${escape(i.proposal.id)}:${escape(a.id)}">Harmonization ${short(i.proposal.id)} · ${escape(a.id)}</option>`)).join("")}</select></label>
+        <label>Instrument <select name="instrument">${instruments}</select></label>
+        <label>Rhythm from Track <select name="rhythm_track"><option value="">None</option>${detail.project.tracks.map(t => `<option value="${escape(t.id)}">${escape(t.name)}</option>`).join("")}</select></label></fieldset>
+      <button>Bass line…</button></form>` : "";
+    return harmonize || bass ? `${harmonize}${bass}<p class="quiet">Both add a new Track only when you apply an alternative. They are possibilities, not improvements.</p>` : "";
+  }
+
   function proposalMarkup(detail, inspected) {
+    if (["harmonization", "bass-line"].includes(inspected.proposal.scope.kind)) return creativeMarkup(detail, inspected);
     const record = inspected.proposal, state_ = inspected.applicability;
     const original = record.scope.original;
     const length = Math.max(...original.map(e => e.beat + e.duration));
@@ -271,7 +357,9 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
     return disclosure("understanding-editor", "Understanding", understandingBody(detail)) +
       disclosure("related", "Find related material", relatedMarkup(detail)) +
       disclosure("alternatives", "Alternatives", (inspected ? proposalMarkup(detail, inspected) : "") +
-        (detail.protected ? '<p class="quiet">This project is protected; alternatives cannot be generated.</p>' : alternativesForm(detail, pattern)));
+        (detail.protected ? '<p class="quiet">This project is protected; alternatives cannot be generated.</p>' : alternativesForm(detail, pattern))) +
+      (detail.protected ? "" : disclosure("creative", "Harmonize and bass line",
+        [...creative.values()].filter(i => i.pattern === key).map(i => proposalMarkup(detail, i.inspected)).join("") + creativeForms(detail, pattern)));
   }
 
   // ---- Arrangement overlay (off by default) -----------------------------------------------------
@@ -349,7 +437,8 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
   function attribution(a) {
     if (a.source === "agent") return `Agent · ${escape(a.agent || "unnamed")} · not a human decision`;
     return {human: "Person (stated, not authenticated)", "accepted-observation": "Person, from an Observation",
-            "legacy-migration": "Migrated from legacy text"}[a.source] || escape(a.source || "unknown");
+            "legacy-migration": "Migrated from legacy text",
+            proposal: `From applied Proposal ${short(a.proposal)} (a person's decision)`}[a.source] || escape(a.source || "unknown");
   }
   function annotationPanel(detail) {
     const r = annotationResult?.project === detail.project.id ? annotationResult.result : null;
@@ -419,6 +508,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
   async function refreshProposal(detail, id) {
     const inspected = await op("proposal_inspect", {project_id: detail.project.id, proposal_id: id});
     const scope = inspected.proposal.scope;
+    if (creative.has(id)) { creative.get(id).inspected = inspected; return inspected; }
     proposals.set(`${scope.pattern_id}:${scope.pattern_revision}`, inspected);
     return inspected;
   }
@@ -460,6 +550,23 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
   async function submit(form, detail, submitter) {
     bind(detail);
     const values = Object.fromEntries(new FormData(form));
+    if (["harmonize", "bass"].includes(form.dataset.understandingForm)) {
+      const {pattern} = state(detail);
+      const base = {project_id: detail.project.id, revision: detail.revision, instrument_id: values.instrument};
+      let inspected;
+      if (form.dataset.understandingForm === "harmonize") {
+        inspected = await guarded(() => op("harmonization_proposal_generate", {...base, pattern_id: pattern.id, pattern_revision: pattern.revision,
+          harmonic_rhythm: values.rhythm, complexity: values.complexity, annotations: Boolean(values.annotations),
+          ...(values.key ? {key: values.key} : {})}));
+      } else {
+        const [proposal_id, alternative_id] = values.chords.split(":");
+        const chords = values.chords === "annotations" ? {kind: "annotations"} : {kind: "proposal", proposal_id, alternative_id};
+        inspected = await guarded(() => op("bass_line_proposal_generate", {...base, chords, ...(values.rhythm_track ? {rhythm_track: values.rhythm_track} : {})}));
+      }
+      creative.set(inspected.proposal.id, {pattern: `${pattern.id}:${pattern.revision}`, inspected});
+      open.creative = true;
+      return redraw("selection");
+    }
     if (form.dataset.understandingForm === "proposal") {
       const {pattern} = state(detail);
       const transformations = [];

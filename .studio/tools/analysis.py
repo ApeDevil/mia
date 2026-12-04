@@ -44,12 +44,15 @@ class Method:
     # Inputs outside the musical view, e.g. a render: (view, parameters) -> {facet name: digest}.
     extra: Callable = lambda view, parameters: {}
     score: dict | None = None
+    # "score": the method reads the musical view. "audio": it reads one audio subject (tools/audio_subjects.py) and
+    # compute is (signal, rate, subject, parameters) -> Outcome; it never needs a score.
+    subject: str = "score"
 
     def describe(self):
         return {"id": self.id, "version": self.version, "category": self.category, "level": self.level,
                 "purpose": self.purpose, "facets": list(self.facets),
                 "knowledge": sorted(set(self.knowledge(self.parameters()))) if self._defaults_valid() else [],
-                "applicability": self.applicability, "score": self.score,
+                "applicability": self.applicability, "score": self.score, "subject": self.subject,
                 "parameters_schema": self.parameters.model_json_schema()}
 
     def _defaults_valid(self):
@@ -79,7 +82,8 @@ def register(method):
 
 
 def registry():
-    from . import analysis_acoustic, analysis_motif, analysis_performance, analysis_production, analysis_symbolic  # noqa: F401  Registers the methods.
+    from . import (analysis_acoustic, analysis_audio, analysis_development, analysis_harmony, analysis_motif,  # noqa: F401  Registers the methods.
+                   analysis_performance, analysis_production, analysis_symbolic)
     return _METHODS
 
 
@@ -157,11 +161,14 @@ def read_rows(view, rows, selected, typed):
 IMPLEMENTATION_COMMON = ("analysis.py", "musical_view.py", "music_theory/__init__.py", "music_theory/chords.py",
                          "music_theory/interval.py", "music_theory/keys.py", "music_theory/knowledge.py",
                          "music_theory/pcset.py", "music_theory/pitch.py")
-IMPLEMENTATION_MODULES = {"tools.analysis_motif": ("analysis_symbolic.py",),
+IMPLEMENTATION_MODULES = {"tools.analysis_motif": ("analysis_symbolic.py",), "tools.analysis_harmony": ("analysis_symbolic.py",),
+                          "tools.analysis_development": ("analysis_symbolic.py", "analysis_motif.py"),
                           "tools.analysis_performance": ("performance.py", "capabilities.py", "timemap.py",
                                                          "vocal_expression.py", "composition.py"),
-                          "tools.analysis_production": ("analysis_acoustic.py", "mastering.py", "production.py")}
-IMPLEMENTATION_RUNTIME = {"tools.analysis_acoustic": ("librosa", "numpy", "scipy"), "tools.analysis_production": ("numpy", "scipy")}
+                          "tools.analysis_production": ("analysis_acoustic.py", "mastering.py", "production.py"),
+                          "tools.analysis_audio": ("audio_subjects.py", "pcm.py")}
+IMPLEMENTATION_RUNTIME = {"tools.analysis_acoustic": ("librosa", "numpy", "scipy"), "tools.analysis_production": ("numpy", "scipy"),
+                          "tools.analysis_audio": ("librosa", "numpy", "scipy", "soundfile")}
 
 
 @lru_cache(maxsize=None)
@@ -190,15 +197,22 @@ def identity(project_id, selected, scope, parameters, knowledge, dependencies):
                    "parameters": parameters, "knowledge": knowledge, "facets": dependencies})
 
 
-def run(project_id, method, revision=None, scope=None, parameters=None, *, view=None):
-    """Run one method on an exact revision (the current one when omitted)."""
+def run(project_id, method, revision=None, scope=None, parameters=None, *, view=None, subject=None):
+    """Run one method on an exact revision (the current one when omitted). Audio methods take a `subject` instead of
+    a scope; the revision is then provenance only."""
     selected = get_method(method)
     scope = _scope(scope)
     typed = _parameters(selected, parameters)
     params = typed.model_dump(mode="json")
+    if (selected.subject == "audio") != (subject is not None):
+        raise ValueError(f"{selected.id} needs " + ("an audio subject" if selected.subject == "audio" else "no audio subject; it reads the score"))
+    if selected.subject == "audio" and scope:
+        raise ValueError("Audio methods take a subject, not a musical scope")
     if view is None:
         raw, sha = source_bytes(project_id, revision)
         view = build(raw, sha)
+    if selected.subject == "audio":
+        return _run_audio(project_id, selected, typed, params, view, subject)
     view = performed_view(view, selected, typed)
     rows = select(view, scope)
     knowledge = knowledge_references(selected.knowledge(typed))
@@ -227,6 +241,51 @@ def run(project_id, method, revision=None, scope=None, parameters=None, *, view=
             "currency": {"status": "current", "revision": view["source"]["revision"], "changed": [], "reason": None}}
 
 
+def _run_audio(project_id, selected, typed, params, view, request):
+    from . import audio_subjects
+    subject, signal, rate = audio_subjects.resolve(project_id, request)
+    dependencies = audio_subjects.dependency(subject)
+    knowledge = knowledge_references(selected.knowledge(typed))
+    observation_id = identity(view["source"]["project_id"], selected, {"subject": subject}, params, knowledge, dependencies)
+    current = {"status": "current", "revision": view["source"]["revision"], "changed": [], "reason": None}
+    file = cache_file(observation_id)
+    if file.exists():
+        cached = Observation.model_validate_json(file.read_bytes())
+        return {"observation": cached.model_dump(mode="json"), "cache": "hit", "pinned": False, "currency": current}
+    import time
+    started = time.perf_counter()
+    outcome = selected.compute(signal, rate, subject, typed)
+    observation = Observation(
+        id=observation_id, method={"id": selected.id, "version": selected.version}, category=selected.category,
+        status=outcome.status, scope={}, subject=subject, parameters=params,
+        source={k: view["source"][k] for k in ("project_id", "revision", "project_revision")},
+        dependencies={"facets": dependencies, "knowledge": knowledge, "implementation": implementation(selected)},
+        assumptions=outcome.assumptions, score=selected.score, result=outcome.result, reason=outcome.reason,
+        cost={"seconds": round(time.perf_counter() - started, 3), "audio_seconds": round(len(signal) / rate, 3)})
+    value = observation.model_dump(mode="json")
+    canonical(value)
+    try:
+        atomic_json(file, value)
+    except FileExistsError:
+        pass
+    return {"observation": value, "cache": "miss", "pinned": False, "currency": current}
+
+
+def _audio_currency(observation, project_id, selected, sha):
+    from . import audio_subjects
+    try:
+        subject, _, _ = audio_subjects.resolve(project_id, audio_subjects.request_of(observation.subject))
+    except (ValueError, FileNotFoundError, OSError) as error:
+        return {"status": "unresolved", "revision": sha, "changed": ["audio"], "reason": f"The analysed audio no longer resolves: {error}"}
+    changed = sorted(k for k, v in audio_subjects.dependency(subject).items() if observation.dependencies.facets.get(k) != v)
+    typed = selected.parameters.model_validate(observation.parameters)
+    current_knowledge = {k["id"]: k["digest"] for k in knowledge_references(selected.knowledge(typed))}
+    changed += sorted(f"knowledge:{k.id}" for k in observation.dependencies.knowledge if current_knowledge.get(k.id) != k.digest)
+    if changed:
+        return {"status": "stale", "revision": sha, "changed": changed, "reason": "The analysed audio or knowledge changed"}
+    return {"status": "current", "revision": sha, "changed": [], "reason": None}
+
+
 def currency(observation, project_id):
     """Compare an observation's dependencies with the current revision of its project."""
     raw, sha = source_bytes(project_id)
@@ -241,6 +300,8 @@ def currency(observation, project_id):
     if recorded is not None and recorded != implementation(selected):
         return {"status": "stale", "revision": sha, "changed": ["implementation"],
                 "reason": "The method's implementation changed since this observation was computed; it is historical evidence of the earlier code. Run the analysis again for a current result"}
+    if observation.subject is not None:
+        return _audio_currency(observation, project_id, selected, sha)
     try:
         typed = selected.parameters.model_validate(observation.parameters)
         view = performed_view(view, selected, typed)
@@ -301,6 +362,7 @@ def evidence(project_id):
             items.append({"id": file.stem, "readable": False})
             continue
         items.append({"id": observation.id, "readable": True, "method": observation.method.model_dump(),
+                      **({"subject": observation.subject} if observation.subject is not None else {}),
                       "category": observation.category, "status": observation.status,
                       "source": observation.source.model_dump(), "scope": observation.scope,
                       "has_implementation_digest": observation.dependencies.implementation is not None,

@@ -1,0 +1,276 @@
+{
+  "schema_version": 1,
+  "id": "instrument-ranges",
+  "version": "1.0.0",
+  "kind": "instrument-ranges",
+  "title": "Approximate sounding ranges of common instruments and voices",
+  "tradition": "Western orchestral, band and popular instrumentation; sounding pitch as MIDI keys (middle C = 60)",
+  "assumptions": [
+    "Ranges are approximate and vary with player, instrument and repertoire; the practical range is where writing is comfortable, the extreme range what skilled players reach.",
+    "Transposing instruments are given at sounding pitch. Synthesizers and samplers have no inherent range; generators use the requested key range for them."
+  ],
+  "purpose": "Register checks and applicability warnings of bass-line and countermelody Proposals.",
+  "license": "GPL-3.0-or-later (Mia project data). The entries state common music-theory knowledge in Mia's own words; no table is copied from a cited work.",
+  "sources": [
+    {
+      "role": "scientific",
+      "citation": "Rimsky-Korsakov, N. (1913). Principles of Orchestration (M. Steinberg, Ed.). Berlin: Édition russe de musique."
+    },
+    {
+      "role": "scientific",
+      "citation": "Adler, S. (2002). The Study of Orchestration (3rd ed.). New York: W. W. Norton."
+    }
+  ],
+  "claims": [
+    "convention"
+  ],
+  "entries": [
+    {
+      "id": "electric-bass",
+      "name": "electric bass (4-string)",
+      "practical": [
+        28,
+        55
+      ],
+      "extreme": [
+        28,
+        67
+      ],
+      "roles": [
+        "bass"
+      ]
+    },
+    {
+      "id": "double-bass",
+      "name": "double bass",
+      "practical": [
+        28,
+        55
+      ],
+      "extreme": [
+        28,
+        67
+      ],
+      "roles": [
+        "bass"
+      ]
+    },
+    {
+      "id": "cello",
+      "name": "cello",
+      "practical": [
+        36,
+        69
+      ],
+      "extreme": [
+        36,
+        81
+      ],
+      "roles": [
+        "bass",
+        "melody"
+      ]
+    },
+    {
+      "id": "viola",
+      "name": "viola",
+      "practical": [
+        48,
+        76
+      ],
+      "extreme": [
+        48,
+        88
+      ],
+      "roles": [
+        "inner"
+      ]
+    },
+    {
+      "id": "violin",
+      "name": "violin",
+      "practical": [
+        55,
+        88
+      ],
+      "extreme": [
+        55,
+        103
+      ],
+      "roles": [
+        "melody"
+      ]
+    },
+    {
+      "id": "flute",
+      "name": "flute",
+      "practical": [
+        60,
+        93
+      ],
+      "extreme": [
+        60,
+        98
+      ],
+      "roles": [
+        "melody"
+      ]
+    },
+    {
+      "id": "clarinet",
+      "name": "clarinet in B flat",
+      "practical": [
+        50,
+        87
+      ],
+      "extreme": [
+        50,
+        94
+      ],
+      "roles": [
+        "melody",
+        "inner"
+      ]
+    },
+    {
+      "id": "trumpet",
+      "name": "trumpet in B flat",
+      "practical": [
+        54,
+        82
+      ],
+      "extreme": [
+        52,
+        86
+      ],
+      "roles": [
+        "melody"
+      ]
+    },
+    {
+      "id": "horn",
+      "name": "horn in F",
+      "practical": [
+        41,
+        72
+      ],
+      "extreme": [
+        35,
+        77
+      ],
+      "roles": [
+        "inner"
+      ]
+    },
+    {
+      "id": "trombone",
+      "name": "tenor trombone",
+      "practical": [
+        40,
+        72
+      ],
+      "extreme": [
+        40,
+        77
+      ],
+      "roles": [
+        "bass",
+        "inner"
+      ]
+    },
+    {
+      "id": "tuba",
+      "name": "tuba",
+      "practical": [
+        28,
+        58
+      ],
+      "extreme": [
+        26,
+        65
+      ],
+      "roles": [
+        "bass"
+      ]
+    },
+    {
+      "id": "piano",
+      "name": "piano",
+      "practical": [
+        21,
+        108
+      ],
+      "extreme": [
+        21,
+        108
+      ],
+      "roles": [
+        "bass",
+        "inner",
+        "melody"
+      ]
+    },
+    {
+      "id": "soprano",
+      "name": "soprano voice",
+      "practical": [
+        60,
+        79
+      ],
+      "extreme": [
+        57,
+        86
+      ],
+      "roles": [
+        "melody"
+      ]
+    },
+    {
+      "id": "alto",
+      "name": "alto voice",
+      "practical": [
+        55,
+        74
+      ],
+      "extreme": [
+        53,
+        77
+      ],
+      "roles": [
+        "melody",
+        "inner"
+      ]
+    },
+    {
+      "id": "tenor",
+      "name": "tenor voice",
+      "practical": [
+        48,
+        67
+      ],
+      "extreme": [
+        47,
+        72
+      ],
+      "roles": [
+        "melody",
+        "inner"
+      ]
+    },
+    {
+      "id": "bass-voice",
+      "name": "bass voice",
+      "practical": [
+        41,
+        60
+      ],
+      "extreme": [
+        38,
+        64
+      ],
+      "roles": [
+        "bass"
+      ]
+    }
+  ]
+}

@@ -96,7 +96,9 @@ def test_contract_gate_rejects_before_the_transaction(tmp_path, monkeypatch):
 
 def test_knowledge_collections_are_versioned_with_sources():
     catalog = dispatch("knowledge_collections", {})["collections"]
-    assert {c["id"] for c in catalog} == {"key-profiles", "western-tonal-chord-qualities", "western-tonal-scales"}
+    assert {"key-profiles", "western-tonal-chord-qualities", "western-tonal-scales"} <= {c["id"] for c in catalog}
+    # The 0.7 collections keep their exact content (and so their digests) when 0.11 collections are added.
+    assert knowledge.reference("western-tonal-chord-qualities")["version"] == "1.0.0"
     for item in catalog:
         assert re.fullmatch(r"\d+\.\d+\.\d+", item["version"]) and item["sources"] and item["tradition"]
         assert item["digest"] == knowledge.reference(item["id"])["digest"]
@@ -313,11 +315,14 @@ NEW |= {"vocal_take_unselect", "production_create", "production_edit", "producti
 NEW |= {"production_master_report", "production_master_references", "production_automation_parameters", "production_audition"}
 # Production Intelligence (T3).
 NEW |= {"production_proposal_generate", "production_proposal_kinds", "production_proposal_verify"}
+# Extended Intelligence (0.11).
+NEW |= {"operation_search", "transcription_proposal_generate", "harmonization_proposal_generate",
+        "bass_line_proposal_generate", "creative_proposal_styles"}
 
 
 def test_every_new_operation_has_a_complete_contract():
     """Incremental typing: every operation added since 0.6.0-alpha declares arguments and results."""
-    assert len(NEW) == 63 and not (NEW & LEGACY)
+    assert len(NEW) == 68 and not (NEW & LEGACY)
     assert {name for name in NEW if operations.get(name).contract != "complete"} == set()
     assert set(operations.registry()) == LEGACY | NEW
 

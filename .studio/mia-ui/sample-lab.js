@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {escape, token as designToken} from "/ui.js";
+import {createAcousticEvidence} from "/acoustic-evidence.js";
 
 const number=(name,label,value)=>`<label>${label} <input required name="${name}" type="number" step="1" min="0" value="${value}"></label>`;
 const text=(name,label)=>`<label>${label} <input required name="${name}"></label>`;
@@ -16,6 +17,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
   let asset, wave, measured, recipe=[], selection, file, busy=false, gesture, segments, selectedSlice, selectedMarker;
   let candidates=[], previewGeneration=0;
   let repeats=2;
+  const acoustic=createAcousticEvidence({op});
   const preview=async(spec,label)=>{
     const generation=++previewGeneration;
     const result=await op('audio_transform',{...args(),recipe:spec});
@@ -154,6 +156,8 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
         ...(track_id?{scope:'track',track_id}:{scope:'shared'})});
       return 'Sample dependency updated. Earlier production revisions retain their source.';
     },
+    transcribe(values,form){return acoustic.transcribe({owner:owner.value,values,form}).then(async m=>{await draw();return m;});},
+    'transcribe-decide'(values){return acoustic.decide({owner:owner.value,values}).then(async m=>{await draw();return m;});},
   };
   async function draw() {
     if(!owner.value){body.innerHTML='<p class="empty">Select a project to work with recorded audio.</p>';return;}
@@ -190,6 +194,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
          <label>Transient sensitivity <input type="number" name="sensitivity" min=".01" max=".95" step=".01" value=".12"></label>`,'Measure first 8 seconds of region'):''}
       ${measured?`<p>Peak ${measured.peak.map(x=>x.toFixed(3)).join(' / ')} · RMS ${measured.rms.map(x=>x.toFixed(3)).join(' / ')} · spectral centroid ${measured.centroid?.toFixed(0)??'unavailable'} Hz</p>
         <p>Transient candidates (frames) ${measured.candidate_frames.slice(0,32).join(', ')||'none'}.</p>${chart({profile:measured},'spectrogram')}${chart({profile:measured},'spectrum')}`:''}</section>`);
+    if(ready)body.insertAdjacentHTML('beforeend',acoustic.section({detail,asset,selection,owner:owner.value,writable}));
     if(ready)body.insertAdjacentHTML('beforeend',segmentMarkup({segments,selectedSlice,selectedMarker,candidates,
       selection,asset,form,repeats,protectedProject,rows}));
     if(allowed&&!protectedProject)body.insertAdjacentHTML('beforeend',`<section class="surface"><h2>Recipe</h2>
@@ -275,6 +280,14 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     if(command?.dataset.sample==='selection')send(async()=>{
       await preview(recipeForSelection(),'Source selection');
     });
+    if(command?.dataset.sample==='acoustic')send(async()=>{
+      const done=await acoustic.analyse({owner:owner.value,asset,selection,progress:text=>{message.textContent=text;}});
+      await draw();return done;
+    });
+    if(command?.dataset.sample==='transcribe-preview')send(async()=>{
+      await acoustic.preview(owner.value,command.dataset.value);await draw();return 'Rendering preview in a detached copy…';
+    });
+    if(command?.dataset.sample==='transcribe-refresh')send(async()=>{await acoustic.refresh(owner.value);await draw();});
     if(command?.dataset.sample==='fit')send(()=>handlers.region({start:0,end:asset.frames}));
     if(command?.dataset.sample==='remove-step')send(async()=>{recipe.splice(Number(command.dataset.index),1);await draw();});
   });

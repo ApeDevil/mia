@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "id": "western-tonal-intervals",
+  "version": "1.0.0",
+  "kind": "intervals",
+  "title": "Simple intervals with generic size, quality and common-practice consonance class",
+  "tradition": "Western common-practice tonal harmony (about 1650-1900) in 12-tone equal temperament, as taught in harmony textbooks",
+  "assumptions": [
+    "Intervals are counted in semitones of 12-tone equal temperament; spelling-dependent names (augmented second versus minor third) are reduced to the usual name of the semitone count.",
+    "The perfect fourth is consonant between upper voices and treated as dissonant above the bass; it is marked contextual.",
+    "Consonance classes are a convention of a tradition, not a measurement of roughness."
+  ],
+  "purpose": "Motion and interval classification for voice-leading observations and the consonance cost of countermelody alternatives.",
+  "license": "GPL-3.0-or-later (Mia project data). The entries state common music-theory knowledge in Mia's own words; no table is copied from a cited work.",
+  "sources": [
+    {
+      "role": "scientific",
+      "citation": "Fux, J. J. (1725). Gradus ad Parnassum. Vienna. (English: Mann, A., 1965, The Study of Counterpoint.)"
+    },
+    {
+      "role": "scientific",
+      "citation": "Piston, W. (1941). Harmony. New York: W. W. Norton."
+    }
+  ],
+  "claims": [
+    "mathematical",
+    "terminology",
+    "convention"
+  ],
+  "entries": [
+    {
+      "id": "P1",
+      "name": "perfect unison",
+      "semitones": 0,
+      "number": 1,
+      "quality": "perfect",
+      "consonance": "perfect-consonance"
+    },
+    {
+      "id": "m2",
+      "name": "minor second",
+      "semitones": 1,
+      "number": 2,
+      "quality": "minor",
+      "consonance": "dissonance"
+    },
+    {
+      "id": "M2",
+      "name": "major second",
+      "semitones": 2,
+      "number": 2,
+      "quality": "major",
+      "consonance": "dissonance"
+    },
+    {
+      "id": "m3",
+      "name": "minor third",
+      "semitones": 3,
+      "number": 3,
+      "quality": "minor",
+      "consonance": "imperfect-consonance"
+    },
+    {
+      "id": "M3",
+      "name": "major third",
+      "semitones": 4,
+      "number": 3,
+      "quality": "major",
+      "consonance": "imperfect-consonance"
+    },
+    {
+      "id": "P4",
+      "name": "perfect fourth",
+      "semitones": 5,
+      "number": 4,
+      "quality": "perfect",
+      "consonance": "contextual"
+    },
+    {
+      "id": "TT",
+      "name": "tritone (augmented fourth or diminished fifth)",
+      "semitones": 6,
+      "number": 4,
+      "quality": "augmented",
+      "consonance": "dissonance"
+    },
+    {
+      "id": "P5",
+      "name": "perfect fifth",
+      "semitones": 7,
+      "number": 5,
+      "quality": "perfect",
+      "consonance": "perfect-consonance"
+    },
+    {
+      "id": "m6",
+      "name": "minor sixth",
+      "semitones": 8,
+      "number": 6,
+      "quality": "minor",
+      "consonance": "imperfect-consonance"
+    },
+    {
+      "id": "M6",
+      "name": "major sixth",
+      "semitones": 9,
+      "number": 6,
+      "quality": "major",
+      "consonance": "imperfect-consonance"
+    },
+    {
+      "id": "m7",
+      "name": "minor seventh",
+      "semitones": 10,
+      "number": 7,
+      "quality": "minor",
+      "consonance": "dissonance"
+    },
+    {
+      "id": "M7",
+      "name": "major seventh",
+      "semitones": 11,
+      "number": 7,
+      "quality": "major",
+      "consonance": "dissonance"
+    },
+    {
+      "id": "P8",
+      "name": "perfect octave",
+      "semitones": 12,
+      "number": 8,
+      "quality": "perfect",
+      "consonance": "perfect-consonance"
+    }
+  ]
+}

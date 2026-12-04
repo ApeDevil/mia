@@ -1,0 +1,359 @@
+{
+  "schema_version": 1,
+  "id": "western-tonal-chord-qualities-extended",
+  "version": "1.0.0",
+  "kind": "chord-qualities",
+  "title": "Tertian chord qualities with ninths, suspensions and power chords",
+  "tradition": "Western tonal, jazz and popular harmony in 12-tone equal temperament",
+  "assumptions": [
+    "A quality is a set of semitone offsets above a root; it names pitch content, not harmonic function.",
+    "Enharmonic pitch content can carry several valid names (for example F6 and Dm7 share pitch classes).",
+    "Inversions are not separate qualities: a reading names its bass separately (slash bass).",
+    "Ninth chords state the ninth as 14 semitones; matching reduces it to its pitch class, so a ninth chord and its added-second spelling share pitch content."
+  ],
+  "purpose": "Chord candidates with inversions, sevenths, ninths and suspensions, and the chord vocabulary of harmonization Proposals.",
+  "license": "GPL-3.0-or-later (Mia project data). Chord definitions are common music-theory knowledge.",
+  "sources": [
+    {
+      "role": "scientific",
+      "citation": "Harte, C., Sandler, M., Abdallah, S., & Gómez, E. (2005). Symbolic representation of musical chords: A proposed syntax for text annotations. Proc. ISMIR, 66-71."
+    },
+    {
+      "role": "scientific",
+      "citation": "Pardo, B., & Birmingham, W. P. (2002). Algorithms for chordal analysis. Computer Music Journal, 26(2), 27-49."
+    }
+  ],
+  "claims": [
+    "terminology"
+  ],
+  "entries": [
+    {
+      "id": "maj",
+      "name": "major triad",
+      "harte": "maj",
+      "suffixes": [
+        "",
+        "maj",
+        "M"
+      ],
+      "steps": [
+        0,
+        4,
+        7
+      ]
+    },
+    {
+      "id": "min",
+      "name": "minor triad",
+      "harte": "min",
+      "suffixes": [
+        "m",
+        "min",
+        "-"
+      ],
+      "steps": [
+        0,
+        3,
+        7
+      ]
+    },
+    {
+      "id": "dim",
+      "name": "diminished triad",
+      "harte": "dim",
+      "suffixes": [
+        "dim",
+        "o"
+      ],
+      "steps": [
+        0,
+        3,
+        6
+      ]
+    },
+    {
+      "id": "aug",
+      "name": "augmented triad",
+      "harte": "aug",
+      "suffixes": [
+        "aug",
+        "+"
+      ],
+      "steps": [
+        0,
+        4,
+        8
+      ]
+    },
+    {
+      "id": "sus2",
+      "name": "suspended second",
+      "harte": "sus2",
+      "suffixes": [
+        "sus2"
+      ],
+      "steps": [
+        0,
+        2,
+        7
+      ]
+    },
+    {
+      "id": "sus4",
+      "name": "suspended fourth",
+      "harte": "sus4",
+      "suffixes": [
+        "sus4",
+        "sus"
+      ],
+      "steps": [
+        0,
+        5,
+        7
+      ]
+    },
+    {
+      "id": "7",
+      "name": "dominant seventh",
+      "harte": "7",
+      "suffixes": [
+        "7"
+      ],
+      "steps": [
+        0,
+        4,
+        7,
+        10
+      ]
+    },
+    {
+      "id": "maj7",
+      "name": "major seventh",
+      "harte": "maj7",
+      "suffixes": [
+        "maj7",
+        "M7"
+      ],
+      "steps": [
+        0,
+        4,
+        7,
+        11
+      ]
+    },
+    {
+      "id": "min7",
+      "name": "minor seventh",
+      "harte": "min7",
+      "suffixes": [
+        "m7",
+        "min7",
+        "-7"
+      ],
+      "steps": [
+        0,
+        3,
+        7,
+        10
+      ]
+    },
+    {
+      "id": "minmaj7",
+      "name": "minor-major seventh",
+      "harte": "minmaj7",
+      "suffixes": [
+        "mMaj7",
+        "minmaj7",
+        "m(maj7)"
+      ],
+      "steps": [
+        0,
+        3,
+        7,
+        11
+      ]
+    },
+    {
+      "id": "dim7",
+      "name": "diminished seventh",
+      "harte": "dim7",
+      "suffixes": [
+        "dim7",
+        "o7"
+      ],
+      "steps": [
+        0,
+        3,
+        6,
+        9
+      ]
+    },
+    {
+      "id": "hdim7",
+      "name": "half-diminished seventh",
+      "harte": "hdim7",
+      "suffixes": [
+        "m7b5",
+        "hdim7",
+        "ø",
+        "ø7"
+      ],
+      "steps": [
+        0,
+        3,
+        6,
+        10
+      ]
+    },
+    {
+      "id": "maj6",
+      "name": "major sixth",
+      "harte": "maj6",
+      "suffixes": [
+        "6",
+        "maj6"
+      ],
+      "steps": [
+        0,
+        4,
+        7,
+        9
+      ]
+    },
+    {
+      "id": "min6",
+      "name": "minor sixth",
+      "harte": "min6",
+      "suffixes": [
+        "m6",
+        "min6"
+      ],
+      "steps": [
+        0,
+        3,
+        7,
+        9
+      ]
+    },
+    {
+      "id": "9",
+      "name": "dominant ninth",
+      "harte": "9",
+      "suffixes": [
+        "9"
+      ],
+      "steps": [
+        0,
+        4,
+        7,
+        10,
+        14
+      ]
+    },
+    {
+      "id": "maj9",
+      "name": "major ninth",
+      "harte": "maj9",
+      "suffixes": [
+        "maj9",
+        "M9"
+      ],
+      "steps": [
+        0,
+        4,
+        7,
+        11,
+        14
+      ]
+    },
+    {
+      "id": "min9",
+      "name": "minor ninth",
+      "harte": "min9",
+      "suffixes": [
+        "m9",
+        "min9",
+        "-9"
+      ],
+      "steps": [
+        0,
+        3,
+        7,
+        10,
+        14
+      ]
+    },
+    {
+      "id": "add9",
+      "name": "major triad with added ninth",
+      "harte": "maj(9)",
+      "suffixes": [
+        "add9",
+        "add2"
+      ],
+      "steps": [
+        0,
+        4,
+        7,
+        14
+      ]
+    },
+    {
+      "id": "madd9",
+      "name": "minor triad with added ninth",
+      "harte": "min(9)",
+      "suffixes": [
+        "madd9",
+        "m(add9)"
+      ],
+      "steps": [
+        0,
+        3,
+        7,
+        14
+      ]
+    },
+    {
+      "id": "7sus4",
+      "name": "dominant seventh with suspended fourth",
+      "harte": "sus4(b7)",
+      "suffixes": [
+        "7sus4",
+        "7sus"
+      ],
+      "steps": [
+        0,
+        5,
+        7,
+        10
+      ]
+    },
+    {
+      "id": "7b9",
+      "name": "dominant seventh with flat ninth",
+      "harte": "7(b9)",
+      "suffixes": [
+        "7b9"
+      ],
+      "steps": [
+        0,
+        4,
+        7,
+        10,
+        13
+      ]
+    },
+    {
+      "id": "5",
+      "name": "power chord (root and fifth)",
+      "harte": "(1,5)",
+      "suffixes": [
+        "5"
+      ],
+      "steps": [
+        0,
+        7
+      ]
+    }
+  ]
+}

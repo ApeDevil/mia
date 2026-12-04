@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "id": "progression-preferences-common-practice",
+  "version": "1.0.0",
+  "kind": "progression-preferences",
+  "title": "Function succession costs for ranking harmonizations",
+  "tradition": "Western common-practice tonal harmony (about 1650-1900) in 12-tone equal temperament, as taught in harmony textbooks",
+  "assumptions": [
+    "The costs encode the textbook tendency tonic → predominant → dominant → tonic; they are Mia's own numbers, chosen to rank, not measured frequencies.",
+    "A high cost marks a succession that is less usual in this tradition, never a forbidden or wrong one; other styles prefer other successions."
+  ],
+  "purpose": "The convention preference term of harmonization and bass-line Proposals. Replaceable by another collection with the same kind.",
+  "license": "GPL-3.0-or-later (Mia project data). The entries state common music-theory knowledge in Mia's own words; no table is copied from a cited work.",
+  "sources": [
+    {
+      "role": "scientific",
+      "citation": "Piston, W. (1941). Harmony. New York: W. W. Norton."
+    },
+    {
+      "role": "scientific",
+      "citation": "Aldwell, E., & Schachter, C. (2003). Harmony and Voice Leading (3rd ed.). Belmont: Schirmer."
+    }
+  ],
+  "claims": [
+    "stylistic-heuristic"
+  ],
+  "entries": [
+    {
+      "id": "tonic-predominant",
+      "source": "tonic",
+      "target": "predominant",
+      "cost": 0
+    },
+    {
+      "id": "predominant-dominant",
+      "source": "predominant",
+      "target": "dominant",
+      "cost": 0
+    },
+    {
+      "id": "dominant-tonic",
+      "source": "dominant",
+      "target": "tonic",
+      "cost": 0
+    },
+    {
+      "id": "tonic-dominant",
+      "source": "tonic",
+      "target": "dominant",
+      "cost": 0.5
+    },
+    {
+      "id": "predominant-predominant",
+      "source": "predominant",
+      "target": "predominant",
+      "cost": 0.5
+    },
+    {
+      "id": "tonic-tonic",
+      "source": "tonic",
+      "target": "tonic",
+      "cost": 1
+    },
+    {
+      "id": "dominant-dominant",
+      "source": "dominant",
+      "target": "dominant",
+      "cost": 1
+    },
+    {
+      "id": "predominant-tonic",
+      "source": "predominant",
+      "target": "tonic",
+      "cost": 1.5
+    },
+    {
+      "id": "dominant-predominant",
+      "source": "dominant",
+      "target": "predominant",
+      "cost": 3
+    }
+  ]
+}

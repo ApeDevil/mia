@@ -165,7 +165,8 @@ def test_unpitched_material_and_ambiguous_tonality():
 def test_symbolic_methods_run_through_core_with_typed_observations(tmp_path, monkeypatch):
     install(tmp_path, monkeypatch, sung(manifest()))
     from tools.intelligence_contracts import ObservationResult
-    for method in [m["id"] for m in dispatch("analysis_methods", {})["methods"]]:
+    # Audio-subject methods (0.11) read recordings, not the score; tests/test_acoustic_intelligence.py runs them.
+    for method in [m["id"] for m in dispatch("analysis_methods", {})["methods"] if m["subject"] == "score"]:
         result = dispatch("analysis_run", {"project_id": PROJECT, "method": method, "scope": QUERY if method == "motif-recurrence" else {}})
         ObservationResult.model_validate(result)
         expected = {"unavailable"} if method in {"realization", "production-mix"} else {"ok", "no_qualifying_result", "not_applicable"}

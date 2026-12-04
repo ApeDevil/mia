@@ -128,6 +128,17 @@ class ClipPlace(RevisionArguments):
     duration: Number | None = None
 
 
+class InstrumentTrackSettings(Arguments):
+    name: Annotated[StrictStr, StringConstraints(min_length=1, max_length=80)]
+    bus: Literal["classical", "electronic"] | None = None
+
+
+class InstrumentTrackCreate(RevisionArguments):
+    """Create an instrumental Track for an existing Instrument (batchable since 0.11, e.g. for a transcription)."""
+    instrument_id: Identifier
+    changes: InstrumentTrackSettings
+
+
 class ClipTarget(RevisionArguments):
     clip_id: Identifier
 
@@ -325,7 +336,7 @@ BATCH_ACTIONS = (
     "pattern_create", "pattern_edit", "pattern_duplicate", "pattern_derive",
     "event_add", "event_edit", "event_duplicate", "event_remove",
     "clip_place", "clip_move", "clip_duplicate", "clip_remove", "clip_resize", "clip_update",
-    "clip_update_many", "clip_unique", "track_mix_edit",
+    "clip_update_many", "clip_unique", "track_mix_edit", "instrument_track_create",
     "annotation_add", "annotation_edit", "annotation_remove", "track_context_set",
     "performance_create", "performance_edit", "performance_duplicate", "performance_remove", "performance_select",
     "directive_add", "directive_edit", "directive_remove",
@@ -369,6 +380,7 @@ ARGUMENTS = {
     "pattern_create": PatternCreate, "pattern_edit": PatternEdit, "pattern_duplicate": PatternDuplicate,
     "pattern_derive": PatternDerive,
     "event_add": EventAdd, "event_edit": EventEdit, "event_duplicate": EventDuplicate, "event_remove": EventTarget,
+    "instrument_track_create": InstrumentTrackCreate,
     "clip_place": ClipPlace, "clip_move": ClipMove, "clip_duplicate": ClipDuplicate, "clip_remove": ClipTarget,
     "clip_resize": ClipResize, "clip_update": ClipUpdate, "clip_update_many": ClipUpdateMany, "clip_unique": ClipUnique,
     "composition_undo": RevisionArguments, "composition_redo": RevisionArguments, "track_mix_edit": TrackMixEdit,

@@ -58,9 +58,35 @@ class DescribeArguments(Arguments):
     name: StrictStr
 
 
+class Failure(Record):
+    kind: StrictStr
+    meaning: StrictStr
+
+
 class OperationDescription(OperationSummary):
     arguments_schema: dict[str, Any] | None
     result_schema: dict[str, Any] | None
+    resources: dict[str, StrictStr] = Field(description="Where the operation runs and how its work is bounded")
+    failures: list[Failure] = Field(description="Documented error kinds")
+
+
+class SearchArguments(Arguments):
+    query: StrictStr = Field(min_length=1, max_length=200)
+    limit: int = Field(default=10, ge=1, le=50)
+
+
+class SearchHit(Record):
+    operation: StrictStr
+    purpose: StrictStr
+    match: Literal["alias", "text"]
+    method: StrictStr | None = None
+    method_purpose: StrictStr | None = None
+    alias: StrictStr | None = None
+
+
+class SearchResult(Record):
+    query: StrictStr
+    results: list[SearchHit]
 
 
 class Scope(Arguments):
@@ -136,6 +162,18 @@ class Observation(Record):
     score: dict[str, Any] | None = Field(default=None, description="What scores mean and what they may be compared with")
     result: Any
     reason: StrictStr | None = Field(default=None, description="Why the status is not ok")
+    subject: dict[str, Any] | None = Field(default=None, description=(
+        "Audio methods only (0.11): the exact audio analysed: kind, id, file checksum, frame interval, channel policy and "
+        "decoded PCM digest. Absent for methods that read the score"))
+    cost: dict[str, Any] | None = Field(default=None, description="Audio methods only: measured seconds of computation and of audio")
+
+    def model_dump(self, **kwargs):
+        """Records without an audio subject keep their exact earlier shape (no null subject or cost keys)."""
+        data = super().model_dump(**kwargs)
+        for key in ("subject", "cost"):
+            if key in data and data[key] is None:
+                del data[key]
+        return data
 
 
 class Currency(Record):
@@ -150,6 +188,7 @@ class Currency(Record):
 class EvidenceItem(Record):
     id: StrictStr
     readable: StrictBool
+    subject: dict[str, Any] | None = None
     method: MethodReference | None = None
     category: Category | None = None
     status: Status | None = None
@@ -177,6 +216,8 @@ class AnalysisArguments(Arguments):
     revision: Sha256 | None = None
     scope: Scope | None = None
     parameters: dict[str, Any] = {}
+    subject: dict[str, Any] | None = Field(default=None, description=(
+        "Audio methods only: {kind: asset|vocal-take|render, id, expected?, run?, frames?: [start, end], channel?: 'mix'|index}"))
 
 
 class ObservationArguments(Arguments):
@@ -195,6 +236,7 @@ class MethodDescription(Record):
     applicability: StrictStr
     score: dict[str, Any] | None
     parameters_schema: dict[str, Any]
+    subject: Literal["score", "audio"] = Field(default="score", description="What the method reads: the musical view or one audio subject")
 
 
 class MethodCatalog(Record):
@@ -212,6 +254,8 @@ class KnowledgeCollection(Record):
     license: StrictStr
     sources: list[dict[str, Any]]
     verification: StrictStr | None
+    claims: list[StrictStr] | None = Field(default=None, description="Claim kinds of the entries (Mia 0.11)")
+    depends_on: list[StrictStr] | None = None
     digest: Sha256
     entries: list[StrictStr]
 
@@ -331,6 +375,32 @@ class Constraints(Arguments):
     duration: Number | None = Field(default=None, gt=0, description="Largest extent in beats")
 
 
+# The shared creative constraint contract (Mia 0.11); its checks live in tools/creative_constraints.py.
+Preserve = Literal["tracks", "melody", "rhythm"]
+Preference = Literal["stepwise", "common_tones", "contrary_motion", "smooth_bass", "root_position", "contrast",
+                     "simplicity", "convention"]
+
+class Hard(Arguments):
+    scale: ScaleConstraint | None = None
+    key_range: tuple[int, int] | None = Field(default=None, description="Lowest and highest MIDI key of generated notes")
+    register_shift: int | None = Field(default=None, ge=0, le=48, description="Largest change of the median key")
+    span: int | None = Field(default=None, ge=0, le=127, description="Largest pitch span in semitones")
+    event_count: tuple[int, int] | None = None
+    duration: Number | None = Field(default=None, gt=0, description="Largest extent in beats")
+    density: Number | None = Field(default=None, gt=0, le=32, description="Most generated note onsets per beat")
+    preserve: list[Preserve] = Field(default_factory=lambda: ["tracks"], max_length=3,
+                                     description="What the applied alternative must leave untouched: existing Tracks "
+                                                 "and their Clips, the given melody's pitches, or its rhythm")
+
+
+class CreativeConstraints(Arguments):
+    hard: Hard = Field(default_factory=Hard)
+    prefer: dict[Preference, Number] = Field(default_factory=dict, description="Weights from 0 to 10; omitted terms use "
+                                                                                "the generator's documented defaults")
+    tradition: StrictStr | None = Field(default=None, description="Convention collection set, e.g. common-practice")
+
+
+
 class Placement(Arguments):
     track: Identifier
     start: Number = Field(ge=0)
@@ -379,6 +449,74 @@ class ProductionProposalArguments(Arguments):
     peak_dbfs: Number = Field(default=-6, description="Requested sample peak for master-trim and gain-staging")
     target_lufs: Number = Field(default=-16, description="Integrated loudness target for loudness-target")
     max_true_peak: Number = Field(default=-1, description="True-peak ceiling for loudness-target")
+    run: Identifier | None = Field(default=None, description="Render job of the Production to measure; the project's current render when omitted")
+
+
+class TranscriptionProposalArguments(Arguments):
+    project_id: StrictStr
+    revision: Sha256
+    observation_id: Sha256 = Field(description="A current note-candidates Observation of an audio subject")
+    instrument_id: Identifier | None = Field(default=None, description="Create a new instrumental Track for this Instrument")
+    track_id: Identifier | None = Field(default=None, description="Or place the Clip on this existing instrumental Track")
+    track_name: Annotated[str, StringConstraints(min_length=1, max_length=80)] | None = None
+    tempo: Number | None = Field(default=None, ge=20, le=400, description="Interpretation tempo converting seconds to beats; "
+                                 "the project tempo when omitted. The project tempo never changes.")
+    anchor_beat: Number = Field(default=0, ge=0, description="Arrangement beat where the interval's start is placed")
+    grids: list[Literal["1/4", "1/8", "1/16", "1/8T", "1/16T"]] | None = Field(default=None, min_length=1, max_length=5)
+    velocity: int = Field(default=96, ge=1, le=127, description="Velocity of every Event; not measured")
+    measured: StrictBool = True
+    performed: StrictBool = True
+    constraints: CreativeConstraints | None = None
+
+
+class HarmonizationArguments(Arguments):
+    project_id: StrictStr
+    revision: Sha256
+    pattern_id: Identifier = Field(description="The melody Pattern; the accompaniment is placed wherever its revision is placed")
+    pattern_revision: int | None = Field(default=None, ge=1)
+    key: StrictStr | None = Field(default=None, description="Major or minor key; estimated from the melody when omitted")
+    harmonic_rhythm: Literal["bar", "half-bar"] = "bar"
+    complexity: Literal["triads", "sevenths", "chromatic"] = "sevenths"
+    alternatives: int = Field(default=4, ge=1, le=6)
+    instrument_id: Identifier | None = None
+    track_id: Identifier | None = None
+    track_name: Annotated[str, StringConstraints(min_length=1, max_length=80)] | None = None
+    annotations: StrictBool = Field(default=False, description="Also add chord annotations with provenance 'proposal'")
+    velocity: int = Field(default=70, ge=1, le=127)
+    constraints: CreativeConstraints | None = None
+
+
+class ChordSource(Arguments):
+    kind: Literal["annotations", "proposal", "observation"]
+    start: Number | None = Field(default=None, ge=0)
+    end: Number | None = Field(default=None, gt=0)
+    proposal_id: Sha256 | None = None
+    alternative_id: Identifier | None = None
+    observation_id: Sha256 | None = None
+
+
+class BassLineArguments(Arguments):
+    project_id: StrictStr
+    revision: Sha256
+    chords: ChordSource
+    styles: list[Literal["sustained-root", "root-fifth", "inversion-led", "approach", "arpeggio", "pedal", "rhythm"]] | None = Field(
+        default=None, min_length=1, max_length=7)
+    bass_range: tuple[int, int] | None = Field(default=None, description="Lowest and highest MIDI key of the line; the instrument's practical range when omitted")
+    range_entry: Identifier = Field(default="electric-bass", description="An instrument-ranges entry for range checks")
+    instrument_id: Identifier | None = None
+    track_id: Identifier | None = None
+    track_name: Annotated[str, StringConstraints(min_length=1, max_length=80)] | None = None
+    rhythm_track: Identifier | None = Field(default=None, description="A Track whose onsets give the rhythm style its rhythm")
+    velocity: int = Field(default=96, ge=1, le=127)
+    key: StrictStr | None = Field(default=None, description="Key for the pedal style; the project key when omitted")
+    constraints: CreativeConstraints | None = None
+
+
+class CreativeStyles(Record):
+    generator: dict[str, Any]
+    styles: dict[str, str]
+    harmonization: dict[str, Any]
+    constraints: dict[str, Any]
 
 
 class ProductionProposalKinds(Record):

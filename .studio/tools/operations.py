@@ -61,6 +61,8 @@ class Operation:
         if schemas:
             value["arguments_schema"] = self.arguments.model_json_schema() if self.arguments else None
             value["result_schema"] = self.result.model_json_schema() if self.result else None
+            value["resources"] = resources(self)
+            value["failures"] = failures(self)
         return value
 
     def invoke(self, args):
@@ -99,6 +101,8 @@ def _declarations():
           arguments=mi.CatalogArguments, result=mi.Catalog),
         o("operation_describe", "operations:describe", "Describe one operation, including its validated argument and result schemas.", R,
           arguments=mi.DescribeArguments, result=mi.OperationDescription),
+        o("operation_search", "operations:search", "Find operations and analysis methods by common names (BPM, detect key, audio to MIDI) or by words of their purpose.", R,
+          arguments=mi.SearchArguments, result=mi.SearchResult),
         # Library and sounds
         o("library", "mia_core:library", "Search the shared catalogue of sounds, samples, instruments, voices, recordings or primitives.", R),
         o("library_summary", "mia_core:library_summary", "Summarize the sound library and recently saved variants.", R),
@@ -283,7 +287,7 @@ def _declarations():
           arguments=mi.NoArguments, result=mi.KnowledgeCatalog),
         o("musical_view", "musical_view:inspect_view", "Read the identity-preserving musical view of a project with its layered digests.", D,
           arguments=mi.ViewArguments, result=mi.MusicalViewResult),
-        o("analysis_run", "analysis:run", "Run one analysis method on an exact musical scope and return a typed Observation.", D,
+        o("analysis_run", "analysis:run", "Run one analysis method on an exact musical scope, or an audio method on one exact audio subject, and return a typed Observation.", D,
           arguments=mi.AnalysisArguments, result=mi.ObservationResult),
         o("analysis_inspect", "analysis:inspect", "Read a cached or pinned Observation and whether its inputs are still current.", R,
           arguments=mi.ObservationArguments, result=mi.ObservationResult),
@@ -299,6 +303,14 @@ def _declarations():
           arguments=mi.PerformanceProposalArguments, result=mi.ProposalResult),
         o("performance_proposal_styles", "performance_proposals:styles", "List the fixed expression styles of the Performance Proposal generator.", R,
           arguments=mi.EmptyArguments, result=mi.PerformanceProposalStyles),
+        o("transcription_proposal_generate", "transcription_proposals:generate", "Offer estimated notes of a recording as an inert Proposal: measured timing, quantized, or quantized with a Performance that restores the measured timing. The project tempo never changes.", C,
+          arguments=mi.TranscriptionProposalArguments, result=mi.ProposalResult),
+        o("harmonization_proposal_generate", "creative_proposals:harmonize", "Offer up to six distinct harmonizations of a melody Pattern as an inert Proposal, each with its progression, non-chord tones, a voiced accompaniment and optional chord annotations.", C,
+          arguments=mi.HarmonizationArguments, result=mi.ProposalResult),
+        o("bass_line_proposal_generate", "creative_proposals:bass_line", "Offer bass lines in several styles over chord annotations, a harmonization alternative or chord candidates as an inert Proposal, with register and instrument-range checks.", C,
+          arguments=mi.BassLineArguments, result=mi.ProposalResult),
+        o("creative_proposal_styles", "creative_proposals:styles", "List bass-line styles, harmonization complexities and the shared creative constraint contract.", R,
+          arguments=mi.NoArguments, result=mi.CreativeStyles),
         o("production_proposal_generate", "production_proposals:generate", "Generate bounded, evidence-cited Production alternatives (master trim, gain staging, loudness target, reference balance) from the current render of a named Production as an inert Proposal.", C,
           arguments=mi.ProductionProposalArguments, result=mi.ProposalResult),
         o("production_proposal_kinds", "production_proposals:kinds", "List the kinds of the Production Proposal generator and what each changes.", R,
@@ -320,6 +332,133 @@ def _declarations():
         o("proposal_reject", "proposals:reject", "Record an explicit rejection or withdrawal of a Proposal.", C,
           arguments=mi.ProposalRejectArguments, result=mi.ProposalResult),
     ]
+
+
+# Expected cost of an operation (Mia 0.11): where it runs and how its work is bounded. Stated, not measured per call;
+# operations that analyse audio report their own elapsed time and audio duration in the result.
+RESOURCE_CLASS = {
+    Effect.READ: {"execution": "inline", "cost": "small", "bound": "reads stored records only"},
+    Effect.DERIVE: {"execution": "inline", "cost": "bounded", "bound": "proportional to the selected material"},
+    Effect.MUTATE: {"execution": "inline", "cost": "small", "bound": "one revision-checked transaction"},
+    Effect.CREATE: {"execution": "inline", "cost": "bounded", "bound": "writes one new owned record"},
+    Effect.RENDER: {"execution": "worker", "cost": "large", "bound": "proportional to rendered duration"},
+    Effect.CACHE: {"execution": "inline", "cost": "small", "bound": "removes disposable files only"},
+    Effect.PRESENT: {"execution": "inline", "cost": "small", "bound": "presentation metadata only"},
+}
+RESOURCES = {
+    "analysis_run": {"cost": "bounded", "bound": "score methods: proportional to the scope; audio methods: at most the "
+                     "method's maximum_seconds parameter (default 600 or 900 s, never above 3600 s) of decoded audio, "
+                     "pitch tracking in 30 s blocks; the Observation records elapsed time and audio seconds"},
+    "realization": {"cost": "large", "bound": "reads one existing render; never renders"},
+    "transcription_proposal_generate": {"cost": "bounded", "bound": "one note-candidates Observation; one dry-run transaction per alternative"},
+    "harmonization_proposal_generate": {"cost": "bounded", "bound": "beam search over at most 64 spans and the chosen chord vocabulary"},
+    "bass_line_proposal_generate": {"cost": "bounded", "bound": "one alternative per style over at most 256 chord spans"},
+    "production_proposal_generate": {"cost": "bounded", "bound": "reads one render's measurements; never renders"},
+}
+FAILURES = {
+    "invalid-arguments": "The arguments do not match the declared contract; nothing ran.",
+    "unknown-project": "No project with that id exists in the workspace.",
+    "stale-revision": "The exact revision given is no longer current (\"Project changed; reload before saving\"); nothing was written.",
+    "read-only-project": "The project is protected (MP-001, MP-002) or not a v2 composition; nothing was written.",
+    "validation": "The resulting project would not validate; the transaction was discarded.",
+    "not-applicable": "The method or generator does not apply to the selection; analysis reports this as an Observation status instead.",
+    "unavailable": "A required render, audio file or optional runtime is missing.",
+    "checksum": "Audio or an asset no longer matches its recorded checksum.",
+}
+
+
+def resources(operation):
+    value = dict(RESOURCE_CLASS[operation.effect])
+    value.update(RESOURCES.get(operation.name, {}))
+    if operation.availability is not Availability.CORE:
+        value["requires"] = operation.availability.value
+    return value
+
+
+def failures(operation):
+    kinds = ["invalid-arguments"] if operation.arguments else []
+    if operation.effect in {Effect.MUTATE, Effect.CREATE, Effect.PRESENT, Effect.RENDER, Effect.DERIVE}:
+        kinds.append("unknown-project")
+    if operation.effect in {Effect.MUTATE, Effect.PRESENT}:
+        kinds += ["stale-revision", "read-only-project", "validation"]
+    if operation.name.endswith("proposal_generate") or operation.name.endswith("proposal_apply"):
+        kinds += ["stale-revision", "not-applicable"]
+    if operation.effect is Effect.RENDER or operation.name in {"analysis_run", "realization", "production_proposal_generate",
+                                                               "transcription_proposal_generate"}:
+        kinds += ["unavailable", "checksum"]
+    return [{"kind": kind, "meaning": FAILURES[kind]} for kind in dict.fromkeys(kinds)]
+
+
+# Synonyms people and agents use for what Mia calls by other names. An alias only points to canonical operations or
+# analysis methods; it is never an entity and never appears in a record.
+ALIASES = {
+    "bpm": [("analysis_run", "tempo-candidates")], "tempo": [("analysis_run", "tempo-candidates")],
+    "beat tracking": [("analysis_run", "tempo-candidates")], "detect tempo": [("analysis_run", "tempo-candidates")],
+    "detect key": [("analysis_run", "key-candidates"), ("analysis_run", "tonal-candidates")],
+    "key detection": [("analysis_run", "key-candidates"), ("analysis_run", "tonal-candidates")],
+    "audio to midi": [("transcription_proposal_generate", None), ("analysis_run", "note-candidates")],
+    "transcribe": [("transcription_proposal_generate", None), ("analysis_run", "note-candidates")],
+    "melody extraction": [("analysis_run", "note-candidates")],
+    "pitch tracking": [("analysis_run", "pitch-contour")], "pitch detection": [("analysis_run", "pitch-contour")],
+    "f0": [("analysis_run", "pitch-contour")], "tuning": [("analysis_run", "pitch-contour")],
+    "onset detection": [("analysis_run", "onsets")], "transients": [("analysis_run", "onsets")],
+    "chord recognition": [("analysis_run", "chord-candidates"), ("analysis_run", "tonal-candidates")],
+    "roman numerals": [("analysis_run", "harmonic-function")], "harmonic analysis": [("analysis_run", "harmonic-function")],
+    "cadence": [("analysis_run", "cadence-candidates")], "voice leading": [("analysis_run", "voice-leading")],
+    "parallel fifths": [("analysis_run", "voice-leading")],
+    "loudness": [("analysis_run", "production-mix")], "lufs": [("analysis_run", "production-mix")],
+    "mix suggestions": [("production_proposal_generate", None)], "mixing advice": [("production_proposal_generate", None)],
+    "harmonize": [("harmonization_proposal_generate", None)], "reharmonize": [("harmonization_proposal_generate", None)],
+    "chords for melody": [("harmonization_proposal_generate", None)],
+    "bass line": [("bass_line_proposal_generate", None)], "bassline": [("bass_line_proposal_generate", None)],
+    "variations": [("proposal_generate", None)], "humanize": [("performance_proposal_generate", None)],
+    "undo": [("composition_undo", None)],
+}
+
+
+def search(query, limit=10):
+    """Find operations and analysis methods by alias or by words of their name and purpose."""
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError("Give a search text")
+    text = " ".join(query.lower().replace("-", " ").replace("_", " ").split())
+    table = registry()
+    from .analysis import registry as method_registry
+    methods = method_registry()
+    results, seen = [], set()
+
+    def add(name, method, match, alias=None):
+        if name not in table or (method is not None and method not in methods) or (name, method) in seen:
+            return
+        seen.add((name, method))
+        item = {"operation": name, "purpose": table[name].purpose, "match": match}
+        if method is not None:
+            item["method"] = method
+            item["method_purpose"] = methods[method].purpose
+        if alias:
+            item["alias"] = alias
+        results.append(item)
+
+    for alias, targets in ALIASES.items():
+        if alias == text or (len(alias) > 3 and alias in text):
+            for name, method in targets:
+                add(name, method, "alias", alias)
+    words = [w for w in text.split() if len(w) > 2]
+    scored = []
+    for method in methods.values():
+        haystack = f"{method.id} {method.purpose}".lower().replace("-", " ")
+        hits = sum(w in haystack for w in words)
+        if hits:
+            scored.append((-hits, 0, "analysis_run", method.id))
+    for operation in table.values():
+        if operation.name == "operation_search":
+            continue
+        haystack = f"{operation.name.replace('_', ' ')} {operation.purpose}".lower()
+        hits = sum(w in haystack for w in words)
+        if hits:
+            scored.append((-hits, 1, operation.name, None))
+    for _, _, name, method in sorted(scored, key=lambda s: (s[0], s[1], s[2], s[3] or "")):
+        add(name, method, "text")
+    return {"query": query, "results": results[:max(1, min(int(limit), 50))]}
 
 
 @cache

@@ -1,0 +1,453 @@
+{
+  "schema_version": 1,
+  "id": "harmonic-functions-common-practice",
+  "version": "1.0.0",
+  "kind": "harmonic-functions",
+  "title": "Roman-numeral readings with tonic, predominant and dominant functions",
+  "tradition": "Western common-practice tonal harmony (about 1650-1900) in 12-tone equal temperament, as taught in harmony textbooks",
+  "assumptions": [
+    "A reading relates a chord to an assumed tonic and mode; the same chord has other readings in other keys.",
+    "Function labels follow the three-function textbook model (tonic, predominant, dominant); other theories group chords differently.",
+    "Secondary dominants and mixture chords are listed explicitly; any chord outside the list is reported as unexplained, not wrong."
+  ],
+  "purpose": "Harmonic-function and cadence candidates, and the chord vocabulary and progression costs of harmonization Proposals.",
+  "license": "GPL-3.0-or-later (Mia project data). The entries state common music-theory knowledge in Mia's own words; no table is copied from a cited work.",
+  "sources": [
+    {
+      "role": "scientific",
+      "citation": "Riemann, H. (1893). Vereinfachte Harmonielehre oder die Lehre von den tonalen Funktionen der Akkorde. London: Augener."
+    },
+    {
+      "role": "scientific",
+      "citation": "Piston, W. (1941). Harmony. New York: W. W. Norton."
+    },
+    {
+      "role": "scientific",
+      "citation": "Aldwell, E., & Schachter, C. (2003). Harmony and Voice Leading (3rd ed.). Belmont: Schirmer."
+    }
+  ],
+  "claims": [
+    "convention",
+    "historical-theory"
+  ],
+  "depends_on": [
+    "western-tonal-chord-qualities-extended"
+  ],
+  "entries": [
+    {
+      "id": "major:I",
+      "numeral": "I",
+      "mode": "major",
+      "root": 0,
+      "quality": "maj",
+      "function": "tonic",
+      "kind": "diatonic"
+    },
+    {
+      "id": "major:Imaj7",
+      "numeral": "Imaj7",
+      "mode": "major",
+      "root": 0,
+      "quality": "maj7",
+      "function": "tonic",
+      "kind": "diatonic"
+    },
+    {
+      "id": "major:ii",
+      "numeral": "ii",
+      "mode": "major",
+      "root": 2,
+      "quality": "min",
+      "function": "predominant",
+      "kind": "diatonic"
+    },
+    {
+      "id": "major:ii7",
+      "numeral": "ii7",
+      "mode": "major",
+      "root": 2,
+      "quality": "min7",
+      "function": "predominant",
+      "kind": "diatonic"
+    },
+    {
+      "id": "major:iii",
+      "numeral": "iii",
+      "mode": "major",
+      "root": 4,
+      "quality": "min",
+      "function": "tonic",
+      "kind": "diatonic"
+    },
+    {
+      "id": "major:IV",
+      "numeral": "IV",
+      "mode": "major",
+      "root": 5,
+      "quality": "maj",
+      "function": "predominant",
+      "kind": "diatonic"
+    },
+    {
+      "id": "major:IVmaj7",
+      "numeral": "IVmaj7",
+      "mode": "major",
+      "root": 5,
+      "quality": "maj7",
+      "function": "predominant",
+      "kind": "diatonic"
+    },
+    {
+      "id": "major:V",
+      "numeral": "V",
+      "mode": "major",
+      "root": 7,
+      "quality": "maj",
+      "function": "dominant",
+      "kind": "diatonic"
+    },
+    {
+      "id": "major:V7",
+      "numeral": "V7",
+      "mode": "major",
+      "root": 7,
+      "quality": "7",
+      "function": "dominant",
+      "kind": "diatonic"
+    },
+    {
+      "id": "major:vi",
+      "numeral": "vi",
+      "mode": "major",
+      "root": 9,
+      "quality": "min",
+      "function": "tonic",
+      "kind": "diatonic"
+    },
+    {
+      "id": "major:vi7",
+      "numeral": "vi7",
+      "mode": "major",
+      "root": 9,
+      "quality": "min7",
+      "function": "tonic",
+      "kind": "diatonic"
+    },
+    {
+      "id": "major:vii°",
+      "numeral": "vii°",
+      "mode": "major",
+      "root": 11,
+      "quality": "dim",
+      "function": "dominant",
+      "kind": "diatonic"
+    },
+    {
+      "id": "major:viiø7",
+      "numeral": "viiø7",
+      "mode": "major",
+      "root": 11,
+      "quality": "hdim7",
+      "function": "dominant",
+      "kind": "diatonic"
+    },
+    {
+      "id": "major:V/V",
+      "numeral": "V/V",
+      "mode": "major",
+      "root": 2,
+      "quality": "maj",
+      "function": "dominant",
+      "kind": "secondary",
+      "target": "V"
+    },
+    {
+      "id": "major:V7/V",
+      "numeral": "V7/V",
+      "mode": "major",
+      "root": 2,
+      "quality": "7",
+      "function": "dominant",
+      "kind": "secondary",
+      "target": "V"
+    },
+    {
+      "id": "major:V7/IV",
+      "numeral": "V7/IV",
+      "mode": "major",
+      "root": 0,
+      "quality": "7",
+      "function": "dominant",
+      "kind": "secondary",
+      "target": "IV"
+    },
+    {
+      "id": "major:V/vi",
+      "numeral": "V/vi",
+      "mode": "major",
+      "root": 4,
+      "quality": "maj",
+      "function": "dominant",
+      "kind": "secondary",
+      "target": "vi"
+    },
+    {
+      "id": "major:V7/vi",
+      "numeral": "V7/vi",
+      "mode": "major",
+      "root": 4,
+      "quality": "7",
+      "function": "dominant",
+      "kind": "secondary",
+      "target": "vi"
+    },
+    {
+      "id": "major:V/ii",
+      "numeral": "V/ii",
+      "mode": "major",
+      "root": 9,
+      "quality": "maj",
+      "function": "dominant",
+      "kind": "secondary",
+      "target": "ii"
+    },
+    {
+      "id": "major:V7/ii",
+      "numeral": "V7/ii",
+      "mode": "major",
+      "root": 9,
+      "quality": "7",
+      "function": "dominant",
+      "kind": "secondary",
+      "target": "ii"
+    },
+    {
+      "id": "major:iv",
+      "numeral": "iv",
+      "mode": "major",
+      "root": 5,
+      "quality": "min",
+      "function": "predominant",
+      "kind": "mixture"
+    },
+    {
+      "id": "major:bVI",
+      "numeral": "bVI",
+      "mode": "major",
+      "root": 8,
+      "quality": "maj",
+      "function": "predominant",
+      "kind": "mixture"
+    },
+    {
+      "id": "major:bVII",
+      "numeral": "bVII",
+      "mode": "major",
+      "root": 10,
+      "quality": "maj",
+      "function": "dominant",
+      "kind": "mixture"
+    },
+    {
+      "id": "major:bIII",
+      "numeral": "bIII",
+      "mode": "major",
+      "root": 3,
+      "quality": "maj",
+      "function": "tonic",
+      "kind": "mixture"
+    },
+    {
+      "id": "major:bII",
+      "numeral": "bII",
+      "mode": "major",
+      "root": 1,
+      "quality": "maj",
+      "function": "predominant",
+      "kind": "chromatic"
+    },
+    {
+      "id": "minor:i",
+      "numeral": "i",
+      "mode": "minor",
+      "root": 0,
+      "quality": "min",
+      "function": "tonic",
+      "kind": "diatonic"
+    },
+    {
+      "id": "minor:i7",
+      "numeral": "i7",
+      "mode": "minor",
+      "root": 0,
+      "quality": "min7",
+      "function": "tonic",
+      "kind": "diatonic"
+    },
+    {
+      "id": "minor:ii°",
+      "numeral": "ii°",
+      "mode": "minor",
+      "root": 2,
+      "quality": "dim",
+      "function": "predominant",
+      "kind": "diatonic"
+    },
+    {
+      "id": "minor:iiø7",
+      "numeral": "iiø7",
+      "mode": "minor",
+      "root": 2,
+      "quality": "hdim7",
+      "function": "predominant",
+      "kind": "diatonic"
+    },
+    {
+      "id": "minor:III",
+      "numeral": "III",
+      "mode": "minor",
+      "root": 3,
+      "quality": "maj",
+      "function": "tonic",
+      "kind": "diatonic"
+    },
+    {
+      "id": "minor:iv",
+      "numeral": "iv",
+      "mode": "minor",
+      "root": 5,
+      "quality": "min",
+      "function": "predominant",
+      "kind": "diatonic"
+    },
+    {
+      "id": "minor:iv7",
+      "numeral": "iv7",
+      "mode": "minor",
+      "root": 5,
+      "quality": "min7",
+      "function": "predominant",
+      "kind": "diatonic"
+    },
+    {
+      "id": "minor:v",
+      "numeral": "v",
+      "mode": "minor",
+      "root": 7,
+      "quality": "min",
+      "function": "dominant",
+      "kind": "diatonic"
+    },
+    {
+      "id": "minor:V",
+      "numeral": "V",
+      "mode": "minor",
+      "root": 7,
+      "quality": "maj",
+      "function": "dominant",
+      "kind": "diatonic"
+    },
+    {
+      "id": "minor:V7",
+      "numeral": "V7",
+      "mode": "minor",
+      "root": 7,
+      "quality": "7",
+      "function": "dominant",
+      "kind": "diatonic"
+    },
+    {
+      "id": "minor:VI",
+      "numeral": "VI",
+      "mode": "minor",
+      "root": 8,
+      "quality": "maj",
+      "function": "predominant",
+      "kind": "diatonic"
+    },
+    {
+      "id": "minor:VII",
+      "numeral": "VII",
+      "mode": "minor",
+      "root": 10,
+      "quality": "maj",
+      "function": "dominant",
+      "kind": "diatonic"
+    },
+    {
+      "id": "minor:vii°",
+      "numeral": "vii°",
+      "mode": "minor",
+      "root": 11,
+      "quality": "dim",
+      "function": "dominant",
+      "kind": "diatonic"
+    },
+    {
+      "id": "minor:vii°7",
+      "numeral": "vii°7",
+      "mode": "minor",
+      "root": 11,
+      "quality": "dim7",
+      "function": "dominant",
+      "kind": "diatonic"
+    },
+    {
+      "id": "minor:V/III",
+      "numeral": "V/III",
+      "mode": "minor",
+      "root": 10,
+      "quality": "maj",
+      "function": "dominant",
+      "kind": "secondary",
+      "target": "III"
+    },
+    {
+      "id": "minor:V7/iv",
+      "numeral": "V7/iv",
+      "mode": "minor",
+      "root": 0,
+      "quality": "7",
+      "function": "dominant",
+      "kind": "secondary",
+      "target": "iv"
+    },
+    {
+      "id": "minor:V/V",
+      "numeral": "V/V",
+      "mode": "minor",
+      "root": 2,
+      "quality": "maj",
+      "function": "dominant",
+      "kind": "secondary",
+      "target": "V"
+    },
+    {
+      "id": "minor:I",
+      "numeral": "I",
+      "mode": "minor",
+      "root": 0,
+      "quality": "maj",
+      "function": "tonic",
+      "kind": "mixture"
+    },
+    {
+      "id": "minor:IV",
+      "numeral": "IV",
+      "mode": "minor",
+      "root": 5,
+      "quality": "maj",
+      "function": "predominant",
+      "kind": "mixture"
+    },
+    {
+      "id": "minor:bII",
+      "numeral": "bII",
+      "mode": "minor",
+      "root": 1,
+      "quality": "maj",
+      "function": "predominant",
+      "kind": "chromatic"
+    }
+  ]
+}
