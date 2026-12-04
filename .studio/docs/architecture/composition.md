@@ -27,7 +27,7 @@ Each editing call takes `project_id` and the exact `revision` source hash return
 | Operation | Additional arguments |
 |---|---|
 | `section_append` | `name`, positive `duration` in quarter-note beats. Extends the arrangement without moving existing material. |
-| `pattern_create` | `name`, `duration`, optional `description` |
+| `pattern_create` | `name`, `duration`, optional `description` and an array of authored `events` using the `event_add` fields |
 | `pattern_inspect` | `pattern_id`, optional `pattern_revision`. Read only and needs no source hash. |
 | `pattern_edit`, `pattern_duplicate` | `pattern_id`, optional `pattern_revision`, and `changes` for edit or optional `name` for duplicate |
 | `event_add` | `pattern_id`, optional `pattern_revision`, `event` containing `kind`, `beat`, `duration`, `key`, `velocity` |
