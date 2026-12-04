@@ -162,8 +162,13 @@ def _segment(y, times, f0, voiced, prob, parameters, minimum_note=0.05, switch=6
         if not 8 < i < n:
             continue
         before = rms[max(0, i - 25):i - 4].max(initial=0)
-        dip = rms[max(0, i - 6):i + 2].min(initial=np.inf)
-        after = rms[i:i + 8].max(initial=0)
+        low = max(0, i - 6)
+        window = rms[low:i + 2]
+        if not len(window):
+            continue
+        j = low + int(np.argmin(window))
+        dip = rms[j]
+        after = rms[j + 1:j + 9].max(initial=0)  # The rise must follow the dip; a decaying tail never rises.
         if before > 0 and dip < before * 0.7 and after > 1.25 * max(dip, 1e-6):
             attacks.add(i)
     # Pitch evidence starts after the attack (the estimator needs periods to lock), so a note candidate's onset moves

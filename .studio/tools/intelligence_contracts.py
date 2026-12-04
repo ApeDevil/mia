@@ -452,6 +452,23 @@ class ProductionProposalArguments(Arguments):
     run: Identifier | None = Field(default=None, description="Render job of the Production to measure; the project's current render when omitted")
 
 
+class TranscriptionProposalArguments(Arguments):
+    project_id: StrictStr
+    revision: Sha256
+    observation_id: Sha256 = Field(description="A current note-candidates Observation of an audio subject")
+    instrument_id: Identifier | None = Field(default=None, description="Create a new instrumental Track for this Instrument")
+    track_id: Identifier | None = Field(default=None, description="Or place the Clip on this existing instrumental Track")
+    track_name: Annotated[str, StringConstraints(min_length=1, max_length=80)] | None = None
+    tempo: Number | None = Field(default=None, ge=20, le=400, description="Interpretation tempo converting seconds to beats; "
+                                 "the project tempo when omitted. The project tempo never changes.")
+    anchor_beat: Number = Field(default=0, ge=0, description="Arrangement beat where the interval's start is placed")
+    grids: list[Literal["1/4", "1/8", "1/16", "1/8T", "1/16T"]] | None = Field(default=None, min_length=1, max_length=5)
+    velocity: int = Field(default=96, ge=1, le=127, description="Velocity of every Event; not measured")
+    measured: StrictBool = True
+    performed: StrictBool = True
+    constraints: CreativeConstraints | None = None
+
+
 class ProductionProposalKinds(Record):
     generator: dict[str, Any]
     kinds: dict[str, str]

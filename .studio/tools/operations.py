@@ -303,6 +303,8 @@ def _declarations():
           arguments=mi.PerformanceProposalArguments, result=mi.ProposalResult),
         o("performance_proposal_styles", "performance_proposals:styles", "List the fixed expression styles of the Performance Proposal generator.", R,
           arguments=mi.EmptyArguments, result=mi.PerformanceProposalStyles),
+        o("transcription_proposal_generate", "transcription_proposals:generate", "Offer estimated notes of a recording as an inert Proposal: measured timing, quantized, or quantized with a Performance that restores the measured timing. The project tempo never changes.", C,
+          arguments=mi.TranscriptionProposalArguments, result=mi.ProposalResult),
         o("production_proposal_generate", "production_proposals:generate", "Generate bounded, evidence-cited Production alternatives (master trim, gain staging, loudness target, reference balance) from the current render of a named Production as an inert Proposal.", C,
           arguments=mi.ProductionProposalArguments, result=mi.ProposalResult),
         o("production_proposal_kinds", "production_proposals:kinds", "List the kinds of the Production Proposal generator and what each changes.", R,
