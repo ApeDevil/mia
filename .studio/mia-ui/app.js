@@ -741,6 +741,38 @@ const actions = {
     if(source)source.open=true;
     if(!result.revisions.length)notice('No selectable revisions. Choose a Sound Object for explicit replacement.');
   },
+  'native-duplicate':async id=>{
+    const detail=state.detail;
+    const result=await op('native_instrument_duplicate',{project_id:detail.project.id,revision:detail.revision,instrument_id:id});
+    instrumentSelection={project:detail.project.id,instrument:result.changed.id,open:true};
+    await refreshStudio();notice('Independent Instrument copy saved. Assign it to a track to use it.');
+  },
+  'native-revisions':async id=>{
+    const project=state.project;
+    const result=await op('native_instrument_revisions',{project_id:project,instrument_id:id});
+    if(state.project!==project||state.tab!=='Studio')return;
+    instrumentSelection={...instrumentSelection,project,instrument:id,open:true,native:{instrument:id,revisions:result.revisions}};
+    renderStudioSelection();
+    notice(result.revisions.length>1?'Graph revisions loaded. The Instrument keeps its pin until you select one.':'The graph has no other revisions.');
+  },
+  'native-open':async id=>{
+    const pin=state.detail.project.instruments.find(item=>item.id===id)?.native?.graph;
+    if(!pin?.owner)throw Error('Shared graphs open from their own project.');
+    await graphLab.open(pin.owner,pin.id,pin.revision);
+    await navigate('Construct');
+  },
+  'native-audition':async value=>{
+    const [id,key]=value.split(':'), project=state.project;
+    const kind=instrumentSelection.audition?.kind||'note';
+    notice('Rendering offline audition…');
+    const result=await op('native_audition',{project_id:project,instrument_id:id,kind,key:Number(key),velocity:100,seconds:1});
+    if(state.project!==project||state.tab!=='Studio')return;
+    instrumentSelection={...instrumentSelection,project,instrument:id,open:true,
+      audition:{...instrumentSelection.audition,kind,instrument:id,result}};
+    transport.load(`Offline audition · ${kind} · key ${key}`,audioURL(result.audio),null,{kind:'Instrument audition'},true);
+    renderStudioSelection();
+    notice('Offline audition ready.');
+  },
   'library-pattern':async id=>{await navigate('Studio','Editor');await composition.command({dataset:{command:'pattern',value:id}},state.detail);},
   'catalog-play':id=>{const p=state.projects.find(item=>item.id===id);if(!p?.candidate)return;
     const detail=state.detail?.project.id===id?state.detail:null;
@@ -825,6 +857,13 @@ document.addEventListener('change',async e=>{
   if(e.target.name==='delivery'&&e.target.form?.dataset.vocalForm){
     const singing=e.target.form.querySelector('.vocal-singing');
     if(singing)singing.hidden=singing.disabled=e.target.value!=='sung';
+    return;
+  }
+  if(e.target.name==='audition_kind'||e.target.name==='audition_base'){
+    const audition={...instrumentSelection.audition};
+    if(e.target.name==='audition_kind')audition.kind=e.target.value;else audition.base=Number(e.target.value);
+    instrumentSelection={...instrumentSelection,project:state.project,open:true,audition};
+    if(e.target.name==='audition_base')renderStudioSelection();
     return;
   }
   if(e.target.name==='graph_instrument_picker'){
