@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {timeMap} from '/musical-time.js';
 import {button, escape, options} from '/ui.js';
 import {pitchName, roll} from '/musical-edit.js';
 
@@ -103,8 +104,8 @@ export function vocalPhraseMarkup(detail,selection,voices,session) {
     select('syllable','Syllable',syllables.map(item=>[item.id,item.text]),selected?.syllable||syllables[0]?.id);
   return `<section class="surface vocal-editor"><div class="section-heading"><h3>${escape(track.name)}</h3>
     <span class="badge vocal-badge">${escape(authored.delivery)} · ${escape(authored.language)}</span></div>
-    <p class="lyric">${escape(projection.text)}</p><p class="quiet">Voice ${escape(voice.name)} · ${lyric?'Shared lyric':'Inline words'} · ${(authored.duration*60/detail.project.tempo).toFixed(2)} s window</p>
-    ${rows?.length?roll(rows,authored.duration,{selected:note?.id,vocal:true,editable,zoom:selection.rollZoom,step:Number(selection.snap)||1}):''}
+    <p class="lyric">${escape(projection.text)}</p><p class="quiet">Voice ${escape(voice.name)} · ${lyric?'Shared lyric':'Inline words'} · ${(timeMap(detail.project).seconds(authored.start+authored.duration)-timeMap(detail.project).seconds(authored.start)).toFixed(2)} s window</p>
+    ${rows?.length?roll(rows,authored.duration,{selected:note?.id,vocal:true,editable,zoom:selection.rollZoom,step:(selection.snap==='bar'?4:Number(selection.snap))||1}):''}
     <div class="tools">${button('Audition phrase','audition-phrase',auditionArgs)}
     ${editable?button('Render and retain new take','audition-phrase',JSON.stringify({id:authored.id,newTake:true})):''}
     ${authored.retained_take?`<small>Selected take ${escape(authored.retained_take.slice(0,12))}</small>

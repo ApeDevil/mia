@@ -9,9 +9,11 @@ from pydantic import Field, StringConstraints, model_validator
 from .annotation_model import Annotation, TrackContextEntry
 from .audio_tracks import AudioClip, AudioExecutionTrack, AudioTrack, beat_frame
 from .model import Note, Project, Strict, Track, TrackContext
+from .musical_time import MeterText, MusicalTime, validate_against_project
 from .performance import NEUTRAL, SELECTED, Performance, validate_performances
 from .vocal import PerformedPhrase, VocalEnsemble, VocalLyrics, VocalTrack, Voice, resolve_phrase, validate_request
 from .production import Production
+from .timemap import synthesis_tempo
 
 EntityId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")]
 Beat = Annotated[float, Field(ge=0, strict=True)]
@@ -140,8 +142,17 @@ class Journal(Strict):
     anchor: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
+class TimedProject(Project):
+    """Engine input of a composition that authors musical time (never an on-disk v1 manifest)."""
+    meter: MeterText = "4/4"
+    time: MusicalTime | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
 class ProjectV2(Project):
     schema_version: Literal[2]
+    # Musical time (0.12): the header meter may be any meter; the optional Tempo and Meter Maps are omitted when absent.
+    meter: MeterText = "4/4"
+    time: MusicalTime | None = Field(default=None, exclude_if=lambda value: value is None)
     tracks: list[TrackContext]
     patterns: list[Pattern] = Field(default_factory=list)
     clips: list[Clip] = Field(default_factory=list)
@@ -168,6 +179,8 @@ class ProjectV2(Project):
     @model_validator(mode="after")
     def relationships(self):
         self.validate_context()
+        if self.time is not None:
+            validate_against_project(self.time, self)
         validate_performances(self)
         if any(pattern.revision > self.revision for pattern in self.patterns):
             raise ValueError("Pattern revision exceeds project revision")
@@ -186,9 +199,11 @@ class ProjectV2(Project):
             if times != sorted(set(times)) or any(t > self.beats for t in times):
                 raise ValueError("Invalid audio track automation timeline")
         audio_ids = {t.id for t in self.audio_tracks}
-        end = beat_frame(self.beats, self.tempo, self.sample_rate)
+        from .timemap import TimeMap
+        time_map = TimeMap.of(self)
+        end = beat_frame(self.beats, time_map)
         for clip in self.audio_clips:
-            start, frames = clip.placement(self.tempo, self.sample_rate)
+            start, frames = clip.placement(time_map)
             if clip.track not in audio_ids or start + frames > end:
                 raise ValueError("Audio clip refers to an unknown track or exceeds the arrangement")
             if clip.fade_in + clip.fade_out > frames:
@@ -248,7 +263,7 @@ def read_project(data):
     return (ProjectV2 if value.get("schema_version") == 2 else Project).model_validate(value)
 
 
-class ProductionExecution(Project):
+class ProductionExecution(TimedProject):
     """Derived engine input and never an on-disk manifest schema."""
     tracks: list[Track | VocalTrack | AudioExecutionTrack]
     voices: list[Voice]
@@ -288,7 +303,7 @@ def execution(project, performance=SELECTED):
         # A level curve travels with the Track as engine input only; the manifest schema is unchanged.
         payload["tracks"] = [PerformedTrack(**{**item, "notes": item["notes"]}, gain_curve=[tuple(k) for k in performed.gain[item["id"]]])
                              if item["id"] in performed.gain else item for item in payload["tracks"]]
-    instrumental = Project.model_validate(payload)
+    instrumental = (TimedProject if project.time is not None or project.meter != "4/4" else Project).model_validate(payload)
     if not (project.vocal_tracks or project.audio_clips):
         return instrumental
     lyrics = {item.id: item for item in project.vocal_lyrics}
@@ -328,7 +343,7 @@ def effective_intent(voice, phrase, tempo):
 def performed_phrase(phrase, expression, voice, project):
     performed = PerformedPhrase(**{**phrase.model_dump(), "retained_take": None}, expression=expression,
                                 neutral_take=phrase.retained_take)
-    intent = effective_intent(voice, performed, project.tempo)
+    intent = effective_intent(voice, performed, synthesis_tempo(project))
     take = next((item.take for item in project.take_selections if item.phrase == phrase.id and item.intent == intent), None)
     return performed.model_copy(update={"retained_take": take}) if take else performed
 

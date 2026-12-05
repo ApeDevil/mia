@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
       - name: Check browser source
         run: |
-          for file in app composition graph-instrument-ui sound-lab sample-lab understanding; do
+          for file in app composition graph-instrument-ui sound-lab sample-lab understanding musical-time musical-edit; do
             node --input-type=module --check < ".studio/mia-ui/$file.js"
           done
       - name: Environment digest
@@ -89,6 +89,10 @@ jobs:
         run: |
           python3 .studio/tools/launcher.py test -ra tests/test_legacy_equivalence.py tests/test_expressive_takes.py tests/test_stage_identities.py tests/test_productions.py tests/test_processors_routing.py tests/test_stage_reuse.py --junitxml=.cache/ci/production.xml
           python3 .studio/tests/junit_gate.py .studio/.cache/ci/production.xml --at-least 42
+      - name: Require Musical Time tests
+        run: |
+          python3 .studio/tools/launcher.py test -ra tests/test_musical_time.py tests/test_musical_time_ops.py tests/test_musical_time_render.py --junitxml=.cache/ci/time.xml
+          python3 .studio/tests/junit_gate.py .studio/.cache/ci/time.xml --at-least 44
       - name: Require native engines of the canonical container
         run: |
           python3 .studio/tools/launcher.py test -ra tests/test_sampler_pitch.py tests/test_equal_key_overlap.py tests/test_stage_dependencies.py tests/test_vocal.py tests/test_ardour_projection.py tests/test_oracles.py tests/test_launcher.py --junitxml=.cache/ci/native.xml

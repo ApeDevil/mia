@@ -7,6 +7,7 @@ import soundfile as sf
 from .model import Project, Track, sampler_region
 from .audio_tracks import AudioExecutionTrack, dependencies
 from .composition import execution, read_project
+from .timemap import TimeMap
 from .vocal import VocalTrack
 from . import paths
 from .paths import ROOT, STUDIO, locate, outdir, repdir, midi_dir, audio_path, audio_files, project_dir, registry
@@ -115,14 +116,21 @@ def validate(p, *, allow_empty=False):
 def compile_project(p):
     """Write the derived MIDI projection. Execution lanes become separate MIDI tracks and channels."""
     import mido
-    from .timemap import TimeMap
+    from .timemap import midi_meta, performed_beat
     validate(p);dest=midi_dir(p);dest.mkdir(parents=True,exist_ok=True)
-    time_map=TimeMap(p.tempo,p.sample_rate)
+    time_map=TimeMap.of(p)
     full=mido.MidiFile(type=1,ticks_per_beat=960)
-    meta=mido.MidiTrack([mido.MetaMessage('set_tempo',tempo=mido.bpm2tempo(p.tempo)),mido.MetaMessage('time_signature',numerator=4,denominator=4)])
+    # Tempo and meter from the TimeMap; constant 4/4 gives the historical pair at tick 0.
+    temporal,temporal_report=midi_meta(time_map,p.beats)
+    meta=mido.MidiTrack();last=0
+    for tick,kind,value in temporal:
+        message=mido.MetaMessage('set_tempo',tempo=value) if kind=='set_tempo' else mido.MetaMessage('time_signature',numerator=value[0],denominator=value[1])
+        message.time=tick-last;last=tick;meta.append(message)
     full.tracks.append(meta)
     instrument_tracks = [t for t in p.tracks if isinstance(t, Track)]
-    notes_report = {"lanes": {}, "limitations": []}
+    notes_report = {"lanes": {}, "limitations": list(temporal_report["limitations"])}
+    if not time_map.constant_tempo:
+        notes_report["tempo_steps_max_error_seconds"] = temporal_report["max_timing_error_seconds"]
     channel = 0
     for t in instrument_tracks:
         lanes = {}
@@ -138,8 +146,8 @@ def compile_project(p):
             track=mido.MidiTrack([mido.MetaMessage('track_name',name=name.encode('ascii','replace').decode())]);events=[]
             for n in lanes[lane]:
                 offset = getattr(n, 'offset_ms', 0)
-                start = n.beat + time_map.beats(offset / 1000) if offset else n.beat
-                end = n.beat + n.duration + time_map.beats(offset / 1000) if offset else n.beat + n.duration
+                start = performed_beat(time_map, n.beat, offset)
+                end = performed_beat(time_map, n.beat + n.duration, offset)
                 switch = getattr(n, 'keyswitch', None)
                 if switch is not None:
                     events.extend([(time_map.ticks(start),.25,switch,100),(time_map.ticks(start),.5,switch,0)])
@@ -251,19 +259,20 @@ def _raw_track(p,t,duration, *, vocal_evidence=None, use_vocal_cache=True, lane_
         from .vocal import render_track
 
         voice = next(v for v in p.voices if v.id == t.voice)
-        pcm, records = render_track(t, voice, p.tempo, duration, use_cache=use_vocal_cache, project=p)
+        pcm, records = render_track(t, voice, TimeMap.of(p), duration, use_cache=use_vocal_cache, project=p)
         if vocal_evidence is not None:
             vocal_evidence[t.id] = records
         return pcm
     import dawdreamer as daw
-    from .timemap import TimeMap
-    time_map = TimeMap(p.tempo, p.sample_rate)
+    time_map = TimeMap.of(p)
+    # DawDreamer receives the initial tempo only (host tempo for tempo-synced plugins); every note is scheduled in
+    # seconds through the TimeMap, so a Tempo Map moves events, not the engine clock.
     i=next(i for i in p.instruments if i.id==t.instrument)
     lanes = _lanes(t.notes)
     if i.engine=='sfizz':
         from .sfizz import render
         started = time.monotonic()
-        parts = [render(safe_path(i.path,p),notes,p.tempo,p.sample_rate,duration) for notes in lanes]
+        parts = [render(safe_path(i.path,p),notes,time_map,p.sample_rate,duration) for notes in lanes]
         if lane_evidence is not None and len(lanes) > 1:
             lane_evidence[t.id] = {"engine": "sfizz", "lanes": len(lanes), "notes": [len(n) for n in lanes],
                                    "seconds": time.monotonic() - started}
@@ -285,7 +294,7 @@ def _raw_track(p,t,duration, *, vocal_evidence=None, use_vocal_cache=True, lane_
             proc=engine.make_faust_processor(t.id);proc.set_dsp(str(safe_path(i.path,p)));proc.num_voices=voices;proc.release_length=4
             for n in notes:
                 offset = getattr(n, 'offset_ms', 0)
-                proc.add_midi_note(n.pitch,n.velocity,time_map.performed_seconds(n.beat, offset),time_map.seconds(n.duration))
+                proc.add_midi_note(n.pitch,n.velocity,time_map.performed_seconds(n.beat, offset),time_map.duration_seconds(n.beat, n.duration))
             for key,value in i.parameters.items():proc.set_parameter(key,value)
             engine.load_graph([(proc,[])])
             outputs.append(render_frames(engine, duration, p.sample_rate))
@@ -301,14 +310,15 @@ def _raw_track(p,t,duration, *, vocal_evidence=None, use_vocal_cache=True, lane_
     for key,value in i.parameters.items():
         if key not in params:raise ValueError('Unknown Surge parameter '+key)
         proc.set_parameter(params[key],value)
-    for n in t.notes:proc.add_midi_note(n.pitch,n.velocity,time_map.performed_seconds(n.beat, getattr(n, 'offset_ms', 0)),time_map.seconds(n.duration))
+    for n in t.notes:proc.add_midi_note(n.pitch,n.velocity,time_map.performed_seconds(n.beat, getattr(n, 'offset_ms', 0)),time_map.duration_seconds(n.beat, n.duration))
     engine.load_graph([(proc,[])])
     return render_frames(engine, duration, p.sample_rate)
 
 def apply_gain_curve(x,curve,tempo,rate):
     """A Performance level curve: breakpoints (beat, dB), linear in dB, applied before Track effects."""
     if not curve:return x
-    beats=np.arange(x.shape[1])/rate*tempo/60
+    from .timemap import frame_beats
+    beats=frame_beats(x.shape[1],rate,tempo)
     db=np.interp(beats,[b for b,_ in curve],[d for _,d in curve],left=0.0,right=0.0)
     return (x*(10**(db/20)).astype(np.float32)).astype(x.dtype,copy=False)
 
@@ -352,9 +362,10 @@ def processed_track(p,t,duration, *, recorder=None, channel=None, on_pre_fader=N
                 recorder.add('channel:'+t.id,'channel',cached[1]['artifact'],request=channel_request,parameters=parameters,
                              inputs=['realize:'+t.id],reused=True)
                 return cached[0]
-    x=apply_gain_curve(x,getattr(t,'gain_curve',None),p.tempo,p.sample_rate)
+    time_map=TimeMap.of(p)
+    x=apply_gain_curve(x,getattr(t,'gain_curve',None),time_map,p.sample_rate)
     # Inserts, then balance of stereo samples (not collapsing to mono) and piecewise-linear automation.
-    x=channel_signal(x,channel,p.sample_rate,p.tempo,on_pre_fader=on_pre_fader,lanes=lanes)
+    x=channel_signal(x,channel,p.sample_rate,time_map,on_pre_fader=on_pre_fader,lanes=lanes)
     if not np.isfinite(x).all():raise ValueError('Nonfinite render '+t.id)
     if recorder is not None:
         stage=recorder.add('channel:'+t.id,'channel',x,request=channel_request,parameters=parameters,inputs=['realize:'+t.id],reused=False)
@@ -438,8 +449,8 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
     source_paths=[locate(p.id),STUDIO/'uv.lock',*sorted((STUDIO/'tools').glob('*.py')),*sorted((ROOT/'Shared/Synthesis').glob('*.dsp'))]
     source_snapshot={**validation['source_checksums'],**{str(f.relative_to(ROOT)):sha(f) for f in source_paths}}
 
-    from .timemap import TimeMap
-    duration=TimeMap(p.tempo,p.sample_rate).seconds(p.beats)+p.tail_seconds;start=time.monotonic();mix=np.zeros((2,round(duration*p.sample_rate)),np.float32)
+    time_map=TimeMap.of(p)
+    duration=time_map.seconds(p.beats)+p.tail_seconds;start=time.monotonic();mix=np.zeros((2,round(duration*p.sample_rate)),np.float32)
     authored=productions.find(load_source(p.id),production)
     chosen=authored or productions.legacy(p)
     buses={b.id:np.zeros_like(mix) for b in chosen.buses}
@@ -476,7 +487,7 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
             source_signal=taps['pre-fader'] if send.tap=='pre-fader' else x
             level=lanes.get(('send',t.id,send.id,None,None,'level_db'))
             sent=productions.gain(source_signal.copy(),send.level_db) if level is None else \
-                source_signal*automation_module.gain_envelope(level,source_signal.shape[1],p.sample_rate,p.tempo)
+                source_signal*automation_module.gain_envelope(level,source_signal.shape[1],p.sample_rate,time_map)
             buses[send.target]+=sent;members[send.target].append(f'send:{t.id}:{send.id}')
             recorder.add(f'send:{t.id}:{send.id}','send',sent,parameters={**send.model_dump(mode='json'),**({'automation':level.model_dump(mode='json')} if level else {})},inputs=['channel:'+t.id])
         if capture is not None:capture.setdefault('channels',{})[t.id]=x.copy()
@@ -484,9 +495,9 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
     # Buses in routing order: inserts and gain, then into the parent group; master inputs keep authored bus order.
     for bus in productions.bus_order(chosen):
         level=lanes.get(('bus',None,None,bus.id,None,'gain_db'))
-        processed=productions.run_inserts(bus.inserts,buses[bus.id],p.sample_rate,lanes,p.tempo)
+        processed=productions.run_inserts(bus.inserts,buses[bus.id],p.sample_rate,lanes,time_map)
         signal=productions.gain(processed,bus.gain_db) if level is None else \
-            processed*automation_module.gain_envelope(level,processed.shape[1],p.sample_rate,p.tempo)
+            processed*automation_module.gain_envelope(level,processed.shape[1],p.sample_rate,time_map)
         buses[bus.id]=signal
         meters['bus:'+bus.id]=mastering_module.meter(signal,p.sample_rate)
         bus_lanes=[l.model_dump(mode='json') for k,l in lanes.items() if (k[0]=='bus' and k[3]==bus.id) or (k[0]=='insert' and k[4] in {i.id for i in bus.inserts})]
@@ -505,7 +516,7 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
     else:
         headroom=10**(master.trim_db/20)
         trim=lanes.get(('master',None,None,None,None,'trim_db'))
-        if trim is not None:mix*=automation_module.gain_envelope(trim,mix.shape[1],p.sample_rate,p.tempo)
+        if trim is not None:mix*=automation_module.gain_envelope(trim,mix.shape[1],p.sample_rate,time_map)
         elif master.trim_db:mix*=headroom
     measured=float(np.max(np.abs(mix)))
     measured_headroom={'peak_dbfs':20*np.log10(max(measured,1e-12)),'clipping':measured>1}
@@ -515,15 +526,15 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
                  inputs=['bus:'+b for b in to_master],mix_gain=headroom,measured=measured_headroom)
     if capture is not None:
         capture.update(production=chosen,mix=mix.copy(),mix_gain=headroom,
-                       trim_envelope=automation_module.gain_envelope(trim_lane,mix.shape[1],p.sample_rate,p.tempo) if trim_lane else None)
+                       trim_envelope=automation_module.gain_envelope(trim_lane,mix.shape[1],p.sample_rate,time_map) if trim_lane else None)
     if not until:sf.write(audio_path(p,'unmastered.wav'),mix.T,p.sample_rate,subtype='PCM_24')
     if stems:
         # Bus stems belong to the Production rendered: drop those of another Production's buses from this output.
         for stale in audio_path(p,'bus-x.wav').parent.glob('bus-*.wav'):
             if stale.name[4:-4] not in buses:stale.unlink()
-        stem_gain=automation_module.gain_envelope(trim_lane,mix.shape[1],p.sample_rate,p.tempo) if trim_lane else headroom
+        stem_gain=automation_module.gain_envelope(trim_lane,mix.shape[1],p.sample_rate,time_map) if trim_lane else headroom
         for g,x in buses.items():sf.write(audio_path(p,'bus-'+g+'.wav'),(x*stem_gain).T,p.sample_rate,subtype='FLOAT')
-    compressed=productions.run_inserts(master.inserts,mix,p.sample_rate,lanes,p.tempo)
+    compressed=productions.run_inserts(master.inserts,mix,p.sample_rate,lanes,time_map)
     if compressed is mix:compressed=mix.copy()
     meters['mix']=mastering_module.meter(mix,p.sample_rate);meters['master']=mastering_module.meter(compressed,p.sample_rate)
     sf.write(audio_path(p,'premaster.wav'),compressed.T,p.sample_rate,subtype='FLOAT')
@@ -633,7 +644,8 @@ def check_render(p):
 def analyze(p):
     from scipy.signal import resample_poly,welch
     rendered=check_render(p)
-    dest=outdir(p);results={};expected=round((p.beats*60/p.tempo+p.tail_seconds)*p.sample_rate)
+    time_map=TimeMap.of(p)
+    dest=outdir(p);results={};expected=round((time_map.seconds(p.beats)+p.tail_seconds)*p.sample_rate)
     for f in [f for f in audio_files(p) if f.suffix=='.wav']:
         x,sr=sf.read(f,dtype='float32',always_2d=True)
         peak=float(np.max(np.abs(x)));rms=float(np.sqrt(np.mean(x.astype(np.float64)**2)))
@@ -643,7 +655,7 @@ def analyze(p):
     master,sr=sf.read(audio_path(p,'master.wav'),dtype='float32',always_2d=True)
     measured=loudness(audio_path(p,'master.wav'));sections=[]
     for s in p.sections:
-        x=master[round(s.start*60/p.tempo*sr):round(s.end*60/p.tempo*sr)]
+        x=master[round(time_map.seconds(s.start)*sr):round(time_map.seconds(s.end)*sr)]
         sections.append({'section':s.name,'rms_dbfs':float(20*np.log10(max(float(np.sqrt(np.mean(x**2))),1e-12)))})
     musical={t.id:{'notes':len(t.notes),'pitch_range':[min(n.pitch for n in t.notes),max(n.pitch for n in t.notes)],'velocity_range':[min(n.velocity for n in t.notes),max(n.velocity for n in t.notes)],'unique_velocities':len({n.velocity for n in t.notes}),'active_sections':[s.name for s in p.sections if any(s.start<=n.beat<s.end for n in t.notes)]} for t in p.tracks if isinstance(t, Track)}
     for t in p.tracks:
@@ -683,6 +695,7 @@ def plots(p,x):
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     from scipy.signal import welch
+    time_map=TimeMap.of(p)
     folder=repdir(p);folder.mkdir(parents=True,exist_ok=True);sr=p.sample_rate
     plt.style.use('dark_background');fig,axs=plt.subplots(4,1,figsize=(14,14),layout='constrained')
     tt=np.arange(len(x))/sr;axs[0].plot(tt[::128],x[::128,0],lw=.4,color='#69d6c5');axs[0].set(title=p.title+' — master waveform',ylabel='Amplitude')
@@ -690,9 +703,9 @@ def plots(p,x):
     for idx,t in enumerate(p.tracks):
         for s in p.sections:
             material = t.phrases if isinstance(t, VocalTrack) else t.clips if isinstance(t, AudioExecutionTrack) else t.notes
-            starts = (n.beat if isinstance(t, Track) else n.start for n in material)
+            starts = (n.beat if isinstance(t, Track) else n.start_beat(time_map) if isinstance(t, AudioExecutionTrack) else n.start for n in material)
             count=sum(s.start<=start<s.end for start in starts)
-            if count:axs[2].broken_barh([(s.start*60/p.tempo,(s.end-s.start)*60/p.tempo)],(idx-.4,.8),facecolors=plt.cm.viridis(.25+.7*min(1,count/100)))
+            if count:axs[2].broken_barh([(time_map.seconds(s.start),time_map.duration_seconds(s.start,s.end-s.start))],(idx-.4,.8),facecolors=plt.cm.viridis(.25+.7*min(1,count/100)))
     axs[2].set(yticks=range(len(p.tracks)),yticklabels=[t.name for t in p.tracks],title='Arrangement — active tracks',xlabel='Seconds')
     f,power=welch(x.mean(axis=1),sr,nperseg=8192);axs[3].semilogx(f[1:],10*np.log10(power[1:]+1e-14),color='#d5b56c');axs[3].set(xlim=(20,20000),ylabel='PSD / dB',xlabel='Frequency / Hz',title='Average frequency distribution')
     fig.savefig(folder/'overview.png',dpi=130);plt.close(fig)
@@ -705,8 +718,9 @@ def plots(p,x):
             ax.set_yticks([])
         elif isinstance(t, AudioExecutionTrack):
             for clip in t.clips:
-                span = clip.frames(p.sample_rate) / p.sample_rate * p.tempo / 60
-                ax.broken_barh([(clip.start, span)], (0, 1), facecolors='#69d6c5')
+                start = clip.start_beat(time_map)
+                span = time_map.interval_beats(start, clip.frames(p.sample_rate) / p.sample_rate)
+                ax.broken_barh([(start, span)], (0, 1), facecolors='#69d6c5')
             ax.set_yticks([])
         else:
             for n in t.notes:ax.broken_barh([(n.beat,n.duration)],(n.pitch-.4,.8),facecolors=plt.cm.viridis(n.velocity/127))
@@ -755,22 +769,22 @@ def audit(p):
 def reproduce(p):
     # Representative independently constructed engines, no display and no audio device.
     from copy import deepcopy
-    results=[];duration=12.
+    results=[];duration=12.;time_map=TimeMap.of(p)
     for t in p.tracks:
         short=deepcopy(t)
         if isinstance(t, VocalTrack):
             first = min(t.phrases, key=lambda phrase:phrase.start)
             short.phrases = [first.model_copy(update={"start":0})]
-            trial_duration = max(duration, first.duration*60/p.tempo)
+            trial_duration = max(duration, time_map.duration_seconds(first.start, first.duration))
             a=processed_track(p,short,trial_duration,use_vocal_cache=False)
             b=processed_track(p,short,trial_duration,use_vocal_cache=False)
         elif isinstance(t, AudioExecutionTrack):
-            first = min(t.clips, key=lambda clip: clip.start)
-            short.clips = [first.model_copy(update={"start": 0})]
+            first = min(t.clips, key=lambda clip: clip.start_beat(time_map))
+            short.clips = [first.model_copy(update={"anchor": "beat", "start": 0, "start_seconds": None})]
             trial_duration = max(duration, first.frames(p.sample_rate) / p.sample_rate)
             a=processed_track(p,short,trial_duration);b=processed_track(p,short,trial_duration)
         else:
-            short.notes=[n for n in t.notes if n.beat*60/p.tempo<10]
+            short.notes=[n for n in t.notes if time_map.seconds(n.beat)<10]
             if not short.notes:
                 origin=min(n.beat for n in t.notes)
                 short.notes=[n.model_copy(update={'beat':n.beat-origin}) for n in t.notes if n.beat<origin+12]
@@ -791,7 +805,11 @@ def report(p):
             return f"{len(track.clips)} audio clips"
         return f"{len(track.phrases)} phrases" if isinstance(track,VocalTrack) else f"{len(track.notes)} notes"
     cards=''.join(f'<article><h3>{html.escape(t.name)}</h3><audio controls preload="none" src="{link(audio_path(p,t.id+'.wav'))}"></audio><p>{material(t)} · {t.bus} · {t.gain_db} dB</p></article>' for t in p.tracks)
-    sections=''.join(f'<tr><td>{html.escape(s.name)}</td><td>{int(s.start/4)+1}–{int(s.end/4)}</td><td>{s.start*60/p.tempo:.0f}–{s.end*60/p.tempo:.0f}s</td></tr>' for s in p.sections)
+    time_map=TimeMap.of(p)
+    def bars(s):
+        first=time_map.bar_of(s.start)['bar'];end=time_map.bar_of(s.end)
+        return first,end['bar']-(1 if end['offset']==0 else 0)
+    sections=''.join(f'<tr><td>{html.escape(s.name)}</td><td>{bars(s)[0]}–{bars(s)[1]}</td><td>{time_map.seconds(s.start):.0f}–{time_map.seconds(s.end):.0f}s</td></tr>' for s in p.sections)
     description = ('A chamber motif becomes an electronic landscape, then returns home.'
                    if p.id == 'MP-001' else 'Listen to the current production and explore its individual tracks.')
     page=f'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{html.escape(p.title)}</title><style>body{{background:#10191f;color:#e9eee9;font:17px system-ui;max-width:1120px;margin:48px auto;padding:24px}}h1{{font-size:58px;font-weight:400}}h2{{color:#81d9c4}}audio{{width:100%}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:18px}}article{{background:#1b2a32;padding:20px;border-radius:12px}}a{{color:#e8c986}}img{{width:100%}}td{{padding:8px 32px 8px 0}}small{{color:#acc0c6}}</style><small>MUSIC PRODUCTION / {html.escape(p.id)} / REVISION {p.revision}</small><h1>{html.escape(p.title)}</h1><p>{description}</p><p>{p.tempo:g} BPM · {html.escape(p.key)} · {p.beats/4:g} bars · {render['duration']:g}s including decay</p><h2>Reference master</h2><audio controls preload="metadata" src="{link(audio_path(p,'preview.mp3'))}"></audio><p><a href="{link(audio_path(p,'master.wav'))}">24-bit WAV</a> · <a href="{link(audio_path(p,'master.flac'))}">FLAC</a> · <a href="{link(audio_path(p,'unmastered.wav'))}">Unmastered</a> · <a href="{link(midi_dir(p)/(p.id+'.mid'))}">Multitrack MIDI</a></p><p>{analysis['loudness']['input_i']} LUFS integrated · {analysis['loudness']['input_tp']} dBTP · technical checks: {'PASS' if analysis['passed'] else 'REVIEW'}</p><p>Reference only. Human listening and release approval pending. No claim of agent listening.</p><h2>Musical arc</h2><table>{sections}</table><h2>Explore the stems</h2><p>Post-track effects and expression; pre-master. Independent players are for audition, not synchronized mixing.</p><div class="grid">{cards}</div><h2>Production views</h2><img src="overview.png" alt="Waveform, spectrogram, arrangement and frequency distribution"><img src="piano-roll.png" alt="Piano rolls for all tracks"><h2>Evidence</h2><p><a href="analysis.json">Technical and musical analysis</a> · <a href="rights.json">Provenance</a> · <a href="render.json">Render manifest</a>{(' · <a href="reproducibility.json">Reproducibility</a>' if (dest/'reproducibility.json').exists() else '')}</p></html>'''

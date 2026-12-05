@@ -68,3 +68,7 @@ Annotations cite material and never copy or retarget it. Record your own annotat
 ## Performances
 
 For musical expression, use .studio/docs/architecture/performance.md. Keep directives in named Performances and never change Patterns, Clips or Events to express an interpretation. Neutral is the written score. Report each directive's realization outcome honestly and never clamp silently. Copy or migrate directives only explicitly. Bind each retained vocal take to the effective synthesis intent Mia computes; retain and select separately, and never delete takes when expression or Performances change. Performance Proposals only add Proposal-cited directives through an explicit decision. Run workstation reference checks only with `--workstation` on disposable copies.
+
+## Musical Time
+
+For tempo, meter, bars and time conversion use .studio/docs/architecture/musical-time.md. Quarter-note beats stay canonical; every conversion goes through `TimeMap.of(project)`. Edit the Tempo and Meter Map only through the exact-revision time operations, position-preserving unless a ripple is explicitly requested. Never write `time` into a composition that does not author it, never adopt an estimated tempo, and keep meter out of audio identities.

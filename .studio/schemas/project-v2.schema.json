@@ -104,10 +104,41 @@
           "title": "Source End",
           "type": "integer"
         },
+        "anchor": {
+          "default": "beat",
+          "enum": [
+            "beat",
+            "time"
+          ],
+          "title": "Anchor",
+          "type": "string"
+        },
         "start": {
-          "minimum": 0,
-          "title": "Start",
-          "type": "number"
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start"
+        },
+        "start_seconds": {
+          "anyOf": [
+            {
+              "maximum": 86400,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Seconds"
         },
         "repeats": {
           "default": 1,
@@ -143,8 +174,7 @@
         "sha256",
         "source_rate",
         "source_start",
-        "source_end",
-        "start"
+        "source_end"
       ],
       "title": "AudioClip",
       "type": "object"
@@ -281,7 +311,7 @@
     },
     "Channel": {
       "additionalProperties": false,
-      "description": "A Track's channel. Order of the inserts is processing order; the fader is gain, balance and automation.\n\nTap positions: realization → Performance level curve → inserts → [pre-fader send] → gain → linear balance →\nautomation → edge fade → [post-fader send] → output bus.",
+      "description": "A Track's channel. Order of the inserts is processing order; the fader is gain, balance and automation.\n\nTap positions: realization \u2192 Performance level curve \u2192 inserts \u2192 [pre-fader send] \u2192 gain \u2192 linear balance \u2192\nautomation \u2192 edge fade \u2192 [post-fader send] \u2192 output bus.",
       "properties": {
         "track": {
           "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
@@ -1316,6 +1346,99 @@
       "title": "Melody",
       "type": "object"
     },
+    "MeterPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "beat": {
+          "minimum": 0,
+          "title": "Beat",
+          "type": "number"
+        },
+        "numerator": {
+          "maximum": 64,
+          "minimum": 1,
+          "title": "Numerator",
+          "type": "integer"
+        },
+        "denominator": {
+          "enum": [
+            1,
+            2,
+            4,
+            8,
+            16,
+            32
+          ],
+          "title": "Denominator",
+          "type": "integer"
+        },
+        "grouping": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "maxItems": 64,
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Grouping"
+        }
+      },
+      "required": [
+        "id",
+        "beat",
+        "numerator",
+        "denominator"
+      ],
+      "title": "MeterPoint",
+      "type": "object"
+    },
+    "MusicalTime": {
+      "additionalProperties": false,
+      "properties": {
+        "tempo": {
+          "items": {
+            "$ref": "#/$defs/TempoPoint"
+          },
+          "maxItems": 4096,
+          "minItems": 1,
+          "title": "Tempo",
+          "type": "array"
+        },
+        "meter": {
+          "items": {
+            "$ref": "#/$defs/MeterPoint"
+          },
+          "maxItems": 1024,
+          "minItems": 1,
+          "title": "Meter",
+          "type": "array"
+        },
+        "pickup": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Pickup",
+          "type": "number"
+        }
+      },
+      "required": [
+        "tempo",
+        "meter"
+      ],
+      "title": "MusicalTime",
+      "type": "object"
+    },
     "NativeSamplePitch": {
       "additionalProperties": false,
       "properties": {
@@ -2145,6 +2268,57 @@
       "title": "Target",
       "type": "object"
     },
+    "TempoPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "beat": {
+          "minimum": 0,
+          "title": "Beat",
+          "type": "number"
+        },
+        "bpm": {
+          "exclusiveMinimum": 0,
+          "maximum": 1200,
+          "title": "Bpm",
+          "type": "number"
+        },
+        "unit": {
+          "default": "1/4",
+          "enum": [
+            "1/2",
+            "3/4",
+            "1/4",
+            "3/8",
+            "1/8",
+            "3/16",
+            "1/16"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "transition": {
+          "default": "step",
+          "enum": [
+            "step",
+            "linear"
+          ],
+          "title": "Transition",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "beat",
+        "bpm"
+      ],
+      "title": "TempoPoint",
+      "type": "object"
+    },
     "TrackContext": {
       "additionalProperties": false,
       "properties": {
@@ -2679,8 +2853,8 @@
       "type": "number"
     },
     "meter": {
-      "const": "4/4",
       "default": "4/4",
+      "pattern": "^[1-9][0-9]?/(1|2|4|8|16|32)$",
       "title": "Meter",
       "type": "string"
     },
@@ -2745,6 +2919,17 @@
       "const": "original-reference-pending-human-approval",
       "title": "Rights",
       "type": "string"
+    },
+    "time": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MusicalTime"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "patterns": {
       "items": {

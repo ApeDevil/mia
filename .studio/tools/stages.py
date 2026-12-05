@@ -276,9 +276,16 @@ def realization_request(p, track, duration, implementation, runtime_versions):
             source["dependencies"] = definition_dependencies(instrument, p)
         except Unqualified as error:
             source["unqualified"] = str(error)
-    return digest({"stage": "realize", "material": material, "source": source, "tempo": p.tempo,
-                   "sample_rate": p.sample_rate, "frames": round(duration * p.sample_rate), "seed": p.seed,
-                   "implementation": implementation, "runtime": runtime_versions})
+    request = {"stage": "realize", "material": material, "source": source, "tempo": p.tempo,
+               "sample_rate": p.sample_rate, "frames": round(duration * p.sample_rate), "seed": p.seed,
+               "implementation": implementation, "runtime": runtime_versions}
+    # A Tempo Map adds its identity; constant tempo keeps the historical request. Meter never enters: relabelling
+    # bars moves no sound, so a meter-only edit reuses every realization.
+    from .timemap import TimeMap
+    tempo_map = TimeMap.of(p).tempo_identity()
+    if tempo_map is not None:
+        request["tempo_map"] = tempo_map
+    return digest(request)
 
 
 def unqualified_reason(track, p):

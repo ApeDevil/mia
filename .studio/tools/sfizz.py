@@ -35,7 +35,7 @@ def render(path,notes,tempo,sr,duration):
         offline = text + b"\n<control> hint_ram_based=1\n"
         if not lib.sfizz_load_string(synth, str(source).encode(), offline):
             raise RuntimeError(f"sfizz could not load {source}")
-        events=[];time_map=TimeMap(tempo,sr)
+        events=[];time_map=tempo if isinstance(tempo,TimeMap) else TimeMap(tempo,sr)   # tempo: a TimeMap, or a constant BPM
         for n in notes:
             offset=getattr(n,'offset_ms',0)
             start=time_map.frame_float_round(n.beat,offset);end=time_map.frame_float_round(n.beat+n.duration,offset)

@@ -25,6 +25,7 @@ from . import paths
 from .composition import ProjectV2, beat, project_events, read_project
 from .composition_ops import checksum, history_path, load_snapshot
 from .mia_sound import digest
+from .timemap import TimeMap
 
 PITCHEDNESS = ("pitched", "unpitched", "mixed", "unknown")
 VIEW_VERSION = 1
@@ -102,11 +103,16 @@ def from_project(project, revision):
                         "key": note.pitch, "velocity": None, "pattern_beat": None})
         for track in project.audio_tracks:
             tracks.append({"id": track.id, "name": track.name, "lane": "audio"})
+        time_map = TimeMap.of(project)
         for clip in project.audio_clips:
-            start, frames = clip.placement(project.tempo, project.sample_rate)
+            start, frames = clip.placement(time_map)
+            if time_map.constant_tempo and clip.anchor == "beat":
+                duration = _number(Decimal(frames) * Decimal(str(project.tempo)) / (Decimal(60) * project.sample_rate))
+            else:   # the musical extent of unstretched audio follows the Tempo Map
+                duration = round(clip.end_beat(time_map) - clip.start_beat(time_map), 9)
             audio.append({"ref": {"kind": "audio-clip", "track": clip.track, "clip": clip.id, "asset": clip.asset},
-                          "beat": clip.start,
-                          "duration": _number(Decimal(frames) * Decimal(str(project.tempo)) / (Decimal(60) * project.sample_rate))})
+                          "beat": clip.start if clip.anchor == "beat" else round(clip.start_beat(time_map), 9),
+                          "duration": duration, **({"anchor": "time"} if clip.anchor == "time" else {})})
     else:
         for track in project.tracks:
             tracks.append({"id": track.id, "name": track.name, "lane": "legacy", "instrument": track.instrument})
@@ -129,6 +135,8 @@ def from_project(project, revision):
         "authored_context": {"key": project.key, "harmony": list(project.harmony),
                              "annotations": value.get("annotations", [])},
         "tracks": tracks, "occurrences": occurrences, "audio_clips": audio,
+        # The authored Tempo and Meter Map, only where the composition has one (historical views are unchanged).
+        **({"time": project.time.model_dump(mode="json")} if getattr(project, "time", None) is not None else {}),
     }
 
 
@@ -204,7 +212,7 @@ def facets(view, rows, names):
         "timing": lambda: [[identity(r["ref"]), r["beat"], r["duration"]] for r in rows],
         "velocity": lambda: [[identity(r["ref"]), r["velocity"]] for r in rows],
         "sections": lambda: view["sections"],
-        "tempo": lambda: [view["tempo"], view["meter"], view["beats"]],
+        "tempo": lambda: [view["tempo"], view["meter"], view["beats"], *([view["time"]] if "time" in view else [])],
         "track_context": lambda: [contexts[t] for t in tracks],
         "legacy_tonal": lambda: [view["authored_context"]["key"], view["authored_context"]["harmony"]],
         "annotations": lambda: view["authored_context"]["annotations"],

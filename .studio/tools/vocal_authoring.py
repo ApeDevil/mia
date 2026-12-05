@@ -4,6 +4,7 @@ from copy import deepcopy
 
 from . import vocal
 from .performance import NEUTRAL
+from .timemap import TimeMap, synthesis_tempo
 
 PART_OPERATIONS = {"vocal_part_create", "vocal_voice_assign"}
 PHRASE_OPERATIONS = {"vocal_phrase_add", "vocal_phrase_edit", "vocal_phrase_duplicate", "vocal_phrase_remove",
@@ -105,7 +106,7 @@ def clear_changed_selections(previous, updated):
                 if phrase.retained_take is None:
                     continue
                 voice = voices[track.voice]
-                request = vocal.renderer(voice).settings(voice, phrase, tempo=project.tempo)
+                request = vocal.renderer(voice).settings(voice, phrase, tempo=synthesis_tempo(project))
                 result[phrase.id] = (phrase.retained_take, vocal.performance_intent(voice, request))
         return result
 
@@ -142,7 +143,7 @@ def audition_phrase(project_id, revision, phrase_id, *, new_take=False, retain=F
     track, voice, phrase = mia_review.vocal_performance(project, phrase_id)
     if new_take:
         phrase = phrase.model_copy(update={"retained_take": None})
-    rendered, info = vocal.synthesize(voice, phrase, tempo=project.tempo, project=project, refresh=new_take)
+    rendered, info = vocal.synthesize(voice, phrase, tempo=synthesis_tempo(project), project=project, refresh=new_take)
     retained = None
     if phrase.retained_take is not None and "retained_take_bypassed" not in info:
         audio = {"project": project.id, "take": phrase.id, "performance": phrase.retained_take}
@@ -165,7 +166,7 @@ def audition_phrase(project_id, revision, phrase_id, *, new_take=False, retain=F
         vocal_takes.put(preview_path(info["wav_sha256"]), wav)
         audio = {"voice_preview": info["wav_sha256"]}
     seconds = len(rendered) / vocal.RATE
-    window = phrase.duration * 60 / project.tempo
+    window = TimeMap.of(project).duration_seconds(phrase.start, phrase.duration)
     return {"name": track.name, "audio": audio, "voice": voice.name, "seconds": seconds,
             "window_seconds": window, "fits": seconds <= window, "retained": retained}
 
@@ -180,7 +181,7 @@ def inspect_take(project_id, phrase_id, take):
     meta = vocal_takes.metadata(project, take)
     # Compatible means sung for the phrase's effective intent under the selected Performance (0.10).
     from .composition import effective_intent
-    intent = effective_intent(voice, phrase, project.tempo)
+    intent = effective_intent(voice, phrase, synthesis_tempo(project))
     try:
         wav = paths.resolve(vocal_takes.reference(meta["wav_sha256"], "wav"), project)
         duration = sf.info(wav).duration

@@ -3,7 +3,9 @@ import {audioClipBeats, beatAt, clamp, musicalDrag, pitchName, snapBeat} from '/
 import {vocalPhrase} from '/vocal-editor.js';
 
 export function setupStudioGestures({composition, currentDetail, notice}) {
-  const quantum=(detail,event)=>event.altKey?0:Number(composition.selection.snap);
+  // Inside a Pattern a bar is four quarter notes; on the arrangement "bar" snaps to the Meter Map's bar lines.
+  const quantum=(detail,event)=>event.altKey?0:composition.selection.snap==='bar'?4:Number(composition.selection.snap);
+  const along=(detail,event)=>event.altKey?0:composition.selection.snap==='bar'?'bar':Number(composition.selection.snap);
   const position=(lane,length,beat,duration,label,change)=>{
     const box=lane.getBoundingClientRect();
     return {left:box.left+box.width*beat/length,top:box.top+2,width:box.width*duration/length,
@@ -29,26 +31,26 @@ export function setupStudioGestures({composition, currentDetail, notice}) {
     if(type==='phrase'){
       const lane=target?.closest('.track-lane[data-track]');
       if(lane!==origin)return;
-      const start=clamp(snapBeat(drag.phrase.start+beatAt(origin,event.clientX,p.beats)-initial,snap),0,p.beats-drag.phrase.duration);
+      const start=clamp(snapBeat(drag.phrase.start+beatAt(origin,event.clientX,p.beats)-initial,along(detail,event),p),0,p.beats-drag.phrase.duration);
       return position(lane,p.beats,start,drag.phrase.duration,'Vocal phrase',{start});
     }
     const lane=edge?origin:target?.closest('.track-lane[data-track]');
     if(type==='audio'){
       if(!lane||!p.audio_tracks?.some(track=>track.id===lane.dataset.track))return;
       const {clip}=drag, delta=beatAt(origin,event.clientX,p.beats)-initial;
-      const start=clamp(snapBeat(clip.start+delta,snap),0,p.beats-clip.duration);
+      const start=clamp(snapBeat(clip.start+delta,along(detail,event),p),0,p.beats-clip.duration);
       return position(lane,p.beats,start,clip.duration,event.shiftKey?'Copy Audio Clip':'Move Audio Clip',
         {start,track:lane.dataset.track});
     }
     if(!lane||!p.tracks.some(track=>track.id===lane.dataset.track))return;
     if(type==='place'){
       const {pattern}=drag;
-      const start=clamp(snapBeat(beatAt(lane,event.clientX,p.beats),snap),0,Math.max(0,p.beats-pattern.duration));
+      const start=clamp(snapBeat(beatAt(lane,event.clientX,p.beats),along(detail,event),p),0,Math.max(0,p.beats-pattern.duration));
       return position(lane,p.beats,start,pattern.duration,pattern.name,
         {pattern:pattern.id,pattern_revision:pattern.revision,start,track:lane.dataset.track,duration:pattern.duration});
     }
     const {clip}=drag, delta=beatAt(origin,event.clientX,p.beats)-initial;
-    const at=snapBeat(clip.start+delta,snap);
+    const at=snapBeat(clip.start+delta,along(detail,event),p);
     let change,label='Clip';
     if(edge==='start'){
       const start=clamp(at,Math.max(0,clip.start-clip.source_start),clip.start+clip.duration-.001);
@@ -56,7 +58,7 @@ export function setupStudioGestures({composition, currentDetail, notice}) {
       change={start:snapBeat(start,0),source_start:snapBeat(clip.source_start+shift,0),duration:snapBeat(clip.duration-shift,0)};
     }else if(edge==='end'){
       const source=p.patterns.find(item=>item.id===clip.pattern&&item.revision===clip.pattern_revision);
-      const end=clamp(snapBeat(clip.start+clip.duration+delta,snap),clip.start+.001,
+      const end=clamp(snapBeat(clip.start+clip.duration+delta,along(detail,event),p),clip.start+.001,
         Math.min(p.beats,clip.start+source.duration-clip.source_start));
       change={duration:snapBeat(end-clip.start,0)};
     }else{

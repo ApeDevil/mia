@@ -1,3 +1,4 @@
+import {timeMap} from '/musical-time.js';
 import {drawClipWaveforms, mountSampleLab} from "/sample-lab.js";
 import {graphInstrumentAsset, instrumentControls, instrumentRequest} from "/graph-instrument-ui.js";
 import {createSoundLab} from "/sound-lab.js";
@@ -74,7 +75,7 @@ function followPlayback(context, seconds){
   const line=$('arrangement-playhead'), detail=state.detail;
   if(!line)return;
   const same=['Arrangement','Stem monitor'].includes(context?.kind)&&detail&&context.project===detail.project.id&&context.source===detail.revision;
-  const beats=same?seconds*detail.project.tempo/60:0;
+  const beats=same?timeMap(detail.project).beats(seconds):0;   // one clock: seconds through the Tempo Map
   line.hidden=!same||beats>detail.project.beats;
   if(!line.hidden)line.style.left=(100*beats/detail.project.beats)+'%';
 }
@@ -245,7 +246,7 @@ const ab={slots:[null,null],active:0,match:true,matchable:null,graph:null,contex
 const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio,understanding,performance:performanceUI,production:productionUI,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,playbackBeat:detail=>{
   const context=transport.context();
   if(['Arrangement','Stem monitor'].includes(context?.kind)&&context.project===detail.project.id&&context.source===detail.revision)
-    return transport.time()*detail.project.tempo/60;
+    return timeMap(detail.project).beats(transport.time());
 }});
 setupStudioGestures({composition,currentDetail:()=>state.tab==='Studio'?state.detail:null,notice});
 let instrumentSelection={};
@@ -967,7 +968,7 @@ document.addEventListener('click',event=>{
   if(ruler&&['Arrangement','Stem monitor'].includes(context?.kind)&&context.project===state.project&&context.source===state.detail.revision){
     const bounds=ruler.getBoundingClientRect();
     const beat=(event.clientX-bounds.left)/bounds.width*state.detail.project.beats;
-    transport.jump(beat*60/state.detail.project.tempo);
+    transport.jump(timeMap(state.detail.project).seconds(beat));
   }
 });
 document.addEventListener('wheel',event=>{

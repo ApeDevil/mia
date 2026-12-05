@@ -309,7 +309,7 @@ def excerpt(project, file, artifact, start, end):
     data, rate = sf.read(file, dtype="float32", always_2d=True)
     if identity(data, rate)["sha256"] != artifact["sha256"]:
         raise ValueError("The master stage audio differs from its record; render again")
-    time_map = TimeMap(project.tempo, rate)
+    time_map = TimeMap.of(project).with_rate(rate)
     first, last = time_map.engine_frame(time_map.seconds(start)), min(time_map.engine_frame(time_map.seconds(end)), len(data))
     if first >= len(data):
         raise ValueError("The passage starts after the end of the render")

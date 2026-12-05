@@ -2,6 +2,17 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Musical Time (0.12)
+
+- Added an optional Tempo Map and Meter Map to v2 compositions (`time`): tempo points with a reference unit and step or linear transitions (linear in musical position, closed-form elapsed time), meter points on bar lines with accent groupings, and a pickup bar. Compositions without `time` serialize nothing new and render bit-identically.
+- `TimeMap` (version 2) is the one temporal projection for Faust, Surge and sfizz scheduling, vocal phrases, Audio Clips, automation, Performance timing, MIDI, Ardour markers, analysis and transcription.
+- Added `time_describe`, `time_convert`, `time_grid`, `time_snap`, `time_preview`, `tempo_point_set`, `tempo_point_remove`, `meter_point_set`, `meter_point_remove` and `pickup_set`; edits are exact-revision transactions with undo and redo, position-preserving by default and an explicit time-preserving ripple.
+- Audio Clips gain `anchor: "time"` with `start_seconds`; historical Clips stay beat-anchored and unstretched.
+- Sung phrases bind to their own tempo slice (USTX step tempos); takes in a region of constant tempo stay valid.
+- MIDI exports tempo steps within 1 ms of a ramp (measured and reported) and time signatures, including a pickup bar.
+- Realization identities include a tempo-map digest only for non-constant maps; meter-only edits reuse every stage.
+- Studio shows Tempo and Meter lanes, bar numbers and clock time from the map, edits points in the inspector, and snaps to bars of the Meter Map and to triplet divisions; the playhead follows the map.
+
 ## Acoustic robustness (after 0.11)
 
 - `note-candidates` and `pitch-contour` (version 2): fast notes keep their own attacks (held-out F1 0.44-0.61 to 0.97), low-register material uses a longer analysis window and a voicing gate over sounding notes, near-silent residue is never voiced, and notes with an absent fundamental are marked `octave_uncertain` instead of reported silently an octave low.

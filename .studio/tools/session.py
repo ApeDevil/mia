@@ -365,8 +365,10 @@ def export(p, production=None, performance=None):
         tempo.set('enpm', str(p.tempo))
     ET.SubElement(root.find('Locations'), 'Location', {'id': uid(), 'name': 'session', 'start': 'a0', 'end': f'a{clocks}',
                                                         'flags': 'IsSessionRange', 'locked': '0'})
+    from .timemap import TimeMap
+    time_map = TimeMap.of(p)
     for s in p.sections:
-        pos = round(s.start * 60 / p.tempo * SUPERCLOCK)
+        pos = round(time_map.seconds(s.start) * SUPERCLOCK)
         ET.SubElement(root.find('Locations'), 'Location', {'id': uid(), 'name': s.name, 'start': f'a{pos}', 'end': f'a{pos}',
                                                             'flags': 'IsMark', 'locked': '0'})
     root.set('id-counter', str(counter + 100))
@@ -396,6 +398,15 @@ def export(p, production=None, performance=None):
         'processing': 'Channel and baked-bus processing is in the audio; editable group buses and the master '
                       'fader carry static gain. Master inserts and loudness are not included.',
         'human_round_trip': 'not supported: the projection is one-way'}
+    temporal = []
+    if not time_map.constant_tempo:
+        temporal.append('The Tempo Map is not written to the Ardour tempo map: the session grid shows the initial '
+                        'tempo. Stems and section markers lie at their exact elapsed times.')
+    if len(time_map.meters.segments) > 1 or time_map.meters.pickup or getattr(p, 'meter', '4/4') != '4/4':
+        temporal.append('Meter changes and pickups are not written to the Ardour session; bar numbers in Ardour '
+                        'differ from Mia. The MIDI reference carries the time signatures.')
+    if temporal:
+        result['musical_time_limitations'] = temporal
     dump(folder / 'mia-projection.json', result)
     dump(log / 'session.json', result)
     return result

@@ -5,6 +5,7 @@ import json
 from pathlib import PurePosixPath
 
 from . import paths, studio
+from .timemap import TimeMap, synthesis_tempo
 
 AUDIO_SUFFIXES = {".mp3", ".wav", ".flac"}
 AUDIO_GROUPS = {"Masters", "Mixes", "Stems"}
@@ -165,7 +166,7 @@ def project_catalog():
         projects.append({
             "id": project_id, "title": project.title, "type": project.project_type,
             "revision": project.revision, "tempo": project.tempo, "key": project.key,
-            "musical_duration": project.beats * 60 / project.tempo,
+            "musical_duration": TimeMap.of(project).seconds(project.beats),
             "instrumental": len(project.tracks), "vocal": len(getattr(project, "vocal_tracks", ())),
             "candidate": candidate.name if candidate.is_file() else None, "render": state,
         })
@@ -227,7 +228,7 @@ def retained_audio(project, phrase_id, take=None):
     if not take:
         raise ValueError("The phrase has no selected retained performance")
     selected = phrase.model_copy(update={"retained_take": take})
-    _, evidence = vocal.synthesize(voice, selected, tempo=project.tempo, project=project, use_cache=False)
+    _, evidence = vocal.synthesize(voice, selected, tempo=synthesis_tempo(project), project=project, use_cache=False)
     return paths.resolve(vocal.vocal_takes.reference(evidence["wav_sha256"], "wav"), project)
 
 
@@ -252,7 +253,7 @@ def retained_choices(project):
     for track in project.tracks:
         for phrase in getattr(track, "phrases", ()):
             voice = next(voice for voice in project.voices if voice.id == track.voice)
-            request = vocal.renderer(voice).settings(voice, phrase, tempo=project.tempo)
+            request = vocal.renderer(voice).settings(voice, phrase, tempo=synthesis_tempo(project))
             intent = vocal.performance_intent(voice, request)
             compatible = performances.get(intent, [])
             historical = [take for take, other in by_phrase.get(phrase.id, ()) if other != intent]

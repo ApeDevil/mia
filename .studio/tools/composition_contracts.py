@@ -346,6 +346,7 @@ BATCH_ACTIONS = (
     "performance_create", "performance_edit", "performance_duplicate", "performance_remove", "performance_select",
     "directive_add", "directives_add", "directive_edit", "directive_remove",
     "production_create", "production_edit", "production_duplicate", "production_remove", "production_select",
+    "tempo_point_set", "tempo_point_remove", "meter_point_set", "meter_point_remove", "pickup_set",
 )
 MAX_BATCH_STEPS = 64
 
@@ -380,8 +381,125 @@ class AnnotationRemove(RevisionArguments):
     annotation_id: Identifier
 
 
+Preserve = Literal["position", "time"]
+PRESERVE = Field(default="position", description='"position" keeps every beat position (default); "time" is an explicit '
+                 "ripple that keeps the elapsed start time of material at or after the edit")
+
+
+class TempoPointSet(RevisionArguments):
+    """Create or change a tempo point. Without point_id, a point at the same beat is changed, else one is created."""
+    point_id: Identifier | None = None
+    beat: Number | None = Field(default=None, ge=0, description="Position in quarter-note beats")
+    bpm: Number | None = Field(default=None, gt=0, description="Tempo in units per minute")
+    unit: Literal["1/2", "3/4", "1/4", "3/8", "1/8", "3/16", "1/16"] | None = Field(
+        default=None, description="Reference unit; 3/8 is the dotted quarter. Quarter-note tempo must lie in (20, 300)")
+    transition: Literal["step", "linear"] | None = Field(
+        default=None, description="linear ramps in musical position to the next point's tempo; the last point is a step")
+    preserve: Preserve = PRESERVE
+
+
+class TempoPointRemove(RevisionArguments):
+    point_id: Identifier | None = None
+    beat: Number | None = None
+    preserve: Preserve = PRESERVE
+
+
+class MeterPointSet(RevisionArguments):
+    """Create or change a meter point on a bar line of the meter before it (position by beat or bar)."""
+    point_id: Identifier | None = None
+    beat: Number | None = Field(default=None, ge=0)
+    bar: StrictInt | None = Field(default=None, ge=1)
+    numerator: StrictInt | None = Field(default=None, ge=1, le=64)
+    denominator: Literal[1, 2, 4, 8, 16, 32] | None = None
+    grouping: list[StrictInt] | None = Field(default=None, description="Accent groups in denominator units, e.g. [2, 2, 3]")
+
+
+class MeterPointRemove(RevisionArguments):
+    point_id: Identifier | None = None
+    beat: Number | None = None
+
+
+class PickupSet(RevisionArguments):
+    pickup: Number = Field(ge=0, description="Quarter notes before bar 1 (bar 0); 0 removes the pickup")
+
+
+class TimeReadArguments(ProjectArguments):
+    revision: Sha256 | None = None
+
+
+class TimeConvertArguments(TimeReadArguments):
+    positions: list[dict[str, Any]] = Field(min_length=1, max_length=1000, description=(
+        "Each names exactly one of beat, seconds, frame or bar (with optional offset in quarter notes)"))
+
+
+GridDivision = Annotated[StrictStr, StringConstraints(pattern=r"^(bar|beat|group|1/(1|2|4|8|16|32|64)[T.]?)$")]
+
+
+class TimeGridArguments(TimeReadArguments):
+    start: Number = Field(ge=0)
+    end: Number = Field(gt=0)
+    division: GridDivision = Field(default="beat", description="bar, beat, group, a note value (1/8), a triplet (1/8T) or dotted (1/8.)")
+
+
+class TimeSnapArguments(TimeReadArguments):
+    positions: list[Number] = Field(min_length=1, max_length=1000)
+    division: GridDivision = "beat"
+    mode: Literal["nearest", "floor", "ceil", "free"] = "nearest"
+
+
+class TimeDescription(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project_id: StrictStr
+    revision: Sha256
+    tempo: Number
+    meter: StrictStr
+    beats: Number
+    time: dict[str, Any] | None = Field(description="The authored Tempo and Meter Map, or null for constant tempo and meter")
+    seconds: Number = Field(description="Elapsed seconds of the arrangement (without the tail)")
+    map: dict[str, Any] = Field(description="TimeMap.describe(): kind, version, segments, meters and execution boundaries")
+    bars: list[dict[str, Any]]
+
+
+class TimePositions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: Sha256
+    positions: list[dict[str, Any]]
+
+
+class TimeGrid(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: Sha256
+    division: StrictStr
+    positions: list[dict[str, Any]]
+
+
+class TimeSnapResult(TimeGrid):
+    mode: StrictStr
+    positions: list[Number]
+
+
+class TimePreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    diff: list[dict[str, Any]]
+    changed: Any = None
+    time: dict[str, Any] | None
+    tempo: Number
+    meter: StrictStr
+    seconds_before: Number
+    seconds_after: Number
+    clip_starts_retimed: list[dict[str, Any]]
+    predicted_revision: Sha256
+
+
+class TimePreviewArguments(RevisionArguments):
+    action: Literal["tempo_point_set", "tempo_point_remove", "meter_point_set", "meter_point_remove", "pickup_set"]
+    args: dict[str, Any] = Field(default_factory=dict, description="The edit's arguments without project_id and revision")
+
+
 ARGUMENTS = {
     "section_append": SectionAppend,
+    "tempo_point_set": TempoPointSet, "tempo_point_remove": TempoPointRemove, "meter_point_set": MeterPointSet,
+    "meter_point_remove": MeterPointRemove, "pickup_set": PickupSet,
     "pattern_create": PatternCreate, "pattern_edit": PatternEdit, "pattern_duplicate": PatternDuplicate,
     "pattern_derive": PatternDerive,
     "event_add": EventAdd, "event_edit": EventEdit, "event_duplicate": EventDuplicate, "event_remove": EventTarget,
