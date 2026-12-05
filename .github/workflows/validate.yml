@@ -29,6 +29,7 @@ jobs:
           for file in app composition graph-instrument-ui sound-lab sample-lab understanding musical-time musical-edit; do
             node --input-type=module --check < ".studio/mia-ui/$file.js"
           done
+          node .studio/tests/browser/label-parity.mjs
       - name: Environment digest
         id: environment
         run: |

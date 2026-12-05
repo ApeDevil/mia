@@ -237,23 +237,11 @@ def test_position_labels_normalize_display_rounding(meter, pickup, beat, expecte
     assert m.meters.label(beat) == expected
 
 
-def test_browser_position_labels_match_the_core_rounding(tmp_path):
+def test_browser_label_cases_follow_the_core():
+    """tests/fixtures/label-cases.json drives the browser parity check (tests/browser/label-parity.mjs, run with
+    node in hosted CI before the container): it must state exactly the Core's cases and labels."""
     import json
-    import shutil
-    import subprocess
     from pathlib import Path
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node is not installed")
-    module = (Path(__file__).resolve().parents[1] / "mia-ui" / "musical-time.js").as_uri()
-    cases = [{"meter": meter, "pickup": pickup, "beat": beat} for meter, pickup, beat, _ in LABEL_CASES if "/" not in _]
-    script = tmp_path / "labels.mjs"
-    script.write_text(f"""import {{timeMap}} from {json.dumps(module)};
-const cases = {json.dumps(cases)};
-console.log(JSON.stringify(cases.map(c => timeMap({{tempo: 120, meter: "4/4", time: {{tempo: [{{id: "a", beat: 0, bpm: 120}}],
-  meter: c.meter || [{{id: "m0", beat: 0, numerator: 4, denominator: 4}}], pickup: c.pickup}}}}).label(c.beat))));""")
-    labels = json.loads(subprocess.run([node, str(script)], capture_output=True, text=True, check=True).stdout)
-    # The browser writes remainders as decimals; the bar and beat it names must be the Core's.
-    assert [label.split("+")[0] for label in labels] == [expected.split("+")[0] for *_, expected in LABEL_CASES
-                                                         if "/" not in expected]
-    assert not any(label.endswith("+1") for label in labels)
+    stored = json.loads((Path(__file__).parent / "fixtures/label-cases.json").read_text())
+    assert stored == [{"meter": meter, "pickup": pickup, "beat": beat, "bar_beat": expected.split("+")[0]}
+                      for meter, pickup, beat, expected in LABEL_CASES if "/" not in expected]
