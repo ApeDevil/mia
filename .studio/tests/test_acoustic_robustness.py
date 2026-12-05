@@ -118,3 +118,15 @@ def test_material_without_a_steady_pulse_abstains(kind):
     for name, y in tempo_negatives(kind).items():
         outcome = tempo(y)
         assert outcome.status == "insufficient_evidence", (kind, name, outcome.result["candidates"])
+
+
+def test_release_tails_far_below_the_notes_are_not_offered():
+    # Echoes of each bass note 30 dB down, 0.4 s later: listed as quiet candidates, never as notes.
+    played = [(.2 + i * .9, .25, k) for i, k in enumerate([33, 36, 31, 38, 33, 36])]
+    y, reference = render(played, SAW, decay=2)
+    echo, _ = render([(o + .45, .2, k) for o, _, k in played], SAW, decay=2, level=.4 * 10 ** (-30 / 20))
+    y = y + np.pad(echo, (0, max(0, len(y) - len(echo))))[:len(y)]
+    outcome, found = notes(y)
+    assert outcome.status == "ok"
+    assert len(found) == len(reference) and score_notes(reference, found)["f1"] == 1.0
+    assert len(outcome.result["quiet_candidates"]) >= 4

@@ -56,6 +56,13 @@ LEVEL_FLOOR_DBFS = -90.0
 # A note whose own fundamental is this far below its strongest low harmonic has an absent fundamental: its octave rests
 # on the harmonic pattern alone (partials at f, 3f/2, 2f and 3f are harmonics of f/2, so pYIN reads an octave low).
 ABSENT_FUNDAMENTAL_DB = -30.0
+# Release and reverb tails of a bass repeat the previous pitch far below the played notes (23-39 dB in qualification).
+# A candidate more than QUIET_NOTE_DB below the loud notes (90th percentile of note peaks) is listed under
+# quiet_candidates, not offered as a note, and does not count as evidence.
+QUIET_NOTE_DB = 20.0
+# With less than this much note time the duration-weighted gate rests on too little material (a short spoken take
+# gave 0.27 s of notes at 0.55 while its voiced frames averaged 0.20), so the lower of the two readings is used.
+MINIMUM_NOTE_EVIDENCE_SECONDS = 1.0
 
 NOT_PROBABILITY = {"probability": False, "kind": "measurement"}
 
@@ -290,6 +297,9 @@ def _fundamental_level(y, onset, offset, hz):
     freqs = np.fft.rfftfreq(len(window), 1 / RATE)
     band = lambda f: float(spectrum[np.abs(freqs - f) <= max(3.0, 0.03 * f)].sum())
     upper = max(band(k * hz) for k in (2, 3, 4))
+    # A window whose low harmonics hold almost none of its energy (a near-silent tail) says nothing about its fundamental.
+    if upper <= 1e-6 * float(spectrum.sum()):
+        return None
     return None if upper <= 0 else round(float(10 * np.log10(max(band(hz), upper * 1e-12) / upper)), 1)
 
 
@@ -301,6 +311,26 @@ def _mark_absent_fundamentals(y, notes):
                                      "reason": "The fundamental is absent; the octave rests on the harmonic pattern"}
 
 
+def _separate_quiet(y, notes):
+    """(notes, quiet candidates): candidates far below the loud notes are tails or echoes, not played notes."""
+    if len(notes) < 2:
+        return notes, []
+    import librosa
+    levels = []
+    for n in notes:
+        window = y[int(n["onset"] * RATE):max(int(n["onset"] * RATE) + 1, int(n["offset"] * RATE))]
+        rms = librosa.feature.rms(y=window, frame_length=1024, hop_length=256, center=True)[0] if len(window) else np.zeros(1)
+        levels.append(20 * np.log10(max(float(rms.max(initial=0)), 1e-10)))
+    reference = float(np.percentile(levels, 90))
+    kept, quiet = [], []
+    for n, level in zip(notes, levels):
+        if level < reference - QUIET_NOTE_DB:
+            quiet.append({**n, "level_below_loud_notes_db": round(reference - level, 1)})
+        else:
+            kept.append(n)
+    return kept, quiet
+
+
 def _applicability(y, notes, transitions, voiced, prob):
     """Status of a pitch result from its own evidence. Returns (status, reason, evidence)."""
     voiced_fraction = float(np.mean(voiced)) if len(voiced) else 0.0
@@ -309,8 +339,10 @@ def _applicability(y, notes, transitions, voiced, prob):
     # time scored 0.28 over voiced frames and 0.65 inside its notes).
     durations = [n["offset"] - n["onset"] for n in notes]
     voiced_mean = float(np.mean(prob[voiced])) if voiced.any() else 0.0
-    mean_probability = float(np.average([n["voicing"] for n in notes], weights=durations)) if notes and sum(durations) > 0 else voiced_mean
-    note_time = sum(n["offset"] - n["onset"] for n in notes)
+    note_time = sum(durations)
+    mean_probability = float(np.average([n["voicing"] for n in notes], weights=durations)) if notes and note_time > 0 else voiced_mean
+    if note_time < MINIMUM_NOTE_EVIDENCE_SECONDS:
+        mean_probability = min(mean_probability, voiced_mean)
     glide_time = sum(t["offset"] - t["onset"] for t in transitions if "slope_semitones_per_second" in t)
     support = [s for s in (_harmonic_support(y, n["onset"], n["offset"], n["frequency_hz"]) for n in notes) if s is not None]
     evidence = {"voiced_fraction": round(voiced_fraction, 3), "mean_voicing_probability": round(mean_probability, 3),
@@ -335,6 +367,7 @@ def pitch_contour(signal, rate, subject, parameters):
         return early
     times, f0, voiced, prob, frame = evidence
     notes, transitions = _segment(y, times, f0, voiced, prob, parameters, frame=frame)
+    notes, _ = _separate_quiet(y, notes)
     status, reason, facts = _applicability(y, notes, transitions, voiced, prob)
     midi = _midi(f0, parameters.reference_hz)
     step = max(1, int(np.ceil(len(times) / CONTOUR_POINTS)))
@@ -371,6 +404,7 @@ def note_candidates(signal, rate, subject, parameters):
     times, f0, voiced, prob, frame = evidence
     notes, transitions = _segment(y, times, f0, voiced, prob, parameters, minimum_note=parameters.minimum_note_ms / 1000,
                                   switch=parameters.switching_cost, frame=frame)
+    notes, quiet = _separate_quiet(y, notes)
     status, reason, facts = _applicability(y, notes, transitions, voiced, prob)
     _mark_absent_fundamentals(y, notes)
     for item in notes + transitions:
@@ -380,13 +414,14 @@ def note_candidates(signal, rate, subject, parameters):
               "tuning_offset_cents": None if not stable else round(float(np.median([n["deviation_cents"] for n in stable])), 1),
               "octave_uncertain_notes": sum("octave_uncertain" in n for n in notes),
               "notes": notes if status == "ok" else [], "withheld_notes": [] if status == "ok" else notes,
-              "transitions": transitions}
+              "transitions": transitions, "quiet_candidates": quiet}
     assumptions = ["Monophonic material: one sounding pitch at a time",
                    "Notes are semitone states of a Viterbi segmentation of pYIN frames; repeated notes split only at a clear re-attack (a level dip and rise) at least 60 ms into the note, 120 ms with the low-register window",
                    f"Analysis window {frame / RATE * 1000:.0f} ms: material whose voiced median lies below F2 is analysed with the longer low-register window",
                    "Onsets and offsets are acoustic estimates in seconds of the interval; they are not quantized and carry no meter",
                    "Vibrato is reported inside a note and never split; steady glides are transitions, not notes",
                    f"Frames below {LEVEL_FLOOR_DBFS:g} dBFS are never voiced; a note whose fundamental lies more than {-ABSENT_FUNDAMENTAL_DB:g} dB below its low harmonics is marked octave_uncertain, its pitch unchanged",
+                   f"Candidates more than {QUIET_NOTE_DB:g} dB below the loud notes (tails, echoes) are listed as quiet_candidates, not offered",
                    f"Stretches shorter than {parameters.minimum_note_ms:g} ms (for example grace notes) are reported as transitions only"]
     if status != "ok":
         assumptions.append("Candidates found despite the status are listed under withheld_notes for inspection and are not offered as notes")
@@ -469,7 +504,8 @@ class TempoParameters(Parameters):
     maximum_seconds: float = Field(default=900, gt=0, le=3600)
 
 
-RELATIONS = (("same", 1.0), ("double", 2.0), ("half", 0.5), ("triple", 3.0), ("third", 1 / 3), ("3:2", 1.5), ("2:3", 2 / 3))
+RELATIONS = (("same", 1.0), ("double", 2.0), ("half", 0.5), ("triple", 3.0), ("third", 1 / 3), ("quadruple", 4.0),
+             ("quarter", 0.25), ("3:2", 1.5), ("2:3", 2 / 3))
 
 
 def _grid(onset_times, bpm, tolerance, span):
@@ -504,7 +540,7 @@ SUBDIVISIONS = (1, 2, 3, 4)
 EXPLAINED_EXCESS = 0.45
 NULL_SCALE = 3.2
 TEMPO_ONSET_INTERVAL = 0.09
-SIMPLE_RELATIONS = {"same", "double", "half", "triple", "third", "3:2", "2:3"}
+SIMPLE_RELATIONS = {"same", "double", "half", "triple", "third", "quadruple", "quarter", "3:2", "2:3"}
 
 
 def _explained(onset_times, bpm, phase, tolerance):
