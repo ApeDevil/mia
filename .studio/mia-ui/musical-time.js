@@ -91,6 +91,8 @@ export function timeMap(project) {
     const where = barOf(beat), unit = where.meter.unit;
     const offset = where.bar === 0 ? where.offset + where.meter.barBeats - pickup : where.offset;
     const index = offset / unit, whole = Math.floor(index + 1e-9), rest = Math.round((index - whole) * 1000) / 1000;
+    // Display rounding: a remainder that rounds to a full beat labels the next beat (and its bar or meter).
+    if (rest >= 1) return label(beat + (whole + 1 - index) * unit);
     return `${where.bar}.${whole + 1}${rest ? "+" + rest : ""}`;
   }
   function nearestBar(beat) {

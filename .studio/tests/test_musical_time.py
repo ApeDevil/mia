@@ -211,3 +211,49 @@ def test_composition_dict_projection():
              "time": time(RAMP).model_dump(mode="json")}
     assert of_value(value).seconds(16) == mapped(RAMP).seconds(16)
     assert of_value({"tempo": 90.0}).constant_tempo
+
+
+# ---- Position display normalizes rounding at boundaries (cosmetic fix after 0.12) ---------------------------------------
+
+LABEL_CASES = [
+    # (tempo map, meter, pickup, beat, label): a position within display rounding of a beat reads as that beat.
+    (None, 0, 0.9996, "1.2"),                       # beat boundary
+    (None, 0, 3.9996, "2.1"),                       # bar boundary, not "1.4+1.000" or "1.5"
+    (None, 0, 1.0004, "1.2"),                       # just after a beat
+    (None, 0, 1.4996, "1.2+.500"),                  # the rounded remainder, not a beat
+    (METERS, 0, 7.9997, "3.1"),                     # into a meter change (4/4 -> 7/8)
+    (METERS, 0, 8.4998, "3.2"),                     # eighth units of 7/8
+    (METERS, 0, 11.4998, "4.1"),                    # 7/8 bar boundary at a half beat
+    (METERS, 0, 14.9999, "5.1"),                    # 7/8 -> 6/8
+    (None, 1, 0.9997, "1.1"),                       # pickup end -> first full bar
+    (None, 0, 63 / 64 - 1e-9 + 3, "1.4+63/64"),    # a musical subdivision stays exact
+    (None, 0, 4 - 1 / 10**7, "2.1"),                # a musical value that rounds to the full beat
+]
+
+
+@pytest.mark.parametrize("meter, pickup, beat, expected", LABEL_CASES)
+def test_position_labels_normalize_display_rounding(meter, pickup, beat, expected):
+    m = mapped([{"id": "a", "beat": 0, "bpm": 120}], meter, pickup)
+    assert m.meters.label(beat) == expected
+
+
+def test_browser_position_labels_match_the_core_rounding(tmp_path):
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    module = (Path(__file__).resolve().parents[1] / "mia-ui" / "musical-time.js").as_uri()
+    cases = [{"meter": meter, "pickup": pickup, "beat": beat} for meter, pickup, beat, _ in LABEL_CASES if "/" not in _]
+    script = tmp_path / "labels.mjs"
+    script.write_text(f"""import {{timeMap}} from {json.dumps(module)};
+const cases = {json.dumps(cases)};
+console.log(JSON.stringify(cases.map(c => timeMap({{tempo: 120, meter: "4/4", time: {{tempo: [{{id: "a", beat: 0, bpm: 120}}],
+  meter: c.meter || [{{id: "m0", beat: 0, numerator: 4, denominator: 4}}], pickup: c.pickup}}}}).label(c.beat))));""")
+    labels = json.loads(subprocess.run([node, str(script)], capture_output=True, text=True, check=True).stdout)
+    # The browser writes remainders as decimals; the bar and beat it names must be the Core's.
+    assert [label.split("+")[0] for label in labels] == [expected.split("+")[0] for *_, expected in LABEL_CASES
+                                                         if "/" not in expected]
+    assert not any(label.endswith("+1") for label in labels)
