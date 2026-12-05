@@ -58,7 +58,7 @@ never in a separate file. Batches (`composition_apply`) may contain them.
 | Operation | Effect |
 |---|---|
 | `time_describe`, `time_convert`, `time_grid`, `time_snap` | Read the map; convert beat, seconds, frame and bar positions; list grid positions with labels and accents; snap (nearest, floor, ceil, free). |
-| `time_preview` | A tempo, meter or pickup edit without writing: the new map, the diff and retimed Clip starts. |
+| `time_preview` | A tempo, meter or pickup edit without writing: the new map, the diff, retimed Clip starts, the retained takes it would unselect and the exact revision the edit will produce (new point ids are seeded by the revision and request). |
 | `tempo_point_set`, `tempo_point_remove` | Create, change or remove a tempo point (value, unit, step or linear). |
 | `meter_point_set`, `meter_point_remove`, `pickup_set` | Meter changes (by beat or bar) with grouping, and the pickup. They never move material. |
 
@@ -74,7 +74,8 @@ ramp is refused.
 - **Instruments.** Faust and Surge notes are scheduled in seconds through the map (`performed_seconds`,
   `duration_seconds`); the Faust first-frame guard uses the same scheduled frames. sfizz places notes with the map's
   float boundary. DawDreamer receives the initial tempo only (host tempo for tempo-synced plugins).
-- **Vocals.** OpenUtau USTX 0.10 has a list of step tempos and no ramps; Mia writes the phrase's own steps.
+- **Vocals.** A tempo edit that changes the tempo inside a sung phrase unselects its retained take (the files stay in
+  History, undo restores the selection); the preview lists these phrases. OpenUtau USTX 0.10 has a list of step tempos and no ramps; Mia writes the phrase's own steps.
   eSpeak NG and Piper ignore tempo; the phrase window follows the map.
 - **Audio Clips.** Beat-anchored Clips start at the map's decimal boundary and stay unstretched; their musical
   length follows the map. Time-anchored Clips start at `start_seconds`. Changing the anchor converts the start so
@@ -98,4 +99,5 @@ ramp is refused.
 Tempo-adaptive Audio Clips, a Performance tempo layer, ramps in DawDreamer's host tempo, Ardour tempo and meter
 maps, MIDI pickup semantics and irregular grouping, and MusicXML are not implemented. Grids are quarter-note
 divisions from each bar start; dotted-unit (compound) beat display uses the denominator unit. A very large map
-(thousands of ramps) costs seconds to export as MIDI steps.
+(thousands of ramps) costs seconds to export as MIDI steps. Track stages span the whole arrangement, so any tempo
+edit re-renders every track stage even where the audio before the edit is unchanged (meter-only edits reuse all).

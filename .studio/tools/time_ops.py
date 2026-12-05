@@ -17,8 +17,12 @@ The header ``tempo`` and ``meter`` always equal the first points. A map that say
 tempo, one meter without grouping, no pickup) is removed again, so a composition never carries ``time`` it does
 not need.
 """
+import hashlib
+import json
 import math
 from fractions import Fraction
+
+from pydantic import ValidationError
 
 from .musical_time import MusicalTime, UNITS, exact
 from .timemap import Segment, TimeMap, of_value
@@ -36,7 +40,10 @@ def _initial(value, new_id):
 
 def _sync(value, time):
     """Validate the map, keep the header equal to its first points and drop a map that adds nothing."""
-    model = MusicalTime.model_validate(time)
+    try:
+        model = MusicalTime.model_validate(time)
+    except ValidationError as error:     # report the refusal in words, without pydantic's framing and links
+        raise ValueError("; ".join(item["msg"].removeprefix("Value error, ") for item in error.errors())) from None
     value["tempo"] = float(model.tempo[0].quarter_bpm)
     value["meter"] = model.meter[0].text
     if model.constant_equivalent(value["tempo"], value["meter"]):
@@ -291,6 +298,11 @@ def convert(project_id, positions, revision=None):
     return {"revision": digest, "positions": out}
 
 
+def seed(revision, action, args):
+    """Deterministic identities for new points: the same request on the same revision gives the same project."""
+    return hashlib.sha256(json.dumps([revision, action, args], sort_keys=True, default=str).encode()).hexdigest()
+
+
 def preview(project_id, revision, action, args=None):
     """What an edit would do, without writing: the new map and how far material moves in time and in beats."""
     from . import composition_ops
@@ -298,7 +310,8 @@ def preview(project_id, revision, action, args=None):
         raise ValueError(f"Preview covers {sorted(ACTIONS)}")
     project, _ = _project(project_id, revision)
     result = composition_ops._transact(project_id, revision, action,
-                                       lambda value: composition_ops.edit(value, action, args or {}), dry_run=True)
+                                       lambda value: composition_ops.edit(value, action, args or {}), dry_run=True,
+                                       seed=seed(revision, action, args or {}))
     after = TimeMap.of(composition_ops.ProjectV2.model_validate(result["project"]))
     before = TimeMap.of(project)
     starts = sorted({float(c.start) for c in project.clips})[:2000]
@@ -307,7 +320,8 @@ def preview(project_id, revision, action, args=None):
     return {"diff": result["diff"], "changed": result["changed"], "time": result["project"].get("time"),
             "tempo": result["project"]["tempo"], "meter": result["project"].get("meter", "4/4"),
             "seconds_before": before.seconds(project.beats), "seconds_after": after.seconds(result["project"]["beats"]),
-            "clip_starts_retimed": moved, "predicted_revision": composition_ops.checksum(result["manifest"])}
+            "clip_starts_retimed": moved, "invalidated_takes": result["invalidated_takes"],
+            "predicted_revision": composition_ops.checksum(result["manifest"])}
 
 
 # ---- Grid and snapping -----------------------------------------------------------------------------------------------------

@@ -198,8 +198,15 @@ class MeterMap:
         number, _, _, offset, meter = self.bar_of(beat)
         index = offset / meter.unit
         whole = int(index)
-        rest = index - whole
-        return f"{number}.{whole + 1}" + (f"+{rest}" if rest else "")
+        rest = Fraction(index - whole)
+        # A musical subdivision (down to 1/64 or a triplet of 1/32) when the offset lies on one, else three decimals.
+        musical = next((r for r in (Fraction(round(rest * d), d) for d in (64, 96)) if abs(r - rest) < Fraction(1, 10**6)), None)
+        if musical is None:
+            text = f"{float(rest):.3f}".lstrip("0")
+            return f"{number}.{whole + 1}" + (f"+{text}" if text != ".000" else "")
+        if musical >= 1:
+            whole, musical = whole + 1, musical - 1
+        return f"{number}.{whole + 1}" + (f"+{musical}" if musical else "")
 
     def describe(self):
         return {"pickup": str(self.pickup), "meters": [{"beat": str(s), "meter": m.text, "groups": list(m.groups),

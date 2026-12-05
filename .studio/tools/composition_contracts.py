@@ -488,6 +488,7 @@ class TimePreview(BaseModel):
     seconds_before: Number
     seconds_after: Number
     clip_starts_retimed: list[dict[str, Any]]
+    invalidated_takes: list[StrictStr] = Field(description="Phrases whose selected take the edit would unselect (files are kept)")
     predicted_revision: Sha256
 
 
