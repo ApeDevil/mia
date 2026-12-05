@@ -321,11 +321,14 @@ NEW |= {"operation_search", "transcription_proposal_generate", "harmonization_pr
 # Musical Time (0.12).
 NEW |= {"time_describe", "time_convert", "time_grid", "time_snap", "time_preview", "tempo_point_set", "tempo_point_remove",
         "meter_point_set", "meter_point_remove", "pickup_set"}
+# Native Graph Instruments (0.13).
+NEW |= {"native_instrument_create", "native_instrument_edit", "native_instrument_duplicate", "native_instrument_revisions",
+        "native_audition"}
 
 
 def test_every_new_operation_has_a_complete_contract():
     """Incremental typing: every operation added since 0.6.0-alpha declares arguments and results."""
-    assert len(NEW) == 79 and not (NEW & LEGACY)
+    assert len(NEW) == 84 and not (NEW & LEGACY)
     assert {name for name in NEW if operations.get(name).contract != "complete"} == set()
     assert set(operations.registry()) == LEGACY | NEW
 

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from tools import capabilities, mia_core, native_instruments, paths, studio
+from tools import capabilities, mia_core, native_instruments, operations, paths, studio
 from tools.sound_graph_store import graph_save
 
 from native_fixtures import g1_lead, g2_poly
@@ -46,7 +46,10 @@ def native_v2(tmp_path, monkeypatch):
 
 
 def perform(operation, **args):
-    return mia_core.dispatch(operation, {"project_id": PROJECT, "revision": studio.sha(paths.locate(PROJECT)), **args})
+    result = mia_core.dispatch(operation, {"project_id": PROJECT, "revision": studio.sha(paths.locate(PROJECT)), **args})
+    if operation.startswith("native_"):              # the declared result contract describes the real result
+        operations.get(operation).result.model_validate(result)
+    return result
 
 
 def render(monkeypatch, label, tracks=("tone", "pulse")):
@@ -75,7 +78,7 @@ def test_create_pins_the_exact_revision_and_keeps_the_score(native_v2):
 
 
 def test_invalid_bindings_are_refused(native_v2):
-    with pytest.raises(ValueError, match="Unexpected binding fields"):
+    with pytest.raises(ValueError, match="stealing"):
         perform("native_instrument_create", graph_id="lead", owner_id=PROJECT, binding={"stealing": True})
     with pytest.raises(ValueError, match="exactly 1 voice"):
         perform("native_instrument_create", graph_id="lead", owner_id=PROJECT, voices=2, binding={"policy": "legato"})
@@ -94,6 +97,7 @@ def test_render_reproduces_and_a_new_graph_head_changes_nothing_until_selected(n
     unchanged = render(monkeypatch, "independent-edit")
     np.testing.assert_array_equal(first[0], unchanged[0])
     revisions = mia_core.dispatch("native_instrument_revisions", {"project_id": PROJECT, "instrument_id": identity})
+    operations.get("native_instrument_revisions").result.model_validate(revisions)
     assert revisions["current"] == native_v2["poly"]["revision"] and revisions["head"] == head["revision"]
     assert {r["revision"] for r in revisions["revisions"]} >= {head["revision"], revisions["current"]}
     perform("native_instrument_edit", instrument_id=identity, graph_revision=head["revision"])
@@ -150,6 +154,7 @@ def test_offline_audition_is_measured_and_labelled_not_realtime(native_v2):
     created = perform("native_instrument_create", graph_id="poly", owner_id=PROJECT, voices=8)
     result = mia_core.dispatch("native_audition", {"project_id": PROJECT, "instrument_id": created["changed"]["id"],
                                                    "kind": "chord", "key": 60, "seconds": .5})
+    operations.get("native_audition").result.model_validate(result)
     assert result["realtime"] is False and result["evidence"]["notes"] == 3 and result["layout"] == "mono"
     assert result["mono"]["peak"] > 1e-3 and len(result["notes"]) == 3
     with pytest.raises(ValueError, match="voices"):

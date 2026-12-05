@@ -53,6 +53,7 @@ async function main() {
     await page.click('[data-action=nav][data-value=Construct]');
     const lab = page.locator('#sound-graph-lab');
     await lab.locator('select[name=owner]').selectOption('MI-SYNTH');
+    await lab.locator('select[name=saved]').waitFor();        // the project's graphs have loaded
     await lab.locator('select[name=contract]').selectOption('2');
     await lab.locator('.graph-node.input').first().waitFor();
     check('native starter shows musical inputs', await lab.locator('.graph-node.input').count() === 2);

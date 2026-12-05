@@ -709,3 +709,102 @@ class CapabilityReport(ResultModel):
 class ProjectIdentity(Identities):
     revision: Sha256
     render_dependency: StrictStr
+
+
+# ---- Native Graph Instruments (0.13) -----------------------------------------------------------------------------
+
+GraphIdentifier = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]{0,47}$")]
+
+
+class NativeBindingOptions(BaseModel):
+    """Binding fields a caller may set; the graph pin is chosen by the operation itself."""
+    model_config = ConfigDict(extra="forbid")
+    policy: Literal["refuse", "steal", "legato"] | None = None
+    pitch: Literal["key", "fixed"] | None = None
+    fixed_key: StrictInt | None = Field(default=None, ge=0, le=127)
+    velocity_curve: Number | None = Field(default=None, ge=.25, le=4)
+    expression: Number | None = Field(default=None, ge=0, le=1)
+    tail_seconds: Number | None = Field(default=None, ge=0, le=10)
+    macros: list[dict[str, Any]] | None = Field(default=None, max_length=8)
+
+
+class NativeInstrumentCreateArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project_id: Identifier
+    revision: Sha256
+    graph_id: GraphIdentifier
+    graph_revision: Sha256 | None = None
+    owner_id: Identifier | None = None
+    name: StrictStr | None = Field(default=None, min_length=1, max_length=120)
+    voices: StrictInt = Field(default=8, ge=1, le=64)
+    parameters: dict[str, Number] | None = None
+    binding: NativeBindingOptions | None = None
+    assign_track: StrictStr | None = None
+
+
+class NativeInstrumentEditArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project_id: Identifier
+    revision: Sha256
+    instrument_id: StrictStr
+    scope: Literal["shared", "track"] = "shared"
+    track_id: StrictStr | None = None
+    graph_revision: Sha256 | None = None
+    voices: StrictInt | None = Field(default=None, ge=1, le=64)
+    parameters: dict[str, Number] | None = None
+    binding: NativeBindingOptions | None = None
+    name: StrictStr | None = Field(default=None, min_length=1, max_length=120)
+
+
+class NativeInstrumentDuplicateArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project_id: Identifier
+    revision: Sha256
+    instrument_id: StrictStr
+    name: StrictStr | None = Field(default=None, min_length=1, max_length=120)
+
+
+class NativeInstrumentRevisionsArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project_id: Identifier
+    instrument_id: StrictStr
+
+
+class NativeRevision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: Sha256
+    playable: StrictBool
+
+
+class NativeInstrumentRevisions(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current: Sha256
+    head: Sha256 | None
+    revisions: list[NativeRevision]
+
+
+class NativeAuditionArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project_id: Identifier
+    instrument_id: StrictStr
+    kind: Literal["note", "chord", "repeat", "velocity", "register", "polyphony"] = "note"
+    key: StrictInt = Field(default=60, ge=0, le=127)
+    velocity: StrictInt = Field(default=100, ge=1, le=127)
+    seconds: Number = Field(default=1.0, ge=.05, le=8)
+    overrides: dict[str, Any] | None = None
+
+
+class NativeAudition(BaseModel):
+    """An offline audition: preview key, per-channel measurements and voice evidence. Never real-time."""
+    model_config = ConfigDict(extra="allow")
+    key: Sha256
+    sha256: Sha256
+    duration: Number
+    audio: dict[str, StrictStr]
+    layout: Literal["mono", "stereo"]
+    channels: StrictInt
+    peak: Number
+    evidence: dict[str, Any]
+    realtime: Literal[False]
+    notes: list[dict[str, Any]]
+    tempo: Number
