@@ -83,8 +83,8 @@ jobs:
           python3 .studio/tests/junit_gate.py .studio/.cache/ci/intelligence.xml --at-least 100
       - name: Require Extended Intelligence tests without optional models
         run: |
-          python3 .studio/tools/launcher.py test -ra -p no:cacheprovider tests/test_extended_contracts.py tests/test_acoustic_intelligence.py tests/test_render_qualification.py tests/test_transcription.py tests/test_compositional_intelligence.py tests/test_creative_intelligence.py tests/test_production_intelligence.py --junitxml=.cache/ci/extended.xml
-          python3 .studio/tests/junit_gate.py .studio/.cache/ci/extended.xml --at-least 79
+          python3 .studio/tools/launcher.py test -ra -p no:cacheprovider tests/test_extended_contracts.py tests/test_acoustic_intelligence.py tests/test_render_qualification.py tests/test_transcription.py tests/test_compositional_intelligence.py tests/test_creative_intelligence.py tests/test_production_intelligence.py tests/test_acoustic_robustness.py --junitxml=.cache/ci/extended.xml
+          python3 .studio/tests/junit_gate.py .studio/.cache/ci/extended.xml --at-least 98
       - name: Require Legacy production equivalence and expressive takes
         run: |
           python3 .studio/tools/launcher.py test -ra tests/test_legacy_equivalence.py tests/test_expressive_takes.py tests/test_stage_identities.py tests/test_productions.py tests/test_processors_routing.py tests/test_stage_reuse.py --junitxml=.cache/ci/production.xml

@@ -250,6 +250,11 @@ def generate(project_id, revision, observation_id, instrument_id=None, track_id=
         if conflict:
             notes_out.append(f"No alternative meets every hard constraint; conflicting: {', '.join(conflict)}. Nothing was relaxed.")
     ornaments = [t for t in observation["result"].get("transitions", [])]
+    # Notes whose fundamental is absent keep their estimated pitch; the octave alternative is listed, never chosen.
+    uncertain = [{"note": i, "pitch_midi": n["pitch_midi"], "alternative_pitch_midi": n["octave_uncertain"]["alternative_pitch_midi"]}
+                 for i, n in enumerate(notes) if "octave_uncertain" in n]
+    if uncertain:
+        notes_out.append(f"{len(uncertain)} notes have an absent fundamental: their octave is uncertain and may be one higher.")
     record = {
         "schema_version": 1, "id": proposal_id, "kind": "proposal", "category": "proposal", "project_id": project.id,
         "source": {"revision": revision, "project_revision": project.revision},
@@ -261,6 +266,7 @@ def generate(project_id, revision, observation_id, instrument_id=None, track_id=
                      "tuning_offset_cents": observation["result"].get("tuning_offset_cents"),
                      "ornament_or_transition_candidates": len(ornaments)},
         "outside_arrangement": outside,
+        "octave_uncertain": uncertain,
         "notes": notes_out + ([f"{len(outside)} estimated notes start after the end of the arrangement (beat {project.beats:g}) and are not written."] if outside else []) + [
             f"Interpretation tempo {interpretation:g} BPM converts seconds to beats; the project tempo ({project.tempo:g} BPM) is unchanged.",
             "Estimated notes are not authored until an alternative is applied; the recording and its Observation stay unchanged."],
