@@ -75,8 +75,8 @@ def test_quantization_lists_each_displacement(project):
     quantized = next(a for a in proposal["alternatives"] if a["id"] == "quantized-1-8")
     written = [p["written_beat"] for p in quantized["placements"]]
     assert written == [0, 1, 2, 3, 4]
-    second = quantized["placements"][1]   # Played early: moved later to the grid.
-    assert second["displacement_beats"] > 0 and 0 < second["displacement_ms"] < 60
+    second = quantized["placements"][1]   # Played 10 ms late (0.51 s at 120 BPM): moved earlier to the grid.
+    assert second["displacement_beats"] < 0 and -60 < second["displacement_ms"] < 0
     measured = next(a for a in proposal["alternatives"] if a["id"] == "measured")
     assert all(p["displacement_beats"] == 0 for p in measured["placements"])
     keys = [p["key"] for p in measured["placements"]]

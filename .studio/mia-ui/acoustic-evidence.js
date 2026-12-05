@@ -62,14 +62,15 @@ export function createAcousticEvidence({op}) {
       case "pitch-contour":
         return `<p>Range MIDI ${r.pitch_range_midi?.map(v => v.toFixed(1)).join("–") ?? "—"} · tuning offset ${r.tuning_offset_cents ?? "—"} cents at A4 = ${r.reference_hz} Hz</p>`;
       case "note-candidates":
-        return `<p>${r.notes.length} note candidates · ${r.transitions.length} transitions or ornaments kept apart</p>`;
+        return `<p>${r.notes.length} note candidates · ${r.transitions.length} transitions or ornaments kept apart${r.octave_uncertain_notes ? ` · ${r.octave_uncertain_notes} with an uncertain octave (absent fundamental)` : ""}</p>`;
       case "onsets":
         return `<p>${r.count} onsets · ${r.density_per_second ?? "—"} per second</p>`;
       case "tempo-candidates":
         return `<table class="intel-table"><caption>Tempo candidates (estimated; not the project tempo)</caption>
-          <thead><tr><th scope="col">BPM</th><th scope="col">Relation</th><th scope="col">Grid support</th><th scope="col">Consistent</th></tr></thead>
-          <tbody>${r.candidates.map(c => `<tr><td>${c.bpm}</td><td>${escape(c.relation_to_first)}</td><td>${c.grid_support}</td><td>${c.consistent ? "yes" : "no"}</td></tr>`).join("")}</tbody></table>
-          ${r.metrical_level_ambiguous ? '<p class="quiet">Several metrical levels fit; Mia does not choose one.</p>' : ""}`;
+          <thead><tr><th scope="col">BPM</th><th scope="col">Relation</th><th scope="col">Grid support</th><th scope="col">Explained beyond chance</th><th scope="col">Consistent</th></tr></thead>
+          <tbody>${r.candidates.map(c => `<tr><td>${c.bpm}</td><td>${escape(c.relation_to_first)}</td><td>${c.grid_support}</td><td>${c.explained_beyond_chance ?? "—"}</td><td>${c.consistent ? "yes" : "no"}</td></tr>`).join("")}</tbody></table>
+          ${r.metrical_level_ambiguous ? '<p class="quiet">Several metrical levels fit; Mia does not choose one.</p>' : ""}
+          ${r.competing_pulses ? `<p class="quiet">Competing pulses (${r.competing_pulses.join(", ")} BPM) are not metrical relatives; no beat grid is offered.</p>` : ""}`;
       case "tonal-candidates":
         return `<p>${r.candidates.slice(0, 3).map(c => `${escape(c.tonic)} ${escape(c.mode)} (${c.correlation.toFixed(2)})`).join(" · ")}</p>`;
     }

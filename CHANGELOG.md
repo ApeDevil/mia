@@ -2,6 +2,13 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Acoustic robustness (after 0.11)
+
+- `note-candidates` and `pitch-contour` (version 2): fast notes keep their own attacks (held-out F1 0.44-0.61 to 0.97), low-register material uses a longer analysis window and a voicing gate over sounding notes, near-silent residue is never voiced, and notes with an absent fundamental are marked `octave_uncertain` instead of reported silently an octave low.
+- `tempo-candidates` (version 2): a chance-corrected consistency rule calibrated on random onset times; composed parts with rests are no longer certain to abstain, the synthetic 2:3 false lead is gone (a dotted-quarter pulse can still lead on some material, flagged only as metrical ambiguity), and competing unrelated pulses give `ambiguous`.
+- Transcription Proposals list notes whose octave is uncertain; Sample Lab shows them and competing pulses.
+- Added original synthetic development and qualification fixtures and a report script for acoustic methods.
+
 ## Extended Intelligence (0.11)
 
 - Added audio subjects for analysis (registered assets, retained vocal takes and render files, verified by checksum, with currency that follows the audio) and five acoustic methods: `pitch-contour`, `note-candidates`, `onsets`, `tempo-candidates` and `tonal-candidates`, using only the already locked librosa, NumPy and SciPy.
