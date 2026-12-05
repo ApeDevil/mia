@@ -70,6 +70,9 @@ def validate(p, *, allow_empty=False):
             declared={safe_path(assets[a]['path'],p) for a in i.assets if a in assets}
             if set(mapped)!=declared:raise ValueError('SFZ mapping and declared assets differ')
             if not mapped:raise ValueError('Empty SFZ mapping')
+        if i.engine=='graph':
+            from .native_instruments import validate_instrument
+            checked.update(validate_instrument(p,i))
         if i.engine=='surge':
             for f in sorted(path.rglob('*')):
                 if f.is_file():checked[runtime_key(f)]=sha(f)
@@ -314,6 +317,19 @@ def _raw_track(p,t,duration, *, vocal_evidence=None, use_vocal_cache=True, lane_
     engine.load_graph([(proc,[])])
     return render_frames(engine, duration, p.sample_rate)
 
+def realize_track(p,t,duration, **kwargs):
+    """A Track's realization: native Graph Instruments through their voice renderer (0.13), every other source
+    through the unchanged engine adapters of raw_track."""
+    if isinstance(t, Track) and not isinstance(t, (AudioExecutionTrack, VocalTrack)):
+        instrument=next(i for i in p.instruments if i.id==t.instrument)
+        if instrument.engine=='graph':
+            from .native_instruments import realize
+            x,evidence=realize(p,instrument,t.notes,round(duration*p.sample_rate),track_id=t.id)
+            check_raw_output(t.id,x)
+            if kwargs.get('lane_evidence') is not None:kwargs['lane_evidence'][t.id]=evidence
+            return x
+    return raw_track(p,t,duration, **kwargs)
+
 def apply_gain_curve(x,curve,tempo,rate):
     """A Performance level curve: breakpoints (beat, dB), linear in dB, applied before Track effects."""
     if not curve:return x
@@ -340,7 +356,7 @@ def processed_track(p,t,duration, *, recorder=None, channel=None, on_pre_fader=N
         if evidence.get('lanes') is not None and kwargs.get('lane_evidence') is not None:kwargs['lane_evidence'][t.id]=evidence['lanes']
         recorder.add('realize:'+t.id,'realize',record['artifact'],request=request,realization=record['realization'],reused=True)
     else:
-        x=raw_track(p,t,duration, **kwargs)
+        x=realize_track(p,t,duration, **kwargs)
         if recorder is not None:
             records=(kwargs.get('vocal_evidence') or {}).get(t.id)
             realized=realization_class(t,records,p) if records is not None or not isinstance(t,VocalTrack) else realization_class(t,[],p)

@@ -268,6 +268,12 @@ def realization_request(p, track, duration, implementation, runtime_versions):
         source = {"kind": "vocal", "voice": voice.model_dump(mode="json")}
     elif isinstance(track, AudioExecutionTrack):
         source = {"kind": "audio"}            # clips carry their exact asset checksums
+    elif next(i for i in p.instruments if i.id == track.instrument).engine == "graph":
+        # Native Graph Instrument (0.13): the effective graph, generated programs, binding and execution contract.
+        from .native_instruments import program_identity
+        instrument = next(i for i in p.instruments if i.id == track.instrument)
+        source = {"kind": "native-graph", **program_identity(p, instrument)}
+        implementation = native_implementation()
     else:
         instrument = next(i for i in p.instruments if i.id == track.instrument)
         source = {"kind": "instrumental", "instrument": instrument.model_dump(mode="json"),
@@ -288,6 +294,14 @@ def realization_request(p, track, duration, implementation, runtime_versions):
     return digest(request)
 
 
+def native_implementation():
+    """Implementation identity of native Graph Instrument realizations: their own modules' source."""
+    from . import native_graph, native_instruments, native_primitives, native_voices, timemap
+    from .studio import render_frames
+    return {"version": 1, "code": code(native_graph, native_instruments, native_primitives, native_voices, timemap,
+                                       render_frames)}
+
+
 def unqualified_reason(track, p):
     """Why an instrumental realization cannot be reused, or None."""
     from .audio_tracks import AudioExecutionTrack
@@ -295,6 +309,8 @@ def unqualified_reason(track, p):
     if isinstance(track, (AudioExecutionTrack, VocalTrack)) or p is None:
         return None
     instrument = next(i for i in p.instruments if i.id == track.instrument)
+    if instrument.engine == "graph":
+        return None   # every input is the checksummed graph bundle and the score; repeatability is qualified
     try:
         definition_dependencies(instrument, p)
     except Unqualified as error:

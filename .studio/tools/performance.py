@@ -177,7 +177,40 @@ class VibratoValue(Strict):
     fade_out_percent: float = Field(default=20, ge=0, le=100)
 
 
+class BendPoint(Strict):
+    beat: float = Field(ge=0, le=100_000, description="Quarter-note beats from the start of the note or target")
+    cents: float = Field(ge=-2400, le=2400)
+
+
+class BendValue(Strict):
+    points: list[BendPoint] = Field(min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def ordered(self):
+        beats = [p.beat for p in self.points]
+        if beats != sorted(set(beats)):
+            raise ValueError("Curve points need strictly increasing beats")
+        return self
+
+
+class ExpressionPoint(Strict):
+    beat: float = Field(ge=0, le=100_000, description="Quarter-note beats from the start of the note or target")
+    value: float = Field(ge=0, le=1)
+
+
+class ExpressionValue(Strict):
+    points: list[ExpressionPoint] = Field(min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def ordered(self):
+        beats = [p.beat for p in self.points]
+        if beats != sorted(set(beats)):
+            raise ValueError("Curve points need strictly increasing beats")
+        return self
+
+
 CURVE_TARGETS = ("clip", "span", "section")
+NOTE_CURVES = ("pitch.bend", "pitch.vibrato", "expression.curve")   # realized per note by native Graph Instruments
 CURVE_RAMP_SECONDS = 0.01
 
 
@@ -244,11 +277,28 @@ PARAMETERS = {p.id: p for p in [
               interpolation="linear between points; held before the first and after the last point; 0 outside a sung "
                             "note target with a 10-tick ramp", scope="vocal phrase or sung note",
               capability="vocal.tension"),
-    Parameter("pitch.vibrato", VibratoValue, "Shape the vibrato of sung notes.", "percent of note, ms, cents",
-              "length 0..100, period 5..500 ms, depth 0..200 cents", VOCAL,
+    Parameter("pitch.vibrato", VibratoValue, "Shape the vibrato of sung or played notes.", "percent of note, ms, cents",
+              "length 0..100, period 5..500 ms, depth 0..200 cents", VOCAL + INSTRUMENTAL,
               "the most specific (then latest) directive replaces the authored vibrato",
-              "DiffSinger: the OpenUtau note vibrato (length, period, depth, fade in and out).",
-              scope="per sung note", capability="pitch.vibrato"),
+              "DiffSinger: the OpenUtau note vibrato (length, period, depth, fade in and out). Native Graph "
+              "Instruments: a sinusoidal pitch deviation of each note over the last length percent of its authored "
+              "gate, period in elapsed milliseconds, with linear fades; other engines: unsupported.",
+              scope="per sung or played note", capability="pitch.vibrato"),
+    Parameter("pitch.bend", BendValue, "Bend the pitch of notes over time.", "cents at beats relative to the note or "
+              "target start", "points 1..64, cents -2400..2400", INSTRUMENTAL,
+              "cents add where directives overlap",
+              "Native Graph Instruments: each note's own pitch deviation (per voice, so overlapping notes bend "
+              "independently), evaluated through the TimeMap at control rate. A clip, span or section curve shapes "
+              "every note that starts in it for that note's whole sound. Other engines: unsupported.",
+              interpolation="linear in cents between points; held before the first and after the last point",
+              scope="per note", capability="pitch.bend"),
+    Parameter("expression.curve", ExpressionValue, "Shape the timbre expression of notes over time.",
+              "Note expression 0..1 at beats relative to the note or target start", "points 1..64, value 0..1",
+              INSTRUMENTAL, "the most specific (then latest) directive replaces the Instrument's resting value",
+              "Native Graph Instruments whose graph reads Note expression: the value the graph receives per voice, "
+              "so what it changes (filter, mix, modulation depth) is the graph's design. Other engines: unsupported.",
+              interpolation="linear between points; held before the first and after the last point",
+              scope="per note", capability="expression.curve"),
     Parameter("articulation", ArticulationValue, "Play with a musical articulation.", "articulation name",
               ", ".join(ARTICULATIONS), INSTRUMENTAL, "the most specific (then latest) directive replaces",
               "Applied through an Instrument keyswitch when one is declared and present in the SFZ; otherwise "
@@ -321,6 +371,9 @@ class PerformedNote(Note):
     velocity_hd: float | None = None
     lane: int = 0
     keyswitch: int | None = None
+    # Per-note expression for native Graph Instruments (0.13): bend [[beat, cents]], vibrato, expression [[beat, v]],
+    # beats relative to the performed note start.
+    expression: dict | None = None
 
 
 class PerformedTrack(Track):
@@ -463,6 +516,9 @@ class Performed:
         rows = [[o["track"], o["clip"], o["event"], o["beat"], o["duration"], o["offset_ms"], o["velocity"],
                  o["articulation"], o["keyswitch"], o["lane"]] for o in self.occurrences]
         value = {"registry": REGISTRY_VERSION, "occurrences": rows, "vocal": self.vocal}
+        expression = {f"{o['track']}/{o['clip']}/{o['event']}": o["expression"] for o in self.occurrences if o.get("expression")}
+        if expression:
+            value["expression"] = expression   # Absent without note curves, so earlier digests are unchanged.
         if self.gain:
             value["gain"] = self.gain   # Absent when empty, so digests without curves are unchanged.
         return digest(value)
@@ -528,9 +584,50 @@ def _curves(project, directives, statuses, errors, clips, sections):
     return dict(sorted(gain.items()))
 
 
+def _note_curves(project, directives, capability, note_beat, clips, sections):
+    """Per-note expression (beats relative to the performed note start) and each directive's outcome. Bends add;
+    vibrato and expression curves take the most specific (then latest) directive."""
+    import numpy as np
+    outcomes, result = {}, {}
+    supported = {name: str(capability.get("continuous", {}).get(name, "unsupported")) for name in NOTE_CURVES}
+
+    def shift(directive, points, field):
+        if directive.target.kind in {"pattern-event", "occurrence"}:
+            start = note_beat
+        else:
+            start = float(_curve_window(project, directive.target, clips, sections)[0])
+        return [[p["beat"] + start - note_beat, p[field]] for p in points]
+
+    chosen = {}
+    bends = []
+    for directive in directives:
+        state = supported[directive.parameter]
+        if not state.startswith("applied"):
+            outcomes[directive.id] = ("unsupported", state)
+            continue
+        if directive.parameter == "pitch.bend":
+            bends.append(shift(directive, directive.value["points"], "cents"))
+            outcomes[directive.id] = ("applied", "per-note pitch deviation, control rate")
+        else:
+            previous = chosen.get(directive.parameter)
+            if previous is not None:
+                outcomes[previous.id] = ("superseded", "a more specific directive applies")
+            chosen[directive.parameter] = directive
+            outcomes[directive.id] = ("applied", "per note, control rate")
+    if bends:
+        grid = sorted({b for curve in bends for b, _ in curve})
+        total = [sum(float(np.interp(b, [k[0] for k in c], [k[1] for k in c])) for c in bends) for b in grid]
+        result["bend"] = [[b, round(v, 9)] for b, v in zip(grid, total)]
+    if "pitch.vibrato" in chosen:
+        result["vibrato"] = dict(chosen["pitch.vibrato"].value)
+    if "expression.curve" in chosen:
+        result["expression"] = shift(chosen["expression.curve"], chosen["expression.curve"].value["points"], "value")
+    return result, outcomes
+
+
 def perform(project, performance_id=SELECTED, *, strict=True, capabilities=None):
     """Project composition + one Performance into performed occurrences, outcomes and lanes."""
-    from .capabilities import FALLBACK, LANE_ENGINES, MAX_LANES, instrument_capability
+    from .capabilities import FALLBACK, MAX_LANES, OVERLAP_ENGINES, instrument_capability
     from .timemap import TimeMap
 
     performance = find(project, performance_id)
@@ -571,7 +668,7 @@ def perform(project, performance_id=SELECTED, *, strict=True, capabilities=None)
     for row in rows:
         capability = caps[track_instrument[row.track].id]
         beats_offset, ms, gate, db, steps = Decimal(0), Decimal(0), Decimal(1), 0.0, 0
-        base, articulation, used = row.velocity, None, []
+        base, articulation, used, note_curves = row.velocity, None, [], []
         for _, _, directive in sorted(row.directives, key=lambda item: (item[0], item[1])):
             value = directive.value
             used.append(directive.id)
@@ -589,6 +686,8 @@ def perform(project, performance_id=SELECTED, *, strict=True, capabilities=None)
                     steps += value["steps"]
             elif directive.parameter == "articulation":
                 articulation = (directive.id, value["name"])
+            elif directive.parameter in NOTE_CURVES:
+                note_curves.append(directive)
         notes = {}
         keyswitch = None
         if articulation is not None:
@@ -608,6 +707,8 @@ def perform(project, performance_id=SELECTED, *, strict=True, capabilities=None)
         rounded = int(D(clamped).to_integral_value(rounding=ROUND_HALF_UP))
         performed_beat = row.beat + beats_offset
         performed_duration = row.duration * gate
+        note_expression, curve_outcomes = _note_curves(project, note_curves, capability, float(performed_beat),
+                                                       clips, sections)
         start = seconds_of(performed_beat) + ms / 1000
         stop = seconds_of(performed_beat + performed_duration) + ms / 1000
         problems = []
@@ -622,7 +723,9 @@ def perform(project, performance_id=SELECTED, *, strict=True, capabilities=None)
                 status["outcomes"]["invalid"] += 1
                 status["reasons"].add(f"Occurrence {row.clip}/{row.event} " + " and ".join(problems))
                 continue
-            if parameter == "articulation":
+            if parameter in NOTE_CURVES:
+                outcome, reason = curve_outcomes.get(directive.id, ("superseded", "a more specific directive applies"))
+            elif parameter == "articulation":
                 outcome, reason = notes.get(directive.id, ("superseded", "a more specific articulation applies"))
             elif parameter == "dynamics.level":
                 if "db" in directive.value:
@@ -647,7 +750,7 @@ def perform(project, performance_id=SELECTED, *, strict=True, capabilities=None)
                     "start_seconds": start, "stop_seconds": stop,
                     "velocity": rounded, "velocity_hd": clamped if hd and clamped != rounded else None,
                     "articulation": articulation[1] if articulation else None, "keyswitch": keyswitch,
-                    "lane": 0, "directives": used})
+                    "lane": 0, "directives": used, **({"expression": note_expression} if note_expression else {})})
     lanes = {}
     by_track = defaultdict(list)
     for item in out:
@@ -663,14 +766,14 @@ def perform(project, performance_id=SELECTED, *, strict=True, capabilities=None)
             ends[(item["key"], lane)] = item["stop_seconds"]
             item["lane"] = lane
             count = max(count, lane + 1)
-        if count > 1 and instrument.engine not in LANE_ENGINES:
+        if count > 1 and instrument.engine not in OVERLAP_ENGINES:
             culprits = sorted({d for item in items if item["lane"] for d in item["directives"]})
             errors.append(f"Track {track}: equal-key notes overlap, which its {instrument.engine} Instrument cannot realize"
                           + (f" (caused by directives {', '.join(culprits)})" if culprits else ""))
             for identity in culprits:
                 statuses[identity]["outcomes"]["invalid"] += 1
                 statuses[identity]["reasons"].add("creates an equal-key overlap on an engine without lanes")
-        if count > MAX_LANES:
+        if count > MAX_LANES and instrument.engine != "graph":   # native voices need no execution lanes
             errors.append(f"Track {track} needs {count} execution lanes; at most {MAX_LANES} are allowed")
         lanes[track] = {"lanes": count, "engine": instrument.engine,
                         "notes_per_lane": [sum(i["lane"] == k for i in items) for k in range(count)]}
@@ -717,13 +820,15 @@ def notes_for(performed, track_id):
     for item in performed.occurrences:
         if item["track"] != track_id:
             continue
-        plain = (not item["offset_ms"] and item["velocity_hd"] is None and not item["lane"] and item["keyswitch"] is None)
+        plain = (not item["offset_ms"] and item["velocity_hd"] is None and not item["lane"] and item["keyswitch"] is None
+                 and not item.get("expression"))
         values = dict(beat=item["beat"], duration=item["duration"], pitch=item["key"], velocity=item["velocity"])
         if plain:
             notes.append(Note(**values))
         else:
+            extra = {"expression": item["expression"]} if item.get("expression") else {}
             notes.append(PerformedNote(**values, offset_ms=item["offset_ms"], velocity_hd=item["velocity_hd"],
-                                       lane=item["lane"], keyswitch=item["keyswitch"]))
+                                       lane=item["lane"], keyswitch=item["keyswitch"], **extra))
     return notes
 
 
