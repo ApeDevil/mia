@@ -17,6 +17,7 @@ from pydantic import Field, StringConstraints, model_validator
 from .model import Point, Strict
 from . import processors
 from .automation import Lane, validate as validate_automation
+from .timemap import frame_beats
 
 EntityId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")]
 LEGACY = "legacy"
@@ -274,7 +275,7 @@ def channel_signal(x, channel, rate, tempo, *, on_pre_fader=None, lanes=None):
         x[0] *= np.minimum(1, 1 - pan).astype(np.float32)
         x[1] *= np.minimum(1, 1 + pan).astype(np.float32)
     if channel.automation:
-        env = np.interp(np.arange(x.shape[1]) / rate * tempo / 60, [v.beat for v in channel.automation],
+        env = np.interp(frame_beats(x.shape[1], rate, tempo), [v.beat for v in channel.automation],
                         [v.value for v in channel.automation]).astype(np.float32)
         x *= env
     fade = min(round(channel.edge_fade_ms / 1000 * rate), x.shape[1])

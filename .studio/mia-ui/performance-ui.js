@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {timeMap} from '/musical-time.js';
 import {icon, preference, remember} from "/ui.js";
 import {createCurveEditor} from "/curve-editor.js";
 
@@ -124,7 +125,7 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
         svg += `<line class="lane-authored" x1="${o.authored.beat}" x2="${o.authored.beat + o.authored.duration}" y1="${authored}" y2="${authored}"/>`;
         svg += `<line class="lane-velocity ${o.velocity !== o.authored.velocity ? "changed" : ""}" x1="${o.beat}" x2="${o.beat}" y1="100" y2="${played}"/>`;
         if (o.beat !== o.authored.beat || o.offset_ms)
-          marks += `<span class="lane-shift" style="--from:${percent(o.authored.beat)}%;--to:${percent(o.beat + o.offset_ms * p.tempo / 60000)}%" title="Onset ${o.offset_ms ? o.offset_ms + " ms" : ""}"></span>`;
+          marks += `<span class="lane-shift" style="--from:${percent(o.authored.beat)}%;--to:${percent(timeMap(p).beats(timeMap(p).seconds(o.beat) + o.offset_ms / 1000))}%" title="Onset ${o.offset_ms ? o.offset_ms + " ms" : ""}"></span>`;
         if (o.articulation) marks += `<span class="lane-glyph" style="--at:${percent(o.beat)}%" title="${escape(o.articulation)}${o.keyswitch == null ? " (approximated)" : ""}">${ARTICULATION_GLYPH[o.articulation] || "•"}</span>`;
       }
       const gain = view.gain?.[track.id];

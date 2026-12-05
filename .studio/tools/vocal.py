@@ -374,13 +374,16 @@ def render_track(track, voice, tempo, duration, *, use_cache=True, project=None)
     values = np.zeros((2, round(duration * RATE)), dtype="float32")
     evidence = []
     from .timemap import TimeMap
-    time_map = TimeMap(tempo, RATE)
+    # ``tempo`` is the composition's TimeMap (or, from historical callers, a constant BPM).
+    time_map = tempo if isinstance(tempo, TimeMap) else TimeMap(tempo, RATE)
+    if time_map.sample_rate != RATE:
+        time_map = time_map.with_rate(RATE)
     for phrase in sorted(track.phrases, key=lambda p:p.start):
         onset = time_map.frame_float_round(phrase.start)
         end = time_map.frame_float_round(phrase.start + phrase.duration)
         if not 0 <= onset < end <= values.shape[1]:
             raise ValueError(f"Vocal phrase {phrase.id} exceeds render bounds")
-        pcm, info = synthesize(voice, phrase, use_cache=use_cache, tempo=tempo, project=project)
+        pcm, info = synthesize(voice, phrase, use_cache=use_cache, tempo=time_map.tempo if time_map.constant_tempo else time_map, project=project)
         if len(pcm) > end-onset:
             raise ValueError(f"Vocal phrase {phrase.id} needs {len(pcm)/RATE:.2f}s but has "
                              f"{(end-onset)/RATE:.2f}s. Extend its window or adjust speech rate.")

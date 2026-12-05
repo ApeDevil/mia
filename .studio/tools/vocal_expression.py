@@ -72,7 +72,8 @@ def resolve(project, performance, statuses, errors=None):
         return result
     tracks = {t.id: t for t in getattr(project, "vocal_tracks", [])}
     voices = {v.id: v for v in getattr(project, "voices", [])}
-    tempo = D(project.tempo)
+    from .timemap import TimeMap
+    time_map = TimeMap.of(project)
     work = defaultdict(list)
     for order, directive in enumerate(performance.directives):
         if directive.target.kind not in ("vocal-phrase", "vocal-note"):
@@ -91,7 +92,7 @@ def resolve(project, performance, statuses, errors=None):
                 _mark(statuses[directive.id], "unsupported",
                       f"the {engine} Voice does not realize vocal expression; only DiffSinger sung phrases do")
         else:
-            realized = _phrase(phrase, voice, items, statuses, tempo)
+            realized = _phrase(phrase, voice, items, statuses, _local_tempo(project, time_map, phrase.start))
             for _, _, directive in items:
                 if statuses[directive.id]["outcomes"].get("invalid") and errors is not None:
                     errors.append(f"Vocal directive {directive.id} on phrase {phrase_id} cannot be sung: "
@@ -103,9 +104,18 @@ def resolve(project, performance, statuses, errors=None):
     return {k: dict(sorted(v.items())) for k, v in sorted(result.items())}
 
 
+def _local_tempo(project, time_map, start):
+    """Quarter BPM at a beat of the phrase (Decimal). Constant tempo keeps the historical Decimal(header tempo)."""
+    if time_map.constant_tempo:
+        constant = D(project.tempo)
+        return lambda beat: constant
+    return lambda beat: D(repr(time_map.tempo_at(start + float(beat))))
+
+
 def _phrase(phrase, voice, items, statuses, tempo):
     notes = phrase.melody.notes
     authored = {n.id: (int(D(n.beat) * TICKS), int(D(n.duration) * TICKS)) for n in notes}
+    beats = {n.id: n.beat for n in notes}
     timing = {n.id: [Decimal(0), Decimal(1)] for n in notes}   # tick offset, gate factor
     touched = defaultdict(set)                                    # note -> directives changing its timing
     vibrato, curves, used = {}, defaultdict(list), []
@@ -117,8 +127,9 @@ def _phrase(phrase, voice, items, statuses, tempo):
         status["occurrences"] = len(scope)
         if directive.parameter == "timing.onset":
             # Beats are converted to ticks exactly; milliseconds through the tempo; one rounding at the grid.
-            offset = D(value.get("beats", 0)) * TICKS + D(value.get("ms", 0)) * tempo * TICKS / 60000
+            # Under a Tempo Map milliseconds use the local tempo at the note.
             for note in scope:
+                offset = D(value.get("beats", 0)) * TICKS + D(value.get("ms", 0)) * tempo(beats[note]) * TICKS / 60000
                 timing[note][0] += offset
                 touched[note].add(directive.id)
         elif directive.parameter == "timing.gate":
@@ -206,7 +217,7 @@ def _timing(phrase, notes, authored, timing, touched, statuses, tempo, used):
     timed = {d for ids in touched.values() for d in ids}
     for directive in sorted(timed - invalid):
         if rounding[directive]:
-            ms = float(rounding[directive]) * 60000 / float(tempo) / TICKS
+            ms = float(rounding[directive]) * 60000 / float(tempo(0)) / TICKS
             _mark(statuses[directive], "approximated", f"rounded to the 480-tick grid (up to {ms:.2f} ms)")
         else:
             _mark(statuses[directive], "applied", "sung note timing on the 480-tick grid")

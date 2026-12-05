@@ -163,7 +163,8 @@ def lanes_for_channel(production, track):
 
 def control(lane, frames, rate, tempo, *, logarithmic=False):
     """The per-sample control signal of a lane (float64, `frames` long)."""
-    beats = np.arange(frames, dtype=np.float64) / rate * tempo / 60
+    from .timemap import frame_beats
+    beats = frame_beats(frames, rate, tempo)
     xs = np.array([p.beat for p in lane.points], dtype=np.float64)
     ys = np.array([p.value for p in lane.points], dtype=np.float64)
     if logarithmic:

@@ -3,7 +3,7 @@
 
 Timing terms are kept separate:
 
-- authored time: the Event's beat converted with the authored constant tempo (never replaced);
+- authored time: the Event's beat converted through the authored TimeMap (never replaced by an estimate);
 - acoustic onset: where the onset estimator places the attack in the stem;
 - attack: the instrument's rise time, which is part of what the estimator sees and is not separated;
 - render latency: Mia renders offline with frame-aligned stems starting at frame 0, so none is declared;
@@ -102,9 +102,17 @@ def stem(project, record, run, track):
     return (str(file), actual), None
 
 
-def seconds(value, tempo):
+from .timemap import of_view
+
+
+def _time_map(tempo):
     from .timemap import TimeMap
-    return TimeMap(tempo).seconds(float(beat(value)))
+    return tempo if isinstance(tempo, TimeMap) else TimeMap(tempo)
+
+
+def seconds(value, tempo):
+    """Seconds of a beat position; ``tempo`` is the view's TimeMap or a constant BPM."""
+    return _time_map(tempo).seconds(float(beat(value)))
 
 
 def overlapping(rows):
@@ -137,7 +145,8 @@ def realize_pitch(y, rows, tempo, parameters):
     times = librosa.times_like(f0, sr=RATE, hop_length=PITCH_HOP)
     notes, previous_end = [], None
     for row in ordered:
-        onset, length = seconds(row["beat"], tempo), seconds(row["duration"], tempo)
+        onset = seconds(row["beat"], tempo)
+        length = _time_map(tempo).duration_seconds(float(beat(row["beat"])), float(beat(row["duration"])))
         start = onset + max(parameters.attack_guard_ms / 1000, .15 * length)
         end = onset + .9 * length
         if previous_end is not None:
@@ -264,7 +273,7 @@ def section_energy(project, record, run, view, tracks):
         item = {"section": section["id"], "rms_dbfs": {}}
         for name, file in files.items():
             info = sf.info(str(file))
-            start, stop = (int(seconds(section[k], view["tempo"]) * info.samplerate) for k in ("start", "end"))
+            start, stop = (int(seconds(section[k], of_view(view)) * info.samplerate) for k in ("start", "end"))
             audio, _ = sf.read(str(file), start=start, stop=min(stop, info.frames), dtype="float32", always_2d=True)
             rms = float(np.sqrt(np.mean(np.square(audio)))) if audio.size else 0.0
             item["rms_dbfs"][name] = round(20 * np.log10(rms), 2) if rms > 0 else None
@@ -273,7 +282,7 @@ def section_energy(project, record, run, view, tracks):
 
 
 TERMS = {
-    "authored_seconds": "Authored beat converted with the authored constant tempo",
+    "authored_seconds": "Authored beat converted through the authored TimeMap (constant tempo or Tempo Map)",
     "acoustic_onset_seconds": "Onset estimator position in the stem (includes instrument attack)",
     "offset_ms": "acoustic onset minus authored time: render latency + attack + estimator latency, not separable here",
     "estimator_bias_ms": "Detector offset on ideal impulses; a lower bound of estimator latency",
@@ -344,9 +353,9 @@ def compute_realization(view, rows, parameters):
             else:
                 if pitchedness == "unknown":
                     assumptions.append(f"Track {track} has no authored pitchedness; its notes were treated as pitched")
-                entry["pitch"] = realize_pitch(y, notes, view["tempo"], parameters)
+                entry["pitch"] = realize_pitch(y, notes, of_view(view), parameters)
         if triggers or (notes and pitchedness == "unpitched"):
-            entry["onsets"] = realize_onsets(y, triggers or notes, view["tempo"], parameters)
+            entry["onsets"] = realize_onsets(y, triggers or notes, of_view(view), parameters)
         if "pitch" not in entry and "onsets" not in entry:
             skipped.append({"track": track, "reason": "No eligible material for pitch or onset realization"})
             continue
@@ -357,7 +366,7 @@ def compute_realization(view, rows, parameters):
                          "sample_rate": record.get("sample_rate"), "duration": record.get("duration")},
               "terms": TERMS, "tracks": tracks, "skipped": skipped,
               "sections": section_energy(project, record, parameters.run, view, list(tracks))}
-    return Outcome("ok", result, assumptions + ["Tempo is the authored tempo; no tempo is estimated from audio"])
+    return Outcome("ok", result, assumptions + ["Tempo is the authored tempo (or Tempo Map); no tempo is estimated from audio"])
 
 
 register(Method(

@@ -15,9 +15,12 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-# inspect.getsource digest of studio._raw_track, raw_track and check_raw_output at b8557a8 (apply_gain_curve and
-# render_frames, used below from tools.studio, are also textually unchanged since b8557a8).
-REALIZATION_SOURCE = "60a48945f82e2454f198d5e2ac2a4669a6281c7f93bc23f0a9039beeee37e676"
+# inspect.getsource digest of studio._raw_track, raw_track and check_raw_output. At b8557a8 (Mia 0.9) it was
+# 60a48945f82e2454f198d5e2ac2a4669a6281c7f93bc23f0a9039beeee37e676. Mia 0.12 changed _raw_track (and
+# apply_gain_curve) textually, only to obtain the TimeMap with TimeMap.of and pass it to the engines; under constant
+# tempo every expression evaluates exactly as before (tests/test_musical_time.py), and the 0.9 golden digests below
+# still bind every stage, realizations included, on the qualified environment.
+REALIZATION_SOURCE = "07d36603bbe4ab1dad3534bc5222d4928e3a224cbe559a23708ac02850f3f9d8"
 
 
 def realization_source_digest():

@@ -79,11 +79,13 @@ class Melody(Strict):
         return self
 
 
-def project_ustx(melody, tempo, expression=None):
+def project_ustx(melody, tempo, expression=None, tempos=None):
     """Serialize a single derived voice part. JSON strings are valid quoted YAML scalars.
 
     `expression` is a realized Performance for this phrase (vocal_expression.resolve): sung note position,
-    duration and vibrato overrides in ticks, and USTX curves. Without it the output is unchanged."""
+    duration and vibrato overrides in ticks, and USTX curves. Without it the output is unchanged.
+    `tempos` are phrase-local step tempos [[tick, bpm], ...] under a Tempo Map (USTX tempos are steps; a ramp
+    arrives already divided into steps within 1 ms). Without them the single historical tempo is written."""
     overrides = (expression or {}).get("notes", {})
     syllables = {syllable["id"]: syllable for syllable in melody["syllables"]}
     notes = melody["notes"]
@@ -91,6 +93,7 @@ def project_ustx(melody, tempo, expression=None):
         own = overrides.get(note["id"], {})
         return own.get("position", ticks(note["beat"])), own.get("duration", ticks(note["duration"]))
     extent = max(sum(place(note)) for note in notes)
+    tempo_rows = "\n".join(f"- {{position: {position}, bpm: {bpm}}}" for position, bpm in (tempos or [[0, tempo]]))
     header = f'''name: Mia vocal phrase
 ustx_version: "0.10"
 resolution: {TICKS}
@@ -100,7 +103,7 @@ beat_unit: 4
 time_signatures:
 - {{bar_position: 0, beat_per_bar: 4, beat_unit: 4}}
 tempos:
-- {{position: 0, bpm: {tempo}}}
+{tempo_rows}
 tracks:
 - singer: Chiaki
   phonemizer: OpenUtau.Core.DiffSinger.DiffSingerGermanPhonemizer
@@ -233,6 +236,13 @@ class DiffSingerRenderer:
         if tempo is None:
             raise ValueError("A sung phrase requires the composition tempo")
         request = {"melody": phrase.melody.model_dump(), "tempo": tempo, "preferences": PREFERENCES}
+        if not isinstance(tempo, (int, float)):
+            # A TimeMap: the take depends on the tempo inside the phrase only, rebased to the phrase start (D5).
+            # A phrase in a region of constant tempo keeps the historical request, so its takes stay valid.
+            steps, _ = tempo.tempo_steps(phrase.start, phrase.start + phrase.duration, TICKS)
+            request["tempo"] = steps[0][1]
+            if len(steps) > 1:
+                request["tempos"] = [list(row) for row in steps]
         expression = getattr(phrase, "expression", None)
         if expression:
             # Only renderer input; the directive list is evidence, not part of the synthesis request.
@@ -264,7 +274,7 @@ class DiffSingerRenderer:
             (bank_dir / "Chiaki").symlink_to(home / "Chiaki", target_is_directory=True)
             (bank_dir.parent / "prefs.json").write_text(json.dumps(request["preferences"]))
             score = root / "phrase.ustx"
-            score.write_text(project_ustx(request["melody"], request["tempo"], request.get("expression")), encoding="utf-8")
+            score.write_text(project_ustx(request["melody"], request["tempo"], request.get("expression"), request.get("tempos")), encoding="utf-8")
             try:
                 subprocess.run(
                     [str(home / "render"), str(score), str(root / "output.wav")],

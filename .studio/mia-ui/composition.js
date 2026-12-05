@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {icon, button, json, preference, remember, familyClass, tagClass} from "/ui.js";
 import {audioClipBeats, clamp, pitchName, roll, snapBeat} from "/musical-edit.js";
+import {audioClipPlacement, quarterBpm, timeMap} from "/musical-time.js";
 import {vocalPhraseMarkup} from "/vocal-editor.js";
 
 // UI selection is ephemeral. Every edit is sent to the shared Core.
@@ -49,8 +50,12 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     const pixels=selection.zoom?Math.max(800,p.beats*selection.zoom):0;
     const percent=value=>100*value/p.beats;
     const stride=Math.max(1,Math.ceil(p.beats/(selection.zoom?160:60)));
-    const marks=Array.from({length:Math.ceil(p.beats/(4*stride))},(_,i)=>
-      `<span style="left:${percent(i*4*stride)}%">${selection.time ? clock(i*4*stride*60/p.tempo) : i*stride+1}</span>`).join('');
+    // Bar lines and clock times come from the Meter Map and Tempo Map (4/4 at constant tempo is the historical ruler).
+    const map=timeMap(p);
+    // Plain 4/4 without a pickup keeps the repeating bar background; other meters draw their actual bar lines.
+    const regular=!map.pickup&&map.meters.length===1&&map.meters[0].meter.barBeats===4;
+    const marks=map.barLines(0,p.beats-1e-9).filter((_,i)=>i%stride===0).map(b=>
+      `<span style="left:${percent(b)}%">${selection.time ? clock(map.seconds(b)) : map.barOf(b).bar}</span>`).join('');
     const lyric=new Map((p.vocal_lyrics||[]).map(item=>[item.id,item.text]));
     // Track headers name the source, never a content hash.
     const readable=item=>item.name||(/[0-9a-f]{12}/.test(item.id)?'Sampler Instrument':item.id.replaceAll('-',' '));
@@ -107,22 +112,49 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     }
     for(const track of p.audio_tracks||[]) {
       const clips=(p.audio_clips||[]).filter(c=>c.track===track.id).map(c=>({...c,
-        duration:audioClipBeats(c,p)}));
+        start:c.anchor==='time'?audioClipPlacement(c,p).start:c.start,duration:audioClipBeats(c,p)}));
       rows.push(lane(track,lanes(clips).map(({clip:c,row})=>block(c,'audio','Audio Clip',
         `<canvas class="clip-wave" data-audio-wave="${escape(c.id)}" width="160" height="25" aria-hidden="true"></canvas>
         <small>${beatsLabel(c.duration)}${c.repeats>1?' · ×'+c.repeats:''}</small>`,row)).join(''),
         'audio','Recording'));
     }
     return `<div class="arrangement-scroll" id="arrangement-scroll" tabindex="0" aria-label="Arrangement timeline">
-      <div class="arrangement-grid" style="--timeline-width:${pixels?pixels+'px':'0px'};--beat-grid:${percent(4)}%">
+      <div class="arrangement-grid${regular?'':' meter-lines'}" style="--timeline-width:${pixels?pixels+'px':'0px'};--beat-grid:${percent(4)}%">
         <div class="arrange-row ruler-row"><div class="track-head">${selection.time?'Time':'Bars'}</div>
           <div class="track-lane ruler" id="arrangement-ruler" data-beats="${p.beats}" title="Seek the playing arrangement">${marks}</div></div>
         <div class="arrange-row section-row"><div class="track-head">Sections</div><div class="track-lane">
           ${p.sections.map((s,i)=>`<button type="button" class="music-block section-marker" data-action="composition" data-command="section" data-value="${i}" aria-pressed="${selection.section===i}" style="--at:${percent(s.start)}%;--length:${percent(s.end-s.start)}%">${escape(s.name)}</button>`).join('')}</div></div>
+        ${p.schema_version===2?timeLanes(p,percent):''}
         ${understanding?.overlayRow(detail,percent)||''}
         ${rows.join('')||'<p class="empty">This project has no arranged tracks.</p>'}
+        ${regular?'':`<div class="bar-line-layer" aria-hidden="true">${map.barLines(0,p.beats-1e-9).map(b=>`<i style="left:${percent(b)}%"></i>`).join('')}</div>`}
         <div class="playhead-layer" aria-hidden="true"><div id="arrangement-playhead" hidden></div></div>
       </div></div>`;
+  }
+
+  // Tempo and meter lanes: authored points of the composition's Tempo Map and Meter Map (Mia 0.12).
+  function tempoText(point) {
+    return point.unit&&point.unit!=='1/4'?`${point.bpm} (${point.unit==='3/8'?'♩.':point.unit})`:`${point.bpm}`;
+  }
+  function timeLanes(p,percent) {
+    const map=timeMap(p), points=map.tempoPoints;
+    const tempo=points.map((point,i)=>{
+      const end=points[i+1]?.beat??p.beats, next=points[i+1];
+      const label=point.transition==='linear'&&next?`${tempoText(point)} → ${tempoText(next)}`:tempoText(point);
+      return `<button type="button" class="music-block time-point tempo-point${point.transition==='linear'?' ramp':''}" data-action="composition" data-command="tempoPoint" data-value="${escape(point.id||'')}"
+        aria-pressed="${selection.context==='tempoPoint'&&selection.tempoPoint===point.id}" title="Tempo ${escape(label)} BPM from beat ${point.beat}"
+        style="--at:${percent(point.beat)}%;--length:${percent(Math.max(0,Math.min(end,p.beats)-point.beat))}%">${escape(label)}</button>`;
+    }).join('');
+    const meterPoints=p.time?.meter||[{id:null,beat:0,numerator:Number(p.meter.split('/')[0]),denominator:Number(p.meter.split('/')[1])}];
+    const meters=meterPoints.map((point,i)=>{
+      const end=meterPoints[i+1]?.beat??p.beats, start=i===0?0:point.beat;
+      const label=`${point.numerator}/${point.denominator}${point.grouping?' ('+point.grouping.join('+')+')':''}`;
+      return `<button type="button" class="music-block time-point meter-point" data-action="composition" data-command="meterPoint" data-value="${escape(point.id||'')}"
+        aria-pressed="${selection.context==='meterPoint'&&selection.meterPoint===point.id}" title="Meter ${escape(label)} from bar ${map.barOf(point.beat).bar}"
+        style="--at:${percent(start)}%;--length:${percent(Math.max(0,end-start))}%">${escape(label)}${i===0&&map.pickup?` · pickup ${map.pickup}`:''}</button>`;
+    }).join('');
+    return `<div class="arrange-row time-row"><div class="track-head">Tempo</div><div class="track-lane">${tempo}</div></div>
+      <div class="arrange-row time-row"><div class="track-head">Meter</div><div class="track-lane">${meters}</div></div>`;
   }
 
   function beatsLabel(beats) {
@@ -171,7 +203,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
        <div class="tools musical-toolbar">${btn('Fit notes','roll_fit')}${btn('Zoom notes −','roll_out')}${btn('Zoom notes +','roll_in')}
        ${btn('Pitch down','pitch_down')}${btn('Pitch up','pitch_up')}${event?btn('Focus note','roll_focus'):''}
        <label>Snap <select id="compose-roll-snap">${snapOptions()}</select></label></div>
-       ${roll(pattern.events,pattern.duration,{selected:event?.id,editable,zoom:selection.rollZoom,pitchOffset:selection.pitchOffset,step:Number(selection.snap)||1})}
+       ${roll(pattern.events,pattern.duration,{selected:event?.id,editable,zoom:selection.rollZoom,pitchOffset:selection.pitchOffset,step:(selection.snap==='bar'?4:Number(selection.snap))||1})}
        ${editable?'<p class="quiet">Double-click a lane to add an event. Drag to move, use the right edge to resize, or Shift-drag to duplicate. Hold Alt to bypass snap.</p>':''}
        <details><summary>Event list</summary><table class="composition-events"><thead><tr><th>Event</th><th>Kind</th><th>Beat</th><th>Gate</th><th>Key</th><th>Velocity</th></tr></thead>
        <tbody>${pattern.events.map((e,i)=>`<tr ${e.id===event?.id?'class="selected"':''}><td>${btn('Event '+(i+1),"event",e.id)}</td><td>${e.kind}</td><td>${e.beat}</td><td>${e.duration}</td><td>${e.key}</td><td>${e.velocity}</td></tr>`).join('')}</tbody></table></details>
@@ -181,7 +213,9 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
   }
 
   function snapOptions() {
-    return [["0","Off"],["0.125","⅛ beat"],["0.25","¼ beat"],["0.5","½ beat"],["1","1 beat"],["4","1 bar"]]
+    // Straight and triplet divisions of the quarter note; "bar" follows the Meter Map on the arrangement.
+    return [["0","Off"],["0.125","⅛ beat"],["0.16666666666666666","⅙ beat (triplet)"],["0.25","¼ beat"],["0.3333333333333333","⅓ beat (triplet)"],
+      ["0.5","½ beat"],["1","1 beat"],["bar","1 bar"]]
       .map(([value,label])=>option(value,label,selection.snap)).join('');
   }
 
@@ -207,7 +241,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       ${detail.protected?'':`<details class="toolbar-menu section-append"><summary class="icon-button" title="Append section" aria-label="Append section">${icon('structure')}</summary>
         <div class="toolbar-popover" role="group" aria-label="Append section">${form("section_append",'<label>Section name <input name="name" maxlength="100" required></label>'+
         field("Length in beats","duration",16,.001),"Append")}</div></details>`}`:''}
-      <span class="quiet arrangement-length num">${clock(p.beats*60/p.tempo)} · ${p.meter}</span></div>`;
+      <span class="quiet arrangement-length num">${clock(timeMap(p).seconds(p.beats))} · ${timeMap(p).constant?p.tempo+' BPM':'Tempo Map'} · ${p.meter}${p.time?.meter?.length>1?' …':''}</span></div>`;
   }
 
   function editor(detail) {
@@ -244,6 +278,33 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     const disclose=value=>`<details><summary>Identity and provenance</summary>${json(value)}</details>`;
     // Expression for this selection sits beside its facts; Performances never change the material itself.
     const expression=performance?.inspector(detail)||'';
+    const editable=p.schema_version===2&&!detail.protected;
+    const units=[["1/4","Quarter"],["3/8","Dotted quarter"],["1/8","Eighth"],["1/2","Half"],["3/4","Dotted half"],["3/16","Dotted eighth"],["1/16","Sixteenth"]];
+    const choose=(label,name,list,value)=>`<label>${label} <select name="${name}">${list.map(([v,l])=>option(v,l,value)).join('')}</select></label>`;
+    const preserve=choose('Keep','preserve',[["position","Musical positions"],["time","Elapsed times (ripple)"]],"position");
+    if(selection.context==='tempoPoint') {
+      const map=timeMap(p), point=map.tempoPoints.find(item=>(item.id||null)===selection.tempoPoint)||map.tempoPoints[0];
+      const index=map.tempoPoints.indexOf(point), last=index===map.tempoPoints.length-1;
+      return header(tempoText(point)+' BPM','Tempo point')+fields([['Position',`beat ${point.beat} · bar ${map.label(point.beat)}`],
+        ['Elapsed',clock(map.seconds(point.beat))],['Quarter-note tempo',Math.round(quarterBpm(point)*1000)/1000+' BPM'],
+        ['Transition',point.transition==='linear'?'Linear ramp to the next point':'Step (holds)']])+
+        (editable?form('tempo_point_set',`<input type="hidden" name="point_id" value="${escape(point.id||'')}">`+
+          (index?field('At beat','beat',point.beat,0):'<input type="hidden" name="beat" value="0">')+field('Tempo','bpm',point.bpm,1,1200)+choose('Unit','unit',units,point.unit||'1/4')+
+          (last?'':choose('Transition','transition',[["step","Step"],["linear","Linear ramp"]],point.transition||'step'))+preserve,'Apply tempo')+
+          (index?btn('Remove tempo change','tempo_point_remove'):''):'')+
+        `<p class="quiet">Tempo is stated in its unit and checked as quarter notes per minute (20–300). Keeping musical positions moves sound in time; a ripple keeps later material at its elapsed time.</p>`;
+    }
+    if(selection.context==='meterPoint') {
+      const map=timeMap(p), points=p.time?.meter||[{id:null,beat:0,numerator:Number(p.meter.split('/')[0]),denominator:Number(p.meter.split('/')[1])}];
+      const point=points.find(item=>(item.id||null)===selection.meterPoint)||points[0], first=point===points[0];
+      return header(`${point.numerator}/${point.denominator}`,'Meter')+fields([['Bar',map.barOf(point.beat).bar],['Beat',point.beat],
+        ['Accent groups',(point.grouping||map.barOf(point.beat).meter.groups).join('+')]])+
+        (editable?form('meter_point_set',`<input type="hidden" name="point_id" value="${escape(point.id||'')}"><input type="hidden" name="beat" value="${point.beat}">`+
+          field('Beats in bar','numerator',point.numerator,1,64,1)+choose('Beat unit','denominator',[1,2,4,8,16,32].map(d=>[String(d),String(d)]),String(point.denominator))+
+          `<label>Grouping <input name="grouping" value="${escape((point.grouping||[]).join('+'))}" placeholder="e.g. 2+2+3"></label>`,'Apply meter')+
+          (first?'':btn('Remove meter change','meter_point_remove')):'')+
+        `<p class="quiet">Meter changes relabel bars and never move material. A change must sit on a bar line.</p>`;
+    }
     if(selection.context==='section'&&p.sections[selection.section]) {
       const section=p.sections[selection.section];
       return header(section.name,'Song section')+fields([['Start',section.start+' beats'],['Length',(section.end-section.start)+' beats']])+btn('Fit section','fit_section')+expression+disclose(section);
@@ -296,7 +357,12 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     return header(p.title,'Project')+fields([['Tempo',p.tempo+' BPM'],['Key',p.key],['Meter',p.meter],
       ['Tracks',`${p.tracks.length} instrumental · ${p.vocal_tracks?.length||0} vocal`],['Creative revision',p.revision],
       ['Render',detail.current_candidate?'Current':detail.rendered_revision==null?'No candidate':`r${detail.rendered_revision}${detail.render_stale?' · outdated':''}`]])+
-      `<p class="quiet">Select a section, track, clip or vocal phrase to inspect it.</p>`;
+      `<p class="quiet">Select a section, track, clip or vocal phrase to inspect it.</p>`+
+      (editable?`<details><summary>Tempo and meter changes</summary>
+        ${form('tempo_point_set',field('At beat','beat',0,0)+field('Tempo','bpm',p.tempo,1,1200)+choose('Unit','unit',units,'1/4')+preserve,'Add tempo change')}
+        ${form('meter_point_set',field('At bar','bar',2,1,'',1)+field('Beats in bar','numerator',4,1,64,1)+choose('Beat unit','denominator',[1,2,4,8,16,32].map(d=>[String(d),String(d)]),'4')+
+          '<label>Grouping <input name="grouping" placeholder="e.g. 2+2+3"></label>','Add meter change')}
+        ${form('pickup_set',field('Pickup (quarter notes before bar 1)','pickup',p.time?.pickup||0,0),'Set pickup')}</details>`:'');
   }
 
   // Organizational colour lives in the project presentation file: no composition revision, no undo entry, no render change.
@@ -334,8 +400,19 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       await redraw();
       return;
     }
-    if(["pattern","clip","audioClip","event","track","phrase","section","jump_section"].includes(action)) {
+    if(["pattern","clip","audioClip","event","track","phrase","section","jump_section","tempoPoint","meterPoint"].includes(action)) {
       selection.context=action==="jump_section"?"section":action;
+    }
+    if(action==="tempoPoint"||action==="meterPoint"){
+      selection[action]=value||null;
+      await redraw("selection");
+      return;
+    }
+    if(action==="tempo_point_remove"||action==="meter_point_remove"){
+      await mutation(action,{point_id:selection[action==="tempo_point_remove"?"tempoPoint":"meterPoint"]},detail);
+      selection.context=null;
+      await redraw();
+      return;
     }
     if(action.startsWith("roll_")||action.startsWith("pitch_")){
       if(action==="roll_fit"){selection.rollZoom=32;selection.pitchOffset=0;}
@@ -430,7 +507,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     const {pattern,clip,event}=state(detail);
     const values=Object.fromEntries(new FormData(formElement));
     const action=formElement.dataset.composeForm;
-    const snap=beat=>{const unit=Number(selection.snap);return unit?Math.round(Number(beat)/unit)*unit:Number(beat);};
+    const snap=beat=>selection.snap==='bar'?snapBeat(Number(beat),'bar',detail.project):(unit=>unit?Math.round(Number(beat)/unit)*unit:Number(beat))(Number(selection.snap));
     const base=pattern?{pattern_id:pattern.id,pattern_revision:pattern.revision}:{};
     const eventFields={kind:values.kind,beat:snap(values.beat),duration:Number(values.duration),key:Number(values.key),velocity:Number(values.velocity)};
     const audio={clip_id:selection.audioClip};
@@ -439,6 +516,12 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       audio_clip_duplicate:()=>({...audio,start:Number(values.start)}),
       audio_clip_split:()=>({...audio,source_frame:Number(values.source_frame)}),
       section_append:()=>({name:values.name,duration:Number(values.duration)}),
+      tempo_point_set:()=>({...(values.point_id?{point_id:values.point_id}:{}),...(values.beat!==undefined?{beat:Number(values.beat)}:{}),
+        bpm:Number(values.bpm),unit:values.unit,...(values.transition?{transition:values.transition}:{}),preserve:values.preserve||'position'}),
+      meter_point_set:()=>({...(values.point_id?{point_id:values.point_id}:{}),...(values.bar?{bar:Number(values.bar)}:values.beat!==undefined&&!values.point_id?{beat:Number(values.beat)}:{}),
+        numerator:Number(values.numerator),denominator:Number(values.denominator),
+        ...(values.grouping?.trim()?{grouping:values.grouping.split('+').map(Number)}:{})}),
+      pickup_set:()=>({pickup:Number(values.pickup)}),
       pattern_create:()=>({name:values.name,duration:Number(values.duration)}),
       pattern_edit:()=>({...base,changes:{name:values.name}}),
       clip_place:()=>({pattern:pattern.id,pattern_revision:pattern.revision,track:values.track,start:snap(values.start),

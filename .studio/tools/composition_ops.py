@@ -16,6 +16,8 @@ from pydantic import TypeAdapter
 
 from .composition import ProjectV2, Span, beat, execution, migrate_projection, read_project
 from .performance import NEUTRAL
+from .timemap import synthesis_tempo
+from . import time_ops
 
 SECTION_DURATION = TypeAdapter(Span)
 
@@ -230,6 +232,8 @@ def edit(value, action, args):
         return edit_instruments(value, action, args)
     if action in audio_tracks.OPERATIONS:
         return audio_tracks.edit(value, action, args, new_id=entity_id, one=one, fields=choose_fields)
+    if action in time_ops.ACTIONS:
+        return time_ops.edit(value, action, args, new_id=entity_id, fields=choose_fields)
     patterns, clips = value["patterns"], value["clips"]
     if action == "section_append":
         # Extends the arrangement at its end; existing material, Sections and Performances do not move.
@@ -501,6 +505,14 @@ def semantic_changes(old, new):
                 before_latest[identity] = source
     compare("pattern",before_latest.values(),latest(new).values(),pattern_changes)
     compare("section",old.get("sections",[]),new.get("sections",[]))
+    for field in ("tempo", "meter"):
+        if old.get(field) != new.get(field):
+            result.append({"type": f"{field}_changed", "id": field, "before": old.get(field), "after": new.get(field)})
+    old_time, new_time = old.get("time") or {}, new.get("time") or {}
+    compare("tempo_point", old_time.get("tempo", []), new_time.get("tempo", []))
+    compare("meter_point", old_time.get("meter", []), new_time.get("meter", []))
+    if old_time.get("pickup", 0) != new_time.get("pickup", 0):
+        result.append({"type": "pickup_changed", "id": "pickup", "before": old_time.get("pickup", 0), "after": new_time.get("pickup", 0)})
     compare("clip",old.get("clips",[]),new.get("clips",[]))
     compare("track",old.get("tracks",[]),new.get("tracks",[]))
     compare("instrument",old.get("instruments",[]),new.get("instruments",[]))
@@ -703,7 +715,7 @@ EDIT_ACTIONS = {
     "clip_duplicate", "clip_remove", "clip_resize", "clip_update", "clip_update_many", "clip_unique", "event_add",
     "event_edit", "event_remove", "event_duplicate", "composition_undo", "composition_redo",
     "pattern_derive", "annotation_add", "annotation_edit", "annotation_remove", "track_context_set",
-} | audio_tracks.OPERATIONS | PERFORMANCE_ACTIONS | PRODUCTION_ACTIONS
+} | audio_tracks.OPERATIONS | time_ops.ACTIONS | PERFORMANCE_ACTIONS | PRODUCTION_ACTIONS
 
 def operation_for(action):
     def operate(**args):
@@ -751,7 +763,7 @@ def take_intents(project, phrase_id, performance_id=None):
         raise ValueError("Unknown Performance")
     track, voice, phrase = mia_review.vocal_performance(execution(project, chosen), phrase_id)
     _, neutral_voice, neutral = mia_review.vocal_performance(execution(project, NEUTRAL), phrase_id)
-    return track, effective_intent(voice, phrase, project.tempo), effective_intent(neutral_voice, neutral, project.tempo)
+    return track, effective_intent(voice, phrase, synthesis_tempo(project)), effective_intent(neutral_voice, neutral, synthesis_tempo(project))
 
 
 def _editable_v2(project_id, revision, message):

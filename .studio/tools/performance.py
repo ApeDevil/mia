@@ -483,6 +483,8 @@ def _curve_window(project, target, clips, sections):
 def _curves(project, directives, statuses, errors, clips, sections):
     """Combine the current dynamics curves of a Performance into gain breakpoints per Track (beats, dB)."""
     import numpy as np
+    from .timemap import TimeMap
+    time_map = TimeMap.of(project)
     ramp = D(CURVE_RAMP_SECONDS) * D(project.tempo) / 60
     shapes = defaultdict(list)
     for directive in directives:
@@ -494,7 +496,13 @@ def _curves(project, directives, statuses, errors, clips, sections):
             status["reasons"].add("A curve point lies after the end of its target")
             errors.append(f"Curve directive {directive.id} has a point after the end of its {directive.target.kind}")
             continue
-        if high - low <= 2 * ramp:
+        if not time_map.constant_tempo:
+            # The boundary ramps last CURVE_RAMP_SECONDS of elapsed time wherever the target lies in the Tempo Map.
+            head = D(time_map.interval_beats(float(low), CURVE_RAMP_SECONDS))
+            tail = high - D(time_map.beats(time_map.seconds(float(high)) - CURVE_RAMP_SECONDS))
+        else:
+            head = tail = ramp
+        if high - low <= head + tail:
             status["outcomes"]["invalid"] += 1
             status["reasons"].add("The target is too short for a curve")
             errors.append(f"Curve directive {directive.id} targets a window shorter than its boundary ramps")
@@ -502,7 +510,7 @@ def _curves(project, directives, statuses, errors, clips, sections):
         beats = [float(low + D(p["beat"])) for p in points]
         dbs = [p["db"] for p in points]
         inner = lambda b: float(np.interp(b, beats, dbs))
-        start, stop = float(low + ramp), float(high - ramp)
+        start, stop = float(low + head), float(high - tail)
         knots = [(float(low), 0.0), (start, inner(start))]
         knots += [(b, d) for b, d in zip(beats, dbs) if start < b < stop]
         knots += [(stop, inner(stop)), (float(high), 0.0)]
@@ -554,7 +562,11 @@ def perform(project, performance_id=SELECTED, *, strict=True, capabilities=None)
             row.directives.append((LEVEL[directive.target.kind], order, directive))
     timemap = TimeMap.of(project)
     tempo = D(project.tempo)
-    end_seconds = D(project.beats) * 60 / tempo + D(project.tail_seconds)
+    if timemap.constant_tempo:
+        seconds_of = lambda beat: beat * 60 / tempo
+    else:
+        seconds_of = timemap.seconds_decimal
+    end_seconds = seconds_of(D(project.beats)) + D(project.tail_seconds)
     out = []
     for row in rows:
         capability = caps[track_instrument[row.track].id]
@@ -596,8 +608,8 @@ def perform(project, performance_id=SELECTED, *, strict=True, capabilities=None)
         rounded = int(D(clamped).to_integral_value(rounding=ROUND_HALF_UP))
         performed_beat = row.beat + beats_offset
         performed_duration = row.duration * gate
-        start = performed_beat * 60 / tempo + ms / 1000
-        stop = (performed_beat + performed_duration) * 60 / tempo + ms / 1000
+        start = seconds_of(performed_beat) + ms / 1000
+        stop = seconds_of(performed_beat + performed_duration) + ms / 1000
         problems = []
         if start < 0:
             problems.append(f"starts {float(-start)*1000:.1f} ms before the arrangement")

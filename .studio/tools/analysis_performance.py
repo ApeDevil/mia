@@ -44,11 +44,17 @@ def compute_timing(view, rows, parameters):
     rows, assumptions = _rows(view, rows, parameters)
     if not rows:
         return Outcome("not_applicable", None, assumptions, "No instrumental occurrences in scope")
+    from .timemap import of_view
     tempo = view["tempo"]
+    time_map = of_view(view)
+    if time_map.constant_tempo:
+        deviation = lambda performed, authored: float(performed - authored) * 60 / tempo
+    else:   # elapsed time between the authored and performed positions through the Tempo Map
+        deviation = lambda performed, authored: time_map.seconds(float(performed)) - time_map.seconds(float(authored))
     tracks, changed = {}, 0
     for track in sorted({r["ref"]["track"] for r in rows}):
         items = [r for r in rows if r["ref"]["track"] == track]
-        onset = [round((float(beat(r["performed"]["beat"]) - beat(r["beat"])) * 60 / tempo) * 1000 + r["performed"]["offset_ms"], 6)
+        onset = [round(deviation(beat(r["performed"]["beat"]), beat(r["beat"])) * 1000 + r["performed"]["offset_ms"], 6)
                  for r in items]
         gate = [round(r["performed"]["duration"] / r["duration"], 6) for r in items]
         lanes = max(r["performed"]["lane"] for r in items) + 1
@@ -56,7 +62,7 @@ def compute_timing(view, rows, parameters):
         tracks[track] = {"onset_deviation_ms": _summary(onset), "gate_ratio": _summary(gate), "lanes": lanes}
     return Outcome("ok", {"performance": view["performance"]["id"], "tracks": tracks,
                           "occurrences": len(rows), "deviating": changed}, assumptions +
-                   ["Deviations are performed minus authored at the authored constant tempo; the engine's frame rounding is not included"])
+                   ["Deviations are performed minus authored through the authored TimeMap; the engine's frame rounding is not included"])
 
 
 register(Method(

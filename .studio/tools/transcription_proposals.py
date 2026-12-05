@@ -22,7 +22,7 @@ from .mia_sound import digest
 GENERATOR = {"id": "transcription", "version": 1}
 GRIDS = {"1/4": Decimal(1), "1/8": Decimal("0.5"), "1/16": Decimal("0.25"), "1/8T": Decimal(1) / 3, "1/16T": Decimal(1) / 6}
 LIMITS = [
-    "Constant tempo and a 4/4 grid: the Composition's time map has no tempo or metre changes.",
+    "Seconds become beats through the Composition's TimeMap (its Tempo Map when it has one) or through an explicit constant interpretation tempo; an estimated tempo is never adopted. Grids are quarter-note divisions from the anchor, not bar-relative.",
     "Monophonic only: one Event per estimated note; chords and overlapping voices are not transcribed.",
     "Notes shorter than the method's minimum duration stay ornament or transition candidates in the Observation and are not written.",
     "No pitch bends or per-note pitch expression: glides, vibrato and intonation stay in the recording; each Event has the nearest semitone.",
@@ -55,13 +55,54 @@ def _observation(project_id, observation_id):
     return observation
 
 
+class Constant:
+    """Seconds after the anchor to beats at one interpretation tempo (the historical conversion)."""
+
+    def __init__(self, tempo):
+        self.tempo = float(tempo)
+        self.seconds_per_beat = Decimal(60) / Decimal(str(tempo))
+
+    def beats(self, seconds):
+        return Decimal(str(seconds)) / self.seconds_per_beat
+
+    def seconds(self, beats):
+        return beats * self.seconds_per_beat
+
+    def ms(self, written, measured):
+        """Elapsed milliseconds from the measured to the written position (both anchor-relative beats)."""
+        return float((written - measured) * self.seconds_per_beat * 1000)
+
+    def describe(self):
+        return f"{self.tempo:g} BPM"
+
+
+class Mapped:
+    """Seconds after the anchor to beats through the Composition's Tempo Map: the recording starts at the anchor."""
+
+    def __init__(self, time_map, anchor):
+        self.map, self.anchor = time_map, anchor
+        self.origin = time_map.seconds(float(anchor))
+
+    def beats(self, seconds):
+        return Decimal(repr(self.map.beats(self.origin + float(seconds)))) - self.anchor
+
+    def seconds(self, beats):
+        return Decimal(repr(self.map.seconds(float(self.anchor + beats)) - self.origin))
+
+    def ms(self, written, measured):
+        return (self.map.seconds(float(self.anchor + written)) - self.map.seconds(float(self.anchor + measured))) * 1000
+
+    def describe(self):
+        return "the Composition's Tempo Map"
+
+
 def _events(notes, tempo, grid=None, velocity=96):
-    """Pattern-relative Events plus, per note, its measured and written position."""
-    seconds_per_beat = Decimal(60) / Decimal(str(tempo))
+    """Pattern-relative Events plus, per note, its measured and written position. ``tempo`` converts seconds."""
+    interpretation = tempo if isinstance(tempo, (Constant, Mapped)) else Constant(tempo)
     rows = []
     for index, note in enumerate(notes):
-        start = Decimal(str(note["onset"])) / seconds_per_beat
-        end = Decimal(str(note["offset"])) / seconds_per_beat
+        start = interpretation.beats(note["onset"])
+        end = interpretation.beats(note["offset"])
         rows.append({"index": index, "key": int(note["pitch_midi"]), "measured_start": start, "measured_end": end})
     merged = []
     if grid is not None:
@@ -94,7 +135,7 @@ def _events(notes, tempo, grid=None, velocity=96):
         placements.append({"note": row["index"], "key": row["key"], "measured_beat": _num(row["measured_start"]),
                            "written_beat": _num(row["start"]),
                            "displacement_beats": _num(row["start"] - row["measured_start"]),
-                           "displacement_ms": round(float((row["start"] - row["measured_start"]) * seconds_per_beat * 1000), 1),
+                           "displacement_ms": round(interpretation.ms(row["start"], row["measured_start"]), 1),
                            "measured_duration_beats": _num(row["measured_end"] - row["measured_start"]),
                            "written_duration_beats": _num(duration)})
     return events, placements, merged
@@ -102,12 +143,16 @@ def _events(notes, tempo, grid=None, velocity=96):
 
 def _restore(placements, tempo, proposal_id, pattern_id, event_ids):
     """Performance directives restoring measured timing, and the notes they cannot restore within bounds."""
-    ms_per_beat = 60000 / float(tempo)
+    if isinstance(tempo, Mapped):
+        restore = lambda p: tempo.ms(Decimal(str(p["measured_beat"])), Decimal(str(p["written_beat"])))
+    else:
+        ms_per_beat = 60000 / float(tempo.tempo if isinstance(tempo, Constant) else tempo)
+        restore = lambda p: -p["displacement_beats"] * ms_per_beat
     directives, unrestored = [], []
     for placement, event_id in zip(placements, event_ids):
         target = {"kind": "pattern-event", "pattern": pattern_id, "pattern_revision": 1, "event": event_id}
         provenance = {"source": "proposal", "proposal": proposal_id}
-        offset = -placement["displacement_beats"] * ms_per_beat
+        offset = restore(placement)
         if abs(offset) > 500:
             unrestored.append({"note": placement["note"], "parameter": "timing.onset",
                                "reason": f"needs {offset:+.0f} ms; timing.onset allows at most ±500 ms"})
@@ -136,9 +181,13 @@ def generate(project_id, revision, observation_id, instrument_id=None, track_id=
     grids = list(dict.fromkeys(grids or ["1/16"]))
     if set(grids) - set(GRIDS):
         raise ValueError(f"Grids are {sorted(GRIDS)}")
+    from .timemap import TimeMap
+    time_map = TimeMap.of(project)
     interpretation = float(tempo or project.tempo)
     if not 20 <= interpretation <= 400:
         raise ValueError("The interpretation tempo must lie between 20 and 400 BPM")
+    # Without an explicit tempo a Tempo Map interprets the recording from the anchor; an estimate is never adopted.
+    mapped = tempo is None and not time_map.constant_tempo
     if not 1 <= int(velocity) <= 127:
         raise ValueError("Velocity is 1 to 127")
     anchor = Decimal(str(anchor_beat))
@@ -148,6 +197,8 @@ def generate(project_id, revision, observation_id, instrument_id=None, track_id=
     request = {"observation_id": observation_id, "instrument_id": instrument_id, "track_id": track_id,
                "track_name": track_name, "tempo": interpretation, "anchor_beat": _num(anchor), "grids": grids,
                "velocity": int(velocity), "measured": bool(measured), "performed": bool(performed), "constraints": constraints}
+    if mapped:
+        request.update(tempo=None, tempo_map=time_map.tempo_identity())
     proposal_id = digest({"project": project.id, "source": revision, "generator": GENERATOR, "request": request})
     existing = proposals.folder(project_id, proposal_id) / "proposal.json"
     if existing.exists():
@@ -157,13 +208,13 @@ def generate(project_id, revision, observation_id, instrument_id=None, track_id=
     room = Decimal(str(project.beats)) - anchor
     if room <= 0:
         raise ValueError(f"The anchor beat must lie before the end of the arrangement (beat {project.beats:g})")
-    seconds_per_beat = Decimal(60) / Decimal(str(interpretation))
+    converter = Mapped(time_map, anchor) if mapped else Constant(interpretation)
     notes, outside = [], []
     for index, note in enumerate(observation["result"]["notes"]):
-        if Decimal(str(note["onset"])) / seconds_per_beat >= room:
+        if converter.beats(note["onset"]) >= room:
             outside.append({"note": index, "onset": note["onset"], "pitch_midi": note["pitch_midi"]})
             continue
-        end = min(Decimal(str(note["offset"])), room * seconds_per_beat)
+        end = min(Decimal(str(note["offset"])), converter.seconds(room))
         notes.append({**note, "offset": float(end)})
     if not notes:
         raise ValueError(f"Every note starts after the end of the arrangement (beat {project.beats:g}) at this anchor and tempo")
@@ -178,7 +229,7 @@ def generate(project_id, revision, observation_id, instrument_id=None, track_id=
         raise ValueError("Offer at least one alternative")
     alternatives, checks_seen = [], []
     for identifier, grid in plans:
-        events, placements, merged = _events(notes, interpretation, GRIDS.get(grid), int(velocity))
+        events, placements, merged = _events(notes, converter, GRIDS.get(grid), int(velocity))
         # Quantization can move a last onset or end onto or past the arrangement's end: end it there instead.
         kept = []
         for event, placement in zip(events, placements):
@@ -209,7 +260,7 @@ def generate(project_id, revision, observation_id, instrument_id=None, track_id=
         checks = creative_constraints.check(events, None, hard)
         checks_seen.append(checks)
         item = {"id": identifier, "grid": grid, "layer": "composition", "placements": placements, "merged": merged,
-                "constraints": checks, "rationale": _rationale(identifier, grid, interpretation)}
+                "constraints": checks, "rationale": _rationale(identifier, grid, converter)}
         if any(not c["passed"] for c in checks):
             alternatives.append({**item, "status": "excluded", "reason": "Fails constraints: " + ", ".join(c["name"] for c in checks if not c["passed"])})
             continue
@@ -217,7 +268,7 @@ def generate(project_id, revision, observation_id, instrument_id=None, track_id=
             if identifier.startswith("performed-"):
                 trial = apply_batch(project_id, revision, steps, identity_seed=seed, dry_run=True)
                 pattern_id, event_ids = _created(trial, events)
-                directives, unrestored = _restore(placements, interpretation, proposal_id, pattern_id, event_ids)
+                directives, unrestored = _restore(placements, converter, proposal_id, pattern_id, event_ids)
                 steps.append({"action": "performance_create", "args": {"name": f"{name}: measured timing"}})
                 performance = {"$ref": [len(steps) - 1, "id"]}
                 if directives:
@@ -268,7 +319,8 @@ def generate(project_id, revision, observation_id, instrument_id=None, track_id=
         "outside_arrangement": outside,
         "octave_uncertain": uncertain,
         "notes": notes_out + ([f"{len(outside)} estimated notes start after the end of the arrangement (beat {project.beats:g}) and are not written."] if outside else []) + [
-            f"Interpretation tempo {interpretation:g} BPM converts seconds to beats; the project tempo ({project.tempo:g} BPM) is unchanged.",
+            (f"Interpretation tempo {interpretation:g} BPM converts seconds to beats; the project tempo ({project.tempo:g} BPM) is unchanged."
+             if not mapped else "The Composition's Tempo Map converts seconds after the anchor to beats; it is unchanged."),
             "Estimated notes are not authored until an alternative is applied; the recording and its Observation stay unchanged."],
     }
     proposals.write_once(existing, record)
@@ -277,7 +329,8 @@ def generate(project_id, revision, observation_id, instrument_id=None, track_id=
 
 def _rationale(identifier, grid, tempo):
     if identifier == "measured":
-        return f"Every estimated note at its measured time, converted at {tempo:g} BPM without quantization."
+        through = tempo.describe() if isinstance(tempo, (Constant, Mapped)) else f"{tempo:g} BPM"
+        return f"Every estimated note at its measured time, converted at {through} without quantization."
     if identifier.startswith("quantized-"):
         return f"Onsets and ends moved to the nearest {grid} grid position; each Event's displacement is listed."
     return (f"The {grid} quantized Pattern with a new Performance whose timing.onset and timing.gate directives restore "

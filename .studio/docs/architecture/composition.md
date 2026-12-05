@@ -65,6 +65,10 @@ To repeat a four-beat bass Pattern, create it, build its notes with event operat
 
 Pattern edits append a revision. Old Clips stay pinned until explicitly updated. Unreferenced revisions remain in the manifest, or in an immutable snapshot if removed by undo. Production revision numbers monotonically allocate edited Pattern revisions, even after an undo branch. Pattern duplication and make-unique issue new Pattern and Event identities. A unique operation changes the pattern identity and Clip reference together in one project revision.
 
+### Musical Time operations
+
+`tempo_point_set`, `tempo_point_remove`, `meter_point_set`, `meter_point_remove` and `pickup_set` edit the optional Tempo Map and Meter Map in `time` as ordinary exact-revision transactions; `time_describe`, `time_convert`, `time_grid`, `time_snap` and `time_preview` read it. See [Musical Time](musical-time.md).
+
 ## Transaction and history boundary
 
 A participating writer takes the existing project lock, verifies the source hash, validates the proposed manifest and inputs, takes an immutable byte-for-byte SHA-256 snapshot under `History/Composition/`, checks again for external edits, then atomically replaces the manifest. Conflicting writers must reload. External tools do not participate in this lock. An external edit invalidates the prior journal anchor and a subsequent fresh validated edit starts a new undo boundary.
