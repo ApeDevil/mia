@@ -114,7 +114,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
       return `${onsets} onsets in ${r.meter} · ${syncopated} syncopated`;
     }
     if (id === "harmonic-function") {
-      const readings = (r.spans || []).filter(s => s.readings?.length).map(s => s.readings[0].numeral);
+      const readings = (r.spans || []).filter(s => s.readings?.length).map(s => s.readings[0].numeral + (s.readings[0].third === "absent" ? " (no third)" : ""));
       return `${escape(r.keys?.[0]?.key || "")} · ${escape(readings.slice(0, 12).join(" ") || "no readings")}${readings.length > 12 ? " …" : ""}` +
         ` · ${r.counts?.unexplained || 0} unexplained in this tradition` +
         (r.modulation_candidates?.length ? ` · ${r.modulation_candidates.length} modulation candidates` : "");

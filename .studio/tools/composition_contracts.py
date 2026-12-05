@@ -238,6 +238,11 @@ class DirectiveAdd(PerformanceTarget):
     directive: DirectiveFields
 
 
+class DirectivesAdd(PerformanceTarget):
+    """Several directives in one step (0.11): a Proposal can restore the timing of a long phrase in one batch."""
+    directives: list[DirectiveFields] = Field(min_length=1, max_length=4096)
+
+
 class DirectiveTarget(PerformanceTarget):
     directive_id: Identifier
 
@@ -339,7 +344,7 @@ BATCH_ACTIONS = (
     "clip_update_many", "clip_unique", "track_mix_edit", "instrument_track_create",
     "annotation_add", "annotation_edit", "annotation_remove", "track_context_set",
     "performance_create", "performance_edit", "performance_duplicate", "performance_remove", "performance_select",
-    "directive_add", "directive_edit", "directive_remove",
+    "directive_add", "directives_add", "directive_edit", "directive_remove",
     "production_create", "production_edit", "production_duplicate", "production_remove", "production_select",
 )
 MAX_BATCH_STEPS = 64
@@ -388,7 +393,7 @@ ARGUMENTS = {
     "track_context_set": TrackContextSet,
     "performance_create": PerformanceCreate, "performance_edit": PerformanceEdit,
     "performance_duplicate": PerformanceDuplicate, "performance_remove": PerformanceTarget,
-    "performance_select": PerformanceSelect, "directive_add": DirectiveAdd, "directive_edit": DirectiveEdit,
+    "performance_select": PerformanceSelect, "directive_add": DirectiveAdd, "directives_add": DirectivesAdd, "directive_edit": DirectiveEdit,
     "directive_remove": DirectiveTarget,
     "production_create": ProductionCreate, "production_edit": ProductionEdit, "production_duplicate": ProductionDuplicate,
     "production_remove": ProductionTarget, "production_select": ProductionSelect,

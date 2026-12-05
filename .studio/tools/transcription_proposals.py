@@ -152,7 +152,21 @@ def generate(project_id, revision, observation_id, instrument_id=None, track_id=
     existing = proposals.folder(project_id, proposal_id) / "proposal.json"
     if existing.exists():
         return proposals.inspect(project_id, proposal_id)
-    notes = observation["result"]["notes"]
+    # A render ends with its tail after the arrangement; notes that would start at or after the arrangement's end are
+    # listed and not written, and the last written note ends at the end. The arrangement is never lengthened.
+    room = Decimal(str(project.beats)) - anchor
+    if room <= 0:
+        raise ValueError(f"The anchor beat must lie before the end of the arrangement (beat {project.beats:g})")
+    seconds_per_beat = Decimal(60) / Decimal(str(interpretation))
+    notes, outside = [], []
+    for index, note in enumerate(observation["result"]["notes"]):
+        if Decimal(str(note["onset"])) / seconds_per_beat >= room:
+            outside.append({"note": index, "onset": note["onset"], "pitch_midi": note["pitch_midi"]})
+            continue
+        end = min(Decimal(str(note["offset"])), room * seconds_per_beat)
+        notes.append({**note, "offset": float(end)})
+    if not notes:
+        raise ValueError(f"Every note starts after the end of the arrangement (beat {project.beats:g}) at this anchor and tempo")
     subject = observation["subject"]
     name = track_name or "Transcription"
     hard = (constraints or {}).get("hard") or {}
@@ -165,8 +179,20 @@ def generate(project_id, revision, observation_id, instrument_id=None, track_id=
     alternatives, checks_seen = [], []
     for identifier, grid in plans:
         events, placements, merged = _events(notes, interpretation, GRIDS.get(grid), int(velocity))
+        # Quantization can move a last onset or end onto or past the arrangement's end: end it there instead.
+        kept = []
+        for event, placement in zip(events, placements):
+            start = Decimal(str(event["beat"]))
+            if start >= room:
+                merged.append({"note": placement["note"], "into": None, "reason": "quantized onto the end of the arrangement"})
+                continue
+            if start + Decimal(str(event["duration"])) > room:
+                event["duration"] = _num(room - start)
+                placement["written_duration_beats"] = event["duration"]
+            kept.append((event, placement))
+        events, placements = [e for e, _ in kept], [p for _, p in kept]
         extent = max(Decimal(str(e["beat"])) + Decimal(str(e["duration"])) for e in events)
-        length = max(Decimal(4), (extent / 4).to_integral_value(rounding=ROUND_CEILING) * 4)
+        length = min(max(Decimal(4), (extent / 4).to_integral_value(rounding=ROUND_CEILING) * 4), max(room, extent))
         steps = []
         if instrument_id is not None:
             steps.append({"action": "instrument_track_create", "args": {"instrument_id": instrument_id, "changes": {"name": name}}})
@@ -194,7 +220,8 @@ def generate(project_id, revision, observation_id, instrument_id=None, track_id=
                 directives, unrestored = _restore(placements, interpretation, proposal_id, pattern_id, event_ids)
                 steps.append({"action": "performance_create", "args": {"name": f"{name}: measured timing"}})
                 performance = {"$ref": [len(steps) - 1, "id"]}
-                steps += [{"action": "directive_add", "args": {"performance_id": performance, "directive": d}} for d in directives]
+                if directives:
+                    steps.append({"action": "directives_add", "args": {"performance_id": performance, "directives": directives}})
                 steps.append({"action": "performance_select", "args": {"performance_id": performance}})
                 item.update(layer="composition+performance", directives=len(directives), unrestored=unrestored)
             from .performance_proposals import APPLYING
@@ -233,7 +260,8 @@ def generate(project_id, revision, observation_id, instrument_id=None, track_id=
         "evidence": {"observation": observation_id, "method": observation["method"], "category": observation["category"],
                      "tuning_offset_cents": observation["result"].get("tuning_offset_cents"),
                      "ornament_or_transition_candidates": len(ornaments)},
-        "notes": notes_out + [
+        "outside_arrangement": outside,
+        "notes": notes_out + ([f"{len(outside)} estimated notes start after the end of the arrangement (beat {project.beats:g}) and are not written."] if outside else []) + [
             f"Interpretation tempo {interpretation:g} BPM converts seconds to beats; the project tempo ({project.tempo:g} BPM) is unchanged.",
             "Estimated notes are not authored until an alternative is applied; the recording and its Observation stay unchanged."],
     }

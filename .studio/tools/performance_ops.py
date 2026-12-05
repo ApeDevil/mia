@@ -66,6 +66,13 @@ def edit_performance(value, action, args, *, new_id, one, fields, touched):
         return performance
     directives = performance["directives"]
     touched.add(performance["id"])
+    if action == "directives_add":
+        fields(args, ["performance_id", "directives"])
+        if not isinstance(args["directives"], list) or not 1 <= len(args["directives"]) <= 4096:
+            raise ValueError("directives is a list of 1 to 4096 directives")
+        added = [edit_performance(value, "directive_add", {"performance_id": args["performance_id"], "directive": d},
+                                  new_id=new_id, one=one, fields=fields, touched=touched) for d in args["directives"]]
+        return {"id": performance["id"], "directives": [d["id"] for d in added]}
     if action == "directive_add":
         fields(args, ["performance_id", "directive"])
         directive = fields(args["directive"], DIRECTIVE_FIELDS)

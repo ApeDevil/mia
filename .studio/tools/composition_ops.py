@@ -52,7 +52,7 @@ def _touched():
 
 PRODUCTION_ACTIONS = {"production_create", "production_edit", "production_duplicate", "production_remove", "production_select"}
 PERFORMANCE_ACTIONS = {"performance_create", "performance_edit", "performance_duplicate", "performance_remove",
-                       "performance_select", "directive_add", "directive_edit", "directive_remove"}
+                       "performance_select", "directive_add", "directives_add", "directive_edit", "directive_remove"}
 
 
 def _annotated():

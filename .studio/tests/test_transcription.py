@@ -123,3 +123,32 @@ def test_out_of_bounds_timing_is_reported_not_clamped(project):
                                                 grids=["1/4"], tempo=40, measured=False)["proposal"]
     performed = next(a for a in proposal["alternatives"] if a["id"] == "performed-1-4")
     assert performed["unrestored"] and all("±500 ms" in u["reason"] for u in performed["unrestored"] if u["parameter"] == "timing.onset")
+
+
+def test_notes_after_the_end_of_the_arrangement_are_listed_not_written(project):
+    # The fixture arrangement is 16 beats (8 s at 120 BPM); a render tail or a longer recording runs past it.
+    played = [(.0, .4, 60), (7.6, .3, 62), (8.4, .4, 64), (9.0, .4, 65)]
+    proposal = generate(project, observe(played))["proposal"]
+    assert [n["pitch_midi"] for n in proposal["outside_arrangement"]] == [64, 65]
+    assert any("after the end of the arrangement" in n for n in proposal["notes"])
+    offered = [a for a in proposal["alternatives"] if a["status"] == "offered"]
+    assert offered, [a.get("reason") for a in proposal["alternatives"]]
+    for alternative in offered:
+        assert all(p["key"] in {60, 62} for p in alternative["placements"])
+    result = proposals.apply(PROJECT, proposal["id"], "quantized-1-16", revision(project), DECISION)
+    pattern = json.loads(project.read_bytes())["patterns"][-1]
+    assert max(e["beat"] + e["duration"] for e in pattern["events"]) <= 16 and pattern["duration"] <= 16
+    assert result["decision"]["verified"] is True
+
+
+def test_long_phrases_keep_the_performed_alternative(project):
+    # 80 notes, each a little off the sixteenth grid: more directives than a batch has steps.
+    played = [(.25 * i + (.02 if i % 2 else -.015) + .02, .16, 60 + (i % 5) * 2) for i in range(80)]
+    value = json.loads(project.read_text())
+    value["beats"] = 48
+    value["sections"][-1]["end"] = 48
+    project.write_text(json.dumps(value))
+    proposal = generate(project, observe(played), measured=False)["proposal"]
+    performed = next(a for a in proposal["alternatives"] if a["id"] == "performed-1-16")
+    assert performed["status"] == "offered", performed.get("reason")
+    assert len(performed["placements"]) > 64 and performed["directives"] > 0

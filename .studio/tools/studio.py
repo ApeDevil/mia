@@ -431,6 +431,9 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
     import dawdreamer as daw
     from . import production as productions
     validation=validate(p);compile_project(p);dest=outdir(p);dest.mkdir(parents=True,exist_ok=True)
+    # Files left in the output folder by earlier renders stay listed in 'outputs' (acceptance compares the folder),
+    # but only the files this render wrote are its own; 'written' names them so analysis never reads a leftover.
+    before={f:(f.stat().st_ino,f.stat().st_mtime_ns,f.stat().st_size) for f in audio_files(p)}
     for part in ['Stems','Mixes','Masters']:(dest/part).mkdir(exist_ok=True)
     source_paths=[locate(p.id),STUDIO/'uv.lock',*sorted((STUDIO/'tools').glob('*.py')),*sorted((ROOT/'Shared/Synthesis').glob('*.dsp'))]
     source_snapshot={**validation['source_checksums'],**{str(f.relative_to(ROOT)):sha(f) for f in source_paths}}
@@ -544,7 +547,8 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
     source_paths=[locate(p.id),STUDIO/'uv.lock',*sorted((STUDIO/'tools').glob('*.py')),*sorted((ROOT/'Shared/Synthesis').glob('*.dsp'))]
     from .runtime_identity import source_revision, environment
     revision,dirty=source_revision()
-    manifest={'project':p.id,'project_revision':p.revision,'git_revision':revision,'git_dirty':dirty,'runtime_environment':environment(),'source_checksums':source_snapshot,'versions':versions,'platform':platform.platform(),'seed':p.seed,'sample_rate':p.sample_rate,'block_size':512,'native_engines':{'sfizz':'1.2.3','surge_xt':'1.3.4','faust_cli':'2.81.10','ardour':'9.0.0+ds-1ubuntu2'},'duration':duration,'render_seconds':time.monotonic()-start,'mix_gain':headroom,'stems':'post-track-effects, post-pan/expression; pre-global-headroom and pre-master; bus stems include headroom','outputs':{str(f.relative_to(dest)):sha(f) for f in audio_files(p)}}
+    manifest={'project':p.id,'project_revision':p.revision,'git_revision':revision,'git_dirty':dirty,'runtime_environment':environment(),'source_checksums':source_snapshot,'versions':versions,'platform':platform.platform(),'seed':p.seed,'sample_rate':p.sample_rate,'block_size':512,'native_engines':{'sfizz':'1.2.3','surge_xt':'1.3.4','faust_cli':'2.81.10','ardour':'9.0.0+ds-1ubuntu2'},'duration':duration,'render_seconds':time.monotonic()-start,'mix_gain':headroom,'stems':'post-track-effects, post-pan/expression; pre-global-headroom and pre-master; bus stems include headroom','outputs':{str(f.relative_to(dest)):sha(f) for f in audio_files(p)},
+             'written':sorted(str(f.relative_to(dest)) for f in audio_files(p) if before.get(f)!=(f.stat().st_ino,f.stat().st_mtime_ns,f.stat().st_size))}
     manifest['loudness_stage']=loudness_stage
     manifest['master_measurement']=master_measurement(p,master.loudness)
     # Strip meters (0.10 Mixer): each channel and bus at its output, the mix after trim and the master stage.

@@ -91,6 +91,18 @@ def test_harmonic_function_estimates_the_key_when_none_is_given(dispatch):
     assert "key-profiles" in {k["id"] for k in observation["dependencies"]["knowledge"]}
 
 
+def test_open_fifths_leave_the_quality_undetermined(dispatch):
+    # Bars 1-2: C-G open fifths; bar 3: G-D-F (a dominant seventh without its third); bar 4: a full C major triad.
+    bare = {"soprano": [67, 67, 65, 67], "alto": [60, 60, 62, 64], "tenor": [55, 55, 55, 60], "bass": [48, 48, 43, 48]}
+    observation = run(dispatch(chorale(bare)), "harmonic-function", key="C major", readings=1)
+    spans = observation["result"]["spans"]
+    open_fifth = {r["numeral"] for r in spans[0]["readings"]}
+    # Every tonic entry the collection lists for this mode is a reading, each marked as having no sounding third.
+    assert "I" in open_fifth and all(r.get("third") == "absent" for r in spans[0]["readings"]), open_fifth
+    assert all(r.get("third") == "absent" for r in spans[2]["readings"]), "G-D-F is a dominant seventh without its third"
+    assert all(r.get("third") != "absent" for r in spans[3]["readings"]), "a sounding third keeps its quality"
+
+
 def test_atonal_material_is_unexplained_not_wrong(dispatch):
     whole_tone = {"soprano": [72, 74, 76, 78], "alto": [66, 68, 70, 72], "tenor": [60, 62, 64, 66], "bass": [48, 50, 52, 54]}
     observation = run(dispatch(chorale(whole_tone)), "harmonic-function", key="C major")

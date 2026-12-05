@@ -14,6 +14,7 @@ from pydantic import Field
 from .analysis import Method, Outcome, register
 from .analysis_symbolic import ChordParameters, _n, chord_spans, distribution, tonal_rows
 from .composition import beat
+from .music_theory.chords import EXTENDED as QUALITIES
 from .music_theory.knowledge import entries
 from .music_theory.pitch import CLASS_NAMES
 
@@ -55,11 +56,31 @@ def _keys(view, rows, parameters):
     return keys, None
 
 
-def _readings(candidate, key, table):
+THIRDS = {3, 4}
+
+
+def _steps(quality):
+    return set(entries(QUALITIES)[quality].steps) if quality in entries(QUALITIES) else None
+
+
+def _readings(candidate, key, table, sounding=None):
+    """Readings of one candidate in one key. When the candidate's third does not sound (an open fifth, or a seventh
+    chord without its third), the quality is undetermined: every entry on that root whose tones apart from the third
+    are the candidate's is a reading, marked third: absent, so I and i (or V7 and v7) stay alternatives."""
     offset = (candidate["root_pitch_class"] - key["tonic_pitch_class"]) % 12
+    steps = _steps(candidate["quality"])
+    open_third = sounding is not None and steps is not None and \
+        not any((candidate["root_pitch_class"] + t) % 12 in sounding for t in THIRDS)
     found = []
     for entry in table.values():
-        if entry.mode == key["mode"] and entry.root == offset and entry.quality == candidate["quality"]:
+        if entry.mode != key["mode"] or entry.root != offset:
+            continue
+        if open_third:
+            other = _steps(entry.quality)
+            matches = other is not None and other - THIRDS == steps - THIRDS
+        else:
+            matches = entry.quality == candidate["quality"]
+        if matches:
             reading = {"key": key["key"], "numeral": entry.numeral, "function": entry.function, "kind": entry.kind,
                        "chord": candidate.get("symbol") or f"{candidate['root']}:{candidate['quality']}", "score": candidate["score"]}
             if entry.target:
@@ -67,6 +88,8 @@ def _readings(candidate, key, table):
             bass = (candidate.get("bass") or {}).get("position")
             if bass and bass != "root position":
                 reading["position"] = bass
+            if open_third:
+                reading["third"] = "absent"
             found.append(reading)
     return found
 
@@ -82,7 +105,8 @@ def function_spans(view, rows, parameters):
     for span in spans:
         item = {"start": span["start"], "end": span["end"], "readings": [], "unexplained": []}
         for candidate in span["candidates"][:parameters.readings]:
-            readings = [r for key in keys for r in _readings(candidate, key, table)]
+            sounding = {c for c, w in enumerate(span.get("weights") or []) if w > 0} if span.get("weights") else None
+            readings = [r for key in keys for r in _readings(candidate, key, table, sounding)]
             if readings:
                 item["readings"] += readings
             else:
@@ -134,12 +158,13 @@ def compute_functions(view, rows, parameters):
 
 
 def _knowledge_functions(p):
-    chords = "western-tonal-chord-qualities-extended" if p.vocabulary == "extended" else "western-tonal-chord-qualities"
-    return (chords, FUNCTIONS) + (() if p.key else ("key-profiles",))
+    # The extended qualities are read for third-less candidates in either vocabulary.
+    chords = ("western-tonal-chord-qualities-extended",) if p.vocabulary == "extended" else ("western-tonal-chord-qualities", QUALITIES)
+    return chords + (FUNCTIONS,) + (() if p.key else ("key-profiles",))
 
 
 register(Method(
-    id="harmonic-function", version=1, category="estimated", level="meso",
+    id="harmonic-function", version=2, category="estimated", level="meso",
     purpose="Read chord candidates as Roman numerals with tonic, predominant or dominant function in a given or estimated key, "
             "including secondary dominants and mixture, with local key windows as modulation candidates.",
     facets=("selection", "pitch", "timing", "track_context", "legacy_tonal", "annotations", "sections", "tempo"),
@@ -214,7 +239,7 @@ def compute_cadences(view, rows, parameters):
 
 
 register(Method(
-    id="cadence-candidates", version=1, category="estimated", level="macro",
+    id="cadence-candidates", version=2, category="estimated", level="macro",
     purpose="Authentic, half, plagal and deceptive cadence candidates at phrase ends, with the function readings that support each.",
     facets=("selection", "pitch", "timing", "track_context", "legacy_tonal", "annotations", "sections", "tempo"),
     compute=compute_cadences, parameters=CadenceParameters, score=READING_SCORE,
