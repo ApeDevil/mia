@@ -65,6 +65,12 @@ def graph_sample_reference(asset_id, filename):
     return f'project:Assets/GraphSamples/{asset_id}/{filename}'
 
 
+def graph_instrument_reference(asset_id, filename):
+    if not re.fullmatch(r'graph-instrument-[a-f0-9]{64}',asset_id):
+        raise ValueError('Invalid graph instrument identity')
+    return f'project:Assets/GraphInstruments/{asset_id}/{filename}'
+
+
 def recorded_sample_reference(asset_id, filename):
     if not re.fullmatch(r'audio-sampler-[a-f0-9]{64}',asset_id):
         raise ValueError('Invalid recorded sampler identity')
@@ -77,8 +83,21 @@ def instrument_sample_records(project):
         groups = [instrument.get('assets',[]) for instrument in json.loads(spec.read_text()).get('instruments',[])]
     else:
         groups = [instrument.assets for instrument in project.instruments]
-    assets = {asset for group in groups for asset in group if asset.startswith(('graph-sample-', 'audio-sampler-'))}
+    assets = {asset for group in groups for asset in group
+              if asset.startswith(('graph-sample-', 'audio-sampler-', 'graph-instrument-'))}
     for asset in sorted(assets):
+        if asset.startswith('graph-instrument-'):
+            # Native Graph Instrument bundle (0.13): the pinned canonical graph and its provenance.
+            file = resolve(graph_instrument_reference(asset, 'asset.json'), project)
+            try:
+                record = json.loads(file.read_text())
+            except FileNotFoundError as error:
+                raise ValueError(f'Missing graph bundle for {asset}; restore its retained bundle') from error
+            if (record.get('id') != asset or record.get('origin_kind') != 'graph-instrument'
+                    or record.get('path') != graph_instrument_reference(asset, 'graph.json')):
+                raise ValueError(f'Graph bundle registration differs for {asset}')
+            yield record
+            continue
         graph = asset.startswith('graph-sample-')
         reference = graph_sample_reference if graph else recorded_sample_reference
         file = resolve(reference(asset,'asset.json'),project)

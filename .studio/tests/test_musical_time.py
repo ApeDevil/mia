@@ -211,3 +211,37 @@ def test_composition_dict_projection():
              "time": time(RAMP).model_dump(mode="json")}
     assert of_value(value).seconds(16) == mapped(RAMP).seconds(16)
     assert of_value({"tempo": 90.0}).constant_tempo
+
+
+# ---- Position display normalizes rounding at boundaries (cosmetic fix after 0.12) ---------------------------------------
+
+LABEL_CASES = [
+    # (tempo map, meter, pickup, beat, label): a position within display rounding of a beat reads as that beat.
+    (None, 0, 0.9996, "1.2"),                       # beat boundary
+    (None, 0, 3.9996, "2.1"),                       # bar boundary, not "1.4+1.000" or "1.5"
+    (None, 0, 1.0004, "1.2"),                       # just after a beat
+    (None, 0, 1.4996, "1.2+.500"),                  # the rounded remainder, not a beat
+    (METERS, 0, 7.9997, "3.1"),                     # into a meter change (4/4 -> 7/8)
+    (METERS, 0, 8.4998, "3.2"),                     # eighth units of 7/8
+    (METERS, 0, 11.4998, "4.1"),                    # 7/8 bar boundary at a half beat
+    (METERS, 0, 14.9999, "5.1"),                    # 7/8 -> 6/8
+    (None, 1, 0.9997, "1.1"),                       # pickup end -> first full bar
+    (None, 0, 63 / 64 - 1e-9 + 3, "1.4+63/64"),    # a musical subdivision stays exact
+    (None, 0, 4 - 1 / 10**7, "2.1"),                # a musical value that rounds to the full beat
+]
+
+
+@pytest.mark.parametrize("meter, pickup, beat, expected", LABEL_CASES)
+def test_position_labels_normalize_display_rounding(meter, pickup, beat, expected):
+    m = mapped([{"id": "a", "beat": 0, "bpm": 120}], meter, pickup)
+    assert m.meters.label(beat) == expected
+
+
+def test_browser_label_cases_follow_the_core():
+    """tests/fixtures/label-cases.json drives the browser parity check (tests/browser/label-parity.mjs, run with
+    node in hosted CI before the container): it must state exactly the Core's cases and labels."""
+    import json
+    from pathlib import Path
+    stored = json.loads((Path(__file__).parent / "fixtures/label-cases.json").read_text())
+    assert stored == [{"meter": meter, "pickup": pickup, "beat": beat, "bar_beat": expected.split("+")[0]}
+                      for meter, pickup, beat, expected in LABEL_CASES if "/" not in expected]

@@ -53,6 +53,9 @@ def audio_file(key):
 
 
 def render_graph(graph):
+    if isinstance(graph, dict) and graph.get("schema_version") == 2:
+        from .native_instruments import preview
+        return preview(graph)
     compiled = compile_graph(graph)
     source = compiled["source"].encode()
     dsp_sha256 = checksum(source)

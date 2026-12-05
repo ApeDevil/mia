@@ -55,3 +55,27 @@ class SoundGraph(Strict):
     modulation: list[Modulation] = Field(default_factory=list, max_length=MAX_CONNECTIONS)
     exposed: list[ExposedParameter] = Field(default_factory=list, max_length=24)
     output: Port
+
+
+class SoundGraphV2(Strict):
+    """Additive version 2: registry version 2 (stereo, musical inputs, gated envelopes, multi-source modulation).
+    A graph with musical input nodes is playable by a native Graph Instrument; its duration is the audition length."""
+    schema_version: Literal[2]
+    registry_version: Literal[2] = 2
+    sample_rate: Literal[48000] = SAMPLE_RATE
+    channels: Literal[1, 2] = 1
+    duration: Number = Field(ge=.125, le=MAX_SECONDS)
+    nodes: list[Node] = Field(min_length=1, max_length=MAX_NODES)
+    connections: list[Connection] = Field(default_factory=list, max_length=MAX_CONNECTIONS)
+    modulation: list[Modulation] = Field(default_factory=list, max_length=MAX_CONNECTIONS)
+    exposed: list[ExposedParameter] = Field(default_factory=list, max_length=24)
+    output: Port
+
+
+def parse_graph(value):
+    """The authored graph of either contract version; version 1 is the default when unstated."""
+    if isinstance(value, (SoundGraph, SoundGraphV2)):
+        return value
+    if isinstance(value, dict) and value.get("schema_version") == 2:
+        return SoundGraphV2.model_validate(value)
+    return SoundGraph.model_validate(value)

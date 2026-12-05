@@ -55,6 +55,8 @@
             "vocal.breathiness",
             "vocal.tension",
             "pitch.vibrato",
+            "pitch.bend",
+            "expression.curve",
             "articulation"
           ],
           "title": "Parameter",

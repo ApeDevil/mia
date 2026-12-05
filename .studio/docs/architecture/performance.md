@@ -36,7 +36,9 @@ Directives resolve per occurrence in this order, and within one level in list or
 | `dynamics.curve` | clip, span, section, vocal | dB add where curves overlap | instrumental: gain before Track effects; sung: USTX `dyn` |
 | `articulation` | instrumental | most specific, then latest | keyswitch when declared and present, else a declared gate and level fallback (approximated) |
 | `vocal.breathiness`, `vocal.tension` | vocal | amounts add | USTX `brec`, `tenc` |
-| `pitch.vibrato` | vocal | most specific, then latest | OpenUtau note vibrato |
+| `pitch.vibrato` | vocal, instrumental | most specific, then latest | OpenUtau note vibrato; per-note pitch deviation on a native Graph Instrument that reads Note pitch |
+| `pitch.bend` | instrumental | cents add | per-note curve (beats from the note start) on a native Graph Instrument that reads Note pitch |
+| `expression.curve` | instrumental | most specific replaces | per-note 0–1 curve on a native Graph Instrument that reads Note expression |
 
 `performance_parameters` returns the registry with each schema, range, unit, interpolation and realization text.
 No value is clamped silently: a clamp is reported as an approximation, and an impossible timing (before the
@@ -91,7 +93,8 @@ voicebank's declared embeddings. A directive the target cannot realize is report
 ## Execution lanes
 
 Equal-key overlap (two notes on one key that sound at once) is allowed only where the Instrument engine
-realizes independent lanes (`sfizz`, `faust`), at most 8 lanes per Track. Each lane is an independent
+realizes independent lanes (`sfizz`, `faust`), at most 8 lanes per Track, or plays every note as its own voice
+(native Graph Instruments, without lanes or a lane limit). Each lane is an independent
 instance; lanes are summed before Track effects, so effects are not duplicated per lane. A Faust Instrument's
 voice budget is shared across its lanes. MIDI export writes each lane to its own track and channel (skipping the
 drum channel) and reports when more than 16 tracks must share channels. Engines without lanes refuse such a Performance and name the directives that caused it.
@@ -195,8 +198,8 @@ presentation preference.
 
 - Expressive take selection is verified with the synthetic DiffSinger test double; the native Chiaki replay on a workstation is still pending.
 - Level curves are audio gain only; there is no CC11 or CC7 export of curves.
-- Continuous controllers (CC74, pitch wheel, Faust parameter automation) are reported unqualified and are not
-  offered as directives yet.
+- Continuous pitch and expression are realized only by native Graph Instruments that read them; every other
+  engine reports them unsupported. CC74, pitch-wheel export and Faust parameter automation are not offered.
 - Curve editing is a point table; there is no graphical drag editing of curve points.
 - No licensed contrasting German male singer is qualified; none was downloaded.
-- Tempo and meter are constant per project; variable tempo and meter, and native Sound Graph Instruments, are future work.
+- Native Graph Instruments realize per-note curves at a 32-frame control rate; MIDI export does not carry them.

@@ -1,0 +1,158 @@
+[
+ {
+  "meter": null,
+  "pickup": 0,
+  "beat": 0.9996,
+  "bar_beat": "1.2"
+ },
+ {
+  "meter": null,
+  "pickup": 0,
+  "beat": 3.9996,
+  "bar_beat": "2.1"
+ },
+ {
+  "meter": null,
+  "pickup": 0,
+  "beat": 1.0004,
+  "bar_beat": "1.2"
+ },
+ {
+  "meter": null,
+  "pickup": 0,
+  "beat": 1.4996,
+  "bar_beat": "1.2"
+ },
+ {
+  "meter": [
+   {
+    "id": "m0",
+    "beat": 0,
+    "numerator": 4,
+    "denominator": 4
+   },
+   {
+    "id": "m1",
+    "beat": 8,
+    "numerator": 7,
+    "denominator": 8,
+    "grouping": [
+     2,
+     2,
+     3
+    ]
+   },
+   {
+    "id": "m2",
+    "beat": 15,
+    "numerator": 6,
+    "denominator": 8
+   }
+  ],
+  "pickup": 0,
+  "beat": 7.9997,
+  "bar_beat": "3.1"
+ },
+ {
+  "meter": [
+   {
+    "id": "m0",
+    "beat": 0,
+    "numerator": 4,
+    "denominator": 4
+   },
+   {
+    "id": "m1",
+    "beat": 8,
+    "numerator": 7,
+    "denominator": 8,
+    "grouping": [
+     2,
+     2,
+     3
+    ]
+   },
+   {
+    "id": "m2",
+    "beat": 15,
+    "numerator": 6,
+    "denominator": 8
+   }
+  ],
+  "pickup": 0,
+  "beat": 8.4998,
+  "bar_beat": "3.2"
+ },
+ {
+  "meter": [
+   {
+    "id": "m0",
+    "beat": 0,
+    "numerator": 4,
+    "denominator": 4
+   },
+   {
+    "id": "m1",
+    "beat": 8,
+    "numerator": 7,
+    "denominator": 8,
+    "grouping": [
+     2,
+     2,
+     3
+    ]
+   },
+   {
+    "id": "m2",
+    "beat": 15,
+    "numerator": 6,
+    "denominator": 8
+   }
+  ],
+  "pickup": 0,
+  "beat": 11.4998,
+  "bar_beat": "4.1"
+ },
+ {
+  "meter": [
+   {
+    "id": "m0",
+    "beat": 0,
+    "numerator": 4,
+    "denominator": 4
+   },
+   {
+    "id": "m1",
+    "beat": 8,
+    "numerator": 7,
+    "denominator": 8,
+    "grouping": [
+     2,
+     2,
+     3
+    ]
+   },
+   {
+    "id": "m2",
+    "beat": 15,
+    "numerator": 6,
+    "denominator": 8
+   }
+  ],
+  "pickup": 0,
+  "beat": 14.9999,
+  "bar_beat": "5.1"
+ },
+ {
+  "meter": null,
+  "pickup": 1,
+  "beat": 0.9997,
+  "bar_beat": "1.1"
+ },
+ {
+  "meter": null,
+  "pickup": 0,
+  "beat": 3.9999999,
+  "bar_beat": "2.1"
+ }
+]

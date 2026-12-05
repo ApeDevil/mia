@@ -20,7 +20,7 @@ export function instrumentControls(detail,trackId,choice,selection){
   const trackOptions=[['','Choose track'],...tracks.map(item=>[item.id,item.name])];
   const scopes=[['','Choose scope'],['shared','All tracks using this instrument'],...usage.map(item=>[item.id,'Independent variation for '+item.name])];
   const revisionOptions=scope.revisions?.instrument===instrument?.id?(scope.revisions?.items||[]):[];
-  return `<details class="surface graph-instruments" ${scope.open?'open':''}><summary>Sample instruments</summary>
+  return `<details class="surface graph-instruments" ${scope.open?'open':''}><summary>Instruments</summary>
     <p class="quiet">Production r${detail.project.revision}</p>
     ${compatibleChoice?`<form class="tools" data-instrument-form="create">
       <strong>${escape(compatibleChoice.name)}</strong><small>Sound Object · graph ${escape((compatibleChoice.applied_graph_revision||compatibleChoice.graph_revision).slice(0,12))}</small>
@@ -36,6 +36,7 @@ export function instrumentControls(detail,trackId,choice,selection){
         ${field('Assign to track','track_id',trackOptions,track?.id||'',true)}<button>Assign Instrument</button></form>
       <form class="tools" data-instrument-form="track" data-instrument="${escape(instrument.id)}">
         <label>New track name <input name="name" maxlength="80" required></label><button>Create instrumental track</button></form>`}
+    ${instrument?.engine==='graph'?nativeControls(instrument,usage,scopes,field,scope):''}
     ${!asset?'':`<details class="graph-instrument-source"><summary>Instrument source</summary>
       <dl class="facts"><div><dt>Sound Object</dt><dd>${escape(asset.name)} · ${escape(asset.source)}</dd></div>
         <div><dt>Graph revision</dt><dd>${escape(asset.graph_revision)}</dd></div>
@@ -56,8 +57,58 @@ export function instrumentControls(detail,trackId,choice,selection){
   </details>`;
 }
 
+const NOTE_NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const keyName=key=>NOTE_NAMES[key%12]+(Math.floor(key/12)-1);
+
+// A native Graph Instrument (0.13): Mia allocates one voice per note. Auditions are rendered offline, never live.
+function nativeControls(instrument,usage,scopes,field,scope){
+  const binding=instrument.native, pin=binding.graph;
+  const base=scope.audition?.base??48;
+  const keys=Array.from({length:25},(_,i)=>base+i).filter(key=>key<=127);
+  const revisions=scope.native?.instrument===instrument.id?scope.native.revisions:null;
+  return `<details class="graph-instrument-source native-instrument" open><summary>Native Graph Instrument</summary>
+    <dl class="facts"><div><dt>Graph</dt><dd>${escape(pin.id)} · ${escape(pin.owner||'Shared')} · ${escape(pin.revision.slice(0,12))}</dd></div>
+      <div><dt>Voices</dt><dd>${instrument.voices} · ${escape({refuse:'refuses at capacity',steal:'steals released, then oldest',legato:'legato'}[binding.policy])}</dd></div>
+      <div><dt>Pitch</dt><dd>${binding.pitch==='key'?'Follows the note key':'Fixed key '+binding.fixed_key}</dd></div>
+      <div><dt>Velocity curve</dt><dd>(velocity / 127) ^ ${binding.velocity_curve}</dd></div>
+      <div><dt>Tracks</dt><dd>${usage.length?escape(usage.map(item=>item.name).join(', ')):'Unassigned'}</dd></div></dl>
+    <form class="tools" data-instrument-form="native-edit" data-instrument="${escape(instrument.id)}">
+      <label>Voices <input name="voices" type="number" min="1" max="64" step="1" value="${instrument.voices}" required></label>
+      ${field('At voice capacity','policy',[['refuse','Refuse'],['steal','Steal'],['legato','Legato (one voice)']],binding.policy)}
+      <label>Velocity curve <input name="velocity_curve" type="number" min=".25" max="4" step="any" value="${binding.velocity_curve}" required></label>
+      <label>Tail (s) <input name="tail_seconds" type="number" min="0" max="10" step="any" value="${binding.tail_seconds}" required></label>
+      ${field('Apply to','scope',scopes,'shared',true)}<button>Apply Instrument change</button></form>
+    <div class="tools">${button('Duplicate Instrument','native-duplicate',instrument.id)}${button('Load graph revisions','native-revisions',instrument.id)}
+      ${pin.owner?button('Open graph in Lab','native-open',instrument.id):''}</div>
+    ${revisions?.length?`<form class="tools" data-instrument-form="native-revision" data-instrument="${escape(instrument.id)}">
+      ${field('Graph revision','graph_revision',revisions.map(rev=>[rev.revision,rev.revision.slice(0,12)+(rev.revision===pin.revision?' · pinned':'')+(rev.playable?'':' · not playable')]),pin.revision,true)}
+      ${field('Apply to','scope',scopes,'shared',true)}<button>Select graph revision</button></form>`:''}
+    <h4>Offline audition</h4>
+    <p class="quiet">Rendered before playback, not real-time. Choose a gesture, then a key.</p>
+    <div class="tools">${field('Gesture','audition_kind',[['note','Single note'],['chord','Chord'],['repeat','Repeated notes'],['velocity','Velocity steps'],['register','Registers'],['polyphony','Polyphony']],scope.audition?.kind||'note')}
+      ${field('Octave','audition_base',[[24,'C1'],[36,'C2'],[48,'C3'],[60,'C4'],[72,'C5']],base)}</div>
+    <div class="native-keyboard" role="group" aria-label="Audition keys">${keys.map(key=>`<button type="button" class="${[1,3,6,8,10].includes(key%12)?'black':''}"
+      data-action="native-audition" data-value="${escape(instrument.id)}:${key}" aria-label="Audition ${keyName(key)}">${keyName(key)}</button>`).join('')}</div>
+    ${scope.audition?.result&&scope.audition.instrument===instrument.id?auditionSummary(scope.audition.result):''}
+  </details>`;
+}
+
+function auditionSummary(result){
+  const voices=result.evidence;
+  const level=result.layout==='stereo'?`Left peak ${result.left.peak.toFixed(3)} · right peak ${result.right.peak.toFixed(3)}`
+    :`Peak ${result.mono.peak.toFixed(3)} (identical left and right)`;
+  return `<p>${escape(level)} · ${voices.notes} notes in ${voices.slots} voice slots${voices.steals.length?` · ${voices.steals.length} stolen`:''}
+    · rendered in ${voices.seconds.toFixed(2)} s</p>`;
+}
+
 export function instrumentRequest(form,values,sound){
   const instrument_id=form.dataset.instrument;
+  const applied=values.scope==='shared'||!values.scope?{scope:'shared'}:{scope:'track',track_id:values.scope};
+  if(form.dataset.instrumentForm==='native-edit')
+    return ['native_instrument_edit',{instrument_id,...applied,voices:Number(values.voices),
+      binding:{policy:values.policy,velocity_curve:Number(values.velocity_curve),tail_seconds:Number(values.tail_seconds)}}];
+  if(form.dataset.instrumentForm==='native-revision')
+    return ['native_instrument_edit',{instrument_id,...applied,graph_revision:values.graph_revision}];
   const source={sound_id:sound?.resource_id,owner_id:sound?.project_id,graph_revision:sound?.applied_graph_revision};
   switch(form.dataset.instrumentForm){
     case 'create':{

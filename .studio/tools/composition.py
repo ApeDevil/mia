@@ -72,7 +72,7 @@ def project_events(patterns, clips, tracks, duration, instruments=()):
     Overlapping equal-key events are rejected unless the Track's Instrument realizes them through
     execution lanes (capability-gated; see capabilities.LANE_ENGINES). Without instruments every
     overlap is rejected, as before 0.9."""
-    from .capabilities import LANE_ENGINES
+    from .capabilities import OVERLAP_ENGINES
     by_revision = {(p.id, p.revision): p for p in patterns}
     unique([(p.id, p.revision) for p in patterns], "pattern revision")
     unique([c.id for c in clips], "clip")
@@ -111,7 +111,7 @@ def project_events(patterns, clips, tracks, duration, instruments=()):
     for track, notes in occurrences.items():
         notes.sort(key=lambda item: item[3].beat)  # Stable placement and event list order on ties.
         instrument = by_instrument.get(by_track[track].instrument)
-        if instrument is not None and instrument.engine in LANE_ENGINES:
+        if instrument is not None and instrument.engine in OVERLAP_ENGINES:
             continue
         ends = defaultdict(lambda: Decimal(-1))
         for _, _, _, note in notes:

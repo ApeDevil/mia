@@ -698,3 +698,15 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .acoustic-evidence fieldset { border:1px solid var(--border-subtle); border-radius:var(--radius); display:flex; gap:var(--space-2) }
 .proposal .progression { display:flex; flex-wrap:wrap; gap:4px; font-family:var(--font-code); font-size:var(--text-sm) }
 .proposal small.warning { display:block; color:var(--state-warning) }
+/* Native Graph Instruments (0.13): node scope by outline, stereo by a doubled edge. No colour carries meaning alone. */
+.graph-node.scope-voice { border-style:solid }
+.graph-node.scope-global { border-style:double; border-width:3px }
+.graph-node.scope-post { border-style:dashed; border-width:2px }
+.graph-node.stereo-out { box-shadow:inset 0 -3px 0 var(--border-strong) }
+.graph-node.input,.graph-node.envelope,.graph-node.stereo,.graph-node.voice { border-radius:var(--radius-sm) }
+.graph-node.input::before { content:'Musical input' } .graph-node.envelope::before { content:'Envelope' }
+.graph-node.stereo::before { content:'Stereo' } .graph-node.voice::before { content:'Voice boundary' }
+.graph-legend { font-size:var(--text-sm); margin-top:6px }
+.native-keyboard { display:flex; flex-wrap:wrap; gap:2px; margin-block:8px }
+.native-keyboard button { min-width:30px; padding-inline:4px; font-variant-numeric:tabular-nums }
+.native-keyboard button.black { background:var(--surface-lane) }

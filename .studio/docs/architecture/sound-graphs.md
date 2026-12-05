@@ -16,7 +16,7 @@ The ownership destination for project designs is `project:Assets/SoundGraphs/`. 
 
 ## Execution boundaries
 
-The initial contract represents fixed-duration, mono, 48 kHz feed-forward previews. The compiler resolves only registered primitives. Audio and bounded control have different port domains. A modulated destination must be explicitly supported by the registry. Musical events, feedback and native polyphonic instrument execution require separate contracts.
+The initial contract represents fixed-duration, mono, 48 kHz feed-forward previews. The compiler resolves only registered primitives. Audio and bounded control have different port domains. A modulated destination must be explicitly supported by the registry. Musical events, voices and stereo belong to the version-2 contract of native Graph Instruments; feedback has none.
 
 ## Compiler and modulation
 
@@ -77,11 +77,41 @@ The usual locked v2 transaction rechecks the expected score revision, validates 
 
 The source-only CI fixture renders the graph, checks measured sidebands and repeatability, exercises both the legacy migration and direct v2 registration paths, and checks Event, Clip and Pattern preservation. Native tests compare decoded stems before and after independent graph edits, explicit replacement and undo. WAV file hashes verify archived files. Container metadata can differ across otherwise identical decoded renders.
 
-Native parametric Instruments would use the existing Faust production engine with an explicit pitch, velocity, gate and release contract. They require a separate voice allocator and tests for overlapping equal notes, voice exhaustion, release tails, event timing and pinned runtime provenance. Preview control sources are evaluated against a fixed render window, which supplies neither note-off behavior nor polyphony.
+Sampled Graph Instruments remain the right choice for a fixed sound played at different keys. A sound that must follow a gate, release, per-note pitch or modulation uses a native Graph Instrument (below).
+
+## Native Graph Instruments
+
+A native Graph Instrument (Mia 0.13, [ADR 014](../decisions/014-native-graph-instruments.md)) plays a version-2 Sound Graph per note. The graph declares `schema_version: 2`, `registry_version: 2` and `channels` (1 or 2); version-1 graphs, their registry, previews and every sampled Instrument are unchanged.
+
+**Signal domains and nodes.** Ports are typed `audio`, `stereo`, `control`, `frequency` or `gate`; a connection between domains needs an explicit node. `graph_registry {"version": 2}` lists every node with its ports, parameters and scope. Musical inputs: Note pitch (Hz), Note gate, Note velocity (0–1 after the binding's curve) and Note expression (0–1). Envelopes: linear ADSR in seconds or in beats, and a triggered attack-decay; envelopes retrigger from their current level. Pitched sources reset phase at note onset: sine, polyBLEP sawtooth and pulse, triangle, phase-modulated sine and seeded note noise. Modulators include a note LFO (phase from onset) and a beat LFO (cycles per quarter-note beat). Processors add a VCA, ring modulation, resonant state-variable low-, high- and band-pass filters and a key-tracked low-pass. Stereo nodes: constant-power pan for mono sources, join, split, stereo mix, gain, linear balance (the Production law), mid/side width and a stereo low-pass. Several modulation sources may target one parameter; the sum is range-checked statically from each source's declared range and refused, never clamped, when it can leave the parameter's range.
+
+**Scope.** Every node is *voice* (one copy per sounding note), *global* (shared, independent of notes) or *post* (after the Voice mix). Scope is inferred from what a node reads. Per-voice signals reach shared processing only through one explicit Voice mix (mono or stereo); without one, voices sum at the output. Voice sources are silent outside their voice's life and per-voice filters reset at each voice onset, so every note starts from rest even in a slot reused at once. Filters are topology-preserving (one-pole filters keep the version-1 bilinear response).
+
+**Binding.** An Instrument with `engine: graph` carries `native`: the exact graph pin (owner, ID, revision), `policy` (`refuse` by default, `steal` or `legato`), `pitch` (`key` or one `fixed_key`), `velocity_curve`, resting `expression`, `tail_seconds` and up to eight linear macros onto exposed parameters. `voices` is the voice limit (legato needs exactly one). The pinned graph is copied into an immutable bundle at `project:Assets/GraphInstruments/graph-instrument-<digest>/` with its provenance record; later graph revisions never change the Instrument until one is selected explicitly.
+
+**Voices.** Mia allocates one voice per note and reports every steal and legato transition. A voice sounds from its onset to its release horizon plus the declared tail, then fades over 240 frames; a slot is reused only after that. Notes sounding together beyond `voices` are refused with the position, unless the Instrument steals (released voices first, then the oldest onset, 5 ms fade) or is legato. Equal-key notes are independent voices; no execution lanes are needed. Voices are summed without normalization. A mono Instrument fills both channels identically; stereo Instruments keep their channels separate and are measured per channel, with correlation, level difference and the mono-sum change reported separately.
+
+**Time.** Onsets and note-offs come from the TimeMap at sample resolution. Envelopes in seconds and all Hz values are physical; beat envelopes and the beat LFO follow tempo changes through the TimeMap. A meter-only edit changes nothing in the realization. Per-note pitch bend and vibrato (cents) and expression curves are evaluated through the TimeMap every 32 frames and interpolated linearly.
+
+**Execution and identity.** One generated Faust voice program holds a copy of the voice nodes per slot; DawDreamer plays per-slot gate × velocity, pitch and expression signals into it, and an optional global program processes the Voice mix. Slots render in groups bounded by input memory, inside a worker with CPU, address-space and wall-clock limits. The realization request's identity covers the effective graph, the generated program text, the binding, the voice limit and the execution contract; unchanged Tracks reuse their stages. Repeated renders, different block sizes and different group sizes are sample-identical on one machine.
+
+**Operations.**
+
+| Core and CLI operation | Arguments in addition to the project ID |
+| --- | --- |
+| `native_instrument_create` | `revision`, `graph_id`, optional `graph_revision` (default head), `owner_id` (absent for Shared), `name`, `voices`, `parameters`, `binding`, `assign_track` |
+| `native_instrument_edit` | `revision`, `instrument_id`, `scope` (`shared`, or `track` with `track_id` for an independent variation), optional exact `graph_revision`, `voices`, `parameters`, `binding`, `name` |
+| `native_instrument_duplicate` | `revision`, `instrument_id`, optional `name` |
+| `native_instrument_revisions` | `instrument_id` |
+| `native_audition` | `instrument_id`, `kind` (note, chord, repeat, velocity, register, polyphony), `key`, `velocity`, `seconds`, optional temporary `overrides` |
+
+`capabilities` reports the playable key range, voices, policy, channels, envelopes, termination, tempo dependence, macros, node scopes and which continuous expression the graph reads. Construct in Lab offers the version-2 contract with typed line patterns and scope outlines and creates an Instrument from a saved revision; Studio Editor shows the binding, edits it with shared or track scope, duplicates it, selects revisions and auditions it from an on-screen keyboard. Previews and auditions are rendered offline before playback; they are not real-time synthesis.
+
+**Cost.** On the synthetic fixtures in a 4-core cloud container, a 12-second realization took about 0.3 s with one voice, 0.6 s with 8 held voices and 3.5 s with 64 held voices (about 0.9 GB worker peak). Run `python -m tools.native_benchmark` to measure a machine.
 
 
 ## Release limits
 
-Graph execution is mono and offline. Native polyphonic graph Instruments, stereo graphs, feedback, multi-target parameter macros, advanced descriptors, real-time graph synthesis and general sampling and remixing remain future work. Broader accessibility and physical-device verification remain open.
+Version-1 graph execution is mono and offline; native Graph Instruments add voices and stereo, also offline. Feedback, user DSP, plugin hosting, MPE or MIDI 2.0 input, advanced descriptors and real-time graph synthesis remain future work. Broader accessibility and physical-device verification remain open.
 
 The existing Mixer limit is 256 MiB of decoded stem audio. Select fewer stems or play the master in Review when a selection exceeds the limit. Optional voice engines and models remain separate from Core. German pronunciation and ensemble sound still await human listening. An independently licensed contrasting male singer remains unqualified. Nishiren Gard remains restricted to permitted private benchmarking, and Chiaki attribution still applies. The full artistic arrangement of *Der einsame Weg* remains unfinished. Technical validation does not establish artistic acceptance. [Monitoring architecture](creative-workspace.md#synchronized-stem-monitoring) · [Voice licensing](../governance/voice-licensing.md)

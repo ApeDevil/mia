@@ -194,18 +194,22 @@ class MeterMap:
         return out
 
     def label(self, beat):
-        """Bar.beat.subdivision text (1-based beat in denominator units)."""
-        number, _, _, offset, meter = self.bar_of(beat)
+        """Bar.beat.subdivision text (1-based beat in denominator units). Display rounding never shows a full beat as a
+        remainder: a position that rounds up to the next beat is labelled as that beat, whose bar, meter or pickup
+        boundary then applies. The canonical position is unchanged."""
+        b = exact(beat)
+        number, _, _, offset, meter = self.bar_of(b)
         index = offset / meter.unit
         whole = int(index)
         rest = Fraction(index - whole)
         # A musical subdivision (down to 1/64 or a triplet of 1/32) when the offset lies on one, else three decimals.
         musical = next((r for r in (Fraction(round(rest * d), d) for d in (64, 96)) if abs(r - rest) < Fraction(1, 10**6)), None)
+        shown = musical if musical is not None else Fraction(round(rest * 1000), 1000)
+        if shown >= 1:
+            return self.label(b + (whole + 1 - index) * meter.unit)
         if musical is None:
-            text = f"{float(rest):.3f}".lstrip("0")
-            return f"{number}.{whole + 1}" + (f"+{text}" if text != ".000" else "")
-        if musical >= 1:
-            whole, musical = whole + 1, musical - 1
+            text = f"{float(shown):.3f}".lstrip("0")
+            return f"{number}.{whole + 1}" + (f"+{text}" if shown else "")
         return f"{number}.{whole + 1}" + (f"+{musical}" if musical else "")
 
     def describe(self):

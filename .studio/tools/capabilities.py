@@ -25,6 +25,8 @@ MAX_LANES = 8
 # Mia's qualified execution paths. Lanes are separate engine instances whose output is summed before
 # Track processing; they are qualified for sfizz and Faust (see tests/test_performance_lanes.py).
 LANE_ENGINES = {"sfizz", "faust"}
+# Engines that realize overlapping equal-key notes: lanes, or one voice per note (native Graph Instruments, 0.13).
+OVERLAP_ENGINES = LANE_ENGINES | {"graph"}
 ARTICULATIONS = ("legato", "tenuto", "portato", "staccato", "staccatissimo", "accent", "marcato")
 
 HEADERS = ("global", "master", "group", "control", "region", "curve", "effect")
@@ -122,7 +124,11 @@ def instrument_capability(project, instrument):
               "articulations": articulations, "continuous": {}, "issues": [],
               # Mia realizes level curves itself after the engine, so every Instrument supports them alike.
               "curves": {"dynamics.curve": "applied (gain before Track effects; level only, timbre unchanged)"}}
-    if engine == "sfizz":
+    if engine == "graph":
+        from .native_instruments import capability
+        capability(project, instrument, result)
+        result["curves"]["dynamics.curve"] = "applied (gain after the Instrument and before Track effects; level only)"
+    elif engine == "sfizz":
         sfz = _sfz(source)
         tracks = sfz["veltrack"]
         if len(tracks) == 1 and not sfz["velocity_curves"]:
@@ -164,6 +170,9 @@ def instrument_capability(project, instrument):
                               "velocity_law": {"kind": "approximate-square", "detail": "not measured for Surge XT"},
                               "decibel_mapping": "approximated"}
         result["surge"] = {"per_note_expression": "unqualified"}
+    if engine != "graph":
+        for name in ("pitch.bend", "pitch.vibrato", "expression.curve"):
+            result["continuous"].setdefault(name, "unsupported (needs a native Graph Instrument that reads the input)")
     result["digest"] = digest({k: v for k, v in result.items() if k != "digest"})
     return result
 
