@@ -190,3 +190,27 @@ def test_performance_bend_reaches_native_voices_and_is_unsupported_elsewhere(nat
     assert not np.array_equal(plain[0], bent[0])
     np.testing.assert_array_equal(plain[1], bent[1])           # the Faust Track is unchanged and says so
     assert created["changed"]["id"]
+
+
+def test_auditions_keep_beat_releases_and_velocity_is_reported_unsupported_when_unread(native_v2, monkeypatch):
+    slow = deepcopy(native_v2["poly"]["graph"])
+    env = next(n for n in slow["nodes"] if n["id"] == "env")
+    env.update(primitive="adsr-beats", parameters={"attack": .01, "decay": .1, "sustain": .5, "release": 2})
+    saved = graph_save(PROJECT, "slow", "Slow", slow)
+    created = perform("native_instrument_create", graph_id="slow", owner_id=PROJECT, voices=2)
+    result = mia_core.dispatch("native_audition", {"project_id": PROJECT, "instrument_id": created["changed"]["id"],
+                                                   "kind": "note", "seconds": 1})
+    assert result["duration"] >= 1 + 1.0 + .05 and saved["revision"]   # two beats of release at 120 BPM, then tail
+    # A graph without Note velocity: velocity directives cannot change its sound and say so.
+    deaf = deepcopy(native_v2["poly"]["graph"])
+    deaf["nodes"] = [n for n in deaf["nodes"] if n["id"] != "velocity"]
+    deaf["connections"] = [w for w in deaf["connections"] if w["source"]["node"] != "velocity"]
+    next(n for n in deaf["nodes"] if n["id"] == "dynamics")["primitive"] = "gain"
+    graph_save(PROJECT, "deaf", "Deaf", deaf)
+    perform("native_instrument_create", graph_id="deaf", owner_id=PROJECT, voices=4, assign_track="tone")
+    performance = perform("performance_create", name="Loud")["changed"]["id"]
+    perform("directive_add", performance_id=performance,
+            directive={"target": {"kind": "clip", "clip": "tone-clip"}, "parameter": "dynamics.level",
+                       "value": {"mark": "ff"}, "provenance": {"source": "human"}})
+    status = mia_core.dispatch("performance_status", {"project_id": PROJECT, "performance_id": performance})
+    assert [d["outcome"] for d in status["directives"]] == ["unsupported"]

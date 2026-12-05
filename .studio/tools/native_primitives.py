@@ -20,7 +20,7 @@ input ``x`` is spelled ``{x_l}``/``{x_r}``. ``{onset}`` (1 on a note's first fra
 velocity 0..1), ``{beat}`` (quarter-note position from the TimeMap) and ``graphTime`` (elapsed seconds) are
 supplied by the compiler. No authored text becomes Faust code.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .sound_primitives import REGISTRY as VERSION_1, Parameter
 
@@ -63,6 +63,12 @@ PAN = Parameter("Pan", "Position from left (-1) to right (1)", "position", -1, 1
 PITCHED = "{pitch} * {ratio} * pow(2.0, {detune} / 1200.0)"
 
 NATIVE = {key: _from_version_1(key, primitive) for key, primitive in VERSION_1.items()}
+# Version-1 one-pole filters as topology-preserving one-poles: the same bilinear response, with a state reset at
+# a voice's onset so every note starts from rest even when its slot is reused at once.
+NATIVE["low-pass"] = replace(NATIVE["low-pass"], faust="{input} : onePole(0, {cutoff}, {reset})",
+                             description="One-pole low-pass (bilinear, as version 1), reset at each voice onset.")
+NATIVE["high-pass"] = replace(NATIVE["high-pass"], faust="{input} : onePole(1, {cutoff}, {reset})",
+                              description="One-pole high-pass (bilinear, as version 1), reset at each voice onset.")
 NATIVE.update({
     # Musical inputs (per voice) ---------------------------------------------------------------------------------
     "note-pitch": NativePrimitive("Note pitch", "input", "frequency", "pitchIn", scope="voice",
@@ -150,15 +156,15 @@ NATIVE.update({
                            description="Multiplies audio by a control signal (an envelope, velocity or LFO)."),
     "ring": NativePrimitive("Ring modulator", "processor", "audio", "{left} * {right}",
                             inputs=(("left", "audio"), ("right", "audio")), description="Product of two audio signals."),
-    "resonant-low-pass": NativePrimitive("Resonant low-pass", "processor", "audio", "{input} : fi.resonlp({cutoff}, {q}, 1.0)",
+    "resonant-low-pass": NativePrimitive("Resonant low-pass", "processor", "audio", "{input} : svf(0, {cutoff}, {q}, {reset})",
                                          {"cutoff": CUTOFF, "q": Q}, (("input", "audio"),)),
     "resonant-high-pass": NativePrimitive("Resonant high-pass", "processor", "audio",
-                                          "{input} : fi.resonhp({cutoff}, {q}, 1.0)", {"cutoff": CUTOFF, "q": Q},
+                                          "{input} : svf(2, {cutoff}, {q}, {reset})", {"cutoff": CUTOFF, "q": Q},
                                           (("input", "audio"),)),
-    "band-pass": NativePrimitive("Band-pass", "processor", "audio", "{input} : fi.resonbp({cutoff}, {q}, 1.0)",
+    "band-pass": NativePrimitive("Band-pass", "processor", "audio", "{input} : svf(1, {cutoff}, {q}, {reset})",
                                  {"cutoff": CUTOFF, "q": Q}, (("input", "audio"),)),
     "tracked-low-pass": NativePrimitive("Key-tracked low-pass", "processor", "audio",
-                                        "{input} : fi.resonlp({pitch} * {ratio} * pow(2.0, {octaves}), {q}, 1.0)", {
+                                        "{input} : svf(0, {pitch} * {ratio} * pow(2.0, {octaves}), {q}, {reset})", {
                                             "ratio": Parameter("Ratio", "Cutoff as a multiple of the note frequency", "ratio",
                                                                .5, 32, 4, "log"),
                                             "octaves": Parameter("Octaves", "Offset of the cutoff in octaves", "octaves",
@@ -197,7 +203,7 @@ NATIVE.update({
                                                         modulatable=True)}, (("input", "stereo"),),
                                     description="Mid/side: keeps the mid and scales the side."),
     "stereo-low-pass": NativePrimitive("Stereo resonant low-pass", "stereo", "stereo",
-                                       ("{input_l} : fi.resonlp({cutoff}, {q}, 1.0)", "{input_r} : fi.resonlp({cutoff}, {q}, 1.0)"),
+                                       ("{input_l} : svf(0, {cutoff}, {q}, {reset})", "{input_r} : svf(0, {cutoff}, {q}, {reset})"),
                                        {"cutoff": CUTOFF, "q": Q}, (("input", "stereo"),),
                                        description="The same filter on each channel independently."),
     # Voice boundary --------------------------------------------------------------------------------------------------
@@ -209,7 +215,25 @@ NATIVE.update({
 })
 
 # Faust helpers, defined once per program. Every helper is part of the compiler contract.
-HELPERS = """phasor(f, reset) = (+(f / ma.SR) : ma.frac) ~ (*(1.0 - reset));
+HELPERS = """svf(mode, fc, q, reset) = (step ~ (_, _)) : (!, !, _, _, _) : out
+with {
+  g = tan(ma.PI * min(fc, 0.49 * ma.SR) / ma.SR);
+  k = 1.0 / q;
+  a1 = 1.0 / (1.0 + g * (g + k));
+  a2 = g * a1;
+  a3 = g * a2;
+  step(s1, s2, x) = 2.0 * v1 - c1, 2.0 * v2 - c2, v2, v1, x - k * v1 - v2
+  with { c1 = s1 * (1.0 - reset); c2 = s2 * (1.0 - reset); v3 = x - c2; v1 = a1 * c1 + a2 * v3; v2 = c2 + a2 * c1 + a3 * v3; };
+  out(lp, bp, hp) = ba.selectn(3, mode, lp, k * bp, hp);
+};
+onePole(mode, fc, reset) = (step ~ _) : (!, _)
+with {
+  g = tan(ma.PI * min(fc, 0.49 * ma.SR) / ma.SR);
+  G = g / (1.0 + g);
+  step(s, x) = lp + v, ba.if(mode == 0, lp, x - lp)
+  with { c = s * (1.0 - reset); v = (x - c) * G; lp = v + c; };
+};
+phasor(f, reset) = (+(f / ma.SR) : ma.frac) ~ (*(1.0 - reset));
 elapsedFrames(reset) = (+(1.0) : *(1.0 - reset)) ~ _;
 rising(g) = (g > 0.5) * (g' <= 0.5);
 falling(g) = (g <= 0.5) * (g' > 0.5);

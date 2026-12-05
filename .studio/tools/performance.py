@@ -727,6 +727,8 @@ def perform(project, performance_id=SELECTED, *, strict=True, capabilities=None)
                 outcome, reason = curve_outcomes.get(directive.id, ("superseded", "a more specific directive applies"))
             elif parameter == "articulation":
                 outcome, reason = notes.get(directive.id, ("superseded", "a more specific articulation applies"))
+            elif parameter == "dynamics.level" and str(capability["dynamics"].get("velocity", "")).startswith("unavailable"):
+                outcome, reason = "unsupported", "the Instrument does not read Note velocity"
             elif parameter == "dynamics.level":
                 if "db" in directive.value:
                     outcome, reason = "approximated", f"decibels through the velocity law ({law['kind']})"

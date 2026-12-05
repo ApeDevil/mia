@@ -394,3 +394,22 @@ def test_percussion_retriggers_every_repeated_note_identically():
     for i in range(1, 4):                                              # seeded noise and envelopes restart per hit
         assert not alone[i][:, :i * hop].any()
         assert np.allclose(alone[i][:, i * hop:], alone[0][:, :alone[0].shape[1] - i * hop], atol=1e-6)
+
+
+def test_a_reused_slot_starts_every_note_from_rest():
+    """A resonant per-voice filter does not carry the previous note's ringing into the next note in its slot."""
+    ringing = graph([node("pitch", "note-pitch"), node("gate", "note-gate"), node("saw", "pitched-saw"),
+                     node("env", "adsr", attack=.001, decay=.01, sustain=1, release=.01),
+                     node("filter", "resonant-low-pass", cutoff=200, q=20), node("vca", "vca"),
+                     node("out", "gain", decibels=-30)],
+                    [wire("pitch", "saw", "pitch"), wire("gate", "env", "gate"), wire("saw", "vca"),
+                     wire("env", "vca", "level"), wire("vca", "filter"), wire("filter", "out")], "out")
+    first = n(0, .5, 45)                                 # off at 12000; release 480, tail 2400, fade 240
+    reuse = (12000 + 480 + 2400 + native_voices.FADE_FRAMES) / 24000
+    second = n(reuse, .5, 52)
+    together, evidence = play(ringing, [first, second], voices=1, seconds=1.2)
+    assert evidence["slots"] == 1                        # the second note reuses the slot at once
+    alone, _ = play(ringing, [second], voices=1, seconds=1.2)
+    start = round(reuse * 24000)
+    assert np.allclose(together[0, start:], alone[0, start:], atol=1e-6)
+    assert np.max(np.abs(together[0, start - 2000:start])) > 0     # the first note was still ringing nearby

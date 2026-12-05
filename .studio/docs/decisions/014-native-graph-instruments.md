@@ -6,7 +6,7 @@
 
 * Each performed note becomes one voice with exact onset, note-off and end frames from the TimeMap (sample-accurate). A voice ends at its release horizon (the longest gated release after note-off in seconds or beats, the longest triggered envelope after note-on, plus a declared tail) followed by a 240-frame termination fade. A slot is reused only after that.
 * The generated Faust *voice program* holds one copy of the per-voice nodes per slot. A DawDreamer playback processor feeds each slot its gate × velocity, pitch in Hz and expression signals; the global beat signal is shared. The MIDI voice path is never used, so the first-frame defect cannot occur.
-* Voice sources are silent outside their voice's life, so every note starts from rest and repeated notes are identical apart from their inputs.
+* Voice sources are silent outside their voice's life and per-voice filters reset their state at the voice's onset, so every note starts from rest and repeated notes are identical apart from their inputs.
 * Voices are summed in float64 in slot order without normalization. An optional *global* program processes the sum after an explicit Voice mix node.
 * At capacity the default policy **refuses** the realization and names the position. **Steal** (released voices first, then the oldest onset, with a 5 ms fade) and **legato** (one voice continues without a new attack) are explicit choices; every steal and legato transition is reported.
 * Slots render in groups bounded by input memory, each from frame 0, inside a worker subprocess with CPU, address-space and wall-clock limits.

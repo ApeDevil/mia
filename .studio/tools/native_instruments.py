@@ -575,9 +575,16 @@ def native_audition(project_id, instrument_id, kind="note", key=60, velocity=100
     resolved = resolve(effective_graph(graph, instrument))
     rate = project.sample_rate
     time_map = TimeMap(120.0, rate)
-    last = max(n.beat + n.duration for n in notes) * 0.5
-    frames = round((last + resolved.release()["seconds"] + instrument.native.tail_seconds + 0.25) * rate)
-    frames = min(frames, 12 * rate)
+    # The same release horizon as a realization (seconds and beat releases, triggered envelopes, tail), then the
+    # termination fade: an audition never cuts a sounding voice.
+    release = resolved.release()
+    end = max(release_end_seconds({"on_seconds": time_map.seconds(n.beat),
+                                   "off_seconds": time_map.seconds(n.beat + n.duration)},
+                                  release, time_map, instrument.native.tail_seconds) for n in notes)
+    frames = round(end * rate) + FADE_FRAMES + rate // 20
+    if frames > 12 * rate:
+        raise ValueError(f"This audition would last {frames / rate:.1f} s with its release; auditions are limited to "
+                         "12 s. Choose a shorter gesture or a shorter release.")
     pcm, evidence = _execute(resolved, instrument, notes, frames, rate, time_map, "audition", time.monotonic())
     return {**store_audition(pcm, rate, {"instrument": instrument.model_dump(mode="json"), "kind": kind, "key": key,
                                           "velocity": velocity, "seconds": seconds}),

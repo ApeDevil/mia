@@ -280,7 +280,8 @@ def _definition(resolved, names, identity, bound=None):
     refs = _refs(resolved, names, identity)
     if bound is not None:
         return [f"{ref} = {value};" for ref, value in zip(refs, bound)]
-    args = {"onset": "onsetIn"}
+    # Stateful per-voice processors reset at their voice's onset; shared processors never reset.
+    args = {"onset": "onsetIn", "reset": "onsetIn" if resolved.scope.get(identity) == "voice" else "0.0"}
     for port, port_domain in definition.inputs:
         origin = resolved.inputs[identity, port]
         if port_domain == "stereo":
