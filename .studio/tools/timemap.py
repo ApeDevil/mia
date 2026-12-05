@@ -198,7 +198,9 @@ class MeterMap:
         number, _, _, offset, meter = self.bar_of(beat)
         index = offset / meter.unit
         whole = int(index)
-        rest = index - whole
+        rest = Fraction(index - whole).limit_denominator(1920)      # 1/480 of a beat unit, the MIDI resolution
+        if rest >= 1:
+            whole, rest = whole + 1, rest - 1
         return f"{number}.{whole + 1}" + (f"+{rest}" if rest else "")
 
     def describe(self):

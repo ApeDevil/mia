@@ -204,3 +204,23 @@ def test_read_results_match_their_contracts(migrated):
                        ("time_grid", {"start": 0, "end": 8, "division": "1/8T"}), ("time_snap", {"positions": [1.1]}),
                        ("time_preview", {"revision": state["revision"], "action": "pickup_set", "args": {"pickup": 1}})]:
         operations.get(name).result.model_validate(call(name, **args))
+
+
+def test_preview_predicts_the_revision_and_takes_it_would_unselect(migrated, monkeypatch):
+    from tools import vocal_authoring
+    seen = []
+    monkeypatch.setattr(vocal_authoring, "clear_changed_selections", lambda old, new: seen.append(1) or ["phrase-x"])
+    args = {"beat": 8, "bpm": 90}
+    preview = call("time_preview", migrated, action="tempo_point_set", args=args)
+    edited = call("tempo_point_set", migrated, **args)
+    assert preview["predicted_revision"] == edited["revision"]
+    assert preview["invalidated_takes"] == edited["invalidated_takes"] == ["phrase-x"] and len(seen) == 2
+
+
+def test_refusals_and_labels_are_readable(migrated):
+    meter = call("meter_point_set", migrated, bar=2, numerator=7, denominator=8)
+    with pytest.raises(ValueError) as refused:
+        call("pickup_set", meter, pickup=1)
+    assert "pydantic" not in str(refused.value) and "bar line" in str(refused.value)
+    label = call("time_convert", positions=[{"seconds": 1.2345678}])["positions"][0]["label"]
+    assert len(label) < 16, label

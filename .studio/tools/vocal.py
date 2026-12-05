@@ -315,7 +315,11 @@ def synthesize(voice, phrase, *, use_cache=True, refresh=False, tempo=None, proj
         bypassed = phrase.neutral_take
     if phrase.retained_take is not None:
         # Exact replay of the take selected for this intent; `load` refuses a take retained for another intent.
-        output, retained, retained_sources = vocal_takes.load(project, phrase.retained_take, intent)
+        try:
+            output, retained, retained_sources = vocal_takes.load(project, phrase.retained_take, intent)
+        except ValueError as error:
+            raise ValueError(f"Phrase {phrase.id}: {error}. Its sung request changed (for example the tempo inside "
+                             "the phrase); select a compatible take or unselect it to synthesize") from None
         identity = retained["renderer"]
         key = retained["cache_key"]
     else:

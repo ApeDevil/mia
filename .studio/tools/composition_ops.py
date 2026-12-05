@@ -560,7 +560,9 @@ def difference(project_id, before=None, after=None):
 def mutate(project_id, revision, action, **args):
     if action in {"composition_undo", "composition_redo"}:
         return _transact(project_id, revision, action, None)
-    return _transact(project_id, revision, action, lambda value: edit(value, action, args))
+    # Time points get identities seeded by the exact revision and request, so a time_preview predicts the revision.
+    seed = time_ops.seed(revision, action, args) if action in time_ops.ACTIONS else None
+    return _transact(project_id, revision, action, lambda value: edit(value, action, args), seed=seed)
 
 
 def _transact(project_id, revision, action, apply, *, seed=None, summary=None, dry_run=False):
@@ -617,7 +619,8 @@ def _transact(project_id, revision, action, apply, *, seed=None, summary=None, d
             _TRANSACTION.reset(token)
         invalidated = []
         actions = {action} if apply is None or action != "composition_apply" else set(summary or ())
-        if actions & (vocal_authoring.PART_OPERATIONS | vocal_authoring.PHRASE_OPERATIONS | {"vocal_track_edit", "vocal_lyrics_edit"}):
+        if actions & (vocal_authoring.PART_OPERATIONS | vocal_authoring.PHRASE_OPERATIONS | {"vocal_track_edit", "vocal_lyrics_edit"} | time_ops.ACTIONS):
+            # A tempo change inside a phrase changes its sung request: the take is unselected, its files are kept.
             invalidated = vocal_authoring.clear_changed_selections(project, canonical)
         value = canonical.model_dump()
         changes = semantic_changes(old, value)
@@ -640,7 +643,7 @@ def _transact(project_id, revision, action, apply, *, seed=None, summary=None, d
         if dry_run:
             # A detached result for previews and predicted diffs; nothing is written.
             return {"project": updated.model_dump(), "changed": changed, "diff": changes, "anchor": updated.journal.anchor,
-                    "manifest": mia_sound.canonical(updated.model_dump()) + b"\n"}
+                    "manifest": mia_sound.canonical(updated.model_dump()) + b"\n", "invalidated_takes": invalidated}
         snapshot(project, raw)
         if spec.read_bytes() != raw:
             raise ValueError("Project changed during edit")
