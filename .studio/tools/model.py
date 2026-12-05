@@ -144,6 +144,8 @@ class Instrument(Strict):
     def validate_sample_pitch(self):
         if (self.engine == "graph") != (self.native is not None):
             raise ValueError("A native Graph Instrument (engine graph) needs its binding, and only it has one")
+        if self.native is not None and self.native.policy == "legato" and self.voices != 1:
+            raise ValueError("Legato continues one voice: a legato Instrument has exactly 1 voice")
         if self.sample_pitch is not None and self.engine != "sfizz":
             raise ValueError("Sample pitch mapping requires an SFZ instrument")
         if self.articulations and self.engine != "sfizz":
