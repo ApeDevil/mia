@@ -209,6 +209,7 @@ def _declarations():
         o("production_passage", "stage_store:passage", "Extract an exact passage of the current render's master stage at absolute frames, before loudness and delivery, with no fades.", D,
           arguments=contracts.PassageArguments, result=contracts.PassageResult),
         _composition("directive_add", "Add a typed expression directive citing existing material."),
+        _composition("directives_add", "Add several typed expression directives to one Performance in one step."),
         _composition("directive_edit", "Change a directive's target, value or note, or re-confirm it, keeping its identity and attribution."),
         _composition("directive_remove", "Remove an expression directive."),
         o("annotation_migrate_legacy", "annotations:migrate_legacy", "Preview, or apply with its token, typed annotations proposed from legacy key and harmony text.", M,

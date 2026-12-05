@@ -85,3 +85,19 @@ def test_render_observations_cite_the_exact_render(rendered):
     assert subject["kind"] == "render" and subject["file_sha256"] == rendered["expected"]
     with pytest.raises(ValueError, match="checksum"):
         run({**rendered, "expected": "0" * 64}, "onsets")
+
+
+def test_files_left_by_an_earlier_render_are_not_analysed(rendered):
+    from tools import paths
+    project = studio.load(PROJECT)
+    leftover = paths.outdir(project) / "Stems" / "removed-track.wav"
+    leftover.write_bytes((paths.outdir(project) / rendered["id"]).read_bytes())
+    try:
+        record = studio.render_project(project)
+        assert "Stems/removed-track.wav" in record["outputs"] and "Stems/removed-track.wav" not in record["written"]
+        assert rendered["id"] in record["written"]
+        with pytest.raises(ValueError, match="left over"):
+            run({"kind": "render", "id": "Stems/removed-track.wav"}, "onsets")
+    finally:
+        leftover.unlink()
+        studio.render_project(project)

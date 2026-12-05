@@ -67,6 +67,8 @@ def locate(project_id, request):
         raise ValueError("No finished render to analyse")
     group, _, name = request.id.partition("/")
     path = mia_review.archived_audio(project, request.run, group, name, record=record)
+    if "written" in record and request.id not in record["written"]:
+        raise ValueError(f"{request.id} was not written by this render; it is left over from an earlier render")
     recorded = (record.get("outputs") or {}).get(request.id)
     actual = _sha(path)
     if recorded != actual or request.expected not in (None, actual):

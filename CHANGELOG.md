@@ -12,6 +12,7 @@
 - Added `operation_search` with common aliases, and resources and failure kinds in `operation_describe`.
 - Studio: Understanding shows functional harmony, cadences and voice leading; the Editor offers Harmonize… and Bass line…; Sample Lab analyses the selection and offers Transcribe…. Production Intelligence measures and proposes from the Mixer's own render run.
 - Fixed: Proposal sections no longer style their badges as blocks; transcription alternative ids are valid identifiers.
+- After workstation qualification: a render records the files it wrote (`written`), and render subjects refuse files left over from earlier renders; transcription lists notes after the end of the arrangement instead of excluding every alternative; the performed alternative of long phrases uses the new batch action `directives_add`; `harmonic-function` and `cadence-candidates` (version 2) mark readings of chords without a sounding third as `third: absent` instead of asserting a quality.
 
 ## Containerization (0.10.1)
 
