@@ -93,6 +93,10 @@ jobs:
         run: |
           python3 .studio/tools/launcher.py test -ra tests/test_musical_time.py tests/test_musical_time_ops.py tests/test_musical_time_render.py --junitxml=.cache/ci/time.xml
           python3 .studio/tests/junit_gate.py .studio/.cache/ci/time.xml --at-least 44
+      - name: Require native Graph Instrument tests
+        run: |
+          python3 .studio/tools/launcher.py test -ra tests/test_native_instruments.py tests/test_native_project.py --junitxml=.cache/ci/native-graph.xml
+          python3 .studio/tests/junit_gate.py .studio/.cache/ci/native-graph.xml --at-least 50
       - name: Require native engines of the canonical container
         run: |
           python3 .studio/tools/launcher.py test -ra tests/test_sampler_pitch.py tests/test_equal_key_overlap.py tests/test_stage_dependencies.py tests/test_vocal.py tests/test_ardour_projection.py tests/test_oracles.py tests/test_launcher.py --junitxml=.cache/ci/native.xml
