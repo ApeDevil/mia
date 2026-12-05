@@ -224,3 +224,6 @@ def test_refusals_and_labels_are_readable(migrated):
     assert "pydantic" not in str(refused.value) and "bar line" in str(refused.value)
     label = call("time_convert", positions=[{"seconds": 1.2345678}])["positions"][0]["label"]
     assert len(label) < 16, label
+    from fractions import Fraction
+    meters = TimeMap(120.0).meters
+    assert [meters.label(b) for b in (1.5, Fraction(7, 3), 2.123456, 0.9999999)] == ["1.2+1/2", "1.3+1/3", "1.3+.123", "1.2"]
