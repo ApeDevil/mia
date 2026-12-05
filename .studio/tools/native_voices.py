@@ -16,7 +16,7 @@ notes would sound than the Instrument's voices allow, the policy decides:
 * ``legato`` (one voice only): a note that starts while the previous one is held, or exactly as it ends, continues
   that voice: the gate stays open, the envelope does not restart and the pitch moves to the new note.
 
-Note signals: gate x velocity, pitch in Hz and expression are generated per frame. Pitch deviation and expression
+Note signals: gate x velocity (-1 while a released voice is still alive, 0 outside its life), pitch in Hz and expression are generated per frame. Pitch deviation and expression
 curves are evaluated through the TimeMap every CONTROL_FRAMES frames and interpolated linearly in between.
 """
 import json
@@ -68,6 +68,7 @@ def allocate(notes, voices, policy, rate):
             if previous["on"] < start <= previous["off"] and not slots[0]["stolen"]:
                 previous["legato_next"] = index
                 previous["end"] = previous["fade"] = start     # the voice continues as the new note
+                previous["off"] = min(previous["off"], start)
                 note["slot"], note["legato_from"] = 0, slots[0]["note"]
                 slots[0].update(busy=note["end"] + FADE_FRAMES, note=index)
                 legato.append({"from": previous["id"], "to": note["id"], "frame": start})
@@ -125,6 +126,8 @@ def slot_signals(plan, slot, frames, inputs):
         else:
             gate[on:off] = gate[on - 1] if on else note["velocity"]    # the held voice keeps its velocity
         damp[on:fade] = 1.0
+        if note.get("legato_next") is None:
+            gate[off:min(fade + FADE_FRAMES, stop)] = -1.0     # released but alive: sources keep sounding
         if fade < frames and note.get("legato_next") is None:
             length = min(FADE_FRAMES, frames - fade)
             damp[fade:fade + length] = 1.0 - np.arange(1, length + 1) / FADE_FRAMES
@@ -161,7 +164,7 @@ def execute(plan, scratch):
     mixed = np.zeros((channels, frames), np.float64)
     inputs = plan["voice_inputs"]
     slots = plan["slots"]
-    size = group_size(frames, len(inputs), slots)
+    size = plan.get("group") or group_size(frames, len(inputs), slots)
     sources = {}
     for first in range(0, slots, size):
         count = min(size, slots - first)
@@ -189,11 +192,14 @@ def execute(plan, scratch):
     mixed = mixed.astype(np.float32)
     if plan["global"]:
         engine = daw.RenderEngine(rate, plan["block_frames"])
-        rows = ([beat.astype(np.float32)] if beat is not None else []) + list(mixed)
-        player = engine.make_playback_processor("voices", np.stack(rows))
+        rows = ([beat.astype(np.float32)] if beat is not None else []) + (list(mixed) if slots else [])
         post = engine.make_faust_processor("global")
         post.set_dsp_string((scratch / "global.dsp").read_text())
-        engine.load_graph([(player, []), (post, ["voices"])])
+        if rows:
+            player = engine.make_playback_processor("voices", np.stack(rows))
+            engine.load_graph([(player, []), (post, ["voices"])])
+        else:
+            engine.load_graph([(post, [])])
         out = render_frames(engine, frames / rate, rate)
     else:
         out = mixed

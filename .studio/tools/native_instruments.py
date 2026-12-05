@@ -277,6 +277,7 @@ def _execute(resolved, instrument, notes, frames, rate, time_map, track_id, star
     size = group_size(frames, len(plan["voice_inputs"]), slots) if slots else 1
     programs = {f"voices{count}.dsp": voice_program(resolved, count)
                 for count in {min(size, slots - first) for first in range(0, slots, size)}} if slots else {}
+    plan["group"] = size
     if resolved.boundary:
         programs["global.dsp"] = global_program(resolved)
     audio_seconds = frames / rate
@@ -295,6 +296,65 @@ def _execute(resolved, instrument, notes, frames, rate, time_map, track_id, star
     if late:
         evidence["truncated_tails"] = [row["id"] for row in late][:16]
     return pcm, evidence
+
+
+def preview(graph):
+    """graph_render for version-2 graphs: a playable graph auditions one note (key 60, velocity 100, held for half
+    the duration, one voice); a graph without musical inputs renders as it is. Same ceiling as version 1."""
+    import hashlib
+    import time
+    import soundfile as sf
+    from .mia_sound import preview_versions
+    from .model import Instrument, Note
+    from .native_analysis import measure
+    from .sound_graph_render import checksum, preview_folder
+    from .timemap import TimeMap
+    resolved = resolve(graph)
+    rate, frames = 48000, round(resolved.graph["duration"] * 48000)
+    sources = voice_program(resolved, 1) + (global_program(resolved) if resolved.boundary else "") \
+        if resolved.playable else global_program(resolved)
+    version, scipy_version = preview_versions()
+    settings = {"execution": EXECUTION, "revision": resolved.revision, "dsp_sha256": checksum(sources.encode()),
+                "sample_rate": rate, "frames": frames, "channels": resolved.channels, "block_frames": BLOCK_FRAMES,
+                "dawdreamer": version, "scipy": scipy_version, "numpy": np.__version__,
+                "libsndfile": sf.__libsndfile_version__, "audition": "note 60, velocity 100, gate half the duration"
+                if resolved.playable else None}
+    key = digest(settings)
+    folder = preview_folder(key)
+    try:
+        cached = json.loads((folder / "render.json").read_text())
+        if checksum((folder / "audio.wav").read_bytes()) == cached["sha256"]:
+            return cached
+    except (OSError, ValueError, KeyError):
+        pass
+    if resolved.playable:
+        instrument = Instrument.model_validate({"id": "preview", "engine": ENGINE, "path": "preview", "assets": [],
+                                                "voices": 1, "native": {"graph": {"owner": None, "id": "preview",
+                                                                                  "revision": resolved.revision}}})
+        notes = [Note(beat=0, duration=resolved.graph["duration"], pitch=60, velocity=100)]   # 120 BPM: half the time
+        pcm, evidence = _execute(resolved, instrument, notes, frames, rate, TimeMap(120.0, rate), "preview",
+                                 time.monotonic())
+        pcm = pcm[:resolved.channels]
+    else:
+        plan = {"sample_rate": rate, "frames": frames, "block_frames": BLOCK_FRAMES, "slots": 0, "voice_inputs": [],
+                "boundary_channels": 0, "channels": resolved.channels, "global": True, "beat": "beat" in resolved.uses,
+                "notes": []}
+        beat = TimeMap(120.0, rate).beats_of_frames(frames, rate).astype(np.float32) if plan["beat"] else None
+        pcm, evidence = run(plan, {"global.dsp": global_program(resolved)}, beat, cpu_seconds=12, memory_gib=2), None
+    peak = float(np.max(np.abs(pcm)))
+    if peak >= .8:
+        raise ValueError("The graph exceeds the audition ceiling (0.8 peak). Reduce its output gain.")
+    analysis = measure(pcm, rate)
+    folder.mkdir(parents=True, exist_ok=True)
+    sf.write(folder / "audio.wav", pcm.T if pcm.shape[0] > 1 else pcm[0], rate, subtype="PCM_24")
+    (folder / "graph.dsp").write_text(sources)
+    data, _ = sf.read(folder / "audio.wav", dtype="int32", always_2d=True)
+    result = {**settings, **analysis, "key": key, "duration": frames / rate, "rms": float(np.sqrt(np.mean(pcm.astype(np.float64) ** 2))),
+              "dc": float(pcm.mean()), "sha256": checksum((folder / "audio.wav").read_bytes()),
+              "pcm_sha256": hashlib.sha256(data.astype("<i4", copy=False).tobytes()).hexdigest(),
+              "source": sources, "graph": resolved.graph, "audio": {"graph_preview": key}, "voices": evidence}
+    atomic_json(folder / "render.json", result, replace=True)
+    return result
 
 
 def program_identity(project, instrument):

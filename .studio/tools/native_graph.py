@@ -317,12 +317,19 @@ def voice_program(resolved, slots):
         calls.append(f"voice({', '.join(slot_params)})")
     shared = [line for identity in resolved.order if resolved.scope[identity] == "global"
               for line in _definition(resolved, names, identity)]
-    local = [line for identity in resolved.order if resolved.scope[identity] == "voice"
-             for line in _definition(resolved, names, identity)]
+    local = []
+    for identity in resolved.order:
+        if resolved.scope[identity] != "voice":
+            continue
+        lines = _definition(resolved, names, identity)
+        if resolved.definitions[identity].category == "generator":
+            # A voice's sources are silent outside its life, so per-voice processors start every note from rest.
+            lines = [f"{line.split(' = ', 1)[0]} = ({line.split(' = ', 1)[1][:-1]}) * aliveIn;" for line in lines]
+        local += lines
     source = resolved.inputs[resolved.boundary, "input"] if resolved.boundary else resolved.graph["output"]["node"]
     signature = ["gateVelocity"] + [{"pitch": "pitchIn", "expression": "expressionIn"}[k] for k in per_slot[1:]]
     voice = [f"    voice({', '.join(signature)}) = ({', '.join(_refs(resolved, names, source))}) with {{",
-             "        gateIn = gateVelocity > 0.0;", "        onsetIn = rising(gateIn);",
+             "        gateIn = gateVelocity > 0.0;", "        aliveIn = gateVelocity != 0.0;", "        onsetIn = rising(gateIn);",
              "        velocityIn = ba.sAndH(onsetIn, gateVelocity);",
              *[f"        {line}" for line in local], "    };"]
     body = ", ".join(calls)
