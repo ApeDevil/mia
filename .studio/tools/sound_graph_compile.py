@@ -11,7 +11,13 @@ from .sound_primitives import REGISTRY
 MAX_EXPANSION = 256
 
 
-def registry():
+def registry(version=1):
+    """Typed node contracts of a registry version (1, the mono preview registry, by default)."""
+    if version == 2:
+        from .native_graph import registry as native_registry
+        return native_registry()
+    if version != 1:
+        raise ValueError("Registry versions are 1 and 2")
     result = {}
     for key, definition in REGISTRY.items():
         values = asdict(definition)
@@ -130,6 +136,9 @@ def resolve(graph):
 
 
 def compile_graph(graph):
+    if isinstance(graph, dict) and graph.get("schema_version") == 2 or type(graph).__name__ == "SoundGraphV2":
+        from .native_graph import compile_graph as compile_native
+        return compile_native(graph)
     normalized, definitions, order, inputs, modulation = resolve(graph)
     names = {identity: f"node{index}" for index, identity in enumerate(definitions)}
     nodes = {node["id"]: node for node in normalized["nodes"]}

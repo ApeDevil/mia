@@ -73,10 +73,62 @@ class KeyswitchArticulation(Strict):
     keyswitch: int = Field(strict=True, ge=0, le=127)
 
 
+class GraphPin(Strict):
+    """An exact Sound Graph revision: project-owned (owner is the project ID) or Shared (owner null)."""
+    owner: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+    id: str = Field(pattern=r"^[a-z][a-z0-9-]{0,47}$")
+    revision: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class MacroDestination(Strict):
+    parameter: str = Field(pattern=r"^[a-z][a-z0-9-]{0,47}$", description="An exposed parameter of the pinned graph")
+    at_minimum: float
+    at_maximum: float
+
+
+class Macro(Strict):
+    """An Instrument-level control mapped linearly onto exposed graph parameters. Its name states authored intent,
+    not a measured acoustic property."""
+    id: str = Field(pattern=r"^[a-z][a-z0-9-]{0,47}$")
+    label: str = Field(min_length=1, max_length=48)
+    minimum: float = 0.0
+    maximum: float = 1.0
+    value: float
+    destinations: list[MacroDestination] = Field(min_length=1, max_length=8)
+
+    @model_validator(mode="after")
+    def bounded(self):
+        if not self.minimum < self.maximum or not self.minimum <= self.value <= self.maximum:
+            raise ValueError(f"Macro {self.id} needs minimum < maximum and a value between them")
+        if len({d.parameter for d in self.destinations}) != len(self.destinations):
+            raise ValueError(f"Macro {self.id} names a destination twice")
+        return self
+
+
+class NativeBinding(Strict):
+    """How musical input plays a native Graph Instrument (Mia 0.13)."""
+    graph: GraphPin
+    policy: Literal["refuse", "steal", "legato"] = Field(
+        default="refuse", description="At voice capacity: refuse the realization, steal (released first, then oldest) "
+                                      "with a 5 ms fade, or continue one voice legato")
+    pitch: Literal["key", "fixed"] = Field(default="key", description="Note pitch from the key, or one fixed key")
+    fixed_key: int = Field(default=60, ge=0, le=127, strict=True)
+    velocity_curve: float = Field(default=1.0, ge=.25, le=4, description="Exponent applied to velocity / 127")
+    expression: float = Field(default=.5, ge=0, le=1, description="Resting Note expression without a curve")
+    tail_seconds: float = Field(default=.05, ge=0, le=10, description="Sounding time after the envelopes end")
+    macros: list[Macro] = Field(default_factory=list, max_length=8, exclude_if=lambda value: not value)
+
+    @model_validator(mode="after")
+    def distinct(self):
+        if len({m.id for m in self.macros}) != len(self.macros):
+            raise ValueError("Macro identities must be distinct")
+        return self
+
+
 class Instrument(Strict):
     id: str
     name: str | None = Field(default=None, min_length=1, max_length=120, exclude_if=lambda value: value is None)
-    engine: Literal['sfizz','faust','surge']
+    engine: Literal['sfizz','faust','surge','graph']
     path: str
     voices: int=Field(default=16,ge=1,le=64)
     parameters: dict[str,float]=Field(default_factory=dict)
@@ -85,9 +137,13 @@ class Instrument(Strict):
     # Additive (0.9): explicit articulation realizations; omitted when empty so existing bytes are unchanged.
     articulations: dict[Literal[ARTICULATIONS], KeyswitchArticulation] = Field(
         default_factory=dict, exclude_if=lambda value: not value)
+    # Additive (0.13): the binding of a native Graph Instrument; omitted for every other engine.
+    native: NativeBinding | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def validate_sample_pitch(self):
+        if (self.engine == "graph") != (self.native is not None):
+            raise ValueError("A native Graph Instrument (engine graph) needs its binding, and only it has one")
         if self.sample_pitch is not None and self.engine != "sfizz":
             raise ValueError("Sample pitch mapping requires an SFZ instrument")
         if self.articulations and self.engine != "sfizz":
