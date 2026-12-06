@@ -751,3 +751,21 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .take-live { color:var(--state-error); font-weight:600 }
 .take-clip { color:var(--state-error) }
 .take-warning { color:var(--text); border-left:3px solid var(--state-warning); padding:4px 10px; margin:6px 0 }
+/* Melody to notes (#30): proposed notes in the intent family, flagged notes dashed in the warning state, uncertain
+   regions shaded; the measured contour as in acoustic evidence. Excluded notes stay visible, hollow and faint. */
+.melody-roll { max-height:170px; cursor:default }
+.melody-roll .melody-grid { stroke:var(--grid-bar) }
+.melody-roll .melody-label { fill:var(--text-3); font-size:9px }
+.melody-roll .melody-contour { stroke:var(--analysis-ink); stroke-width:1.2; fill:none; opacity:.8 }
+.melody-roll .melody-region { fill:var(--state-warning-surface); opacity:.85 }
+.melody-roll .melody-note { fill:var(--intent-fill); stroke:var(--intent-mark); stroke-width:1.4; cursor:pointer }
+.melody-roll .melody-note.flagged { stroke:var(--state-warning); stroke-dasharray:3 2 }
+.melody-roll .melody-note.excluded { fill:none; opacity:.4 }
+.melody-panel .legend .key { display:inline-block; width:14px; height:8px; margin-inline:4px 2px; vertical-align:middle }
+.melody-panel .legend .key.note { background:var(--intent-fill); border:1px solid var(--intent-mark) }
+.melody-panel .legend .key.region { background:var(--state-warning-surface) }
+.melody-panel .legend .key.contour { border-top:2px solid var(--analysis-ink); height:0 }
+.melody-panel progress { width:160px }
+.melody-panel tr.flagged td:last-child { color:var(--state-warning) }
+.melody-plan { border:1px dashed var(--intent-mark); border-radius:var(--radius-sm); padding:8px 12px; margin-top:8px }
+.melody-sources { border:1px solid var(--border-subtle); border-radius:var(--radius-sm); display:flex; gap:var(--space-2) }

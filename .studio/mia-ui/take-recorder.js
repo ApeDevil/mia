@@ -11,7 +11,7 @@ const dbfs = value => value > 0 ? `${(20 * Math.log10(value)).toFixed(1)} dBFS` 
 const today = () => new Date().toLocaleDateString('en-CA');
 const stamp = () => new Date().toTimeString().slice(0, 5);
 
-export function createTakeRecorder(container, {audition, keep}) {
+export function createTakeRecorder(container, {audition, keep, onTake = () => {}}) {
   let project = null, session = null, take = null, selection = null, state = 'idle', message = '', devices = [];
   let device = preference('take-device', ''), urls = [], gesture = null, liveClipped = 0, shown = 0;
   let variation = {gainDb: 0, fadeIn: 0, fadeOut: 0, playbackRate: 1};
@@ -164,6 +164,8 @@ export function createTakeRecorder(container, {audition, keep}) {
   }
   function draw() {
     if (!container.isConnected && state !== 'idle') return;
+    // The finished take and its selection, for page-local consumers such as Melody to notes; null when there is none.
+    onTake(take && (state === 'ready' || state === 'saving') ? {take, selection: selection.slice()} : null);
     if (!project) { container.hidden = true; container.innerHTML = ''; return; }
     container.hidden = false;
     const intro = `<p class="muted">Record a short whistle or hum from a microphone. Mia asks the browser for access when you start, records up to ${TAKE_LIMIT_SECONDS} s, never plays the input back while recording, and keeps nothing until you choose Keep.</p>`;
@@ -240,7 +242,11 @@ export function createTakeRecorder(container, {audition, keep}) {
     if (form && take) {
       const values = Object.fromEntries(new FormData(form));
       const first = Math.round(Number(values.start) * take.sampleRate), last = Math.round(Number(values.end) * take.sampleRate);
-      if (Number.isFinite(first) && Number.isFinite(last) && last > first) { selection = [Math.max(0, first), Math.min(take.frames, last)]; highlight(selection); }
+      if (Number.isFinite(first) && Number.isFinite(last) && last > first) {
+        selection = [Math.max(0, first), Math.min(take.frames, last)];
+        highlight(selection);
+        onTake({take, selection: selection.slice()});
+      }
       for (const key of Object.keys(variation)) if (Number.isFinite(Number(values[key]))) variation[key] = Number(values[key]);
     }
   });

@@ -347,6 +347,8 @@ BATCH_ACTIONS = (
     "directive_add", "directives_add", "directive_edit", "directive_remove",
     "production_create", "production_edit", "production_duplicate", "production_remove", "production_select",
     "tempo_point_set", "tempo_point_remove", "meter_point_set", "meter_point_remove", "pickup_set",
+    # Melody to notes (#30): material that passes the end and the Section that makes room for it are one undo step.
+    "section_append",
 )
 MAX_BATCH_STEPS = 64
 
