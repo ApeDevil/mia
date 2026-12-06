@@ -2,6 +2,7 @@
 import {escape, token as designToken} from "/ui.js";
 import {createAcousticEvidence} from "/acoustic-evidence.js";
 import {createTakeRecorder} from "/take-recorder.js";
+import {createMelodyPanel} from "/melody-notes.js";
 
 const number=(name,label,value)=>`<label>${label} <input required name="${name}" type="number" step="1" min="0" value="${value}"></label>`;
 const text=(name,label)=>`<label>${label} <input required name="${name}"></label>`;
@@ -12,7 +13,8 @@ const defaults={trim:{start:0,end:1},reverse:{},gain:{db:-3},'fade-in':{frames:2
 export async function mountSampleLab(root, {op, token, projects, project, assetId, chooseProject, audition, auditionURL, openStudio, chart}) {
   root.innerHTML=`<label>Project <select name="owner"><option value="">Select a project</option>${projects.map(p=>
     `<option value="${escape(p.id)}" ${p.id===project?'selected':''}>${escape(p.title||p.id)}</option>`).join('')}</select></label>
-    <p role="status" class="muted" data-message></p><section class="surface" data-take-recorder hidden></section><div data-sample-body></div>`;
+    <p role="status" class="muted" data-message></p><section class="surface" data-take-recorder hidden></section>
+    <section class="surface melody-panel" data-melody-panel hidden></section><div data-sample-body></div>`;
   const message=root.querySelector('[data-message]'), body=root.querySelector('[data-sample-body]');
   const owner=root.querySelector('[name=owner]');
   const upload=async(blob,filename,rights,name)=>{
@@ -23,9 +25,40 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     if(!response.ok)throw Error(data.error);
     return data.result;
   };
+  // Melody to notes (#30): page-local sources only; the analyzer loads when Transcribe is chosen.
+  const decodeAudio=async(query,rate)=>{
+      const response=await fetch('/audio?'+new URLSearchParams(query));
+      if(!response.ok)throw Error('The selected audio could not be read.');
+      const decoded=await new OfflineAudioContext(1,1,rate).decodeAudioData(await response.arrayBuffer());
+      const samples=new Float32Array(decoded.length);
+      for(let c=0;c<decoded.numberOfChannels;c++){const data=decoded.getChannelData(c);for(let i=0;i<data.length;i++)samples[i]+=data[i]/decoded.numberOfChannels;}
+      return {samples,sampleRate:decoded.sampleRate};
+  };
+  const melody=createMelodyPanel(root.querySelector("[data-melody-panel]"),{op,audition:auditionURL,openStudio});
+  const takeIds=new WeakMap();
+  let takeCount=0;
+  const takeSource=current=>{
+    if(!current){melody.setSource('take',null);return;}
+    const {take,selection:[first,last]}=current;
+    if(!takeIds.has(take))takeIds.set(take,++takeCount);
+    melody.setSource('take',{key:`take:${takeIds.get(take)}:${first}:${last}`,label:'Microphone take (not kept yet)',
+      seconds:(last-first)/take.sampleRate,load:async()=>({samples:take.samples.slice(first,last),sampleRate:take.sampleRate}),
+      provenance:{text:`a microphone take that was not kept (${((last-first)/take.sampleRate).toFixed(3)} s)`}});
+  };
+  const recordingSource=()=>{
+    if(!asset?.rights.use||!selection){melody.setSource('recording',null);return;}
+    const [first,last]=selection, current=asset, query=args();
+    melody.setSource('recording',{key:`recording:${current.id}:${current.sha256}:${first}:${last}`,
+      label:`Recording ${current.name}, frames ${first}–${last}`,seconds:(last-first)/current.sample_rate,
+      load:async()=>{
+        const cut=await op('audio_transform',{...query,recipe:{start:first,end:last,steps:[]}});
+        return decodeAudio(cut.audio,current.sample_rate);
+      },
+      provenance:{text:`Recording ${current.name} (${current.id}, sha256 ${current.sha256.slice(0,12)}, frames ${first}–${last})`}});
+  };
   // A take stays in the page until it is kept; keeping uses the same import, bounds and provenance as a file.
   const recorder=createTakeRecorder(root.querySelector('[data-take-recorder]'),{
-    audition:auditionURL,
+    audition:auditionURL,onTake:takeSource,
     keep:async({blob,filename,name,rights,selection:region})=>{
       if(busy)throw Error('Wait for the current Sample Lab action to finish.');
       const kept=await upload(blob,filename,rights,name);
@@ -178,11 +211,13 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     'transcribe-decide'(values){return acoustic.decide({owner:owner.value,values}).then(async m=>{await draw();return m;});},
   };
   async function draw() {
-    if(!owner.value){recorder.setProject(null);body.innerHTML='<p class="empty">Select a project to work with recorded audio.</p>';return;}
+    if(!owner.value){recorder.setProject(null);melody.setProject(null);body.innerHTML='<p class="empty">Select a project to work with recorded audio.</p>';return;}
     const [rows,detail]=await Promise.all([op('audio_list',{project_id:owner.value}),op('composition_inspect',{project_id:owner.value})]);
     if(!root.isConnected)return;
     const protectedProject=detail.protected;
     recorder.setProject({id:owner.value,editable:!protectedProject,reason:'This reference project is protected: choose another project to record a take.'});
+    melody.setProject({id:owner.value,editable:!protectedProject&&detail.project.schema_version===2,reason:'This project cannot be edited: you can transcribe and listen, but not add notes.'});
+    recordingSource();
     const writable=!protectedProject&&detail.project.schema_version===2;
     const form=(action,content,label)=>`<form class="tools" data-sample-form="${action}">${content}<button>${label}</button></form>`;
     body.innerHTML=`<section class="surface"><h2>Recordings and samples</h2>
