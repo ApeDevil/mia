@@ -497,7 +497,7 @@ async function renderWorkspace(tab) {
         area.innerHTML=controls+'<div id="sample-lab"></div>';
         const projects=await op('projects');if(turn!==state.turn)return;
         await mountSampleLab($('sample-lab'),{op,token:session,projects,project:state.project,assetId:state.sampleSource,
-          chooseProject,audition:(name,args)=>audition(name,audioURL(args)),openStudio:()=>navigate('Studio','Arrangement'),chart});
+          chooseProject,audition:(name,args)=>audition(name,audioURL(args)),auditionURL:(name,url)=>audition(name,url),openStudio:()=>navigate('Studio','Arrangement'),chart});
       }else if(tab==='Construct'||tab==='Lab'){
         const showGraph=tab==='Construct'||graphLab.active();
         area.innerHTML=controls+(showGraph?'<div id="sound-graph-lab"><p class="loading">Loading sound graphs…</p></div>':lab());
