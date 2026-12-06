@@ -632,6 +632,21 @@ class ChartsArguments(ProjectArguments):
     run: Identifier | None = Field(default=None, description="A render job; default: the render a request without run means")
 
 
+class PlaybackTimingArguments(ProjectArguments):
+    source: Sha256 = Field(description="Exact SHA-256 of the composition source the audio was rendered from")
+
+
+class PlaybackTiming(ResultModel):
+    project_id: StrictStr
+    source: Sha256
+    current_source: Sha256
+    status: Literal["exact", "compatible", "differs", "unverified"]
+    revision: StrictInt | None = None
+    current_revision: StrictInt
+    differences: list[StrictStr]
+    reason: StrictStr
+
+
 class ChartsState(ResultModel):
     project_id: StrictStr
     run: StrictStr | None = None

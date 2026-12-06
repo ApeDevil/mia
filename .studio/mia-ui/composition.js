@@ -5,7 +5,7 @@ import {audioClipPlacement, quarterBpm, timeMap} from "/musical-time.js";
 import {vocalPhraseMarkup} from "/vocal-editor.js";
 
 // UI selection is ephemeral. Every edit is sent to the shared Core.
-export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, voices, vocalAudition, understanding, performance, production}) {
+export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, playhead, voices, vocalAudition, understanding, performance, production}) {
   const selection = {project:null, audioClip:null, clip:null, pattern:null, revision:null, event:null, track:null, context:"track", snap:preference("snap","0"), zoom:0, rollZoom:48, pitchOffset:0, time:false, phrase:null, vocalNote:null, section:null};
   let preview, saving=false;
 
@@ -121,7 +121,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     return `<div class="arrangement-scroll" id="arrangement-scroll" tabindex="0" aria-label="Arrangement timeline">
       <div class="arrangement-grid${regular?'':' meter-lines'}" style="--timeline-width:${pixels?pixels+'px':'0px'};--beat-grid:${percent(4)}%">
         <div class="arrange-row ruler-row"><div class="track-head">${selection.time?'Time':'Bars'}</div>
-          <div class="track-lane ruler" id="arrangement-ruler" data-beats="${p.beats}" title="Seek the playing arrangement">${marks}</div></div>
+          <div class="track-lane ruler" id="arrangement-ruler" data-beats="${p.beats}" title="Seek">${marks}${playhead?.markup.handle(p.beats)||''}</div></div>
         <div class="arrange-row section-row"><div class="track-head">Sections</div><div class="track-lane">
           ${p.sections.map((s,i)=>`<button type="button" class="music-block section-marker" data-action="composition" data-command="section" data-value="${i}" aria-pressed="${selection.section===i}" style="--at:${percent(s.start)}%;--length:${percent(s.end-s.start)}%">${escape(s.name)}</button>`).join('')}</div></div>
         ${p.schema_version===2?timeLanes(p,percent):''}
@@ -232,7 +232,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     return `<div class="arrangement-tools tools" role="toolbar" aria-label="Arrangement view">
       ${btn('Fit','fit')}${tool('zoom-out','Zoom out','zoom_out')}${tool('zoom-in','Zoom in','zoom_in')}
       <span class="toolbar-divider"></span>${tool('restart','Go to start','jump_start')}${tool('end','Go to end','jump_end')}
-      ${tool('clock','Go to playhead','jump_playback')}${selection.clip?tool('clip','Go to selected Clip','jump_clip'):''}
+      ${tool('clock','Go to playhead','jump_playback')}${playhead?.markup.tools()||''}${selection.clip?tool('clip','Go to selected Clip','jump_clip'):''}
       ${btn(selection.time?'Bars':'Time','toggle_time')}${p.schema_version===2?understanding?.overlayToggle()||'':''}
       ${p.schema_version===2?`<span class="toolbar-divider"></span>
       ${tool('undo','Undo (Ctrl+Z)','composition_undo',!detail.can_undo)}${tool('redo','Redo (Ctrl+Shift+Z or Ctrl+Y)','composition_redo',!detail.can_redo)}

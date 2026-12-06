@@ -323,3 +323,46 @@ def production_charts(project_id, run=None):
     if state["state"] != "available":
         state = studio.draw_charts(project, run)
     return {"project_id": project_id, "run": run, **state}
+
+
+TIMING_FIELDS = ("tempo", "meter", "time")
+
+
+def playback_timing(project_id, source):
+    """How audio rendered from the composition source ``source`` lines up with the open composition (Mia 0.15).
+
+    The Arrangement playhead converts audible seconds to beats through the open composition's Tempo and Meter Map.
+    That is honest only when the audio was rendered from a source with the same timing. The source is resolved
+    by its exact digest: the current manifest, or a retained, checksum-verified History snapshot. Nothing else
+    (an unretained source, another project's snapshot) can vouch for alignment."""
+    from .composition_ops import load_snapshot
+
+    paths.identifier(project_id)
+    spec = paths.locate(project_id)
+    raw = spec.read_bytes()
+    current = studio.read_project(raw)
+    digest = hashlib.sha256(raw).hexdigest()
+    result = {"project_id": current.id, "source": source, "current_source": digest, "revision": None,
+              "current_revision": current.revision, "differences": []}
+    if source == digest:
+        return {**result, "status": "exact", "revision": current.revision,
+                "reason": "The audio was rendered from the open composition."}
+    try:
+        rendered = load_snapshot(current, source)
+    except FileNotFoundError:
+        return {**result, "status": "unverified",
+                "reason": "The composition this audio was rendered from is not retained, so its timing cannot be verified."}
+    except ValueError as error:
+        return {**result, "status": "unverified", "reason": f"The retained composition cannot be verified: {error}."}
+    timing = lambda project: {name: (project.model_dump().get(name)) for name in TIMING_FIELDS}
+    before, now = timing(rendered), timing(current)
+    differences = [name for name in TIMING_FIELDS if before[name] != now[name]]
+    result.update(revision=rendered.revision, differences=differences)
+    if differences:
+        names = {"tempo": "tempo", "meter": "meter", "time": "Tempo and Meter Map"}
+        return {**result, "status": "differs",
+                "reason": f"This render of revision {rendered.revision} has a different {' and '.join(names[name] for name in differences)}, "
+                          "so its audio cannot be placed on the open arrangement. Render again to follow it here; "
+                          "the transport still plays and scrubs it on its own time axis."}
+    return {**result, "status": "compatible",
+            "reason": f"Outdated audio of revision {rendered.revision} with the same Tempo and Meter Map."}

@@ -2,6 +2,7 @@
 """Shared Mia operations. Projects remain authoritative in Composition/project.json."""
 import fcntl
 import json
+from pathlib import PurePosixPath
 import os
 import tempfile
 import shutil
@@ -186,6 +187,25 @@ def render_current(p, record, source, rendered, render_hash):
     return rendered == p.revision and not bool(render_hash and render_hash != source)
 
 
+def newest_render(p, name):
+    """The render a request without a run means (``mia_review.default_run``), with the composition digest it was
+    rendered from and a Masters file to play: the Arrangement playhead can cue it and verify its timing (0.15)."""
+    from .mia_review import default_run, manifest
+    try:
+        run = default_run(p)
+        record = manifest(p, run)
+    except (ValueError, OSError):
+        return None
+    inputs = record.get("relocated_source_checksums") or record.get("source_checksums") or {}
+    source = inputs.get(str(paths.locate(p.id).relative_to(paths.ROOT)))
+    masters = sorted(PurePosixPath(relative).name for relative in (record.get("outputs") or {})
+                     if PurePosixPath(relative).parent.as_posix() == "Masters")
+    if record.get("project_revision") is None or not source or not masters:
+        return None
+    return {"run": run, "revision": record["project_revision"], "source": source,
+            "name": name if name in masters else masters[0]}
+
+
 def project_info(project_id):
     from .composition_ops import inspect
     from .composition import execution
@@ -207,7 +227,11 @@ def project_info(project_id):
         performed, performance_error = execution(p, None), str(error)
     return {**status, "execution_tracks": [track.model_dump() for track in performed.tracks],
             "performance_error": performance_error,
-            "rendered_revision": rendered, "render_stale": rendered is not None and not render_current(p, manifest, status["revision"], rendered, render_hash),
+            "rendered_revision": rendered,
+            # The composition digest the newest render was made from: the Arrangement playhead resolves its timing.
+            "rendered_source": (manifest.get("relocated_source_checksums") or manifest.get("source_checksums") or {})
+                .get(str(paths.locate(p.id).relative_to(paths.ROOT))),
+            "render_stale": rendered is not None and not render_current(p, manifest, status["revision"], rendered, render_hash),
             "description": (root / "Notes.md").read_text()[:3600] if (root / "Notes.md").is_file() else "",
             "assets": list(paths.registry(p).values()),
             "sessions": [str(f.relative_to(root)) for f in sorted((root / "Sessions/Ardour").glob("*/*.ardour"))],
@@ -215,6 +239,7 @@ def project_info(project_id):
             "review": str(root / "Review/index.html") if (root / "Review/index.html").is_file() else None,
             "candidate": candidate.name if candidate.is_file() else None,
             "current_candidate": current_candidate(p, status["revision"], candidate.name),
+            "newest_render": newest_render(p, candidate.name),
             "audio": [{"name": f.name, "group": f.parent.name} for f in media],
             "acceptance": [master for master in workspace.list_masters() if master["project"] == p.id]}
 
