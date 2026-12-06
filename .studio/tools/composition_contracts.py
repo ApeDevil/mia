@@ -628,6 +628,19 @@ class MasterReportArguments(ProjectArguments):
     run: Identifier | None = Field(default=None, description="A render job; default: the project's latest render")
 
 
+class ChartsArguments(ProjectArguments):
+    run: Identifier | None = Field(default=None, description="A render job; default: the render a request without run means")
+
+
+class ChartsState(ResultModel):
+    project_id: StrictStr
+    run: StrictStr | None = None
+    state: Literal["pending", "available", "error", "unavailable"]
+    error: StrictStr | None = None
+    evidence_reuse: dict[str, Any] | None = None
+    seconds: StrictFloat | StrictInt | None = None
+
+
 class MasterReport(ResultModel):
     project_id: StrictStr
     run: StrictStr | None = None

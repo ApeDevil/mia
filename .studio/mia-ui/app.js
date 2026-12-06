@@ -381,7 +381,7 @@ function renderBadge(detail){
 function jobRows(jobs,projects=[]){
   const names=new Map(projects.map(p=>[p.id,p.title]));
   return jobs.length?jobs.map(job=>`<div class="record job-row"><div><span class="job-dot ${escape(job.state)}"></span><span><strong>${escape(names.get(job.project)||job.project)}</strong>
-    <small>r${job.revision} · ${escape(job.state)}${job.error?' · '+escape(job.error):''}</small></span></div>
+    <small>r${job.revision} · ${escape(job.state)}${job.charts==='pending'?' · charts being drawn':job.charts==='error'?' · charts not drawn':''}${job.error?' · '+escape(job.error):''}</small></span></div>
     ${job.candidate?button('Audition','play-job',job.id):''}</div>`).join(''):'<p class="empty">No production jobs yet.</p>';
 }
 function projectForm(){
@@ -555,6 +555,7 @@ async function renderWorkspace(tab) {
 }
 async function updateJobs(){
   const running=new Set((state.jobs||[]).filter(job=>job.state==='running').map(job=>job.id));
+  const drawing=new Set((state.jobs||[]).filter(job=>job.charts==='pending').map(job=>job.id));
   const jobs=await op('jobs');
   state.jobs=jobs;
   const target=$('jobs');
@@ -570,6 +571,9 @@ async function updateJobs(){
     Object.assign(state.detail,{current_candidate:detail.current_candidate,rendered_revision:detail.rendered_revision,render_stale:detail.render_stale});
     renderStudioSelection();
   }
+  // Charts are drawn after the render is ready (0.14.1); show them in Review once they are drawn.
+  const drawn=jobs.find(job=>drawing.has(job.id)&&job.charts!=='pending'&&job.project===state.project);
+  if(!finished&&drawn&&state.tab==='Studio'&&state.mode==='Review'&&!stemState.deck)return renderWorkspace('Studio');
   contextBar();
 }
 
@@ -829,6 +833,11 @@ const actions = {
     transport.load(detail.project.title,audioURL({project:state.project,group,name}),null,{kind:group==='Masters'?'Arrangement':'Audition',
       project:state.project,revision:detail.rendered_revision,source:detail.render_stale?null:detail.revision});},
   'render-project':async()=>{await op('render',{project_id:state.project});await updateJobs();},
+  'draw-charts':async run=>{
+    const drawn=await op('production_charts',{project_id:state.project,...(run==='base'?{}:{run})});
+    notice(drawn.state==='available'?'The charts are drawn.':`The charts could not be drawn: ${drawn.error||drawn.state}`,drawn.state!=='available');
+    if(state.tab==='Studio'&&state.mode==='Review')await renderWorkspace('Studio');
+  },
   production:value=>productionUI.command(value,state.detail),
   'ab-pick':async value=>{
     const choice=JSON.parse(value);
@@ -1106,7 +1115,7 @@ function openShortcuts(){
   $('shortcut-close').focus();
 }
 function closeShortcuts(){$('shortcut-sheet')?.remove();shortcutReturn?.focus?.();}
-setInterval(()=>{if(['Home','Studio'].includes(state.tab)&&state.jobs?.some(j=>j.state==='running'))updateJobs().catch(()=>{});},1800);
+setInterval(()=>{if(['Home','Studio'].includes(state.tab)&&state.jobs?.some(j=>j.state==='running'||j.charts==='pending'))updateJobs().catch(()=>{});},1800);
 $('nav-toggle').innerHTML=icon('panels');$('inspector-toggle').innerHTML=icon('inspect');
 function showTheme(){const next=theme()==='dark'?'light':'dark';$('theme-toggle').innerHTML=icon(next==='light'?'sun':'moon');
   $('theme-toggle').title=$('theme-toggle').ariaLabel=`Switch to ${next} appearance`;}

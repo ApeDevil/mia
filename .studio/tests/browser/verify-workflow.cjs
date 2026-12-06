@@ -163,6 +163,8 @@ async function main() {
     check('the header offers to render again', (await page.locator('#context-actions [data-action=render-project]').innerText()).trim() === 'Render again');
     const neutral = await call('render', {project_id: project, wait: true, performance: 'neutral'});
     check('the neutral alternative renders', neutral.state === 'passed', JSON.stringify(neutral).slice(0, 300));
+    check('the job reports its phases and drawn charts (0.14.1)', neutral.charts === 'available' && neutral.timings?.render > 0,
+      JSON.stringify({charts: neutral.charts, timings: neutral.timings}));
     await shot('arrangement-rendered');
 
     // ---- Review: the current candidate and the outdated alternative, with measurements.
@@ -198,6 +200,11 @@ async function main() {
     await page.click('#nav [data-value=Masters]');
     await page.waitForTimeout(800);
     check('no Master was accepted', !(await page.locator('#view').innerText()).includes(project));
+    // ---- An identical request again: analysis, delivery and charts are reused, and the report shows the charts.
+    const again = await call('render', {project_id: project, wait: true});
+    check('an identical render reuses its evidence and charts', again.state === 'passed' && again.charts === 'available', JSON.stringify(again).slice(0, 300));
+    const report = await page.evaluate(async ([p, run]) => (await fetch('/review?' + new URLSearchParams({project: p, archive: run}))).text(), [project, again.id]);
+    check('its report shows the charts of the analyzed audio', /overview\.png/.test(report) && !/being drawn/.test(report), report.slice(0, 200));
     check('no browser errors', errors.length === 0, errors.join(' | '));
     console.log(JSON.stringify({viewport: `${width}x${height}`, theme, passed: results.length, results}, null, 1));
   } finally {

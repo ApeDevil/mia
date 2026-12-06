@@ -4,6 +4,21 @@
 
 Mia is developed for personal use. `main` is the evolving baseline. Completed work is developed on a branch, checked, audited for outgoing private material, and squash-merged into `main` after hosted CPU CI passes. Mia has no tags, numbered releases or release ceremonies. Consequential architectural or usability decisions are reviewed with the owner. The public source history still excludes private projects, recordings, takes, screenshots and analysis of private material. Version names such as "0.8" identify a body of work, not a published release.
 
+## Render & Analysis Efficiency (0.14.1)
+
+Repeated render jobs no longer redo work whose inputs are unchanged ([issue #20](https://github.com/ApeDevil/mia/issues/20), [production architecture](../architecture/production.md#e--analysis-delivery-and-chart-reuse-0141-done)). Per-file measurements, the analysis loudness pass, the master measurement, loudness normalization with the delivered WAV, FLAC and MP3, and the Review charts are reusable evidence keyed by exact decoded PCM (or the master-stage request), method, code and runtime, verified before use and pruned with reusable stages. A job reports its result once audio, analysis and the report are verified and then draws or reuses the charts, which Review shows as being drawn, available or failed (retry: `production_charts`).
+
+Measured in the cloud container (4 CPUs) with `tests/render_efficiency_measure.py` on an original synthetic 2-Track project (the 0.14 workflow composition: 32 beats, 25.3 s with tail, a tempo ramp and a meter change), each job a separate worker process as Studio starts it, before (main at ba46eb0) and after on the same machine:
+
+| Job | Before: wall | After: ready (audio, analysis, report) | After: wall incl. charts |
+|---|---|---|---|
+| Fully reused, median of 3 | 8.2 s (7.5–8.7) | 2.2 s | 2.4 s (2.39–2.45) |
+| One channel gain changed, median of 3 | 8.2 s (7.9–8.3) | 6.0 s | 7.5 s (7.3–7.8) |
+| Cold (empty stage store) | 11.0 s | 9.3 s | 11.0 s |
+| Fresh (store emptied again) | 10.2 s | 8.9 s | 10.5 s |
+
+Every master of the same scenario was sample-identical before and after (decoded PCM SHA-256). Worker peak memory stayed about 445 MB. The stage store grew from 38.9 MB to 50.7 MB for this benchmark (stored deliveries and charts of four distinct masters). A changed channel still pays the mix and master inserts, the true peak of each changed file, two FFmpeg loudness passes and delivery encoding (about 6 s to ready); cold and fresh jobs gain only the deferred charts.
+
 ## Creative Workflow Integration (0.14)
 
 Mia's subsystems were exercised together on original synthetic material, starting from an empty v2 draft the way a person starts, and the friction found on the way was fixed rather than redesigned ([issue #16](https://github.com/ApeDevil/mia/issues/16)). Three workflows run through typed Core operations and the browser: a composition from native Instruments through Patterns, Clips, Sections, a Tempo and Meter Map, a Performance and a Production to a rendered delivery candidate with a neutral alternative, Review, the Mixer's stem monitor and an undone and redone edit; a recording through acoustic analysis and a transcription Proposal, previewed, applied by an explicit decision and undone, then placed as an Audio Clip; and a spoken phrase whose retained take is selected, replayed under a Performance, kept when the phrase moves and unselected (files kept) when its words change, with an unsupported expressive directive reported as unsupported.

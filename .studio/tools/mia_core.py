@@ -6,6 +6,7 @@ import os
 import tempfile
 import shutil
 import subprocess
+import time
 import uuid
 from threading import Thread
 from collections import Counter
@@ -427,6 +428,9 @@ def job_status(job):
     outcome = folder / "result.json"
     if outcome.exists():
         result.update(json.loads(outcome.read_text()))
+        if result.get("charts") == "pending" and result.get("worker_start") \
+                and process_start(result.get("worker_pid")) != result["worker_start"]:
+            result.update(charts="error", charts_error="Chart drawing stopped before it finished. Retry with Draw charts in Review.")
     elif result.get("worker_start") and process_start(result.get("worker_pid")) == result["worker_start"]:
         result["state"] = "running"
     elif result.get("worker_start"):
@@ -466,13 +470,38 @@ def production_audition(project_id, start, end, production_id=None, performance_
     return run_job(project_id, performance=performance_id, production=production_id, audition={"start": start, "end": end})
 
 
+def _process_age():
+    """Seconds since this process started (its start-up and imports, before the worker runs)."""
+    try:
+        ticks = int(Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19])
+        return round(float(Path("/proc/uptime").read_text().split()[0]) - ticks / os.sysconf("SC_CLK_TCK"), 3)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 def worker(project_id, job, performance=None):
+    """Render, analyze and report a job; then draw its Review charts (0.14.1).
+
+    The result is written as soon as the render is verified: audio, analysis and the report page are ready, and
+    the result says the charts are pending. Charts (presentation only) are drawn or reused after the render and
+    edit locks are released, and the result is updated with their state. `timings` records each phase."""
     record = job_status(job)
     paths.RUN = job
+    timings = {"startup": _process_age()}
+    clock = time.monotonic()
+
+    def lap(name):
+        nonlocal clock
+        now = time.monotonic()
+        timings[name] = round(now - clock, 3)
+        clock = now
+
+    p = None
     try:
         with (job_root() / ".render.lock").open("a") as queue, (paths.locate(project_id).parent / ".mia-edit.lock").open("a") as lock:
             fcntl.flock(queue, fcntl.LOCK_EX)
             fcntl.flock(lock, fcntl.LOCK_SH)
+            lap("queue")
             p = studio.load(project_id, performance)
             if record["source"] != studio.sha(paths.locate(p.id)) or record["project"] != p.id:
                 raise ValueError("Project changed before render")
@@ -481,14 +510,24 @@ def worker(project_id, job, performance=None):
                 sound.atomic_json(job_root() / job / "result.json", result, replace=True)
                 return result
             studio.render_project(p, performance=performance, production=record.get("production"))
-            analysis = studio.analyze(p)
+            lap("render")
+            analysis = studio.analyze(p, charts="defer")
+            lap("analysis")
             studio.report(p)
+            lap("report")
             result = {"state": "passed" if analysis["passed"] else "review",
                       "analysis": {"passed": analysis["passed"], "loudness": analysis["loudness"]},
                       "candidate": studio.audio_path(p, "preview.mp3").name,
-                      "review": str(studio.repdir(p) / "index.html")}
+                      "review": str(studio.repdir(p) / "index.html"),
+                      "charts": "pending", "timings": dict(timings)}
+            sound.atomic_json(job_root() / job / "result.json", result, replace=True)
     except Exception as error:
-        result = {"state": "failed", "error": str(error)}
+        result = {"state": "failed", "error": str(error), "timings": timings}
+        sound.atomic_json(job_root() / job / "result.json", result, replace=True)
+        return result
+    charts = studio.draw_charts(p)
+    lap("charts")
+    result.update(charts=charts["state"], timings=timings, **({"charts_error": charts["error"]} if charts.get("error") else {}))
     sound.atomic_json(job_root() / job / "result.json", result, replace=True)
     return result
 

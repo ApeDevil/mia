@@ -10,6 +10,7 @@ from .composition import execution, read_project
 from .timemap import TimeMap
 from .vocal import VocalTrack
 from . import paths
+from .evidence_store import Ledger as EvidenceLedger
 from .paths import ROOT, STUDIO, locate, outdir, repdir, midi_dir, audio_path, audio_files, project_dir, registry
 safe_path=paths.resolve
 def dump(path,data):
@@ -561,8 +562,17 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
         return {'audition':True,'project':p.id,'project_revision':p.revision,'duration':duration,'render_seconds':time.monotonic()-start,
                 'production':{'id':authored.id if authored else productions.LEGACY,'name':chosen.name},
                 'stages':recorder.manifest(),'stage_reuse':recorder.store.report(),'premaster':str(audio_path(p,'premaster.wav'))}
-    loudness_stage=normalize(p,master.loudness)
-    ff(['-i',audio_path(p,'master.wav'),'-c:a','flac',audio_path(p,'master.flac')]);ff(['-i',audio_path(p,'master.wav'),'-c:a','libmp3lame','-b:a','256k',audio_path(p,'preview.mp3')])
+    # Loudness and delivery are pure functions of the master stage (0.14.1): an equal request reuses the verified
+    # delivered files and the loudness record instead of running FFmpeg again.
+    delivery=EvidenceLedger(enabled=reuse)
+    delivery_request=recorder.request('loudness',{'loudness':master.loudness.model_dump(mode='json'),'encoding':'pcm_s24le'},['master'])
+    loudness_stage=_reused_delivery(p,delivery,delivery_request)
+    if loudness_stage is None:
+        loudness_stage=normalize(p,master.loudness)
+        ff(['-i',audio_path(p,'master.wav'),'-c:a','flac',audio_path(p,'master.flac')]);ff(['-i',audio_path(p,'master.wav'),'-c:a','libmp3lame','-b:a','256k',audio_path(p,'preview.mp3')])
+        _store_delivery(p,delivery,delivery_request,loudness_stage)
+    for stage_id in ('loudness','delivery:flac','delivery:mp3'):
+        (recorder.store.reused if delivery.reused else recorder.store.computed).append(stage_id)
     from .pcm import identity as pcm_identity
     recorder.add('loudness','loudness',pcm_identity(audio_path(p,'master.wav')),
                  parameters={'loudness':master.loudness.model_dump(mode='json'),'encoding':'pcm_s24le'},inputs=['master'],
@@ -577,7 +587,9 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
     manifest={'project':p.id,'project_revision':p.revision,'git_revision':revision,'git_dirty':dirty,'runtime_environment':environment(),'source_checksums':source_snapshot,'versions':versions,'platform':platform.platform(),'seed':p.seed,'sample_rate':p.sample_rate,'block_size':512,'native_engines':{'sfizz':'1.2.3','surge_xt':'1.3.4','faust_cli':'2.81.10','ardour':'9.0.0+ds-1ubuntu2'},'duration':duration,'render_seconds':time.monotonic()-start,'mix_gain':headroom,'stems':'post-track-effects, post-pan/expression; pre-global-headroom and pre-master; bus stems include headroom','outputs':{str(f.relative_to(dest)):sha(f) for f in audio_files(p)},
              'written':sorted(str(f.relative_to(dest)) for f in audio_files(p) if before.get(f)!=(f.stat().st_ino,f.stat().st_mtime_ns,f.stat().st_size))}
     manifest['loudness_stage']=loudness_stage
-    manifest['master_measurement']=master_measurement(p,master.loudness)
+    evidence=EvidenceLedger()
+    manifest['master_measurement']=master_measurement(p,master.loudness,evidence)
+    manifest['evidence_reuse']=evidence.report()
     # Strip meters (0.10 Mixer): each channel and bus at its output, the mix after trim and the master stage.
     manifest['meters']={'basis':'channel and bus outputs before master trim; mix after trim; master after master inserts','strips':meters}
     manifest['stages']=recorder.manifest()
@@ -605,19 +617,49 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
         manifest['execution_lanes'] = lane_evidence
     dump(repdir(p)/'render.json',manifest);return manifest
 
-def master_measurement(p, loudness):
+DELIVERY_FILES=('master.wav','master.flac','preview.mp3')
+
+def _delivery_keys(request):
+    from .evidence_store import key
+    method={'code':_code(normalize,ff,loudness)}
+    return {name:key('delivery',method,{'loudness_request':request,'file':name}) for name in ('record',*DELIVERY_FILES)}
+
+def _reused_delivery(p,ledger,request):
+    """The stored loudness record with its delivered files copied into place (each verified), or None."""
+    keys=_delivery_keys(request)
+    record=ledger.value('delivery:record',keys['record'])
+    if record is None:return None
+    for name in DELIVERY_FILES:
+        if not ledger.file('delivery:'+name,keys[name],Path(name).suffix,audio_path(p,name)):
+            ledger.reused.clear()
+            return None
+    ledger.reused[:]=['delivery']
+    return record
+
+def _store_delivery(p,ledger,request,record):
+    keys=_delivery_keys(request)
+    for name in DELIVERY_FILES:ledger.save_file('delivery:'+name,keys[name],Path(name).suffix,audio_path(p,name))
+    ledger.save_value('delivery:record',keys['record'],record)
+
+def master_measurement(p, loudness, ledger=None):
     """T2 measurements of the float master stage and the fixed-point delivery: loudness, true peak, PLR,
     correlation and the five signal-integrity conditions, plus gain-only feasibility and target compliance.
-    Evidence only; nothing here changes the signal."""
+    Evidence only; nothing here changes the signal. Reused (tools.evidence_store) when both decoded signals, the
+    declared loudness, the measurement code and the runtime are equal."""
     from . import mastering
+    from .evidence_store import Ledger, key
     premaster,rate=sf.read(audio_path(p,'premaster.wav'),dtype='float32',always_2d=True)
     delivered,_=sf.read(audio_path(p,'master.wav'),dtype='float32',always_2d=True)
     declared=loudness.model_dump(mode='json')
-    before=mastering.measure(premaster.T,rate,ceiling_dbtp=loudness.max_true_peak)
-    after=mastering.measure(delivered.T,rate,ceiling_dbtp=loudness.max_true_peak,fixed_point=True)
-    return {'declared':declared,'premaster':before,'delivery':after,
-            'feasibility':mastering.feasibility(before,declared) if loudness.mode!='none' else {'status':'not-requested'},
-            'compliance':mastering.compliance(after,declared)}
+    def measure():
+        before=mastering.measure(premaster.T,rate,ceiling_dbtp=loudness.max_true_peak)
+        after=mastering.measure(delivered.T,rate,ceiling_dbtp=loudness.max_true_peak,fixed_point=True)
+        return {'declared':declared,'premaster':before,'delivery':after,
+                'feasibility':mastering.feasibility(before,declared) if loudness.mode!='none' else {'status':'not-requested'},
+                'compliance':mastering.compliance(after,declared)}
+    method={'version':ANALYSIS_METHOD,'code':_code(mastering),'runtime':_evidence_runtime()}
+    inputs={'premaster':_pcm(premaster,rate),'delivery':_pcm(delivered,rate),'declared':declared}
+    return _reuse(ledger if ledger is not None else Ledger(),'master-measurement',key('master-measurement',method,inputs),measure)
 
 
 def analysis_production(p, rendered):
@@ -657,19 +699,69 @@ def check_render(p):
             raise ValueError('Render source changed: '+path)
     return manifest
 
-def analyze(p):
-    from scipy.signal import resample_poly,welch
+ANALYSIS_METHOD='1'
+CHART_METHOD='1'
+def _evidence_runtime():
+    """Runtime identity of numeric analysis and charts: the numeric packages, CPU class and the ffmpeg binary."""
+    global _EVIDENCE_RUNTIME
+    if _EVIDENCE_RUNTIME is None:
+        from . import stages
+        _EVIDENCE_RUNTIME=stages.runtime(ffmpeg())
+    return _EVIDENCE_RUNTIME
+_EVIDENCE_RUNTIME=None
+
+def _pcm(x,sr):
+    """Decoded PCM identity of (frames, channels) float32 samples (tools.pcm layout), also for non-finite audio."""
+    frames=np.ascontiguousarray(x,dtype='<f4')
+    return {'format':'float32le-interleaved','channels':int(frames.shape[1]),'sample_rate':int(sr),'frames':int(frames.shape[0]),
+            'sha256':hashlib.sha256(frames.tobytes()).hexdigest()}
+
+def _file_measure(x,sr):
+    """Per-file signal measurements: functions of the decoded samples alone (alignment is judged by the caller)."""
+    from scipy.signal import resample_poly
+    peak=float(np.max(np.abs(x)));rms=float(np.sqrt(np.mean(x.astype(np.float64)**2)))
+    tp=0.
+    for start in range(0,len(x),sr*10):tp=max(tp,float(np.max(np.abs(resample_poly(x[max(0,start-128):start+sr*10+128],4,1,axis=0)))))
+    return {'sample_rate':sr,'channels':x.shape[1],'frames':len(x),'seconds':len(x)/sr,'finite':bool(np.isfinite(x).all()),'peak_dbfs':float(20*np.log10(max(peak,1e-12))),'true_peak_4x_dbtp':float(20*np.log10(max(tp,1e-12))),'rms_dbfs':float(20*np.log10(max(rms,1e-12))),'non_silent':rms>1e-7,'clipped_samples':int(np.count_nonzero(np.abs(x)>=1)),'first_20ms_peak':float(np.max(np.abs(x[:960]))),'last_1s_rms_dbfs':float(20*np.log10(max(float(np.sqrt(np.mean(x[-sr:]**2))),1e-12)))}
+
+def _reuse(ledger,label,entry,compute):
+    """A verified stored value for `entry`, or the computed one (stored); one computation per entry at a time."""
+    from .evidence_store import computing
+    value=ledger.value(label,entry)
+    if value is not None:return value
+    with computing(entry):
+        value=ledger.value(label,entry)
+        return value if value is not None else ledger.save_value(label,entry,compute())
+
+def analyze(p, charts=True):
+    """Technical and musical analysis of the current render (analysis.json).
+
+    Measurements of each file are reused from the evidence store when its decoded PCM, the method and the runtime
+    are equal (tools.evidence_store); they are always bound to the samples read here. charts: True draws the
+    Review charts now (reusing equal charts), 'defer' records them as pending for draw_charts, False skips them
+    (a render nobody reviews, such as a Proposal preview)."""
+    from .evidence_store import Ledger, key
     rendered=check_render(p)
     time_map=TimeMap.of(p)
     dest=outdir(p);results={};expected=round((time_map.seconds(p.beats)+p.tail_seconds)*p.sample_rate)
+    ledger=Ledger();runtime=_evidence_runtime()
+    method={'version':ANALYSIS_METHOD,'code':_code(_file_measure),'runtime':runtime}
+    identities={}
+    master=None
     for f in [f for f in audio_files(p) if f.suffix=='.wav']:
         x,sr=sf.read(f,dtype='float32',always_2d=True)
-        peak=float(np.max(np.abs(x)));rms=float(np.sqrt(np.mean(x.astype(np.float64)**2)))
-        tp=0.
-        for start in range(0,len(x),sr*10):tp=max(tp,float(np.max(np.abs(resample_poly(x[max(0,start-128):start+sr*10+128],4,1,axis=0)))))
-        results[f.name]={'sample_rate':sr,'channels':x.shape[1],'frames':len(x),'seconds':len(x)/sr,'finite':bool(np.isfinite(x).all()),'aligned':len(x)==expected,'peak_dbfs':float(20*np.log10(max(peak,1e-12))),'true_peak_4x_dbtp':float(20*np.log10(max(tp,1e-12))),'rms_dbfs':float(20*np.log10(max(rms,1e-12))),'non_silent':rms>1e-7,'clipped_samples':int(np.count_nonzero(np.abs(x)>=1)),'first_20ms_peak':float(np.max(np.abs(x[:960]))),'last_1s_rms_dbfs':float(20*np.log10(max(float(np.sqrt(np.mean(x[-sr:]**2))),1e-12)))}
-    master,sr=sf.read(audio_path(p,'master.wav'),dtype='float32',always_2d=True)
-    measured=loudness(audio_path(p,'master.wav'));sections=[]
+        identities[f.name]=pcm=_pcm(x,sr)
+        measured=_reuse(ledger,'measure:'+f.name,key('file-measure',method,pcm),lambda:_file_measure(x,sr))
+        results[f.name]={**{k:measured[k] for k in ('sample_rate','channels','frames','seconds','finite')},'aligned':len(x)==expected,
+                         **{k:v for k,v in measured.items() if k not in ('sample_rate','channels','frames','seconds','finite')}}
+        if f==audio_path(p,'master.wav'):master,master_pcm=x,pcm
+    if master is None:
+        master,sr=sf.read(audio_path(p,'master.wav'),dtype='float32',always_2d=True);master_pcm=_pcm(master,sr)
+    sr=master_pcm['sample_rate']
+    loudness_filter='loudnorm=I=-16:TP=-1:LRA=11:print_format=json'
+    measured=_reuse(ledger,'loudness:master.wav',key('ffmpeg-loudnorm',{'version':ANALYSIS_METHOD,'filter':loudness_filter,'runtime':runtime},master_pcm),
+                    lambda:loudness(audio_path(p,'master.wav')))
+    sections=[]
     for s in p.sections:
         x=master[round(time_map.seconds(s.start)*sr):round(time_map.seconds(s.end)*sr)]
         sections.append({'section':s.name,'rms_dbfs':float(20*np.log10(max(float(np.sqrt(np.mean(x**2))),1e-12)))})
@@ -704,45 +796,138 @@ def analyze(p):
         float(measured["input_i"]) - loudness_target["target_lufs"]
     ) < 1))
     report={'passed':passed,'loudness_target':loudness_target,'output_checksums':{str(f.relative_to(outdir(p))):sha(f) for f in audio_files(p)},'files':results,'loudness':measured,'sections':sections,'musical':musical,'stereo_correlation':float(np.corrcoef(master.T)[0,1]),'human_listening':'pending; agent has not listened','loudness_stage':rendered.get('loudness_stage'),'limitations':['Initial-sample peak is a diagnostic, not a universal corruption detector.','Musical metrics do not establish aesthetic quality.']}
-    dump(repdir(p)/'analysis.json',report);plots(p,master);return report
+    report['analyzed_pcm']=identities
+    report['evidence_reuse']=ledger.report()
+    dump(repdir(p)/'analysis.json',report)
+    if charts:
+        pending=chart_request(p,master_pcm)
+        if charts=='defer':
+            pending['worker']={'pid':os.getpid(),'start':_process_start(os.getpid())}
+        dump(repdir(p)/'charts.json',pending)
+        if charts!='defer':draw_charts(p)
+    return report
 
-def plots(p,x):
+def _code(*functions):
+    from . import stages
+    return stages.code(*functions)
+
+def _process_start(pid):
+    from .mia_core import process_start
+    return process_start(pid)
+
+def chart_inputs(p):
+    """The plain presentation data the Review charts draw beside the master audio. Charts depend on these and on
+    the master PCM only, so equal requests reuse equal images and a retry needs no project source."""
+    time_map=TimeMap.of(p)
+    tracks=[]
+    for t in p.tracks:
+        if isinstance(t, VocalTrack):
+            kind='vocal';starts=[n.start for n in t.phrases];roll=[[n.start,n.duration] for n in t.phrases]
+        elif isinstance(t, AudioExecutionTrack):
+            kind='audio';starts=[c.start_beat(time_map) for c in t.clips]
+            roll=[[s,time_map.interval_beats(s,c.frames(p.sample_rate)/p.sample_rate)] for s,c in zip(starts,t.clips)]
+        else:
+            kind='notes';starts=[n.beat for n in t.notes];roll=[[n.beat,n.duration,n.pitch,n.velocity] for n in t.notes]
+        active=[]
+        for s in p.sections:
+            count=sum(s.start<=start<s.end for start in starts)
+            if count:active.append([time_map.seconds(s.start),time_map.duration_seconds(s.start,s.end-s.start),count])
+        tracks.append({'name':t.name,'kind':kind,'active':active,'roll':roll})
+    return {'title':p.title,'beats':p.beats,'sample_rate':p.sample_rate,'sections':[s.start for s in p.sections],'tracks':tracks}
+
+CHARTS={'overview.png':'overview','piano-roll.png':'piano-roll'}
+
+def chart_request(p,master_pcm):
+    """The pending chart record of a render: its inputs, the master PCM it shows and each chart's key."""
+    from .evidence_store import key
+    import matplotlib
+    inputs=chart_inputs(p)
+    method={'version':CHART_METHOD,'code':_code(_overview,_piano_roll),'matplotlib':matplotlib.__version__,'runtime':_evidence_runtime()}
+    overview={'title':inputs['title'],'sample_rate':inputs['sample_rate'],'tracks':[{'name':t['name'],'active':t['active']} for t in inputs['tracks']]}
+    roll={'beats':inputs['beats'],'sections':inputs['sections'],'tracks':[{'name':t['name'],'kind':t['kind'],'roll':t['roll']} for t in inputs['tracks']]}
+    return {'state':'pending','master_pcm':master_pcm,'master_file':audio_path(p,'master.wav').name,'inputs':inputs,
+            'keys':{'overview.png':key('chart-overview',method,{'master':master_pcm,'presentation':overview}),
+                    'piano-roll.png':key('chart-piano-roll',method,{'presentation':roll})}}
+
+def chart_state(p,run=None):
+    """pending, available or error, with the reason; a pending record whose worker is gone is an error."""
+    from . import mia_review
+    run=paths.RUN if run is None else run
+    record=mia_review.read_record(mia_review.review_file(p,'charts.json',run))
+    if not record:
+        exists=all(mia_review.review_file(p,name,run).is_file() for name in CHARTS)
+        return {'state':'available' if exists else 'unavailable'}
+    state={k:record[k] for k in ('state','error','evidence_reuse','seconds') if k in record}
+    worker=record.get('worker')
+    if record.get('state')=='pending' and worker and _process_start(worker.get('pid'))!=worker.get('start'):
+        state.update(state='error',error='Chart drawing stopped before it finished. Retry to draw the charts.')
+    return state
+
+def draw_charts(p,run=None):
+    """Draw (or reuse) the Review charts of a render from its recorded chart request; returns the chart state.
+    The master audio is verified against the PCM identity the request names before anything is drawn."""
+    from . import mia_review
+    from .evidence_store import Ledger, computing
+    run=paths.RUN if run is None else run
+    folder=mia_review.review_path(p,run);record_file=mia_review.review_file(p,'charts.json',run)
+    record=mia_review.read_record(record_file)
+    if not record.get('keys'):raise ValueError('This render has no chart request; render again')
+    started=time.monotonic();ledger=Ledger()
+    try:
+        master=None
+        for name,entry in record['keys'].items():
+            target=folder/name
+            if ledger.file('chart:'+name,entry,'.png',target):continue
+            with computing(entry):
+                if ledger.file('chart:'+name,entry,'.png',target):continue
+                if name=='overview.png':
+                    if master is None:
+                        audio=mia_review.archived_audio(p,run,'Masters',record['master_file'])
+                        master,sr=sf.read(audio,dtype='float32',always_2d=True)
+                        if _pcm(master,sr)['sha256']!=record['master_pcm']['sha256']:
+                            raise ValueError('The master audio differs from the analyzed audio; render again')
+                    _overview(record['inputs'],master,folder/name)
+                else:
+                    _piano_roll(record['inputs'],folder/name)
+                ledger.save_file('chart:'+name,entry,'.png',folder/name)
+        record.update(state='available');record.pop('error',None)
+    except Exception as error:
+        record.update(state='error',error=f'{type(error).__name__}: {error}')
+    record.pop('worker',None)
+    record.update(evidence_reuse=ledger.report(),seconds=round(time.monotonic()-started,3))
+    dump(record_file,record)
+    return chart_state(p,run)
+
+def _overview(inputs,x,file):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     from scipy.signal import welch
-    time_map=TimeMap.of(p)
-    folder=repdir(p);folder.mkdir(parents=True,exist_ok=True);sr=p.sample_rate
+    sr=inputs['sample_rate'];tracks=inputs['tracks']
     plt.style.use('dark_background');fig,axs=plt.subplots(4,1,figsize=(14,14),layout='constrained')
-    tt=np.arange(len(x))/sr;axs[0].plot(tt[::128],x[::128,0],lw=.4,color='#69d6c5');axs[0].set(title=p.title+' — master waveform',ylabel='Amplitude')
+    tt=np.arange(len(x))/sr;axs[0].plot(tt[::128],x[::128,0],lw=.4,color='#69d6c5');axs[0].set(title=inputs['title']+' — master waveform',ylabel='Amplitude')
     axs[1].specgram(x.mean(axis=1),NFFT=2048,Fs=sr,noverlap=1024,cmap='magma',vmin=-110,vmax=-25);axs[1].set(ylim=(0,10000),ylabel='Frequency / Hz',title='Spectrogram')
-    for idx,t in enumerate(p.tracks):
-        for s in p.sections:
-            material = t.phrases if isinstance(t, VocalTrack) else t.clips if isinstance(t, AudioExecutionTrack) else t.notes
-            starts = (n.beat if isinstance(t, Track) else n.start_beat(time_map) if isinstance(t, AudioExecutionTrack) else n.start for n in material)
-            count=sum(s.start<=start<s.end for start in starts)
-            if count:axs[2].broken_barh([(time_map.seconds(s.start),time_map.duration_seconds(s.start,s.end-s.start))],(idx-.4,.8),facecolors=plt.cm.viridis(.25+.7*min(1,count/100)))
-    axs[2].set(yticks=range(len(p.tracks)),yticklabels=[t.name for t in p.tracks],title='Arrangement — active tracks',xlabel='Seconds')
+    for idx,t in enumerate(tracks):
+        for start,span,count in t['active']:axs[2].broken_barh([(start,span)],(idx-.4,.8),facecolors=plt.cm.viridis(.25+.7*min(1,count/100)))
+    axs[2].set(yticks=range(len(tracks)),yticklabels=[t['name'] for t in tracks],title='Arrangement — active tracks',xlabel='Seconds')
     f,power=welch(x.mean(axis=1),sr,nperseg=8192);axs[3].semilogx(f[1:],10*np.log10(power[1:]+1e-14),color='#d5b56c');axs[3].set(xlim=(20,20000),ylabel='PSD / dB',xlabel='Frequency / Hz',title='Average frequency distribution')
-    fig.savefig(folder/'overview.png',dpi=130);plt.close(fig)
-    fig,axs=plt.subplots(len(p.tracks),1,figsize=(15,2*len(p.tracks)),layout='constrained')
-    for ax,t in zip(np.atleast_1d(axs),p.tracks):
-        ax.broken_barh([(n.beat,n.duration) for n in []],(0,1))
-        if isinstance(t, VocalTrack):
-            for phrase in t.phrases:
-                ax.broken_barh([(phrase.start,phrase.duration)], (0,1), facecolors='#69d6c5')
-            ax.set_yticks([])
-        elif isinstance(t, AudioExecutionTrack):
-            for clip in t.clips:
-                start = clip.start_beat(time_map)
-                span = time_map.interval_beats(start, clip.frames(p.sample_rate) / p.sample_rate)
-                ax.broken_barh([(start, span)], (0, 1), facecolors='#69d6c5')
-            ax.set_yticks([])
+    fig.savefig(file,dpi=130);plt.close(fig)
+
+def _piano_roll(inputs,file):
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    tracks=inputs['tracks']
+    plt.style.use('dark_background');fig,axs=plt.subplots(len(tracks),1,figsize=(15,2*len(tracks)),layout='constrained')
+    for ax,t in zip(np.atleast_1d(axs),tracks):
+        if t['kind']=='notes':
+            for beat,duration,pitch,velocity in t['roll']:ax.broken_barh([(beat,duration)],(pitch-.4,.8),facecolors=plt.cm.viridis(velocity/127))
         else:
-            for n in t.notes:ax.broken_barh([(n.beat,n.duration)],(n.pitch-.4,.8),facecolors=plt.cm.viridis(n.velocity/127))
-        for s in p.sections:ax.axvline(s.start,lw=.5,alpha=.3)
-        ax.set(ylabel=t.name,xlim=(0,p.beats))
-    np.atleast_1d(axs)[-1].set_xlabel('Quarter-note beats');fig.savefig(folder/'piano-roll.png',dpi=110);plt.close(fig)
+            for start,span in t['roll']:ax.broken_barh([(start,span)],(0,1),facecolors='#69d6c5')
+            ax.set_yticks([])
+        for s in inputs['sections']:ax.axvline(s,lw=.5,alpha=.3)
+        ax.set(ylabel=t['name'],xlim=(0,inputs['beats']))
+    np.atleast_1d(axs)[-1].set_xlabel('Quarter-note beats');fig.savefig(file,dpi=110);plt.close(fig)
 
 def audit(p):
     validation=validate(p);assets=list(registry(p).values());used={a for i in p.instruments for a in i.assets}
@@ -828,7 +1013,7 @@ def report(p):
     sections=''.join(f'<tr><td>{html.escape(s.name)}</td><td>{bars(s)[0]}–{bars(s)[1]}</td><td>{time_map.seconds(s.start):.0f}–{time_map.seconds(s.end):.0f}s</td></tr>' for s in p.sections)
     description = ('A chamber motif becomes an electronic landscape, then returns home.'
                    if p.id == 'MP-001' else 'Listen to the current production and explore its individual tracks.')
-    page=f'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{html.escape(p.title)}</title><style>body{{background:#10191f;color:#e9eee9;font:17px system-ui;max-width:1120px;margin:48px auto;padding:24px}}h1{{font-size:58px;font-weight:400}}h2{{color:#81d9c4}}audio{{width:100%}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:18px}}article{{background:#1b2a32;padding:20px;border-radius:12px}}a{{color:#e8c986}}img{{width:100%}}td{{padding:8px 32px 8px 0}}small{{color:#acc0c6}}</style><small>MUSIC PRODUCTION / {html.escape(p.id)} / REVISION {p.revision}</small><h1>{html.escape(p.title)}</h1><p>{description}</p><p>{p.tempo:g} BPM · {html.escape(p.key)} · {p.beats/4:g} bars · {render['duration']:g}s including decay</p><h2>Reference master</h2><audio controls preload="metadata" src="{link(audio_path(p,'preview.mp3'))}"></audio><p><a href="{link(audio_path(p,'master.wav'))}">24-bit WAV</a> · <a href="{link(audio_path(p,'master.flac'))}">FLAC</a> · <a href="{link(audio_path(p,'unmastered.wav'))}">Unmastered</a> · <a href="{link(midi_dir(p)/(p.id+'.mid'))}">Multitrack MIDI</a></p><p>{analysis['loudness']['input_i']} LUFS integrated · {analysis['loudness']['input_tp']} dBTP · technical checks: {'PASS' if analysis['passed'] else 'REVIEW'}</p><p>Reference only. Human listening and release approval pending. No claim of agent listening.</p><h2>Musical arc</h2><table>{sections}</table><h2>Explore the stems</h2><p>Post-track effects and expression; pre-master. Independent players are for audition, not synchronized mixing.</p><div class="grid">{cards}</div><h2>Production views</h2><img src="overview.png" alt="Waveform, spectrogram, arrangement and frequency distribution"><img src="piano-roll.png" alt="Piano rolls for all tracks"><h2>Evidence</h2><p><a href="analysis.json">Technical and musical analysis</a> · <a href="rights.json">Provenance</a> · <a href="render.json">Render manifest</a>{(' · <a href="reproducibility.json">Reproducibility</a>' if (dest/'reproducibility.json').exists() else '')}</p></html>'''
+    page=f'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{html.escape(p.title)}</title><style>body{{background:#10191f;color:#e9eee9;font:17px system-ui;max-width:1120px;margin:48px auto;padding:24px}}h1{{font-size:58px;font-weight:400}}h2{{color:#81d9c4}}audio{{width:100%}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:18px}}article{{background:#1b2a32;padding:20px;border-radius:12px}}a{{color:#e8c986}}img{{width:100%}}td{{padding:8px 32px 8px 0}}small{{color:#acc0c6}}</style><small>MUSIC PRODUCTION / {html.escape(p.id)} / REVISION {p.revision}</small><h1>{html.escape(p.title)}</h1><p>{description}</p><p>{p.tempo:g} BPM · {html.escape(p.key)} · {p.beats/4:g} bars · {render['duration']:g}s including decay</p><h2>Reference master</h2><audio controls preload="metadata" src="{link(audio_path(p,'preview.mp3'))}"></audio><p><a href="{link(audio_path(p,'master.wav'))}">24-bit WAV</a> · <a href="{link(audio_path(p,'master.flac'))}">FLAC</a> · <a href="{link(audio_path(p,'unmastered.wav'))}">Unmastered</a> · <a href="{link(midi_dir(p)/(p.id+'.mid'))}">Multitrack MIDI</a></p><p>{analysis['loudness']['input_i']} LUFS integrated · {analysis['loudness']['input_tp']} dBTP · technical checks: {'PASS' if analysis['passed'] else 'REVIEW'}</p><p>Reference only. Human listening and release approval pending. No claim of agent listening.</p><h2>Musical arc</h2><table>{sections}</table><h2>Explore the stems</h2><p>Post-track effects and expression; pre-master. Independent players are for audition, not synchronized mixing.</p><div class="grid">{cards}</div><h2>Production views</h2><div id="charts"><img src="overview.png" alt="Waveform, spectrogram, arrangement and frequency distribution"><img src="piano-roll.png" alt="Piano rolls for all tracks"></div><h2>Evidence</h2><p><a href="analysis.json">Technical and musical analysis</a> · <a href="rights.json">Provenance</a> · <a href="render.json">Render manifest</a>{(' · <a href="reproducibility.json">Reproducibility</a>' if (dest/'reproducibility.json').exists() else '')}</p></html>'''
     (dest/'index.html').write_text(page);return {'review':str(dest/'index.html')}
 
 def _runtime_environment():

@@ -196,6 +196,9 @@ def _records():
             sha, status = None, file.stat() if file.exists() else None
         if status is not None:
             rows.append((file, sha, status.st_size, status.st_mtime))
+    # Reusable analysis evidence (0.14.1): a record and its payload are one entry, pruned together.
+    from .evidence_store import entries
+    rows += [(file, None, size, used) for file, _, size, used in entries()]
     return sorted(rows, key=lambda row: row[3])
 
 
@@ -243,12 +246,14 @@ def _prune(scope, confirm, to_budget):
         return {"scope": scope, "confirmed": False, "would_remove": planned, "bytes": total,
                 "budget_bytes": budget_bytes()}
     removed = 0
+    evidence = root() / "evidence"
     for file in candidates:
-        try:
-            removed += file.stat().st_size
-            file.unlink()
-        except FileNotFoundError:
-            continue
+        for part in [file, *(p for p in evidence.glob(file.stem + ".*") if p != file)] if file.parent == evidence else [file]:
+            try:
+                removed += part.stat().st_size
+                part.unlink()
+            except FileNotFoundError:
+                continue
     if scope == "reusable":
         removed += _collect_unreferenced_pcm()
     return {"scope": scope, "confirmed": True, "removed": planned, "bytes": removed, "budget_bytes": budget_bytes()}
