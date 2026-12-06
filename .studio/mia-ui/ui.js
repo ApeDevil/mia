@@ -11,7 +11,7 @@ const paths = {
   library:'M4 4v16m5-16v16m5-16v16m1-16 5 15',
   lab:'M9 3h6m-5 0v7l-6 10h16l-6-10V3 M7 15h10',
   master:'M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2-5.5-2.9-5.5 2.9 1-6.2L3 9.6l6.2-.9z',
-  panels:'M3 5h18v14H3z M9 5v14', inspect:'M3 5h18v14H3z M15 5v14m3-10v1m0 3v1',
+  menu:'M4 6h16M4 12h16M4 18h16', panels:'M3 5h18v14H3z M9 5v14', inspect:'M3 5h18v14H3z M15 5v14m3-10v1m0 3v1',
   play:'M8 5l12 7-12 7z', pause:'M9 5v14m6-14v14', stop:'M6 6h12v12H6z',
   restart:'M5 5v14m13-14L8 12l10 7z', volume:'M3 9h4l5-4v14l-5-4H3z M16 9a4 4 0 010 6m2-8a7 7 0 010 10',
   waves:'M2 12h3l2-6 3 12 3-14 3 16 2-8h4', voice:'M9 6a3 3 0 016 0v6a3 3 0 01-6 0z M6 11v1a6 6 0 0012 0v-1m-6 7v3',

@@ -4,8 +4,7 @@
 
 | Destination | Workspace |
 | --- | --- |
-| Home | Continue the most recent project, open other projects, and review production activity |
-| Projects | Search and sort the collection, create drafts, inspect notes and sources, and open Studio |
+| Projects | The starting workspace: continue the most recent project, search and sort the collection, inspect notes and sources, review recent production activity, and open Studio |
 | Studio | Arrangement, Editor, Mixer, and Review for one active project |
 | Library | Sounds, Instruments, Samples, Voices, Patterns, and synthesis Primitives |
 | Lab | Sound Design and Experiments |
@@ -13,11 +12,13 @@
 
 Library → Sounds offers Grid, List, Atlas, and Matrix over the same catalog. Projects own their Patterns. The Pattern browser therefore displays an explicit project selector. Lab and Library share the selected sound. Source and provenance belong under contextual disclosure. Actual render evidence belongs in Review.
 
-The app uses hash routes for destinations, detail modes, and active project where appropriate. Back and forward restore those routes. Returning to Studio from another destination restores its last view of the same project. The recent project list, monitor volume, arrangement snap, and panel preferences live in browser-local storage. None are saved in the score.
+**New Project** sits in the application header, so the same action is available from Projects, Studio and every other destination. It opens one modal dialog in which the title is the only required entry. Project settings, collapsed by default, offer the initial tempo (96 BPM), kind, format (v2 by default) and an optional project ID. The dialog calls the Core `create` operation, which allocates a safe unique ID from the title when none is given; titles need not be unique. A successful creation makes the new project active and opens its empty Studio Arrangement; cancelling or a refused creation leaves the route and data unchanged.
+
+The app uses hash routes for destinations, detail modes, and active project where appropriate. The default route and the retired `#home` route resolve to Projects. Back and forward restore those routes. Returning to Studio from another destination restores its last view of the same project. The recent project list, monitor volume, arrangement snap, and panel preferences live in browser-local storage. None are saved in the score.
 
 ## Panels and design tokens
 
-The shell divides the viewport into navigation, context and actions, the scrollable workspace, and the persistent transport. The inspector follows the current workspace and selection and is absent on Home and Masters. Studio Arrangement adds a resource pane and a bottom detail editor. Each can collapse independently. The inspector, resource pane, and bottom editor can be pointer-resized. The navigation can switch to an icon rail. At narrower widths the inspector overlays the workspace and the transport retains its own grid row.
+The shell divides the viewport into one full-width application header, the scrollable workspace, and the persistent transport. The header carries the brand (a link to Projects), the five destinations, the active project, contextual actions such as Render in Studio, New Project, the local studio status, theme and inspector controls. Up to 1180 px the destinations keep their icons and accessible names without visible labels; up to 880 px they fold into a menu. New Project keeps its label down to phone widths. The inspector follows the current workspace and selection and is absent on Masters. Studio Arrangement adds a resource pane and a bottom detail editor. Each can collapse independently. The inspector, resource pane, and bottom editor can be pointer-resized. At narrower widths the inspector overlays the workspace and the transport retains its own grid row.
 
 Follow the [visual language](visual-language.md). Colour comes only from the design tokens, and every family and state also has a glyph or word. Entity families have fixed colours: Composition is blue, Sound is teal, Voice is amber, Recorded audio is rose and Intent is violet. Shell and controls are neutral, and mint is reserved for the logo. Selection is an inset outline and keyboard focus is an outer ring with a halo. Track headers show a family stripe and glyph, the Track name and its source. An optional project Track colour replaces only the stripe. Studio keeps the project title in the context bar and the arrangement controls in one compact row. Preserve the harmonic-ribbon brand asset.
 
@@ -39,7 +40,7 @@ Productions (0.10) add a Production selector beside the Performance selector. Wh
 
 ## Extension points
 
-Keep Core operations usable through the CLI. Keep project files, Pattern revisions, render evidence and chosen performances authoritative in their existing owners. Preserve loopback-only delivery and require the workspace session token and origin for operations. Home and the default resource browser must remain free of eager synthesis. Atlas, Matrix and explicitly requested measurements may compute missing profiles.
+Keep Core operations usable through the CLI. Keep project files, Pattern revisions, render evidence and chosen performances authoritative in their existing owners. Preserve loopback-only delivery and require the workspace session token and origin for operations. Projects, project creation and the default resource browser must remain free of eager synthesis. Atlas, Matrix and explicitly requested measurements may compute missing profiles.
 
 Interaction references informed the structure and behaviour of the workspace. The Mia layout, original icons and colors are maintained here. [Ableton arrangement](https://www.ableton.com/en/manual/arrangement-view/) · [Bitwig inspector](https://www.bitwig.com/userguide/latest/meet_inspector_panel/) · [FL Studio piano roll](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/pianoroll.htm) · [Synthesizer V note and lyric editing](https://sv2.docs.dreamtonics.com/en/pianoroll) · [Suno clip editing](https://help.suno.com/en/articles/13670977)
 

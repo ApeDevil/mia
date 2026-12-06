@@ -61,6 +61,28 @@ def test_project_creation_draft_and_collision(sandbox):
     assert 'draft' in result['status']
     with pytest.raises(ValueError,match='Duplicate'):workspace.create_project('MP-002','Collision')
 
+def test_title_only_creation_allocates_unique_ids(sandbox):
+    """#27: the title is the only required entry; equal titles get distinct, safe IDs and nothing is overwritten."""
+    first=workspace.create_project(title='Night Drive',schema_version=2)
+    second=workspace.create_project(title='Night Drive',schema_version=2)
+    assert (first['project'],second['project'])==('NIGHT-DRIVE','NIGHT-DRIVE-2')
+    spec=json.loads(paths.locate('NIGHT-DRIVE').read_text())
+    assert spec['title']=='Night Drive' and spec['tempo']==96 and spec['meter']=='4/4' and spec['tracks']==[]
+    assert spec['revision']==1 and 'time' not in spec
+    from tools.studio import load_source
+    assert load_source('NIGHT-DRIVE-2').schema_version==2  # a valid, editable empty v2 draft
+    assert workspace.create_project(title='Über Café — Nr. 5')['project']=='UBER-CAFE-NR-5'
+    assert workspace.create_project(title='夜の歌')['project']=='PROJECT'
+    long=workspace.create_project(title='A very long title with many words in it')['project']
+    assert len(long)<=24 and paths.identifier(long)
+    assert workspace.create_project(title='Tempo',schema_version=2,tempo=120.5)['project']=='TEMPO'
+    assert json.loads(paths.locate('TEMPO').read_text())['tempo']==120.5
+    before=sorted(p.name for p in (paths.ROOT/'Projects').iterdir())
+    for bad in [dict(title='  '),dict(title='Bad',tempo=20),dict(title='Bad',tempo=300),dict(title='Bad',tempo=True),
+                dict(title='Bad',tempo='fast'),dict(title='Bad',id='../x'),dict(title='x'*121),dict(title='Bad',schema_version=3)]:
+        with pytest.raises(ValueError):workspace.create_project(**bad)
+    assert sorted(p.name for p in (paths.ROOT/'Projects').iterdir())==before
+
 def setup_master(sandbox,monkeypatch):
     p,folder=sandbox
     files={}

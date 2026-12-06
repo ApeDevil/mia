@@ -25,20 +25,13 @@ export function projectDirectory(projects, filter, order, format, active) {
       ${projectActions(p)}</article>`).join('')}</div>`;
 }
 
-export function home(projects, recently, jobs, summary, playRows) {
+// The former Home's "continue working" shortcut, compacted into the Projects heading.
+export function continueStrip(projects, recently) {
   const byId=new Map(projects.map(p=>[p.id,p]));
-  const recent=[...new Set([...recently,...projects.map(p=>p.id)])].map(id=>byId.get(id)).filter(Boolean);
-  const primary=recent[0];
-  return `<div class="home-grid">
-    <section class="continue-panel"><div class="section-heading"><span class="eyebrow">Continue working</span>${icon('arrangement')}</div>
-    ${primary?`<h2>${escape(primary.title)}</h2><p class="quiet">${labelType(primary.type)} · Creative r${primary.revision} · ${stateLabel(primary.render)}</p>${facts(primary)}${projectActions(primary)}`
-    : `<h2>Create a project</h2><p>Start with an empty composition or sound study.</p>${button('Open Projects','nav','Projects','primary')}`}</section>
-    <section class="surface home-library"><div class="section-heading"><h2>Sound Library</h2>${icon('waves')}</div><p><strong class="catalog-number">${summary.count}</strong> sound objects</p>
-    <p class="quiet">${summary.generator_count} synthesis primitives</p><div class="tools">${button('Browse sounds','nav','Library')}${button('Explore Atlas','nav','Atlas')}</div></section>
-    <section class="surface"><div class="section-heading"><h2>Recent projects</h2>${button('All projects','nav','Projects')}</div>
-    <div class="record-list">${recent.slice(0,5).map(p=>`<div class="record"><div>${icon(p.vocal?'voice':'folder')}<span><strong>${escape(p.title)}</strong><small>${escape(p.id)} · r${p.revision}</small></span></div>${projectActions(p)}</div>`).join('')||'<p class="empty">No projects yet.</p>'}</div></section>
-    <section class="surface"><div class="section-heading"><h2>Production activity</h2>${icon('revision')}</div><div id="jobs">${playRows(jobs.slice(0,5),projects)}</div></section>
-    </div>`;
+  const recent=recently.map(id=>byId.get(id)).find(Boolean);
+  if(!recent)return '';
+  return `<div class="continue-strip"><span class="quiet">Continue</span><strong title="${escape(recent.title)}">${escape(recent.title)}</strong>
+    <small class="quiet">r${recent.revision}</small>${button(icon('arrangement')+' Open Studio','open-studio',recent.id)}</div>`;
 }
 
 export function projectDetails(detail, className='') {
