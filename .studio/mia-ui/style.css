@@ -65,9 +65,12 @@ th { color:var(--text-3); font-weight:600; font-size:var(--text-sm) }
 .shell { height:100dvh; display:grid; overflow:hidden; grid-template-columns:168px minmax(0,1fr); grid-template-rows:minmax(0,1fr) 52px }
 .shell.rail-collapsed { grid-template-columns:52px minmax(0,1fr) }
 .rail { grid-area:1/1; min-height:0; display:flex; flex-direction:column; padding:12px 8px 10px; border-right:1px solid var(--border); background:var(--surface-panel); overflow:auto }
-/* The whole harmonic-ribbon wordmark, never cropped; it is drawn in light ink, so it sits on the dark brand tile in every theme. */
-.brand { display:block; text-decoration:none; margin:2px 4px 18px; padding:6px 5px; border-radius:6px; background:var(--brand-tile) }
-.brand img { display:block; width:100%; height:auto; aspect-ratio:1020/208; object-fit:contain }
+/* The whole harmonic-ribbon wordmark, never cropped. Its ink follows the theme: light on dark, dark on light. */
+.brand { display:block; text-decoration:none; margin:2px 4px 18px; padding:6px 5px; border-radius:6px }
+.brand:hover { background:var(--surface-hover) }
+.brand .logo { display:block; width:100%; height:auto; aspect-ratio:1020/208 }
+.logo .logo-start { stop-color:var(--brand) } .logo .logo-mid { stop-color:var(--brand-mid) } .logo .logo-end { stop-color:var(--brand-end) }
+.logo .logo-dot { fill:var(--brand) }
 #nav { display:grid; gap:12px }
 .nav-group p { color:var(--text-3); font-size:10px; font-weight:600; letter-spacing:.06em; margin:0 8px 3px }
 .nav-group button { width:100%; padding:0 8px; height:32px; min-height:32px; border-color:transparent; color:var(--text-2); background:transparent; justify-content:flex-start; margin:1px 0; box-shadow:none }

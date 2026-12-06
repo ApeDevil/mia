@@ -26,10 +26,8 @@
   --border-subtle:#262b30; --border:var(--ref-neutral-4); --border-strong:var(--ref-neutral-5);
   --text:var(--ref-neutral-8); --text-2:var(--ref-neutral-7); --text-3:var(--ref-neutral-6); --text-disabled:#5d666f;
   --grid-beat:#ffffff0d; --grid-bar:#ffffff1f;
-  /* Brand is the logo only. */
-  --brand:var(--ref-mint);
-  /* The ribbon logo is drawn in light ink; it sits on a dark tile in every theme. */
-  --brand-tile:var(--ref-neutral-2);
+  /* Brand is the logo only: the harmonic ribbon runs mint -> ivory -> amber; the dot of the i is mint. */
+  --brand:var(--ref-mint); --brand-mid:#eeece5; --brand-end:#eebd81;
   /* Primary action: neutral high contrast, never an entity hue. */
   --action-bg:var(--ref-neutral-8); --action-ink:var(--ref-neutral-0); --action-bg-hover:var(--ref-white);
   --select:var(--ref-ivory); --focus:var(--ref-white); --focus-halo:var(--ref-black); --playhead:var(--ref-ivory);
@@ -64,7 +62,8 @@
   --text:#1b1e21; --text-2:#4a5158; --text-3:#6c737a; --text-disabled:#9a9fa4;
   --grid-beat:#0000000a; --grid-bar:#0000001c;
   --action-bg:#1b1e21; --action-ink:#ffffff; --action-bg-hover:#000000;
-  --brand-tile:#1b1e21;
+  /* The same ribbon in dark ink for light surfaces. */
+  --brand:#23845a; --brand-mid:#2b3035; --brand-end:#a85f12;
   --select:#1b1e21; --focus:#0b57d0; --focus-halo:#ffffff; --playhead:#1b1e21;
   --intent-mark:#806cc4; --intent-fill:#e8e3ff; --intent-fill-hi:#d8d2fa; --intent-ink:#3c3065;
   --composition-mark:#005895; --composition-fill:#d4ebff; --composition-fill-hi:#bddbf9; --composition-ink:#053d67;

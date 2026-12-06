@@ -147,3 +147,19 @@ def test_dtcg_mirror_matches_the_stylesheet():
         assert flat, theme
         for name, value in flat.items():
             assert t[theme][name].lower() == value.lower(), (theme, name)
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_logo_ink_follows_the_theme_and_stays_visible(theme):
+    t = themes()[theme]
+    for name in ("brand", "brand-mid", "brand-end"):
+        assert contrast(t[name], t["surface-panel"]) >= 3, (theme, name)
+
+
+def test_sidebar_logo_draws_the_brand_asset_whole():
+    brand = (Path(__file__).resolve().parents[1] / "docs" / "brand" / "mia-harmonic-ribbon.svg").read_text()
+    page = (UI / "index.html").read_text()
+    shapes = re.compile(r'<path d="[^"]+"|<circle [^/]*')
+    assert len(shapes.findall(brand)) == 16
+    assert shapes.findall(page) == [s.replace(' fill="#a8e4bf"', ' class="logo-dot"') for s in shapes.findall(brand)]
+    assert 'viewBox="0 0 1020 208"' in page and 'aria-label="Mia"' in page

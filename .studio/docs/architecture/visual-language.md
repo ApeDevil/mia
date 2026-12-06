@@ -33,7 +33,7 @@ The colour-vision simulation is a qualification tool and not an interface featur
 | Intent (violet) | Proposals, alternatives, Decisions | branch, seal |
 | Structure (neutral sand) | song sections | — |
 
-Each family defines `mark` (for the stripe, glyph and outline), `fill` (for the block), `fill-hi` (for a selected block) and `ink` (for text on the fill). A component chooses its family with the class `.f-composition`, `.f-sound`, `.f-voice`, `.f-audio` or `.f-intent`. In JavaScript, `familyClass(kind)` from `ui.js` maps entity kinds to these classes. Shell surfaces and controls are neutral. Mint is reserved for the logo, and primary actions use neutral high contrast. Rose is never an error, and amber is never a warning.
+Each family defines `mark` (for the stripe, glyph and outline), `fill` (for the block), `fill-hi` (for a selected block) and `ink` (for text on the fill). A component chooses its family with the class `.f-composition`, `.f-sound`, `.f-voice`, `.f-audio` or `.f-intent`. In JavaScript, `familyClass(kind)` from `ui.js` maps entity kinds to these classes. Shell surfaces and controls are neutral. Mint is reserved for the logo, which is drawn inline with the theme tokens `--brand`, `--brand-mid` and `--brand-end` (light ink in the dark theme, dark ink in the light theme, no backing tile), and primary actions use neutral high contrast. Rose is never an error, and amber is never a warning.
 
 ## States
 
