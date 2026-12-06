@@ -177,7 +177,12 @@ const size=bytes=>(bytes/1048576).toFixed(1)+' MiB';
 export function monitorMarkup(state, detail, production) {
   const complete = production.renders.filter(render=>render.audio.some(file=>file.group==='Stems'&&!file.name.startsWith('bus-')));
   if(!complete.length)return '<p class="empty">Render the project with track stems to use synchronized monitoring.</p>';
-  const renders=complete.map(render=>`<option value="${escape(render.run||'base')}" ${state.manifest&&render.run===state.manifest.run?'selected':''}>${escape(render.run||'Project render')} · r${render.revision??'?'}${render.current?' · current':''}</option>`).join('');
+  // Offer the inspected set, else the header's current render, else any current one: never an outdated default.
+  const run=render=>render.run??null;
+  const header=complete.findIndex(render=>detail.current_candidate&&run(render)===(detail.current_candidate.run??null));
+  const chosen=state.manifest?complete.findIndex(render=>run(render)===(state.manifest.run??null))
+    :header>=0?header:complete.findIndex(render=>render.current);
+  const renders=complete.map((render,i)=>`<option value="${escape(render.run||'base')}" ${i===chosen?'selected':''}>${escape(render.run||'Project render')} · r${render.revision??'?'}${render.current?' · current':''}</option>`).join('');
   const info=state.manifest, active=state.deck;
   const authored=[...detail.project.tracks,...(detail.project.vocal_tracks||[]),...(detail.project.audio_tracks||[])];
   return `<section class="surface stem-monitor"><div class="section-heading"><h2>Stem monitor</h2><span class="badge">Temporary listening</span></div>

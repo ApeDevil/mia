@@ -366,7 +366,9 @@ function contextBar(){
   $('context-actions').innerHTML=state.tab==='Studio'&&state.detail?`<span class="context-revision">Creative r${state.detail.project.revision}</span>
     ${renderBadge(state.detail)}
     ${state.jobs?.some(job=>job.project===state.project&&job.state==='running')?'<span class="badge warning">Rendering</span>':''}
-    ${state.detail.renderable?button('Render','render-project','','primary'):''}`:'';
+    ${state.detail.renderable?(state.detail.current_candidate
+      ?`<span title="A render of exactly this revision, Performance and Production exists; rendering again produces the same result.">${button('Render again','render-project')}</span>`
+      :button('Render','render-project','','primary')):''}`:'';
 }
 // The header names the newest render of the current source wherever it was written (the project folder or a
 // job run); only when none exists does it name the project folder's earlier render as outdated. Review lists all.
@@ -552,10 +554,22 @@ async function renderWorkspace(tab) {
   } catch(error){if(turn===state.turn){area.innerHTML=title(parent);notice(error.message,true);}}
 }
 async function updateJobs(){
+  const running=new Set((state.jobs||[]).filter(job=>job.state==='running').map(job=>job.id));
   const jobs=await op('jobs');
   state.jobs=jobs;
   const target=$('jobs');
   if(target)target.innerHTML=jobRows(state.tab==='Studio'?jobs.filter(j=>j.project===state.project):jobs.slice(0,5),state.projects);
+  // A render of the open project finished (0.14): say how it ended and show its evidence without a reload.
+  const finished=jobs.find(job=>running.has(job.id)&&job.state!=='running'&&job.project===state.project&&!job.audition);
+  if(finished&&state.tab==='Studio'&&state.detail?.project.id===finished.project){
+    notice(finished.state==='failed'?`Render failed: ${finished.error||'see Production activity'}`
+      :`Render finished (${finished.state==='passed'?'technical checks passed':'needs review'}).`,finished.state==='failed');
+    if(['Review','Mixer'].includes(state.mode)&&!stemState.deck)return renderWorkspace('Studio');
+    const turn=state.turn, detail=await op('project',{project_id:finished.project});
+    if(turn!==state.turn||state.detail?.project.id!==detail.project.id)return contextBar();
+    Object.assign(state.detail,{current_candidate:detail.current_candidate,rendered_revision:detail.rendered_revision,render_stale:detail.render_stale});
+    renderStudioSelection();
+  }
   contextBar();
 }
 
@@ -642,7 +656,7 @@ const actions = {
   composition:(_,button)=>composition.command(button,state.detail),
   understanding:value=>understanding.command(value,state.detail),
   performance:value=>performanceUI.command(value,state.detail).catch(error=>notice(error.message,true)),
-  nav:navigate, select:async id=>{await select(id);if(state.tab==='Atlas')fillLibrary();},
+  nav:tab=>navigate(tab), select:async id=>{await select(id);if(state.tab==='Atlas')fillLibrary();},
   play:async id=>{await select(id);actions['audition-selected']();},
   'voice-audition':async id=>{const result=await op('voice_audition',{voice_id:id});audition(result.name,audioURL(result.audio));},
   'audition-selected':()=>audition(state.selected.name,previewURL(state.selected.preview),state.selected.preview),

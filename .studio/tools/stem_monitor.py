@@ -23,6 +23,7 @@ def manifest(project_id, run=None):
     if run is not None:
         paths.identifier(run)
     project = studio.load(project_id)
+    run = mia_review.default_run(project, run)
     record = mia_review.manifest(project, run)
     if not record or record.get("project_revision") is None:
         raise ValueError("Choose a finished render with a production manifest")

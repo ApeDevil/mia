@@ -57,7 +57,8 @@ export function createAcousticEvidence({op}) {
 
   function summary(o) {
     const r = o.result;
-    if (!r || (o.status !== "ok" && o.status !== "ambiguous")) return `<p class="quiet">${escape(o.reason || STATUS[o.status])}</p>`;
+    if (!r || (o.status !== "ok" && o.status !== "ambiguous"))
+      return `<p class="quiet">${escape(o.reason || STATUS[o.status])}${o.method.id === "tempo-candidates" ? " Tempo candidates are estimates, never the project tempo." : ""}</p>`;
     switch (o.method.id) {
       case "pitch-contour":
         return `<p>Range MIDI ${r.pitch_range_midi?.map(v => v.toFixed(1)).join("–") ?? "—"} · tuning offset ${r.tuning_offset_cents ?? "—"} cents at A4 = ${r.reference_hz} Hz</p>`;

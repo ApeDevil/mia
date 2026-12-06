@@ -49,7 +49,7 @@ def runtime_key(f):
     except ValueError:
         return str((STUDIO/'.local').relative_to(ROOT)/f.relative_to(paths.RUNTIME.resolve()))
 def validate(p, *, allow_empty=False):
-    if not p.tracks and not allow_empty:raise ValueError("Draft project has no tracks; add creative material before rendering")
+    if not p.tracks and not allow_empty:raise ValueError("Nothing to render yet: place Clips, Audio Clips or vocal phrases on a Track first")
     assets=registry(p)
     checked={}
     for i in p.instruments:

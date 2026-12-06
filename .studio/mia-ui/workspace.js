@@ -158,7 +158,7 @@ export function reviewMarkup(detail, production, jobs, jobRows, realization='', 
     <tbody>${rows}</tbody></table></div><p class="quiet">Measurements of each delivered master (BS.1770 loudness, 4× oversampled true peak). They describe the signal; they do not rank artistic quality. Play keeps the listening position between renders of one composition.</p>`:'';
   return `<div class="review-layout"><section class="surface review-state"><div><h2>Production review</h2>
     <p class="quiet">Creative r${p.revision} · ${detail.acceptance.length?'Acceptance recorded':'Pending artistic acceptance'}</p></div>
-    ${detail.renderable?button('Render candidate','render-project','','primary'):''}</section>
+    ${detail.renderable?(detail.current_candidate?button('Render again','render-project'):button('Render candidate','render-project','','primary')):''}</section>
     ${ab?abMarkup(ab):''}
     <section class="surface"><h2>Render candidates</h2>${renderCards||'<p class="empty">There are no recorded render candidates.</p>'}</section>
     ${realization}

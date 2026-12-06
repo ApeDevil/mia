@@ -137,7 +137,7 @@ async function main() {
     for (const method of ['pitch-contour', 'note-candidates', 'onsets', 'tempo-candidates', 'tonal-candidates'])
       check(`Sample Lab shows ${method}`, evidence.includes(method));
     check('measured and estimated are distinguished', evidence.includes('Measured') && evidence.includes('Estimated'));
-    check('tempo candidates are not the project tempo', /not the project tempo/.test(evidence));
+    check('tempo candidates are not the project tempo', /(not|never) the project tempo/.test(evidence));
     check('note candidates are drawn hollow', await page.locator('#sample-lab .acoustic-note').count() >= 4);
     const style = await page.locator('#sample-lab .acoustic-note').first().evaluate(n => [getComputedStyle(n).fill, getComputedStyle(n).strokeDasharray]);
     check('estimated notes are hollow and dashed', style[0] === 'none' && style[1] !== 'none', JSON.stringify(style));

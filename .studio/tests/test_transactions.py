@@ -103,7 +103,7 @@ def test_batch_is_one_revision_one_undo_and_one_diff(workspace):
     ([{"action": "composition_undo", "args": {}}], "Invalid arguments"),
     ([{"action": "clip_move", "args": {"clip_id": "c-other", "changes": {"start": 12}}},
       {"action": "clip_move", "args": {"clip_id": "missing", "changes": {"start": 1}}}], "Step 2 \\(clip_move\\)"),
-    ([{"action": "clip_move", "args": {"clip_id": "c-other", "changes": {"start": 30}}}], "exceeds"),
+    ([{"action": "clip_move", "args": {"clip_id": "c-other", "changes": {"start": 30}}}], "after the end of the arrangement"),
     ([{"action": "event_edit", "args": {"pattern_id": "motif", "event_id": "m-0", "changes": {"key": 63}}},
       {"action": "event_edit", "args": {"pattern_id": "motif", "pattern_revision": 1, "event_id": "m-1", "changes": {"key": 63}}}],
      "already has a new revision"),

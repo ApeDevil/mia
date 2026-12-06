@@ -204,6 +204,20 @@ def test_legato_continues_one_voice_without_retriggering():
     assert abs(1200 * np.log2(frequency(after) / 659.255)) < .5      # pitch moved to the new key
 
 
+def test_legato_ends_a_release_tail_and_refuses_only_held_voices():
+    # 0.14: a plain melody on a legato lead (gaps shorter than the release) is not refused. The next note ends
+    # the released voice's tail, reported as a steal of a released voice; overlapping gates stay legato.
+    notes = [n(0, .9, 69), n(1, .9, 72), n(1.8, 1, 76)]
+    pcm, evidence = play(probe_sine(attack=.01, decay=.01, sustain=1, release=.4), notes, voices=1, policy="legato",
+                         seconds=3)
+    assert [s["stolen_state"] for s in evidence["steals"]] == ["released"]
+    assert evidence["steals"][0]["stolen"] == "test:0" and evidence["steals"][0]["by"] == "test:1"
+    assert [(t["from"], t["to"]) for t in evidence["legato"]] == [("test:1", "test:2")]
+    assert np.isfinite(pcm).all() and np.abs(pcm).max() > .1
+    with pytest.raises(ValueError, match="refuses to steal"):     # two held voices still need the steal policy
+        play(probe_sine(), [n(0, 2, 69), n(0, 2, 72)], voices=1, policy="legato")
+
+
 def test_simultaneous_notes_at_the_first_frame_are_repeatable():
     chord = [n(0, 1, 60 + k) for k in range(8)]
     runs = [play(g2_poly(), chord, voices=8)[0] for _ in range(3)]

@@ -42,7 +42,7 @@ def test_vocal_round_trip_and_midi_isolation(fixture_workspace):
     (speech(delivery="sung"), "spoken delivery"),
     (speech(delivery="whispered"), "spoken delivery"),
     (speech(language="fr"), "no Mia mapping"),
-    (speech(duration=20), "exceeds the arrangement"),
+    (speech(duration=20), "after the end of the arrangement"),
     (speech(text=" "), "plain UTF-8"),
 ])
 def test_invalid_delivery_and_extent(fixture_workspace, phrase, error):

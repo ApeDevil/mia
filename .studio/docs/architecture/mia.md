@@ -45,7 +45,7 @@ mia start            # the server, in its container (./music ui runs it in the f
 ./music master list
 ```
 
-`music mia OP JSON` accepts the same arguments as the UI adapter. The complete list is discoverable: `./music mia operations '{}'` lists every registered operation with its purpose, effect and contract coverage, and `./music mia operation_describe '{"name":"OP"}'` returns its argument and result schemas. Common operations include library, coverage, assets, projects, project, create, sound, preview, variant, experiments, sweep, add_sound, profiles, render, jobs, job and masters. Musical Intelligence operations are described in the [Musical Intelligence architecture](musical-intelligence.md). `add_sound` takes project_id, exact project revision hash, sound_id, an array of note objects, and optional `sample_pitch`. For example:
+`music mia OP JSON` accepts the same arguments as the UI adapter. A refused call says why in words that every client shows alike: the field and the reason for an invalid argument or score, the missing or unexpected argument names, and for material placed past the end of the arrangement the end beat and the remedy (append a Section). The score is never changed by a refusal. The complete list is discoverable: `./music mia operations '{}'` lists every registered operation with its purpose, effect and contract coverage, and `./music mia operation_describe '{"name":"OP"}'` returns its argument and result schemas. Common operations include library, coverage, assets, projects, project, create, sound, preview, variant, experiments, sweep, add_sound, profiles, render, jobs, job and masters. Musical Intelligence operations are described in the [Musical Intelligence architecture](musical-intelligence.md). `add_sound` takes project_id, exact project revision hash, sound_id, an array of note objects, and optional `sample_pitch`. For example:
 
 ```bash
 ./music mia add_sound '{"project_id":"MY-DRAFT","revision":"EXACT_PROJECT_HASH","sound_id":"air-curtain","notes":[{"beat":0,"duration":1,"pitch":60,"velocity":75}],"sample_pitch":{"mode":"native"}}'
@@ -63,7 +63,7 @@ Use [vocal ensembles](vocal-ensembles.md) for authoring and retaining parts. Con
 
 ## Studio monitoring and CLI contracts
 
-`./music mia stem_monitor_manifest '{"project_id":"PROJECT","run":null}'` describes verified track audio for an archived render. It returns the render source, format, per-stem SHA-256 and estimated decoded bytes, along with the 256 MiB selection budget. Web Audio playback is browser-local. `track_mix_edit` persists a production change with the exact source revision and requires a new production render. See the [Mixer limits and operation](creative-workspace.md#synchronized-stem-monitoring).
+`./music mia stem_monitor_manifest '{"project_id":"PROJECT","run":null}'` describes verified track audio for an archived render. Without `run` it uses the project render folder, or when that holds no render (Studio and the `render` operation write job runs) the newest current job run, and returns the run it used; `production_master_report` and `production_passage` follow the same rule. It returns the render source, format, per-stem SHA-256 and estimated decoded bytes, along with the 256 MiB selection budget. Web Audio playback is browser-local. `track_mix_edit` persists a production change with the exact source revision and requires a new production render. See the [Mixer limits and operation](creative-workspace.md#synchronized-stem-monitoring).
 
 ## Recorded audio operations
 

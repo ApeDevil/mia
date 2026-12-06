@@ -63,19 +63,24 @@ def allocate(notes, voices, policy, rate):
     for index in ordered:
         note = notes[index]
         start = note["on"]
-        if policy == "legato" and slots:
-            previous = notes[slots[0]["note"]]
-            if previous["on"] < start <= previous["off"] and not slots[0]["stolen"]:
+        active = [i for i, slot in enumerate(slots) if not slot["stolen"]]
+        if policy == "legato" and active:
+            current = max(active, key=lambda i: notes[slots[i]["note"]]["on"])   # the one voice (others fade)
+            previous = notes[slots[current]["note"]]
+            if previous["on"] < start <= previous["off"]:
                 previous["legato_next"] = index
                 previous["end"] = previous["fade"] = start     # the voice continues as the new note
                 previous["off"] = min(previous["off"], start)
-                note["slot"], note["legato_from"] = 0, slots[0]["note"]
-                slots[0].update(busy=note["end"] + FADE_FRAMES, note=index)
+                note["slot"], note["legato_from"] = current, slots[current]["note"]
+                slots[current].update(busy=note["end"] + FADE_FRAMES, note=index)
                 legato.append({"from": previous["id"], "to": note["id"], "frame": start})
                 continue
         sounding = [slot for slot in slots if slot["busy"] > start and not slot["stolen"]]
         if len(sounding) >= voices:
-            if policy in {"refuse", "legato"}:
+            # Legato continues a held voice (above); a note after the previous note-off ends its release tail
+            # instead, reported as a steal of a released voice. Only a held voice is refused.
+            if policy == "refuse" or (policy == "legato" and
+                                      any(notes[slot["note"]]["off"] > start for slot in sounding)):
                 held = sorted(notes[slot["note"]]["id"] for slot in sounding)
                 raise ValueError(f"{len(sounding) + 1} notes would sound at {note['position']} but the Instrument has "
                                  f"{voices} voice{'s' if voices != 1 else ''} and refuses to steal (sounding: "

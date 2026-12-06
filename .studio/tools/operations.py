@@ -14,6 +14,7 @@ from enum import Enum
 from functools import cache
 from contextvars import ContextVar
 from importlib import import_module
+from inspect import signature
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
@@ -72,8 +73,25 @@ class Operation:
             try:
                 self.arguments.model_validate(args)
             except ValidationError as error:
-                raise ValueError(f"Invalid arguments for {self.name}: {error.errors(include_url=False)}") from None
-        return self.function()(**self.bind, **args)
+                raise ValueError(f"Invalid arguments for {self.name}: {plain_refusal(error)}") from None
+        function = self.function()
+        try:
+            signature(function).bind(**self.bind, **args)
+        except TypeError as error:          # a missing or unknown argument, named for the caller (0.14)
+            raise ValueError(f"Invalid arguments for {self.name}: {error}; see operation_describe") from None
+        return function(**self.bind, **args)
+
+
+def plain_refusal(error, limit=4):
+    """A pydantic refusal in words: each message with the field it concerns, without pydantic's framing or links
+    (0.14: every client shows the same readable reason)."""
+    parts = []
+    for item in error.errors(include_url=False)[:limit]:
+        message = item["msg"].removeprefix("Value error, ")
+        where = ".".join(str(part) for part in item.get("loc", ()) if not str(part).startswith("function-"))
+        parts.append(message if item["type"] == "value_error" or not where else f"{where}: {message}")
+    more = len(error.errors()) - limit
+    return "; ".join(parts) + (f" (and {more} more)" if more > 0 else "")
 
 
 # The client transport that delivered the current call, observed by the adapter rather than claimed by
