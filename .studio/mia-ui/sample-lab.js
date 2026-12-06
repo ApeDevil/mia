@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {escape, token as designToken} from "/ui.js";
 import {createAcousticEvidence} from "/acoustic-evidence.js";
+import {createTakeRecorder} from "/take-recorder.js";
 
 const number=(name,label,value)=>`<label>${label} <input required name="${name}" type="number" step="1" min="0" value="${value}"></label>`;
 const text=(name,label)=>`<label>${label} <input required name="${name}"></label>`;
@@ -8,12 +9,33 @@ const commands=['trim','reverse','gain','fade-in','fade-out','resample','channel
 const defaults={trim:{start:0,end:1},reverse:{},gain:{db:-3},'fade-in':{frames:240},
   'fade-out':{frames:240},resample:{rate:48000},channels:{channels:2},repeat:{count:2,crossfade_frames:0},'pitch-shift':{semitones:3},'time-stretch':{speed:.8}};
 
-export async function mountSampleLab(root, {op, token, projects, project, assetId, chooseProject, audition, openStudio, chart}) {
+export async function mountSampleLab(root, {op, token, projects, project, assetId, chooseProject, audition, auditionURL, openStudio, chart}) {
   root.innerHTML=`<label>Project <select name="owner"><option value="">Select a project</option>${projects.map(p=>
     `<option value="${escape(p.id)}" ${p.id===project?'selected':''}>${escape(p.title||p.id)}</option>`).join('')}</select></label>
-    <p role="status" class="muted" data-message></p><div data-sample-body></div>`;
+    <p role="status" class="muted" data-message></p><section class="surface" data-take-recorder hidden></section><div data-sample-body></div>`;
   const message=root.querySelector('[data-message]'), body=root.querySelector('[data-sample-body]');
   const owner=root.querySelector('[name=owner]');
+  const upload=async(blob,filename,rights,name)=>{
+    const response=await fetch('/api/audio-import?'+new URLSearchParams({project:owner.value}),{
+      method:'POST',headers:{'Content-Type':'application/octet-stream','X-Mia-Token':(await token).token,
+        'X-Mia-Audio-Metadata':encodeURIComponent(JSON.stringify({filename,rights,...(name?{name}:{})}))},body:blob});
+    const data=await response.json();
+    if(!response.ok)throw Error(data.error);
+    return data.result;
+  };
+  // A take stays in the page until it is kept; keeping uses the same import, bounds and provenance as a file.
+  const recorder=createTakeRecorder(root.querySelector('[data-take-recorder]'),{
+    audition:auditionURL,
+    keep:async({blob,filename,name,rights,selection:region})=>{
+      if(busy)throw Error('Wait for the current Sample Lab action to finish.');
+      const kept=await upload(blob,filename,rights,name);
+      await send(async()=>{
+        await handlers.load(kept.id);
+        if(asset&&region[0]<region[1]&&region[1]<=asset.frames){selection=region;await draw();}
+        return 'Take kept as a private project Recording. Its original stays unchanged; select a region and use the Recipe to make named derivatives.';
+      });
+    },
+  });
   let asset, wave, measured, recipe=[], selection, file, busy=false, gesture, segments, selectedSlice, selectedMarker;
   let candidates=[], previewGeneration=0;
   let repeats=2;
@@ -50,18 +72,14 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       await draw();
     },
     async import(values,form) {
-      const upload=file||form.elements.file.files[0];
-      if(!upload)throw Error('Choose or drop a local recording.');
+      const chosen=file||form.elements.file.files[0];
+      if(!chosen)throw Error('Choose or drop a local recording.');
       const {creator,source,acquired,method,evidence,license,recording_rights,composition_rights,attribution}=values;
       const rights={creator,source,acquired,method,evidence,license,recording_rights,composition_rights,attribution};
       for(const field of ['use','modify','commercial','redistribute'])rights[field]=values[field]==='on';
-      const response=await fetch('/api/audio-import?'+new URLSearchParams({project:owner.value}),{
-        method:'POST',headers:{'Content-Type':'application/octet-stream','X-Mia-Token':(await token).token,
-          'X-Mia-Audio-Metadata':encodeURIComponent(JSON.stringify({filename:upload.name,rights}))},body:upload});
-      const data=await response.json();
-      if(!response.ok)throw Error(data.error);
+      const result=await upload(chosen,chosen.name,rights);
       file=null;
-      await handlers.load(data.result.id);
+      await handlers.load(result.id);
       return 'Original and working audio registered to this project.';
     },
     async region(values) {
@@ -160,10 +178,11 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     'transcribe-decide'(values){return acoustic.decide({owner:owner.value,values}).then(async m=>{await draw();return m;});},
   };
   async function draw() {
-    if(!owner.value){body.innerHTML='<p class="empty">Select a project to work with recorded audio.</p>';return;}
+    if(!owner.value){recorder.setProject(null);body.innerHTML='<p class="empty">Select a project to work with recorded audio.</p>';return;}
     const [rows,detail]=await Promise.all([op('audio_list',{project_id:owner.value}),op('composition_inspect',{project_id:owner.value})]);
     if(!root.isConnected)return;
     const protectedProject=detail.protected;
+    recorder.setProject({id:owner.value,editable:!protectedProject,reason:'This reference project is protected: choose another project to record a take.'});
     const writable=!protectedProject&&detail.project.schema_version===2;
     const form=(action,content,label)=>`<form class="tools" data-sample-form="${action}">${content}<button>${label}</button></form>`;
     body.innerHTML=`<section class="surface"><h2>Recordings and samples</h2>
