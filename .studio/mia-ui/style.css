@@ -65,9 +65,9 @@ th { color:var(--text-3); font-weight:600; font-size:var(--text-sm) }
 .shell { height:100dvh; display:grid; overflow:hidden; grid-template-columns:168px minmax(0,1fr); grid-template-rows:minmax(0,1fr) 52px }
 .shell.rail-collapsed { grid-template-columns:52px minmax(0,1fr) }
 .rail { grid-area:1/1; min-height:0; display:flex; flex-direction:column; padding:12px 8px 10px; border-right:1px solid var(--border); background:var(--surface-panel); overflow:auto }
-.brand { display:flex; align-items:center; gap:9px; text-decoration:none; margin:2px 4px 18px; color:var(--text); font-size:19px; line-height:1; font-weight:700; letter-spacing:-.04em }
-.brand img { width:30px; height:30px; object-fit:cover; object-position:center; border-radius:6px; background:var(--brand-tile) }
-.brand small { display:block; font-size:10px; font-weight:500; letter-spacing:.02em; margin-top:4px; color:var(--text-3) }
+/* The whole harmonic-ribbon wordmark, never cropped; it is drawn in light ink, so it sits on the dark brand tile in every theme. */
+.brand { display:block; text-decoration:none; margin:2px 4px 18px; padding:6px 5px; border-radius:6px; background:var(--brand-tile) }
+.brand img { display:block; width:100%; height:auto; aspect-ratio:1020/208; object-fit:contain }
 #nav { display:grid; gap:12px }
 .nav-group p { color:var(--text-3); font-size:10px; font-weight:600; letter-spacing:.06em; margin:0 8px 3px }
 .nav-group button { width:100%; padding:0 8px; height:32px; min-height:32px; border-color:transparent; color:var(--text-2); background:transparent; justify-content:flex-start; margin:1px 0; box-shadow:none }
@@ -76,10 +76,10 @@ th { color:var(--text-3); font-weight:600; font-size:var(--text-sm) }
 .rail-bottom { display:flex; align-items:flex-start; gap:7px; padding-left:8px; margin-top:auto; padding-top:16px; color:var(--text-3); font-size:var(--text-sm) }
 .rail-bottom small { display:block }
 .local-dot,.job-dot { width:7px; height:7px; border-radius:50%; background:var(--state-positive); flex:none; margin-top:6px }
-.rail-collapsed .nav-caption,.rail-collapsed .brand span { display:none }
+.rail-collapsed .nav-caption { display:none }
 .rail-collapsed .rail { padding-inline:6px }
 .rail-collapsed .nav-group button { justify-content:center }
-.rail-collapsed .brand { margin-inline:3px }
+.rail-collapsed .brand { margin-inline:0; padding:5px 2px }
 .workspace { grid-area:1/2; display:grid; grid-template-rows:40px minmax(0,1fr); min-width:0; min-height:0 }
 .context { min-width:0; display:flex; gap:8px; align-items:center; padding:0 10px; border-bottom:1px solid var(--border); background:var(--surface-panel) }
 .context > button { border-color:transparent; background:transparent; padding:5px; min-height:28px; color:var(--text-2) }
@@ -329,9 +329,9 @@ th { color:var(--text-3); font-weight:600; font-size:var(--text-sm) }
 @media (max-width:880px) {
   .shell { grid-template-columns:50px minmax(0,1fr) }
   .rail { padding-inline:6px }
-  .nav-caption,.brand span { display:none }
+  .nav-caption { display:none }
   .nav-group button { justify-content:center }
-  .brand { margin-inline:3px }
+  .brand { margin-inline:0; padding:5px 2px }
   .inspect { flex-basis:clamp(170px,var(--inspector-width,288px),37%) }
   #workspace-content { padding:12px }
   .home-grid,.editor-page { grid-template-columns:1fr }
