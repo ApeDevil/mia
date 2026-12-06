@@ -12,8 +12,9 @@ from uuid import UUID, uuid4, uuid5
 from . import vocal_authoring
 from . import mia_sound, paths, studio
 from . import audio_tracks
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
+from .operations import plain_refusal
 from .composition import ProjectV2, Span, beat, execution, migrate_projection, read_project
 from .performance import NEUTRAL
 from .timemap import synthesis_tempo
@@ -217,8 +218,11 @@ def pattern_inspect(project_id, pattern_id, pattern_revision=None):
 
 
 def choose_fields(values, allowed):
-    if not isinstance(values, dict) or set(values) - set(allowed):
-        raise ValueError("Unexpected editing fields")
+    if not isinstance(values, dict):
+        raise ValueError("Unexpected editing fields: expected an object")
+    unexpected = sorted(set(values) - set(allowed))
+    if unexpected:      # name the fields, so a refusal says what to change (0.14)
+        raise ValueError(f"Unexpected editing fields: {', '.join(unexpected)}; accepted: {', '.join(allowed)}")
     return values
 
 
@@ -611,7 +615,10 @@ def _transact(project_id, revision, action, apply, *, seed=None, summary=None, d
             value["journal"] = journal
             value["revision"] = project.revision + 1
             # Anchor and compare the canonical shape that will be persisted.
-            canonical = ProjectV2.model_validate(value)
+            try:
+                canonical = ProjectV2.model_validate(value)
+            except ValidationError as error:     # the refusal in words; the score is unchanged
+                raise ValueError(plain_refusal(error)) from None
             if state["annotated"]:
                 from .annotations import seal
                 canonical = seal(canonical, state["annotated"])

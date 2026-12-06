@@ -106,7 +106,7 @@ class MusicalTime(Strict):
                 raise ValueError(f"Tempo point {point.id} is {float(point.quarter_bpm):g} quarter notes per minute; "
                                  f"the range is {MINIMUM_BPM:g} to {MAXIMUM_BPM:g} (exclusive)")
         if self.tempo[-1].transition != "step":
-            raise ValueError("The last tempo point cannot start a transition: its tempo holds to the end")
+            raise ValueError("The last tempo point cannot start a transition: its tempo holds to the end. Set the tempo point where the ramp arrives first")
         pickup = exact(self.pickup)
         if pickup and pickup >= self.meter[0].bar_beats:
             raise ValueError("A pickup must be shorter than a bar of the first meter")

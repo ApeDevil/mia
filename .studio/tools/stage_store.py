@@ -288,6 +288,7 @@ def passage(project_id, start, end, run=None):
     from .timemap import TimeMap
     source = studio.read_project(paths.locate(project_id).read_bytes())
     project = studio.load(project_id)
+    run = mia_review.default_run(project, run)
     record = mia_review.manifest(project, run)
     current, _ = mia_review.render_dependency_current(record, source) if record else (False, None)
     if not current:

@@ -43,7 +43,8 @@ def _sync(value, time):
     try:
         model = MusicalTime.model_validate(time)
     except ValidationError as error:     # report the refusal in words, without pydantic's framing and links
-        raise ValueError("; ".join(item["msg"].removeprefix("Value error, ") for item in error.errors())) from None
+        from .operations import plain_refusal
+        raise ValueError(plain_refusal(error)) from None
     value["tempo"] = float(model.tempo[0].quarter_bpm)
     value["meter"] = model.meter[0].text
     if model.constant_equivalent(value["tempo"], value["meter"]):

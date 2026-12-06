@@ -41,6 +41,23 @@ def review_file(project, name, run=None):
     return candidate
 
 
+def default_run(project, run=None):
+    """The render a request without `run` means (0.14). The project render folder when it holds a render;
+    otherwise (Studio and the Core `render` operation write job runs) the newest run whose recorded dependency is
+    current, else the newest run. A named run is returned unchanged."""
+    if run is not None or review_file(project, "render.json").is_file():
+        return run
+    source = studio.read_project(paths.locate(project.id).read_bytes())
+    found = []
+    for name in review_runs(project):
+        record = manifest(project, name)
+        if record.get("project_revision") is None:
+            continue
+        current, _ = render_dependency_current(record, source)
+        found.append((bool(current), review_file(project, "render.json", name).stat().st_mtime_ns, name))
+    return max(found)[2] if found else None
+
+
 def manifest(project, run=None, *, spec=None):
     record = read_record(review_file(spec or project, "render.json", run))
     return record if record.get("project") == project.id else {}

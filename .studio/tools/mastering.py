@@ -265,6 +265,7 @@ def report(project_id, run=None):
     """The master measurement recorded by a render (`render.json`), with whether that render is current."""
     from . import mia_review, paths, studio
     project = studio.load(project_id)
+    run = mia_review.default_run(project, run)
     record = mia_review.manifest(project, run)
     if not record:
         return {"project_id": project_id, "run": run, "current": False, "available": False, "reason": "No render"}

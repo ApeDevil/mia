@@ -171,7 +171,7 @@ def test_invalid_edits_and_stale_writers_are_atomic(migrated, monkeypatch):
     spec = paths.locate("MIA-FIXTURE")
     raw = spec.read_bytes()
     clip_id = migrated["project"]["clips"][0]["id"]
-    with pytest.raises(ValueError,match="arrangement extent"):
+    with pytest.raises(ValueError,match="after the end of the arrangement"):
         change("clip_move",migrated,clip_id=clip_id,changes={"start":1})
     assert spec.read_bytes() == raw
     with monkeypatch.context() as layer:

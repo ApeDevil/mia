@@ -354,8 +354,11 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       button('Open Pattern editor','open-detail')+disclose({id:pattern.id,revision:pattern.revision});
     if(track)return header(track.name,track.voice?'Vocal track':track.instrument?'Instrumental track':'Audio track')+
       trackColour(detail,track)+fields([['Source',instrument?.name||p.voices?.find(v=>v.id===track.voice)?.name||track.instrument||'Recorded audio'],['Bus',group?group.name+' → '+group.bus:track.bus],['Gain',track.gain_db+' dB'],['Pan',track.pan]])+disclose(track);
-    return header(p.title,'Project')+fields([['Tempo',p.tempo+' BPM'],['Key',p.key],['Meter',p.meter],
-      ['Tracks',`${p.tracks.length} instrumental · ${p.vocal_tracks?.length||0} vocal`],['Creative revision',p.revision],
+    // The header values are the first points of a Tempo or Meter Map; say so when the map changes later.
+    const tempoPoints=p.time?.tempo?.length||1, meterPoints=p.time?.meter?.length||1;
+    return header(p.title,'Project')+fields([['Tempo',p.tempo+' BPM'+(tempoPoints>1?` at the start · ${tempoPoints} tempo points`:'')],['Key',p.key],
+      ['Meter',p.meter+(meterPoints>1?` at the start · ${meterPoints} meter points`:'')],
+      ['Tracks',`${p.tracks.length} instrumental · ${p.vocal_tracks?.length||0} vocal${p.audio_tracks?.length?` · ${p.audio_tracks.length} audio`:''}`],['Creative revision',p.revision],
       ['Render',detail.current_candidate?'Current':detail.rendered_revision==null?'No candidate':`r${detail.rendered_revision}${detail.render_stale?' · outdated':''}`]])+
       `<p class="quiet">Select a section, track, clip or vocal phrase to inspect it.</p>`+
       (editable?`<details><summary>Tempo and meter changes</summary>

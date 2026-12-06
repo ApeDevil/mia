@@ -293,7 +293,7 @@ def test_original_failing_a_constraint_is_explained_and_invalid_results_are_read
     assert all("The original itself fails scale" in a["reason"] for a in record["alternatives"])
     fitted = generate(transformations=[{"kind": "rhythmic-displacement", "beats": 3.5}], constraints={}, application={"mode": "revision"})
     reason = fitted["proposal"]["alternatives"][0]["reason"]
-    assert "does not fit the Pattern" in reason and "validation error" not in reason, reason
+    assert "Event exceeds pattern duration" in reason and "validation error" not in reason, reason   # plain words since 0.14
 
 
 def test_detached_preview_includes_retained_vocal_takes(workspace, monkeypatch):

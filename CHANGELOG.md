@@ -2,6 +2,14 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Creative Workflow Integration (0.14)
+
+- Exercised three synthetic end-to-end workflows from an empty v2 draft through typed Core operations and the browser: composition to a delivery candidate, a recording through a transcription Proposal into the score, and a spoken phrase with retained takes under a Performance. `tests/test_creative_workflow.py` and `tests/browser/verify-workflow.cjs` keep them working.
+- A legato native Instrument no longer refuses a melody whose release outlasts the gap between notes: the next note ends the release tail (reported as a steal of a released voice); only two held notes are refused.
+- Refusals read in words in every client: score and argument validation name the field and reason without pydantic framing, missing or unexpected arguments are named, unexpected editing fields list the accepted ones, and material placed past the end of the arrangement names the end beat and the remedy. A score with nothing placed says so.
+- `stem_monitor_manifest`, `production_master_report` and `production_passage` without `run` use the newest current job run when the project render folder holds none, and report the run they used.
+- Studio: the navigation returns to Studio's last view (the route no longer carries an invalid view), a finished render job refreshes the render state with a notice, the Render action reads "Render again" when a current render exists, the stem monitor offers the current render first, and the project inspector says when tempo and meter are only the first points of a map and counts Audio Tracks.
+
 ## Musical Time (0.12)
 
 - Added an optional Tempo Map and Meter Map to v2 compositions (`time`): tempo points with a reference unit and step or linear transitions (linear in musical position, closed-form elapsed time), meter points on bar lines with accent groupings, and a pickup bar. Compositions without `time` serialize nothing new and render bit-identically.

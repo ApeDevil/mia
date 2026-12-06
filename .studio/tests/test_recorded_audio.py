@@ -126,7 +126,7 @@ def test_audio_collisions_and_rights(project):
     split = studio.load(PROJECT)
     np.testing.assert_array_equal(old_pcm, studio.raw_track(split, split.tracks[0], 10))
     raw = project.read_bytes()
-    with pytest.raises(ValueError, match="exceeds the arrangement"):
+    with pytest.raises(ValueError, match="after the end of the arrangement"):
         operate("audio_clip_edit", project, clip_id=data["id"], changes={"start": 1000})
     assert project.read_bytes() == raw
     paths.resolve(record["original"], PROJECT).write_bytes(b"edited")
@@ -383,7 +383,7 @@ def test_audio_edits_continue_after_reaching_history_limit(project):
     with pytest.raises(ValueError, match="Project changed"):
         mia_core.dispatch("audio_clip_edit", {"project_id": PROJECT, "revision": stale,
                           "clip_id": clip["id"], "changes": {"start": 3.5}})
-    with pytest.raises(ValueError, match="exceeds the arrangement"):
+    with pytest.raises(ValueError, match="after the end of the arrangement"):
         operate("audio_clip_edit", project, clip_id=clip["id"], changes={"start": 1000})
     assert project.read_bytes() == raw
     operate("audio_clip_edit", project, clip_id=clip["id"], changes={"start": 3.5})

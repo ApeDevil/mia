@@ -20,6 +20,9 @@ Beat = Annotated[float, Field(ge=0, strict=True)]
 Span = Annotated[float, Field(gt=0, strict=True)]
 Revision = Annotated[int, Field(ge=1, strict=True)]
 
+# Material placed past the end: the arrangement grows only by an explicit Section (0.14 refusal wording).
+EXTEND = "append a Section (section_append) to extend the arrangement, or place it earlier"
+
 
 def beat(value):
     """Calculate authored beat arithmetic without adding binary float drift."""
@@ -95,7 +98,8 @@ def project_events(patterns, clips, tracks, duration, instruments=()):
         if offset + length > beat(pattern.duration):
             raise ValueError(f"Clip {clip.id} exceeds pattern source window")
         if start + length > beat(duration):
-            raise ValueError(f"Clip {clip.id} exceeds arrangement extent")
+            raise ValueError(f"Clip {clip.id} would end at beat {float(start + length):g}, after the end of the "
+                             f"arrangement at beat {float(beat(duration)):g}: {EXTEND}")
         instrument = by_instrument.get(by_track[clip.track].instrument)
         mapping = instrument.sample_pitch if instrument else None
         for event in pattern.events:
@@ -204,8 +208,11 @@ class ProjectV2(Project):
         end = beat_frame(self.beats, time_map)
         for clip in self.audio_clips:
             start, frames = clip.placement(time_map)
-            if clip.track not in audio_ids or start + frames > end:
-                raise ValueError("Audio clip refers to an unknown track or exceeds the arrangement")
+            if clip.track not in audio_ids:
+                raise ValueError(f"Audio clip {clip.id} refers to an unknown track")
+            if start + frames > end:
+                raise ValueError(f"Audio clip {clip.id} would end at beat {round(time_map.beats((start + frames) / time_map.sample_rate), 3):g}, "
+                                 f"after the end of the arrangement at beat {self.beats:g}: {EXTEND}")
             if clip.fade_in + clip.fade_out > frames:
                 raise ValueError("Audio clip fades overlap or exceed the rendered clip")
         unique([item.id for item in self.annotations], "annotation")
@@ -244,7 +251,8 @@ class ProjectV2(Project):
                 raise ValueError("Invalid vocal expression timeline")
             for phrase in track.phrases:
                 if beat(phrase.start) + beat(phrase.duration) > beat(self.beats):
-                    raise ValueError("Vocal phrase exceeds the arrangement")
+                    raise ValueError(f"Vocal phrase {phrase.id} would end at beat {float(beat(phrase.start) + beat(phrase.duration)):g}, "
+                                     f"after the end of the arrangement at beat {self.beats:g}: {EXTEND}")
                 if phrase.lyrics is not None:
                     lyric = lyrics.get(phrase.lyrics)
                     if lyric is None:
