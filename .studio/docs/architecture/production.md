@@ -175,6 +175,45 @@ no current render exists rather than synthesizing. `production_storage` reports 
 removes only with `confirm`, optionally oldest-first down to the budget (`MIA_STAGE_BUDGET_MIB`, default
 4096). Retained and render audio are never removed by it.
 
+### E · Analysis, delivery and chart reuse (0.14.1, done)
+
+Measured on the 0.14 workflow composition ([issue #20](https://github.com/ApeDevil/mia/issues/20)): a render
+job whose stages were all reused still spent most of its time on work whose inputs had not changed: FFmpeg
+loudness normalization and delivery encoding of an identical master stage, the master measurement, a 4x
+oversampled true peak of every unchanged file, an FFmpeg loudness pass and about 3 s of matplotlib charts.
+
+`tools/evidence_store.py` keeps these results in the reusable storage class of the stage store
+(`stages/evidence`), each under a key that digests its kind, method (version and code digest), runtime
+(numeric packages, CPU class, FFmpeg binary) and inputs:
+
+- **Per-file measurements** (`analyze`): the decoded PCM identity of the file read in this analysis. Alignment
+  and expected silence are judged outside the entry, so they always follow the current render.
+- **Analysis loudness** (FFmpeg `loudnorm` print): the master's decoded PCM and the filter.
+- **Master measurement** (`render.json` `master_measurement`): the decoded master stage and delivery, the
+  declared loudness and the code of `tools/mastering.py`.
+- **Loudness and delivery** (`master.wav`, `master.flac`, `preview.mp3` and the loudness record): the loudness
+  stage request (master-stage artifact, parameters, implementation, runtime) and the code of `normalize`.
+  Reused deliveries are byte-identical copies, verified first; `stage_reuse` lists `loudness` and `delivery:*`
+  as reused or computed. `render_project(..., reuse=False)` disables this reuse too.
+- **Charts**: the overview chart keys on the master PCM and the plain presentation data it draws (title, Track
+  names, active sections); the piano roll keys on the Track material, sections and length only, so a mix
+  change redraws the overview and reuses the piano roll. Both key on the chart code and matplotlib version.
+
+Acoustic evidence and charts are separate entries: a chart never decides a measurement. A stored entry is
+verified (key, version and SHA-256 of its value or payload) before use; a corrupt or missing one is removed,
+recomputed and reported. A per-key lock makes a concurrent request for the same entry wait and reuse instead
+of computing twice. `analysis.json` reports `analyzed_pcm` and `evidence_reuse`, `render.json` reports the
+master measurement's `evidence_reuse`, and `charts.json` its own. Pruning reusable stages removes evidence
+entries too (record and payload together); nothing removes render or retained audio.
+
+**Render readiness before charts.** A render job writes its result when the audio, analysis and report page are
+verified, with `charts: pending`; it then releases the render and edit locks and draws or reuses the charts from
+the chart request recorded in `charts.json` (inputs, the analyzed master PCM and each chart's key). Drawing
+verifies the master audio against the analyzed PCM first. Review shows *being drawn*, *available* or *could not
+be drawn*; a pending record whose worker is gone is reported as an error, and `production_charts` (Review:
+**Draw charts**) draws them again. A historical render without `charts.json` keeps its images. A Proposal
+preview, which is heard and never reviewed, draws no charts.
+
 ### M6 · Mixer and Review (done)
 
 The Studio toolbar has a Production selector beside the Performance selector. Legacy is always offered and renders

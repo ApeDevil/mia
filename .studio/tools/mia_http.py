@@ -23,6 +23,14 @@ EVIDENCE = {"overview.png", "piano-roll.png", "analysis.json", "rights.json",
 def project_review(project, run=None):
     folder = mia_review.review_path(project, run)
     page = mia_review.review_file(project, "index.html", run).read_text()
+    charts = studio.chart_state(project, run)
+    if charts["state"] != "available":
+        # Charts are presentation drawn after the render (0.14.1): say where they are instead of broken images.
+        message = {"pending": "The charts are being drawn. The audio and measurements above are ready; reload in a moment.",
+                   "error": f"The charts could not be drawn ({charts.get('error')}). The audio and measurements are not affected. "
+                            "Retry with Draw charts in Review or the production_charts operation.",
+                   }.get(charts["state"], "This render has no charts.")
+        page = re.sub(r'<div id="charts">.*?</div>', lambda _: f'<div id="charts"><p>{html.escape(message)}</p></div>', page, count=1, flags=re.S)
     files = paths.audio_files(project)
     route = {}
     if run:

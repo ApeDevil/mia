@@ -144,6 +144,8 @@ def _declarations():
         o("job", "mia_core:job_status", "Read one render job's state and result.", R),
         o("masters", "workspace:list_masters", "List human-accepted masters with integrity checks.", R),
         o("production_review", "mia_review:production_review", "Read render evidence, analysis and retained performances for Review.", R),
+        o("production_charts", "mia_review:production_charts", "Draw a render's Review charts when they are pending after an interruption or failed; reuses equal charts and never changes audio or measurements.", D,
+          arguments=contracts.ChartsArguments, result=contracts.ChartsState),
         o("project_catalog", "mia_review:project_catalog", "Summarize every project for Home and Projects.", R),
         o("presentation_inspect", "presentation:presentation_inspect", "Read a project's presentation metadata, such as organizational Track colours.", R,
           arguments=presentation.PresentationArguments, result=presentation.PresentationState),

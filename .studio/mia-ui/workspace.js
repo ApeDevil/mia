@@ -143,6 +143,9 @@ export function reviewMarkup(detail, production, jobs, jobRows, realization='', 
           <div><dt>Validation</dt><dd>${r.validation||'Evidence unavailable'}</dd></div>
           <div><dt>Loudness stage</dt><dd>${escape(r.loudness_mode||'—')}${m.feasibility&&m.feasibility!=='not-requested'?' · '+escape(m.feasibility):''}</dd></div>
           ${r.stage_reuse?`<div><dt>Realizations</dt><dd>${r.stage_reuse.reused} stages reused · ${r.stage_reuse.computed} computed${r.stage_reuse.corrupt?` · ${r.stage_reuse.corrupt} recomputed after a failed check`:''}</dd></div>`:''}
+          ${r.charts&&r.charts!=='available'?`<div><dt>Charts</dt><dd>${r.charts==='pending'?'Being drawn; the audio and measurements are ready'
+            :r.charts==='error'?'Could not be drawn; audio and measurements are not affected':'Not drawn for this render'}
+            ${r.charts==='pending'?'':button('Draw charts','draw-charts',r.run||'base')}</dd></div>`:''}
           ${r.measured_headroom?`<div><dt>Mix peak</dt><dd>${num(r.measured_headroom.peak_dbfs)} dBFS${r.measured_headroom.clipping?' (float over 0 dBFS)':''}</dd></div>`:''}</dl>
           ${r.report?`<a href="/review?${reportQuery}" target="_blank" rel="noopener">Production report ${icon('export')}</a>`:''}
           <div class="record-list">${r.audio.map(media).join('')||'<p>No indexed audio files.</p>'}</div>

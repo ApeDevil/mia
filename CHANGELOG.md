@@ -2,6 +2,13 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Render & Analysis Efficiency (0.14.1)
+
+- A render job whose stages are all reused no longer repeats analysis, loudness normalization, delivery encoding or charts of unchanged audio: per-file measurements, the analysis loudness pass, the master measurement, the delivered master, FLAC and MP3, and the Review charts are kept as verified reusable evidence keyed by exact decoded PCM (or the master-stage request), method, code and runtime (`tools/evidence_store.py`). Delivered audio and measurements are identical with and without reuse; `render_project(..., reuse=False)` disables it.
+- Render jobs report their result as soon as audio, analysis and the report are verified, then draw the charts; Review and the job list show charts as being drawn, available or failed, and `production_charts` (Review: **Draw charts**) draws them again. A changed mix redraws the overview and reuses the piano roll.
+- Jobs record phase timings (`timings`), analysis records `analyzed_pcm` and `evidence_reuse`, and Proposal previews skip charts nobody reviews.
+- `tests/render_efficiency_measure.py` measures cold, fully reused, partially changed and fresh jobs on an original synthetic project.
+
 ## Creative Workflow Integration (0.14)
 
 - Exercised three synthetic end-to-end workflows from an empty v2 draft through typed Core operations and the browser: composition to a delivery candidate, a recording through a transcription Proposal into the score, and a spoken phrase with retained takes under a Performance. `tests/test_creative_workflow.py` and `tests/browser/verify-workflow.cjs` keep them working.

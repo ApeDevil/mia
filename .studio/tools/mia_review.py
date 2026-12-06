@@ -306,5 +306,20 @@ def production_review(project_id):
             **production_state(project, record, analysis, source),
             "run": run, "report": review_file(project, "index.html", run).is_file(), "audio": entries,
             "loudness": analysis.get("loudness"),
+            "charts": studio.chart_state(project, run)["state"],
         })
     return {"renders": records, "retained": retained_choices(project)}
+
+
+def production_charts(project_id, run=None):
+    """Draw the Review charts of a render whose charts are pending after an interruption or failed (0.14.1).
+    Uses the chart request recorded with the render and verifies the master audio first; equal charts are
+    reused, and a request another process is drawing waits for it instead of drawing twice."""
+    project = studio.load(project_id)
+    run = default_run(project, run)
+    if not manifest(project, run):
+        raise ValueError("There is no render to draw charts for")
+    state = studio.chart_state(project, run)
+    if state["state"] != "available":
+        state = studio.draw_charts(project, run)
+    return {"project_id": project_id, "run": run, **state}
