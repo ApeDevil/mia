@@ -10,15 +10,16 @@ import {createPerformanceUI} from "/performance-ui.js";
 import {createProductionUI, createABGraph} from "/production-ui.js";
 import {$,escape,button,options,json,icon,preference,remember,theme,setTheme,familyClass} from "/ui.js";
 import {createTransport} from "/transport.js";
+import {createProjectDialog} from "/new-project.js";
 import {createPlayhead} from "/playhead.js";
-import {home,projectDirectory,projectDetails,projectSelect,mixer,reviewMarkup} from "/workspace.js";
+import {continueStrip,projectDirectory,projectDetails,projectSelect,mixer,reviewMarkup} from "/workspace.js";
 // SPDX-License-Identifier: GPL-3.0-or-later
 const view=$('view'), inspector=$('inspector');
-const navGroups=[['Workspace',[['Home','home'],['Projects','folder'],['Studio','arrangement']]],
-  ['Resources',[['Library','library'],['Lab','lab']]],['Collection',[['Masters','master']]]];
-const tabs=navGroups.flatMap(([,items])=>items.map(([name])=>name));
+// Projects is the starting workspace; the former Home route resolves to it.
+const destinations=[['Projects','folder'],['Studio','arrangement'],['Library','library'],['Lab','lab'],['Masters','master']];
+const tabs=destinations.map(([name])=>name);
 const parentTab=tab=>['Atlas','Matrix'].includes(tab)?'Library':['Experiments','Construct','Sample'].includes(tab)?'Lab':tab;
-const state={tab:'Home',project:preference('recent-projects',[])[0]||null,recent:preference('recent-projects',[]),
+const state={tab:'Projects',project:preference('recent-projects',[])[0]||null,recent:preference('recent-projects',[]),
   selected:null,query:'',morphology:'',kind:'sound-object',definition:'',sort:'name',band:'',x:'centroid',y:'attack',
   zoom:1,dx:0,dy:0,libraryView:'Grid',directoryFormat:preference('project-format','grid'),projectSort:'name',
   last:null,mode:'Arrangement',turn:0};
@@ -301,13 +302,12 @@ function samplerForm(detail){
     </fieldset>
     <button ${state.selected?.preview?'':'disabled'}>Add selected sound</button></form>`:'';
 }
-const panels={navigation:preference('navigation-collapsed',false),inspector:preference('inspector-collapsed',false),
+const panels={inspector:preference('inspector-collapsed',false),
   resources:preference('resources-open',false),editor:preference('detail-open',false)};
 const sizes={inspector:preference('inspector-width',298),resources:preference('resources-width',240),editor:preference('editor-height',260)};
 const routeName=value=>value.toLowerCase();
 function renderPanels() {
   const shell=document.querySelector('.shell');
-  shell.classList.toggle('rail-collapsed',panels.navigation);
   shell.style.setProperty('--inspector-width',sizes.inspector+'px');
   shell.style.setProperty('--resource-width',sizes.resources+'px');
   shell.style.setProperty('--editor-height',sizes.editor+'px');
@@ -315,13 +315,12 @@ function renderPanels() {
   inspector.hidden=!relevant||panels.inspector;
   $('inspector-toggle').hidden=!relevant;
   $('inspector-toggle').setAttribute('aria-expanded',String(!inspector.hidden));
-  $('nav-toggle').setAttribute('aria-expanded',String(!panels.navigation));
   if($('resource-panel'))$('resource-panel').hidden=!panels.resources;
   if($('detail-dock'))$('detail-dock').hidden=!panels.editor;
 }
 function togglePanel(key) {
   panels[key]=!panels[key];
-  remember(({navigation:'navigation-collapsed',inspector:'inspector-collapsed',resources:'resources-open',editor:'detail-open'})[key],panels[key]);
+  remember(({inspector:'inspector-collapsed',resources:'resources-open',editor:'detail-open'})[key],panels[key]);
   renderPanels();
   $('resources-toggle')?.setAttribute('aria-expanded',String(panels.resources));
   $('editor-toggle')?.setAttribute('aria-expanded',String(panels.editor));
@@ -344,9 +343,12 @@ function route(tab,mode=state.mode) {
 }
 function readRoute(){
   playhead?.cancel();   // a route change ends any scrub gesture without moving the transport
+  closeNavMenu();
   const [name,query]=location.hash.slice(1).split('?');
   const args=new URLSearchParams(query);
-  const parent=tabs.find(item=>routeName(item)===name)||'Home';
+  const parent=tabs.find(item=>routeName(item)===name)||'Projects';
+  // The default route, the retired #home and unknown names show Projects under its own address, without a new history entry.
+  if(name!==routeName(parent))history.replaceState(null,'','#projects'+(args.get('project')?'?'+new URLSearchParams({project:args.get('project')}):''));
   let tab=parent;
   if(parent==='Library'&&['Atlas','Matrix'].includes(args.get('view')))tab=args.get('view');
   if(parent==='Lab'&&['Experiments','Construct','Sample'].includes(args.get('view')))tab=args.get('view');
@@ -374,7 +376,8 @@ function subnav(entries,current,action){
 function contextBar(){
   const parent=parentTab(state.tab);
   const title=state.detail?.project.id===state.project?state.detail.project.title:state.projects?.find(p=>p.id===state.project)?.title;
-  $('context').innerHTML=`<span>${escape(parent)}</span>${title&&['Studio','Projects'].includes(parent)?`<span class="crumb">/</span><strong>${escape(title)}</strong>`:''}`;
+  // The navigation marks the destination; the context names the active project where it matters.
+  $('context').innerHTML=title&&['Studio','Projects'].includes(parent)?`<span class="context-label">Project</span><strong title="${escape(title)}">${escape(title)}</strong>`:'';
   $('context-actions').innerHTML=state.tab==='Studio'&&state.detail?`<span class="context-revision">Creative r${state.detail.project.revision}</span>
     ${renderBadge(state.detail)}
     ${state.jobs?.some(job=>job.project===state.project&&job.state==='running')?'<span class="badge warning">Rendering</span>':''}
@@ -395,13 +398,6 @@ function jobRows(jobs,projects=[]){
   return jobs.length?jobs.map(job=>`<div class="record job-row"><div><span class="job-dot ${escape(job.state)}"></span><span><strong>${escape(names.get(job.project)||job.project)}</strong>
     <small>r${job.revision} · ${escape(job.state)}${job.charts==='pending'?' · charts being drawn':job.charts==='error'?' · charts not drawn':''}${job.error?' · '+escape(job.error):''}</small></span></div>
     ${job.candidate?button('Audition','play-job',job.id):''}</div>`).join(''):'<p class="empty">No production jobs yet.</p>';
-}
-function projectForm(){
-  return `<details class="create-project"><summary>New project</summary><form id="create" class="tools">
-    <label>ID <input name="id" required placeholder="MY-PROJECT"></label><label>Title <input name="title" required></label>
-    <label>Format <select name="schema_version"><option value="1">Sampler setup (legacy)</option><option value="2">v2 score and vocals</option></select></label>
-    <label>Kind <select name="kind">${options(['composition','soundscape','experimental','sound-design','soundtrack','remix','album'].map(value=>[value,value]),'composition')}</select></label>
-    <button class="primary">Create draft</button></form></details>`;
 }
 function projectFilter(){
   if($('project-results'))$('project-results').innerHTML=projectDirectory(state.projects,state.projectQuery||'',state.projectSort,state.directoryFormat,state.project);
@@ -460,8 +456,7 @@ async function renderWorkspace(tab) {
   const turn=++state.turn;
   stopClipWaveforms?.();
   stopClipWaveforms=null;
-  $('nav').innerHTML=navGroups.map(([group,members])=>`<div class="nav-group"><p class="nav-caption">${group}</p>
-    ${members.map(([id,glyph])=>`<button type="button" data-action="nav" data-value="${id}" title="${id}" aria-label="${id}" ${parent===id?'aria-current="page"':''}>${icon(glyph)}<span class="nav-caption">${id}</span></button>`).join('')}</div>`).join('');
+  $('nav').innerHTML=destinations.map(([id,glyph])=>`<button type="button" data-action="nav" data-value="${id}" title="${id}" ${parent===id?'aria-current="page"':''}>${icon(glyph)}<span class="nav-caption">${id}</span></button>`).join('');
   view.className=tab==='Studio'?'studio-view':'';
   contextBar();
   inspector.innerHTML='';
@@ -516,15 +511,17 @@ async function renderWorkspace(tab) {
           <label>Values <input name="values" value="700,1600,2400" required></label><button ${state.selected?.preview?'':'disabled'}>Run sweep</button></form>`+experimentCards(state.experiments);
       }
     }else if(tab==='Projects'){
-      const projects=await op('project_catalog');if(turn!==state.turn)return;state.projects=projects;
+      const [projects,jobs]=await Promise.all([op('project_catalog'),op('jobs')]);if(turn!==state.turn)return;state.projects=projects;state.jobs=jobs;
       const detail=projects.some(p=>p.id===state.project)?await op('project',{project_id:state.project}):null;
       if(turn!==state.turn)return;
       state.detail=detail;
-      area.innerHTML=title('Projects')+
+      area.innerHTML=`<div class="workspace-heading"><h1>Projects</h1>${continueStrip(projects,state.recent)}</div>`+
         `<div class="tools directory-tools"><label class="sr-only" for="project-search">Search projects</label><input id="project-search" type="search" value="${escape(state.projectQuery||'')}" placeholder="Search projects">
         <label>Sort <select id="project-sort">${options([['name','Name'],['recent','Revision']],state.projectSort)}</select></label>
-        ${subnav([['grid','Grid'],['list','List']],state.directoryFormat,'project-format')}${projectForm()}</div><div id="project-results"></div>`+
-        (detail?projectDetails(detail,'selected-project'): '');
+        ${subnav([['grid','Grid'],['list','List']],state.directoryFormat,'project-format')}</div>`+
+        (projects.length?'<div id="project-results"></div>':`<section class="empty projects-empty">${icon('folder')}<h2>No projects yet</h2><p>Give a project a title and start composing.</p>${button(icon('add')+' New Project','new-project','','primary')}</section>`)+
+        (detail?projectDetails(detail,'selected-project'): '')+
+        (jobs.length?`<details class="surface production-activity"><summary>Production activity <small class="quiet">${jobs.filter(j=>j.state==='running').length?jobs.filter(j=>j.state==='running').length+' running':jobs.length+' recent'}</small></summary><div id="jobs">${jobRows(jobs.slice(0,5),projects)}</div></details>`:'');
       projectFilter();
       if(detail)inspector.innerHTML='<div class="resize-handle" data-resize="inspector" title="Drag to resize inspector"></div>'+composition.inspector(detail);
       if(state.scrollToProject){area.querySelector('.selected-project')?.scrollIntoView({block:'start'});state.scrollToProject=false;}
@@ -534,7 +531,7 @@ async function renderWorkspace(tab) {
       if(!projects.some(p=>p.id===state.project))state.project=projects[0]?.id||null;
       if(!state.project){
         state.detail=null;
-        area.innerHTML=title('Studio')+`<p class="empty">Create a project to open the Studio. ${button('Open Projects','nav','Projects')}</p>`;return;
+        area.innerHTML=title('Studio')+`<p class="empty">Create a project to open the Studio. ${button(icon('add')+' New Project','new-project','','primary')}</p>`;return;
       }
       const [detail,production,jobs,presentation]=await Promise.all([
         op('project',{project_id:state.project}),
@@ -557,10 +554,6 @@ async function renderWorkspace(tab) {
         masters.map(m=>`<article class="surface"><h2>${escape(m.title)}</h2><p>${escape(m.project)} · r${m.revision} · ${m.intact?'Verified recording':'Integrity check required'}</p>
           ${m.intact?button('Play accepted master','play-master',m.path.split('/').at(-1)):''}<details><summary>Recording details</summary>${json(m)}</details></article>`).join('')
           : `<section class="empty masters-empty">${icon('master')}<h2>No accepted recordings</h2><p>Masters contains recordings after explicit artistic acceptance.</p>${button('Open Studio Review','studio-mode','Review','primary')}</section>`);
-    }else{
-      const [projects,summary,jobs]=await Promise.all([op('project_catalog'),op('library_summary'),op('jobs')]);
-      if(turn!==state.turn)return;state.projects=projects;state.jobs=jobs;
-      area.innerHTML=title('Home')+home(projects,state.recent,jobs,summary,jobRows);
     }
     contextBar();renderPanels();
   } catch(error){if(turn===state.turn){area.innerHTML=title(parent);notice(error.message,true);}}
@@ -692,6 +685,7 @@ const actions = {
   'project-format':format=>{state.directoryFormat=format;remember('project-format',format);return renderWorkspace('Projects');},
   'open-project':id=>{chooseProject(id);state.scrollToProject=true;return navigate('Projects');},
   'open-studio':id=>{chooseProject(id);return navigate('Studio','Arrangement');},
+  'new-project':()=>newProject.open(),
   'open-detail':()=>{if(state.mode==='Arrangement'&&!panels.editor)togglePanel('editor');else if(state.mode!=='Arrangement')return navigate('Studio','Editor');},
   'run-monitor':async run=>{
     const project=state.project;
@@ -971,7 +965,6 @@ document.addEventListener('submit',async e=>{
     }
     if(formId==='variant'){state.selected=await op('variant',{sound_id:s.id,name:values.name,changes:changes(),revision:s.revision});libraryCache.clear();showInspector();await navigate('Lab');notice('Variant saved.');}
     if(formId==='sweep'){await op('sweep',{sound_id:s.id,parameter:values.parameter,values:values.values.split(',').map(Number)});await navigate('Experiments');}
-    if(formId==='create'){const result=await op('create',{...values,schema_version:Number(values.schema_version)||1});chooseProject(result.project);await navigate('Projects');}
     if(form.dataset.instrumentForm){
       const detail=state.detail;
       const [operation,args]=instrumentRequest(form,values,s);
@@ -1120,11 +1113,27 @@ function openShortcuts(){
   $('shortcut-close').focus();
 }
 function closeShortcuts(){$('shortcut-sheet')?.remove();shortcutReturn?.focus?.();}
-setInterval(()=>{if(['Home','Studio'].includes(state.tab)&&state.jobs?.some(j=>j.state==='running'||j.charts==='pending'))updateJobs().catch(()=>{});},1800);
-$('nav-toggle').innerHTML=icon('panels');$('inspector-toggle').innerHTML=icon('inspect');
+setInterval(()=>{if(['Projects','Studio'].includes(state.tab)&&state.jobs?.some(j=>j.state==='running'||j.charts==='pending'))updateJobs().catch(()=>{});},1800);
+$('nav-toggle').innerHTML=icon('menu');$('inspector-toggle').innerHTML=icon('inspect');
 function showTheme(){const next=theme()==='dark'?'light':'dark';$('theme-toggle').innerHTML=icon(next==='light'?'sun':'moon');
   $('theme-toggle').title=$('theme-toggle').ariaLabel=`Switch to ${next} appearance`;}
 showTheme();$('theme-toggle').onclick=()=>{setTheme(theme()==='dark'?'light':'dark');showTheme();renderWorkspace(state.tab).catch(()=>{});};
-$('nav-toggle').onclick=()=>togglePanel('navigation');$('inspector-toggle').onclick=()=>togglePanel('inspector');
+$('nav-toggle').onclick=()=>setNavMenu($('nav-toggle').getAttribute('aria-expanded')!=='true');$('inspector-toggle').onclick=()=>togglePanel('inspector');
 addEventListener('hashchange',readRoute);
+$('new-project').innerHTML=icon('add')+'<span class="label-text">New Project</span>';$('new-project').onclick=()=>newProject.open();
+// Narrow viewports fold the destinations into a menu; the same nav element serves both layouts.
+function setNavMenu(open){
+  document.querySelector('.shell').classList.toggle('nav-open',open);
+  $('nav-toggle').setAttribute('aria-expanded',String(open));
+  if(open)$('nav').querySelector('button')?.focus();
+}
+function closeNavMenu(){if(document.querySelector('.shell.nav-open'))setNavMenu(false);}
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&document.querySelector('.shell.nav-open')){setNavMenu(false);$('nav-toggle').focus();}});
+document.addEventListener('pointerdown',event=>{if(!event.target.closest('#nav,#nav-toggle'))closeNavMenu();});
+const newProject=createProjectDialog({op,
+  kinds:['composition','soundscape','experimental','sound-design','soundtrack','remix','album'],
+  // Creation leaves the previous project intact; the new one becomes active and opens in an empty Arrangement.
+  created:async result=>{cancelPointer();playhead?.cancel();chooseProject(result.project);await navigate('Studio','Arrangement');
+    notice(`Created ${result.title}. Add a track to start composing.`);
+    view.setAttribute('tabindex','-1');view.focus({preventScroll:true});}});
 readRoute();

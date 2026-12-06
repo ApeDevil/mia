@@ -75,13 +75,13 @@ async function main() {
     await page.waitForFunction(() => Boolean(document.getElementById('app-version')?.textContent));
     check('theme applied', await page.evaluate(() => document.documentElement.dataset.theme) === theme);
 
-    // ---- Projects: a v2 draft from the New project form.
+    // ---- Projects: a v2 draft from the shared New Project dialog (v2 is its default format).
     await page.click('#nav [data-value=Projects]');
-    await page.click('details.create-project summary');
-    await page.fill('#create [name=id]', project);
-    await page.fill('#create [name=title]', `Workflow ${width} ${theme}`);
-    await page.selectOption('#create [name=schema_version]', '2');
-    await page.click('#create button.primary');
+    await page.click('#new-project');
+    await page.fill('#new-project-form [name=title]', `Workflow ${width} ${theme}`);
+    await page.click('#new-project-form .project-settings summary');
+    await page.fill('#new-project-form [name=id]', project);
+    await page.click('#new-project-submit');
     await page.waitForFunction(id => location.hash.includes(`project=${id}`), project, {timeout: 20000});
     check('the draft is a v2 score', (await inspect()).project.schema_version === 2);
 

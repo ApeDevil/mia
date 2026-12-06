@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Project creation and explicit human-accepted master promotion. Never publishes."""
-import json, os, re, shutil, tempfile
+import glob, json, math, os, re, shutil, tempfile, threading, unicodedata
 from datetime import datetime
 from pathlib import Path
 from . import paths
@@ -11,21 +11,48 @@ def title_filename(title):
     if not value or value in ['.','..']:raise ValueError('A readable title is required')
     return value
 
-def create_project(id,title,kind='composition',schema_version=1):
-    paths.identifier(id or '')
+# One creation at a time inside a process, so concurrent requests cannot allocate the same identity.
+_CREATE_LOCK=threading.Lock()
+_ID_LENGTH=24
+
+def allocate_identifier(title,taken=()):
+    """A safe project ID derived from a title; numbered when the derived ID is already used."""
+    ascii_title=unicodedata.normalize('NFKD',title).encode('ascii','ignore').decode()
+    words=re.findall(r'[A-Za-z0-9]+',ascii_title)
+    base=('-'.join(words)[:_ID_LENGTH].strip('-') or 'PROJECT').upper()
+    taken=set(taken)
+    for number in range(1,10000):
+        value=base if number==1 else f'{base[:_ID_LENGTH-len(str(number))-1].rstrip("-")}-{number}'
+        if value not in taken and not any((paths.ROOT/'Projects').glob(glob.escape(value)+'-*')):return paths.identifier(value)
+    raise ValueError('No free project identifier for this title')
+
+def create_project(id=None,title=None,kind='composition',schema_version=1,tempo=None):
+    """Create an empty draft. Without an ID one is allocated from the title; titles need not be unique."""
+    title=(title or '').strip()
+    if not title:raise ValueError('Enter a project title')
+    if len(title)>120:raise ValueError('Use a project title of at most 120 characters')
+    title_filename(title)
+    if id:paths.identifier(id)
     if type(schema_version) is not int or schema_version not in (1, 2):
         raise ValueError('Project schema version must be 1 or 2')
-    if not title or not kind:raise ValueError('Supply --id, --title and a project kind')
-    if id in paths.discover():raise ValueError('Duplicate project identifier: '+id)
-    name=id+'-'+re.sub(r'[^\w-]+','-',title_filename(title)).strip('-')
-    folder=paths.ROOT/'Projects'/name
-    if folder.exists():raise ValueError('Project directory already exists')
-    # A draft is genuinely editable but not falsely reported as a renderable production.
-    spec={'schema_version':schema_version,'id':id,'title':title,'project_type':kind,'work_id':id+'-work','arrangement_id':id+'-arrangement','production_id':id+'-production','revision':1,'tempo':96,'meter':'4/4','key':'unspecified','beats':4,'tail_seconds':8,'sample_rate':48000,'seed':0,'sections':[{'id':id+'-section-1','name':'Draft','start':0,'end':4}],'harmony':[],'instruments':[],'tracks':[],'rights':'original-reference-pending-human-approval'}
-    folder.mkdir(parents=True)
-    dump(folder/'Composition/project.json',spec)
+    if not kind:raise ValueError('Supply a project kind')
+    if tempo is None:tempo=96
+    elif isinstance(tempo,bool) or not isinstance(tempo,(int,float)) or not math.isfinite(tempo) or not 20<tempo<300:
+        raise ValueError('Tempo must be a number of BPM above 20 and below 300')
+    with _CREATE_LOCK:
+        existing=paths.discover()
+        if not id:id=allocate_identifier(title,existing)
+        elif id in existing:raise ValueError('Duplicate project identifier: '+id)
+        name=id+'-'+re.sub(r'[^\w-]+','-',title_filename(title)).strip('-')
+        folder=paths.ROOT/'Projects'/name
+        if folder.exists():raise ValueError('Project directory already exists')
+        # A draft is genuinely editable but not falsely reported as a renderable production.
+        spec={'schema_version':schema_version,'id':id,'title':title,'project_type':kind,'work_id':id+'-work','arrangement_id':id+'-arrangement','production_id':id+'-production','revision':1,'tempo':tempo,'meter':'4/4','key':'unspecified','beats':4,'tail_seconds':8,'sample_rate':48000,'seed':0,'sections':[{'id':id+'-section-1','name':'Draft','start':0,'end':4}],'harmony':[],'instruments':[],'tracks':[],'rights':'original-reference-pending-human-approval'}
+        try:folder.mkdir(parents=True)
+        except FileExistsError:raise ValueError('Project directory already exists') from None
+        dump(folder/'Composition/project.json',spec)
     (folder/'Notes.md').write_text(f'# {title}\n\nProject type: {kind}. Draft: add creative sources and cleared instruments before rendering.\nLocal assets belong in Assets/ with Assets/assets.json. See .studio/docs/architecture/workspace.md.\n')
-    return {'project':id,'directory':str(folder),'status':'draft; no musical material generated'}
+    return {'project':id,'title':title,'directory':str(folder),'status':'draft; no musical material generated'}
 
 def promote_master(p,acceptance_file):
     if not acceptance_file:raise ValueError('Explicit human acceptance file required; technical validation is not acceptance')

@@ -1029,7 +1029,7 @@ def main():
         from .mia_cli import run
         run(sys.argv[1:])
         return
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=['doctor','environment','project','validate','compile','render','analyze','audit','report','reproduce','session','master']);parser.add_argument('args',nargs='*');parser.add_argument('--stems',action='store_true');parser.add_argument('--run');parser.add_argument('--acceptance');parser.add_argument('--id');parser.add_argument('--title');parser.add_argument('--kind',default='composition');parser.add_argument('--schema-version',type=int,choices=(1,2),default=1);parser.add_argument('--review',action='store_true');parser.add_argument('--launch',action='store_true');parser.add_argument('--performance');parser.add_argument('--production');ns=parser.parse_args()
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('command',choices=['doctor','environment','project','validate','compile','render','analyze','audit','report','reproduce','session','master']);parser.add_argument('args',nargs='*');parser.add_argument('--stems',action='store_true');parser.add_argument('--run');parser.add_argument('--acceptance');parser.add_argument('--id');parser.add_argument('--title');parser.add_argument('--kind',default='composition');parser.add_argument('--schema-version',type=int,choices=(1,2),default=1);parser.add_argument('--tempo',type=float);parser.add_argument('--review',action='store_true');parser.add_argument('--launch',action='store_true');parser.add_argument('--performance');parser.add_argument('--production');ns=parser.parse_args()
     paths.RUN=ns.run
     if ns.command in ['doctor','environment']:
         if ns.command=='environment' and ns.args!=['check']:parser.error('Use environment check')
@@ -1037,7 +1037,7 @@ def main():
     elif ns.command=='project' and ns.args==['list']:result=[{'id':id,'path':str(f)} for id,f in paths.discover().items()]
     elif ns.command=='project' and ns.args==['create']:
         from .workspace import create_project
-        result=create_project(ns.id,ns.title,ns.kind,schema_version=ns.schema_version)
+        result=create_project(ns.id,ns.title,ns.kind,schema_version=ns.schema_version,tempo=ns.tempo)
     elif ns.command=='project' and len(ns.args)==2 and ns.args[0]=='open':
         folder=project_dir(ns.args[1]);target=folder/'Review/index.html' if ns.review else folder
         if not target.exists():raise ValueError('Project review does not exist yet')

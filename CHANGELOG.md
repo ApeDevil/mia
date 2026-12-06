@@ -2,6 +2,14 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Project-first workspace (#27)
+
+- Projects is the starting workspace. Home is removed as a destination; the default route, the brand link and old `#home` links open Projects (the address is replaced, so Back never lands on a Home page). Its useful parts moved into Projects as a compact **Continue** shortcut in the heading and a collapsed **Production activity** list.
+- One **New Project** dialog, opened from the application header on every destination (and from the empty Projects and Studio states). The title is the only required entry; collapsed **Project settings** offer tempo (96 BPM), kind, format (v2 by default) and an optional ID. A successful creation makes the project active and opens its empty Studio Arrangement. Cancel, Escape, refused input and double submission leave the route and data unchanged.
+- Core `create` (and `project create`) allocates a safe unique ID from the title when no ID is given (`NIGHT-DRIVE`, `NIGHT-DRIVE-2`; titles need not be unique), accepts an initial `tempo`, and serializes concurrent creations. Explicit IDs and every existing check are unchanged.
+- The left rail became a 40 px full-width header: brand, the five destinations, the active project, Studio's revision, render state and Render, New Project, local status, theme and inspector. At 1280 × 720 the workspace gains 168 px of width (814 → 982 px) at the same height. Up to 1180 px the destinations show icons with accessible names; up to 880 px they fold into a menu.
+- `tests/browser/verify-project-entry.cjs` covers routes, the dialog, creation from Projects and Studio, switching, Back/Forward and header layout; `verify-workflow.cjs` uses the new dialog.
+
 ## Interactive Playhead (0.15)
 
 - The Arrangement playhead is a line through the lanes with a draggable marker in the ruler, shown while paused as well as playing. It used to be hidden whenever the audio was not rendered from the exact open composition (any render made before the latest edit), had no follow scrolling and showed nothing before playback.
