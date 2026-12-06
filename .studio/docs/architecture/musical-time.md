@@ -91,7 +91,8 @@ ramp is refused.
   groupings are reported as not representable. **Ardour** receives stems and section markers at exact elapsed
   times; its tempo map and meters are not written (reported in the projection).
 - **Studio** shows Tempo and Meter lanes under the sections, bar numbers and clock times from the map, bar lines
-  for non-4/4 meters, a playhead and seeking through the map (one render, one clock), snapping to the Meter Map's
+  for non-4/4 meters, a playhead, seeking and scrubbing through the map (one render, one clock; the render's own timing is
+  verified first, see the creative workspace), snapping to the Meter Map's
   bars and straight or triplet divisions, and inspector editing of points, meter changes and the pickup.
 
 ## Limits

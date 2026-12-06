@@ -164,6 +164,8 @@ export async function loadStemSet(manifest, selected, signal) {
     }
     return {duration,bytes,headroom:graph.headroom,stems,play,pause,seek,time,setLoop,close,
       controls:graph.controls,volume:graph.volume,meters:graph.meters,
+      // Scrubbing plays grains of the same verified stems through their temporary monitor strips (0.15).
+      scrubVoices:()=>({context,duration,voices:[...graph.channels.values()].map(entry=>({buffer:entry.buffer,destination:entry.pan.input}))}),
       audible:id=>graph.channels.get(id)?.audible??true,playing:()=>started!==null};
   }catch(error){
     closeContext();

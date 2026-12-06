@@ -326,11 +326,13 @@ NEW |= {"native_instrument_create", "native_instrument_edit", "native_instrument
         "native_audition"}
 # Render & Analysis Efficiency (0.14.1).
 NEW |= {"production_charts"}
+# Interactive Playhead (0.15).
+NEW |= {"playback_timing"}
 
 
 def test_every_new_operation_has_a_complete_contract():
     """Incremental typing: every operation added since 0.6.0-alpha declares arguments and results."""
-    assert len(NEW) == 85 and not (NEW & LEGACY)
+    assert len(NEW) == 86 and not (NEW & LEGACY)
     assert {name for name in NEW if operations.get(name).contract != "complete"} == set()
     assert set(operations.registry()) == LEGACY | NEW
 

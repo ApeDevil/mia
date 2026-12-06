@@ -1,4 +1,3 @@
-import {timeMap} from '/musical-time.js';
 import {drawClipWaveforms, mountSampleLab} from "/sample-lab.js";
 import {graphInstrumentAsset, instrumentControls, instrumentRequest} from "/graph-instrument-ui.js";
 import {createSoundLab} from "/sound-lab.js";
@@ -11,6 +10,7 @@ import {createPerformanceUI} from "/performance-ui.js";
 import {createProductionUI, createABGraph} from "/production-ui.js";
 import {$,escape,button,options,json,icon,preference,remember,theme,setTheme,familyClass} from "/ui.js";
 import {createTransport} from "/transport.js";
+import {createPlayhead} from "/playhead.js";
 import {home,projectDirectory,projectDetails,projectSelect,mixer,reviewMarkup} from "/workspace.js";
 // SPDX-License-Identifier: GPL-3.0-or-later
 const view=$('view'), inspector=$('inspector');
@@ -71,15 +71,29 @@ function notice(text,error=false) {
   const message=document.createElement('p'); message.className=error?'error':'muted';
   message.textContent=text; box.replaceChildren(message);
 }
-function followPlayback(context, seconds){
-  const line=$('arrangement-playhead'), detail=state.detail;
-  if(!line)return;
-  const same=['Arrangement','Stem monitor'].includes(context?.kind)&&detail&&context.project===detail.project.id&&context.source===detail.revision;
-  const beats=same?timeMap(detail.project).beats(seconds):0;   // one clock: seconds through the Tempo Map
-  line.hidden=!same||beats>detail.project.beats;
-  if(!line.hidden)line.style.left=(100*beats/detail.project.beats)+'%';
+// One clock: the transport's audible seconds, placed on the arrangement through the Tempo Map by the playhead.
+let playhead=null;
+const transport=createTransport(notice,(context,seconds)=>playhead?.follow(context,seconds),updateMonitorMeters,releaseMonitor);
+// Cue a render of the open composition, paused at a position, when the ruler is clicked with nothing loaded:
+// the current render, else the newest retained render (whose timing the playhead verifies before showing it).
+function cueRender(seconds){
+  const detail=state.detail, current=detail?.current_candidate;
+  if(current){
+    transport.load(current.name,audioURL({project:state.project,...(current.run?{archive:current.run}:{}),group:'Masters',name:current.name}),null,
+      {kind:'Arrangement',project:state.project,revision:current.revision,source:current.source},false,{autoplay:false,at:seconds});
+    return true;
+  }
+  const newest=detail?.newest_render;
+  if(!newest)return false;
+  transport.load(newest.name,audioURL({project:state.project,...(newest.run?{archive:newest.run}:{}),group:'Masters',name:newest.name}),null,
+    {kind:'Arrangement',project:state.project,revision:newest.revision,source:newest.source},false,{autoplay:false,at:seconds});
+  return true;
 }
-const transport=createTransport(notice,followPlayback,updateMonitorMeters,releaseMonitor);
+playhead=createPlayhead({transport,op,notice,cue:cueRender,cueable:()=>Boolean(state.detail?.newest_render),detail:()=>state.tab==='Studio'?state.detail:null});
+// Read-only transport diagnostics for the browser checks (tests/browser/verify-playhead.cjs); nothing writes here.
+globalThis.miaPlaybackProbe=Object.freeze({time:()=>transport.time(),active:()=>transport.active(),scrub:()=>transport.scrubState(),
+  grains:()=>transport.scrubLog.length,log:()=>transport.scrubLog.slice(),decodedBytes:()=>transport.decodedBytes(),
+  alignment:()=>playhead.alignment(),following:()=>playhead.following()});
 const audition=(name,url,take=null)=>transport.load(name,url,take);
 const graphLab=createSoundLab(op,notice,(name,take)=>audition(name,audioURL(take.audio),take.profile?take:null),chart,
   project=>{chooseProject(project);libraryCache.clear();}, async(project,id)=>{
@@ -243,11 +257,8 @@ const performanceUI=createPerformanceUI({escape,op,notice,redraw:refreshStudio,e
 const productionUI=createProductionUI({escape,op,notice,redraw:refreshStudio,listen:(name,query,source)=>transport.load(name,audioURL(query),null,source)});
 // A/B listening state is temporary and local to this page.
 const ab={slots:[null,null],active:0,match:true,matchable:null,graph:null,context:null,buffers:[null,null]};
-const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio,understanding,performance:performanceUI,production:productionUI,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,playbackBeat:detail=>{
-  const context=transport.context();
-  if(['Arrangement','Stem monitor'].includes(context?.kind)&&context.project===detail.project.id&&context.source===detail.revision)
-    return timeMap(detail.project).beats(transport.time());
-}});
+const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio,understanding,performance:performanceUI,production:productionUI,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,
+  playhead,playbackBeat:detail=>playhead.beat(detail)});
 setupStudioGestures({composition,currentDetail:()=>state.tab==='Studio'?state.detail:null,notice});
 let instrumentSelection={};
 function studioInstruments(detail){
@@ -332,6 +343,7 @@ function route(tab,mode=state.mode) {
     ...(parent==='Library'&&state.libraryView==='List'?{layout:'List'}:{})}).toString().replace(/^(.+)/,'?$1');
 }
 function readRoute(){
+  playhead?.cancel();   // a route change ends any scrub gesture without moving the transport
   const [name,query]=location.hash.slice(1).split('?');
   const args=new URLSearchParams(query);
   const parent=tabs.find(item=>routeName(item)===name)||'Home';
@@ -568,7 +580,7 @@ async function updateJobs(){
     if(['Review','Mixer'].includes(state.mode)&&!stemState.deck)return renderWorkspace('Studio');
     const turn=state.turn, detail=await op('project',{project_id:finished.project});
     if(turn!==state.turn||state.detail?.project.id!==detail.project.id)return contextBar();
-    Object.assign(state.detail,{current_candidate:detail.current_candidate,rendered_revision:detail.rendered_revision,render_stale:detail.render_stale});
+    Object.assign(state.detail,{current_candidate:detail.current_candidate,rendered_revision:detail.rendered_revision,rendered_source:detail.rendered_source,newest_render:detail.newest_render,render_stale:detail.render_stale});
     renderStudioSelection();
   }
   // Charts are drawn after the render is ready (0.14.1); show them in Review once they are drawn.
@@ -658,6 +670,7 @@ const formValues = form => Object.fromEntries(new FormData(form));
 function changes(){return Object.fromEntries(Object.entries(formValues($('parameters'))).map(([k,v])=>[k,Number(v)]));}
 const actions = {
   composition:(_,button)=>composition.command(button,state.detail),
+  'follow-playhead':()=>playhead.toggleFollow(),
   understanding:value=>understanding.command(value,state.detail),
   performance:value=>performanceUI.command(value,state.detail).catch(error=>notice(error.message,true)),
   nav:tab=>navigate(tab), select:async id=>{await select(id);if(state.tab==='Atlas')fillLibrary();},
@@ -794,7 +807,7 @@ const actions = {
   'library-pattern':async id=>{await navigate('Studio','Editor');await composition.command({dataset:{command:'pattern',value:id}},state.detail);},
   'catalog-play':id=>{const p=state.projects.find(item=>item.id===id);if(!p?.candidate)return;
     const detail=state.detail?.project.id===id?state.detail:null;
-    transport.load(p.title,audioURL({project:id,group:'Masters',name:p.candidate}),null,{kind:'Arrangement',project:id,revision:p.render.revision,source:p.render.current?detail?.revision:null});},
+    transport.load(p.title,audioURL({project:id,group:'Masters',name:p.candidate}),null,{kind:'Arrangement',project:id,revision:p.render.revision,source:p.render.source_revision??null});},
   'retained-play':value=>{
     const choice=value.startsWith('{')?JSON.parse(value):{phrase:value};
     const track=state.detail.execution_tracks.find(track=>track.phrases?.some(item=>item.id===choice.phrase));
@@ -831,7 +844,7 @@ const actions = {
       {kind:file.group==='Masters'?'Arrangement':'Stem audition',project:state.project,revision,source,composition},true);},
   'project-play':value=>{const [group,name]=value.split('|'), detail=state.detail;
     transport.load(detail.project.title,audioURL({project:state.project,group,name}),null,{kind:group==='Masters'?'Arrangement':'Audition',
-      project:state.project,revision:detail.rendered_revision,source:detail.render_stale?null:detail.revision});},
+      project:state.project,revision:detail.rendered_revision,source:detail.rendered_source??null});},
   'render-project':async()=>{await op('render',{project_id:state.project});await updateJobs();},
   'draw-charts':async run=>{
     const drawn=await op('production_charts',{project_id:state.project,...(run==='base'?{}:{run})});
@@ -1024,14 +1037,6 @@ document.addEventListener('pointerup',async event=>{
 document.addEventListener('dblclick',event=>{
   const block=event.target.closest('.music-block:is([data-command=clip],[data-command=phrase])');
   if(block&&!panels.editor)togglePanel('editor');
-});
-document.addEventListener('click',event=>{
-  const ruler=event.target.closest('#arrangement-ruler'), context=transport.context();
-  if(ruler&&['Arrangement','Stem monitor'].includes(context?.kind)&&context.project===state.project&&context.source===state.detail.revision){
-    const bounds=ruler.getBoundingClientRect();
-    const beat=(event.clientX-bounds.left)/bounds.width*state.detail.project.beats;
-    transport.jump(timeMap(state.detail.project).seconds(beat));
-  }
 });
 document.addEventListener('wheel',event=>{
   const atlas=event.target.closest('#atlas');

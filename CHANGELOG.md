@@ -2,6 +2,14 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Interactive Playhead (0.15)
+
+- The Arrangement playhead is a line through the lanes with a draggable marker in the ruler, shown while paused as well as playing. It used to be hidden whenever the audio was not rendered from the exact open composition (any render made before the latest edit), had no follow scrolling and showed nothing before playback.
+- New read operation `playback_timing`: resolves the composition digest a render was made from (the current manifest or a retained, checksum-verified History snapshot) and reports `exact`, `compatible` (outdated, same Tempo and Meter Map: shown in the warning state), `differs` or `unverified` (withheld, with the reason). The `project` result adds `newest_render` and `rendered_source`.
+- Clicking the ruler seeks, or cues the current (else newest retained) render paused there. Dragging scrubs the already-rendered audio in either direction at the drag's speed (varispeed, up to 4×, silent when stationary) from one decoded copy within the 256 MiB PCM budget, or from the loaded stems through their monitor strips; release seeks once and resumes if the drag interrupted playback. Cancellation returns to the starting position. The transport's seek bar scrubs too.
+- Optional Follow Playhead page-turns the arrangement during playback and scrubbing; manual scrolling suspends it until the next Play or seek.
+- `tests/browser/verify-playhead.cjs` (58 checks) and `tests/test_playback_timing.py` cover the behaviour, including the actual direction and rate of scrub audio on a ramp signal.
+
 ## Render & Analysis Efficiency (0.14.1)
 
 - A render job whose stages are all reused no longer repeats analysis, loudness normalization, delivery encoding or charts of unchanged audio: per-file measurements, the analysis loudness pass, the master measurement, the delivered master, FLAC and MP3, and the Review charts are kept as verified reusable evidence keyed by exact decoded PCM (or the master-stage request), method, code and runtime (`tools/evidence_store.py`). Delivered audio and measurements are identical with and without reuse; `render_project(..., reuse=False)` disables it.

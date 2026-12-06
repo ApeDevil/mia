@@ -151,6 +151,8 @@ def _declarations():
           arguments=presentation.PresentationArguments, result=presentation.PresentationState),
         o("presentation_edit", "presentation:presentation_edit", "Change organizational Track colours outside the score, without a composition revision.", P,
           arguments=presentation.PresentationEditArguments, result=presentation.PresentationState),
+        o("playback_timing", "mia_review:playback_timing", "Tell whether audio rendered from one composition source shares the open composition's timing, for the Arrangement playhead.", R,
+          arguments=contracts.PlaybackTimingArguments, result=contracts.PlaybackTiming),
         o("stem_monitor_manifest", "stem_monitor:manifest", "Describe verified, frame-aligned track stems of one render for monitoring.", R),
         # Composition: inspection, history and migration
         o("composition_inspect", "composition_ops:inspect", "Read the authored manifest and its exact source digest.", R,
