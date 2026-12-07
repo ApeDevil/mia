@@ -5,7 +5,7 @@
 | Destination | Workspace |
 | --- | --- |
 | Projects | The starting workspace: continue the most recent project, search and sort the collection, inspect notes and sources, review recent production activity, and open Studio |
-| Studio | Arrangement, Editor, Mixer, and Review for one active project |
+| Studio | Arrangement, Editor, Keyboard, Mixer, and Review for one active project |
 | Library | Sounds, Instruments, Samples, Voices, Patterns, and synthesis Primitives |
 | Lab | Sound Design and Experiments |
 | Masters | Human-accepted recordings and their details |
@@ -79,6 +79,10 @@ Clicking the ruler seeks; with nothing loaded it cues the current render, or els
 A master is decoded once for scrubbing, on the first drag, within the stem monitor's 256 MiB decoded-PCM budget, and released when the source changes. The stem monitor scrubs its already verified stems through their temporary monitor strips, so mute, solo, trim, balance and monitor volume apply. Scrubbing makes no server request and starts no render. The transport's seek bar scrubs the same way for any loaded source, including audio whose timing differs from the arrangement. Scrubbing ignores the stem monitor's loop.
 
 Follow Playhead (on by default, a local preference) page-turns the arrangement when the playhead leaves the visible timeline during playback or scrubbing. Wheel, touch, scrollbar or keyboard scrolling suspends following until the next Play, seek or scrub. Turned off, the viewport is never moved.
+
+## Studio Keyboard
+
+Studio → Keyboard plays notes and chords from the computer keyboard, a calibrated ergonomic keyboard or the pointer, with an immediate local audition, and turns a captured idea into notes through one exact-revision `composition_apply` ([keyboard controller](keyboard-controller.md)). Musical keys are taken only in the explicit musical mode; Escape leaves it. Leaving the view, losing focus or a transport source change releases every note. Settings, calibration and imported layouts stay local to the browser.
 
 ## Graph Sound Objects in Studio
 

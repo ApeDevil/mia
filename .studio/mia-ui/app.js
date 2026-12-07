@@ -12,6 +12,7 @@ import {$,escape,button,options,json,icon,preference,remember,theme,setTheme,fam
 import {createTransport} from "/transport.js";
 import {createProjectDialog} from "/new-project.js";
 import {createPlayhead} from "/playhead.js";
+import {createKeyboardPanel} from "/keyboard-panel.js";
 import {continueStrip,projectDirectory,projectDetails,projectSelect,mixer,reviewMarkup} from "/workspace.js";
 // SPDX-License-Identifier: GPL-3.0-or-later
 const view=$('view'), inspector=$('inspector');
@@ -98,6 +99,9 @@ function cueRender(seconds){
     {kind:'Arrangement',project:state.project,revision:newest.revision,source:newest.source},false,{autoplay:false,at:seconds});
   return true;
 }
+// Musical keyboard (#37): browser-local audition and capture; edits go through the same exact-revision Core batch.
+const keyboardPanel=createKeyboardPanel({op,notice,refresh:()=>refreshStudio()});
+globalThis.miaKeyboardProbe=keyboardPanel.probe;
 playhead=createPlayhead({transport,op,notice,cue:cueRender,cueable:()=>Boolean(state.detail?.newest_render),detail:()=>state.tab==='Studio'?state.detail:null});
 // Read-only transport diagnostics for the browser checks (tests/browser/verify-playhead.cjs); nothing writes here.
 globalThis.miaPlaybackProbe=Object.freeze({time:()=>transport.time(),active:()=>transport.active(),scrub:()=>transport.scrubState(),
@@ -375,7 +379,7 @@ function navigate(tab, mode=state.mode, replace=false) {
   if(location.hash!==path) history[replace?'replaceState':'pushState'](null,'',path);
   return readRoute();
 }
-const studioModes=['Arrangement','Editor','Mixer','Review'];
+const studioModes=['Arrangement','Editor','Keyboard','Mixer','Review'];
 const resourceKinds=[['sound-object','Sounds'],['instrument','Instruments'],['sample','Samples'],['recording','Recorded audio'],['voice','Voices'],['pattern','Patterns'],['primitive','Primitives']];
 function subnav(entries,current,action){
   return `<div class="workspace-tabs" role="group" aria-label="Workspace views">${entries.map(([value,label])=>
@@ -439,6 +443,7 @@ function studioFrame(projects, detail, production){
     <div class="studio-switcher">${tabs}<div class="tools studio-panel-actions">${state.mode==='Arrangement'?
       `<button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}" title="Resources">${icon('library')}<span class="label-text">Resources</span></button><button type="button" id="editor-toggle" data-action="panel" data-value="editor" aria-expanded="${panels.editor}" title="Detail editor">${icon('pattern')}<span class="label-text">Detail editor</span></button><span class="toolbar-divider"></span>`:''}
       ${projectSelect(projects,project.id)}${candidate}</div></div>`;
+  if(state.mode==='Keyboard')return heading+'<div class="studio-page keyboard-page" id="keyboard-panel"></div>';
   if(state.mode==='Review')return heading+`<div class="studio-page">${reviewMarkup(detail,production,(state.jobs||[]).filter(job=>job.project===state.project),jobRows,understanding.realization(detail)+understanding.evidencePanel(detail),ab)}</div>`;
   if(state.mode==='Mixer')return heading+`<div class="studio-page"><div id="stem-controls">${monitorMarkup(stemState,detail,production)}</div>
     ${productionUI.mixer(detail,production,{loaded:stemState.deck?.stems.map(item=>item.id)||[],settings:stemState.settings})}${project.selected_production?'':mixer(detail,production)}</div>`;
@@ -464,6 +469,8 @@ async function renderWorkspace(tab) {
   const turn=++state.turn;
   stopClipWaveforms?.();
   stopClipWaveforms=null;
+  // Leaving the Keyboard workspace ends musical mode and releases every note (#37).
+  if(!(tab==='Studio'&&state.mode==='Keyboard'))keyboardPanel.unmount();
   $('nav').innerHTML=destinations.map(([id,glyph])=>`<button type="button" data-action="nav" data-value="${id}" title="${id}" ${parent===id?'aria-current="page"':''}>${icon(glyph)}<span class="nav-caption">${id}</span></button>`).join('');
   view.className=tab==='Studio'?'studio-view':'';
   contextBar();
@@ -552,6 +559,7 @@ async function renderWorkspace(tab) {
       detail.presentation=presentation;
       state.detail=detail;state.production=production;state.jobs=jobs;
       area.innerHTML=studioFrame(projects,detail,production);
+      if(state.mode==='Keyboard')void keyboardPanel.mount($('keyboard-panel'),detail);
       renderStudioSelection();renderPanels();contextBar();
       const timeline=$('arrangement-scroll');if(timeline&&scroll) [timeline.scrollLeft,timeline.scrollTop]=scroll;
       const roll=view.querySelector('.piano-scroll');if(roll&&rollScroll)[roll.scrollLeft,roll.scrollTop]=rollScroll;
@@ -597,6 +605,7 @@ function drawMonitorControls(){
   if(panel&&state.detail&&state.production)panel.innerHTML=monitorMarkup(stemState,state.detail,state.production);
 }
 function releaseMonitor(full=false){
+  keyboardPanel?.release('transport');   // a transport source switch never leaves audition notes sounding
   stemState.request++;
   stemState.controller?.abort();
   stemState.controller=null;
@@ -1115,7 +1124,7 @@ function openShortcuts(){
     <dl>${row(['Space'],'Play or pause the monitor')+row(['←','→'],'Previous or next Clip in the Track')+row(['↑','↓'],'Nearest Clip in the Track above or below')+
       row(['Home','End'],'First or last Clip in the Track')+row(['Enter'],'Select the focused Clip')+row(['Esc'],'Cancel a drag, close this sheet, or clear the selection')+
       row(['Delete'],'Remove the selected Clip or note')+row(['←','→','↑','↓'],'In the Pattern editor: move the focused note in time or pitch; with Shift, change length or velocity')+
-      row(['Ctrl','Z'],'Undo (a new revision)')+row(['Ctrl','Shift','Z'],'Redo')+row(['Ctrl','Y'],'Redo')+row(['?'],'Show this sheet')}</dl>
+      row(['Ctrl','Z'],'Undo (a new revision)')+row(['Ctrl','Shift','Z'],'Redo')+row(['Ctrl','Y'],'Redo')+row(['?'],'Show this sheet')+row(['Esc'],'In Studio Keyboard: leave musical keys and release every note')}</dl>
     <p class="quiet">Edits are applied to the exact current revision; undo and redo create new validated revisions.</p></div></div>`);
   $('shortcut-close').onclick=closeShortcuts;
   $('shortcut-sheet').onclick=event=>{if(event.target.id==='shortcut-sheet')closeShortcuts();};
