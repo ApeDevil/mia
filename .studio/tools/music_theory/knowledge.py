@@ -199,6 +199,16 @@ def entries(collection_id):
     return {item.id: item for item in load(collection_id)[0].typed()}
 
 
+def scales(collection_id="western-tonal-scales"):
+    """Scale membership as semitone steps above the tonic, for degree mapping in clients such as the musical
+    keyboard (#37). Read-only: the collection stays the single owner of the definitions."""
+    collection, digest = load(collection_id)
+    if collection.kind != "scales":
+        raise ValueError(f"{collection_id} is not a scale collection")
+    return {"collection": collection.id, "version": collection.version, "digest": digest,
+            "scales": [{"id": item.id, "name": item.name, "steps": list(item.steps)} for item in collection.typed()]}
+
+
 def collections():
     result = []
     for file in sorted(FOLDER.glob("*.json")):

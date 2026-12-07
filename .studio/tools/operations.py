@@ -334,6 +334,8 @@ def _declarations():
           arguments=mi.NoArguments, result=mi.MethodCatalog),
         o("knowledge_collections", "music_theory.knowledge:collections", "List musical knowledge collections with versions, traditions and sources.", R,
           arguments=mi.NoArguments, result=mi.KnowledgeCatalog),
+        o("knowledge_scales", "music_theory.knowledge:scales", "List the scales of the knowledge collection with their semitone steps.", R,
+          arguments=mi.NoArguments, result=mi.ScaleCatalog),
         o("musical_view", "musical_view:inspect_view", "Read the identity-preserving musical view of a project with its layered digests.", D,
           arguments=mi.ViewArguments, result=mi.MusicalViewResult),
         o("analysis_run", "analysis:run", "Run one analysis method on an exact musical scope, or an audio method on one exact audio subject, and return a typed Observation.", D,

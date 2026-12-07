@@ -2,6 +2,14 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Musical keyboard and LYNXtone (#37)
+
+- Studio → **Keyboard** plays notes and chords from the computer keyboard (piano rows or scale rows, by physical key position so QWERTY and QWERTZ agree), an imported or calibrated ergonomic layout, or the pointer, with an explicit musical mode, held-key and note-name display, octave/register, named dynamics, sustain and All notes off.
+- **LYNXtone** maps finger roles harmonically: home keys play scale degrees 1/3/5/7, reach keys 2/4/6/8, lower keys a semitone below the home note; both hands, any scale from the knowledge collection or chromatic, thumbs for sustain, register and dynamics. Every diatonic triad takes one key per finger.
+- Layout descriptors (`mia-keyboard-layout/1`) can be imported locally and calibrated key by key; duplicate, missing and reserved codes are diagnosed. Nothing is uploaded and no firmware is touched.
+- A bounded Web Audio audition (16 voices, stealing, limiter) releases notes on repeat, missed keyup, blur, Escape, mapping and transport changes, and reports its latency.
+- Captured ideas keep timing, chords, overlaps, rests, dynamics and sustain and are added through the TimeMap as one revision-checked, undoable `composition_apply`; a stale capture writes nothing. New read-only operation `knowledge_scales`.
+
 ## Application and workspace separation (#35)
 
 - Mia now has three separate domains: the **application** (this checkout: `.studio`, `music`, Factory `Shared`), the artist's **creative workspace** (Projects, own Shared, Masters, all history; any folder outside the application, no Git needed) and **machine state** (`~/.local/state/mia`: `mia.env` settings, `state/`, disposable `cache/`). One contract, `tools/paths.py`, resolves them for Core, the CLI, the server and the launcher, independently of the working directory.

@@ -264,6 +264,20 @@ class KnowledgeCatalog(Record):
     collections: list[KnowledgeCollection]
 
 
+class ScaleDefinition(Record):
+    id: StrictStr
+    name: StrictStr
+    steps: list[Annotated[int, Field(ge=0, le=11)]]
+
+
+class ScaleCatalog(Record):
+    """The scale collection's entries with their semitone steps, for clients that map degrees to keys (#37)."""
+    collection: StrictStr
+    version: StrictStr
+    digest: Sha256
+    scales: list[ScaleDefinition]
+
+
 class LegacyAnnotationArguments(Arguments):
     project_id: StrictStr
     revision: Sha256

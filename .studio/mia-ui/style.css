@@ -800,3 +800,38 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 /* The active creative workspace, shown where projects are listed. */
 .workspace-location { margin:-4px 0 12px; color:var(--text-3); font-size:var(--text-sm); overflow-wrap:anywhere }
 .workspace-location.warning { color:var(--state-warning) }
+
+/* Studio Keyboard (#37): musical keys, the physical diagram and capture. */
+.keyboard-page { display:grid; gap:var(--space-3); align-content:start }
+.kb-play.enabled { box-shadow:inset 0 0 0 2px var(--focus) }
+.kb-settings label, .kb-place label { display:inline-flex; align-items:center; gap:var(--space-1) }
+.kb-stepper { display:inline-flex; align-items:center; gap:2px }
+.kb-stepper button { min-width:28px; padding-inline:6px }
+.kb-stepper output { min-width:2.4em; text-align:center; font-variant-numeric:tabular-nums }
+.kb-surface { border:1px solid var(--border-subtle); border-radius:var(--radius); background:var(--surface-sunken); padding:var(--space-2); overflow-x:auto }
+.kb-surface:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
+.kb-diagram { display:block; width:100%; max-width:780px; max-height:360px; margin-inline:auto; user-select:none; touch-action:none }
+.kb-key rect:not(.kb-finger) { fill:var(--surface-raised); stroke:var(--border); stroke-width:1.2 }
+.kb-key.note { cursor:pointer }
+.kb-key.idle rect:not(.kb-finger) { fill:var(--surface-panel); stroke:var(--border-subtle) }
+.kb-key.control rect:not(.kb-finger) { fill:var(--surface-header) }
+.kb-key.tonic rect:not(.kb-finger) { stroke:var(--composition-mark); stroke-width:2 }
+.kb-key.held rect:not(.kb-finger) { fill:var(--composition-fill-hi); stroke:var(--composition-mark); stroke-width:2.2 }
+.kb-key.unbound rect:not(.kb-finger) { stroke-dasharray:4 3 }
+.kb-key.duplicate rect:not(.kb-finger) { stroke:var(--state-warning); stroke-width:2 }
+.kb-key.calibrating rect:not(.kb-finger) { stroke:var(--focus); stroke-width:3 }
+.kb-key text { text-anchor:middle; pointer-events:none }
+.kb-key .kb-note { fill:var(--text); font-size:12px; font-weight:600 }
+.kb-key.control .kb-note { fill:var(--text-2); font-weight:500 }
+.kb-key .kb-code { fill:var(--text-3); font-size:9px; font-family:var(--font-code) }
+.kb-key .kb-home { stroke:var(--text-2); stroke-width:2; stroke-linecap:round }
+.kb-finger { fill:transparent }
+.kb-key[data-finger=index] .kb-finger { fill:var(--tag-blue) } .kb-key[data-finger=middle] .kb-finger { fill:var(--tag-cyan) }
+.kb-key[data-finger=ring] .kb-finger { fill:var(--tag-lime) } .kb-key[data-finger=pinky] .kb-finger { fill:var(--tag-orange) }
+.kb-key[data-finger=thumb] .kb-finger { fill:var(--tag-purple) }
+.kb-hand { fill:var(--text-3); font-size:11px; text-anchor:middle }
+.kb-status { min-height:28px; align-items:center }
+.kb-held { font-variant-numeric:tabular-nums }
+.kb-calibrate { border-color:var(--focus) }
+.kb-import input { max-width:220px }
+.kb-diagnostics ul { margin:var(--space-1) 0; padding-inline-start:var(--space-4) }
