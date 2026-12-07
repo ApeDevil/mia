@@ -29,10 +29,8 @@ def test_invalid_sample_pitch(invalid):
 @pytest.fixture
 def draft(tmp_path, monkeypatch):
     # Keep the tested shared definitions in place and isolate all writable state.
-    root = paths.ROOT
-    (tmp_path / "Shared").symlink_to(root / "Shared", target_is_directory=True)
     (tmp_path / "Projects").mkdir()
-    monkeypatch.setattr(paths, "ROOT", tmp_path)
+    monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
     return mia_core.dispatch("create", {"id": "PITCH-TEST", "title": "Sampler", "kind": "sound-design"})
 
 

@@ -13,7 +13,7 @@ from tools.mia_core import dispatch
 
 
 def test_shared_lyrics_independent_alignment_and_group_routing(tmp_path, monkeypatch):
-    monkeypatch.setattr(paths, "ROOT", tmp_path)
+    monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
     project = "ENSEMBLE"
     dispatch("create", {"id": project, "title": "Ensemble", "schema_version": 2})
     state = dispatch("composition_inspect", {"project_id": project})
@@ -57,8 +57,9 @@ def test_shared_lyrics_independent_alignment_and_group_routing(tmp_path, monkeyp
 
 
 def test_capture_and_render_retained_take_without_cache_or_engine(tmp_path, monkeypatch):
-    monkeypatch.setattr(paths, "ROOT", tmp_path)
+    monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
     monkeypatch.setattr(paths, "STUDIO", tmp_path / ".studio")
+    monkeypatch.setattr(paths, "CACHE", (tmp_path / ".studio") / ".cache")
     engine = vocal.RENDERERS["espeak-ng"]
     monkeypatch.setattr(engine, "fingerprint", lambda _: {"engine":"espeak-ng", "version":"test"})
     calls = []
@@ -149,6 +150,7 @@ def test_shared_voice_library_and_audition_route(tmp_path, monkeypatch):
     from tools import mia_http, voice_library
 
     monkeypatch.setattr(paths, "STUDIO", tmp_path)
+    monkeypatch.setattr(paths, "CACHE", (tmp_path) / ".cache")
     for key in ("MIA_DIFFSINGER_HOME", "MIA_PIPER_PYTHON", "MIA_PIPER_MODELS"):
         monkeypatch.delenv(key, raising=False)
     capabilities = dispatch("library", {"kind":"voice", "query":"Chiaki"})
@@ -209,8 +211,9 @@ def test_mismatched_optional_models_stay_unavailable(tmp_path, monkeypatch):
 def test_vocal_authoring_preserves_take_history_on_intent_edit(tmp_path, monkeypatch):
     from tools import vocal_authoring
 
-    monkeypatch.setattr(paths, "ROOT", tmp_path)
+    monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
     monkeypatch.setattr(paths, "STUDIO", tmp_path / ".studio")
+    monkeypatch.setattr(paths, "CACHE", (tmp_path / ".studio") / ".cache")
     engine = vocal.RENDERERS["espeak-ng"]
     monkeypatch.setattr(engine, "fingerprint", lambda *_: {"engine": "test"})
 

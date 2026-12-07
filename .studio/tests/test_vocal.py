@@ -117,7 +117,7 @@ def test_native_render_cache_stereo_placement_and_full_production(fixture_worksp
 
 def test_create_v2_voice_only_draft(tmp_path, monkeypatch):
     from tools.mia_core import dispatch
-    monkeypatch.setattr(paths, "ROOT", tmp_path)
+    monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
     pid = "VOICE-DRAFT"
     dispatch("create", {"id":pid, "title":"Voice draft", "schema_version":2})
     initial = dispatch("composition_inspect", {"project_id":pid})

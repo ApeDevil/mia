@@ -149,8 +149,8 @@ def graph_instrument_revisions(project_id, instrument_id):
         if owner is not None:
             versions = graph_inspect(owner, graph_id)["history"]
         else:
-            directory = paths.resolve(f"shared:Synthesis/Graphs/{graph_id}")
-            versions = sorted(file.stem for file in directory.glob("*.json") if HASH.fullmatch(file.stem))
+            versions = sorted(file.stem for file in paths.shared_listing(f"shared:Synthesis/Graphs/{graph_id}", "*.json")
+                              if HASH.fullmatch(file.stem))
     return {"current": asset["graph_revision"], "revisions": versions}
 
 

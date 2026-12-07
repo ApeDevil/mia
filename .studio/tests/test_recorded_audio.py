@@ -32,9 +32,10 @@ def project(tmp_path, monkeypatch):
     value.update(id=PROJECT, schema_version=2, tracks=[], instruments=[], patterns=[], clips=[])
     spec.write_text(json.dumps(value))
     (tmp_path / ".studio").symlink_to(studio.STUDIO, target_is_directory=True)
-    monkeypatch.setattr(paths, "ROOT", tmp_path)
+    monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
     monkeypatch.setattr(paths, "STUDIO", tmp_path / ".studio")
-    monkeypatch.setattr(studio, "ROOT", tmp_path)
+    monkeypatch.setattr(paths, "CACHE", (tmp_path / ".studio") / ".cache")
+    monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
     monkeypatch.setattr(studio, "STUDIO", tmp_path / ".studio")
     return spec
 

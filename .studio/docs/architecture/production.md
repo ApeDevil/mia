@@ -135,7 +135,7 @@ instead of Web Audio's `StereoPannerNode`, so temporary balance matches what a r
 
 ### M5 · Stage reuse, passages and storage (done)
 
-`tools/stage_store.py` keeps a content-addressed store under `.studio/.cache/mia/stages`: one record per request
+`tools/stage_store.py` keeps a content-addressed store under the machine cache (`studio:.cache/mia/stages`, i.e. `cache/mia/stages` in the state folder): one record per request
 key pointing at a decoded-PCM artifact stored once per digest, so identical outputs never duplicate PCM.
 Realizations classed `deterministic`, `recorded` or `retained`, and the channel stages derived from them, are
 reused; `synthesized` and `external` realizations (a plugin whose definition is not one checksummed file) are

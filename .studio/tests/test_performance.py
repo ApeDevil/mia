@@ -45,8 +45,9 @@ def workspace(tmp_path, monkeypatch):
     shutil.copy2(FIXTURES / "Assets/sine.dsp", folder / "Assets/sine.dsp")
     (folder / "Assets/bank.sfz").write_text(sine_bank(folder / "Assets", keyswitched=True))
     for module in (paths, studio):
-        monkeypatch.setattr(module, "ROOT", tmp_path)
+        monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
         monkeypatch.setattr(module, "STUDIO", temp)
+        monkeypatch.setattr(paths, "CACHE", (temp) / ".cache")
     events = [{"id": f"e{i}", "kind": "note", "beat": i, "duration": .75, "key": 60 + 2 * i, "velocity": 80} for i in range(4)]
     manifest = {
         "schema_version": 2, "id": "PERF-FIXTURE", "title": "Performance fixture", "project_type": "test-fixture",

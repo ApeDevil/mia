@@ -37,12 +37,12 @@ def source_graph(project_id, graph_id, revision=None, owner_id=None):
     """(owner, graph id, revision, canonical graph) of a project-owned or Shared version-2 graph."""
     if owner_id is None:
         from .sound_graph_render import HASH
-        directory = paths.resolve(f"shared:Synthesis/Graphs/{graph_id}")
-        revisions = sorted(f.stem for f in directory.glob("*.json") if HASH.fullmatch(f.stem))
+        revisions = sorted(f.stem for f in paths.shared_listing(f"shared:Synthesis/Graphs/{graph_id}", "*.json")
+                           if HASH.fullmatch(f.stem))
         if not revisions or revision is None and len(revisions) != 1:
             raise ValueError("Choose an exact revision of the Shared graph")
         chosen = revision or revisions[0]
-        graph = json.loads((directory / f"{chosen}.json").read_text())
+        graph = json.loads(paths.resolve(f"shared:Synthesis/Graphs/{graph_id}/{chosen}.json").read_text())
         if digest(graph) != chosen:
             raise ValueError("Shared graph revision checksum mismatch")
         return None, graph_id, chosen, graph
@@ -512,8 +512,8 @@ def native_instrument_revisions(project_id, instrument_id):
     pin = instrument.native.graph
     if pin.owner is None:
         from .sound_graph_render import HASH
-        directory = paths.resolve(f"shared:Synthesis/Graphs/{pin.id}")
-        history = sorted(f.stem for f in directory.glob("*.json") if HASH.fullmatch(f.stem))
+        history = sorted(f.stem for f in paths.shared_listing(f"shared:Synthesis/Graphs/{pin.id}", "*.json")
+                         if HASH.fullmatch(f.stem))
         head = None
     else:
         record = graph_inspect(pin.owner, pin.id)

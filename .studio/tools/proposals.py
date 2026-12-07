@@ -620,7 +620,7 @@ def preview(project_id, proposal_id, alternative_id, wait=False):
     except FileExistsError:
         return {"state": "running", "alternative": alternative_id}
     with (target / "output.log").open("wb") as log:
-        process = subprocess.Popen([str(paths.ROOT / "music"), "mia-proposal-preview", project_id, proposal_id, alternative_id],
+        process = subprocess.Popen([str(paths.APP / "music"), "mia-proposal-preview", project_id, proposal_id, alternative_id],
                                    stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
 
     def reap():
@@ -644,7 +644,7 @@ def preview_worker(project_id, proposal_id, alternative_id):
     record_owner(preview_root(proposal_id), project_id)
     target = preview_root(proposal_id) / alternative_id
     status = target / "result.json"
-    saved = paths.ROOT, studio.ROOT, paths.STUDIO, studio.STUDIO, paths.RUN
+    saved = paths.WORKSPACE, paths.RUN
     try:
         source_dir = paths.project_dir(project_id)
         if alternative_id == "original":
@@ -671,12 +671,12 @@ def preview_worker(project_id, proposal_id, alternative_id):
         # Retained vocal takes are render inputs referenced by checksum; the rest of History is not needed.
         if (source_dir / "History/VocalTakes").exists():
             shutil.copytree(source_dir / "History/VocalTakes", project_dir / "History/VocalTakes", copy_function=link, symlinks=True)
-        # Hard-linked, not symlinked: workspace-relative references must resolve inside the detached root.
-        if (paths.ROOT / "Shared").exists():
-            shutil.copytree(paths.ROOT / "Shared", root / "Shared", copy_function=link, symlinks=True)
-        (root / ".studio").symlink_to(paths.STUDIO, target_is_directory=True)
-        paths.ROOT = studio.ROOT = root
-        paths.STUDIO = studio.STUDIO = root / ".studio"
+        # The workspace's own Shared resources, hard-linked, not symlinked: workspace-relative references must
+        # resolve inside the detached root. Factory resources stay where the application keeps them.
+        own = paths.workspace() / "Shared"
+        if own.exists() and own.resolve() != paths.FACTORY.resolve():
+            shutil.copytree(own, root / "Shared", copy_function=link, symlinks=True)
+        paths.WORKSPACE = root
         paths.RUN = f"preview-{alternative_id}"
         project = studio.load(record["project_id"])
         # A Production Proposal is heard through its Production, whichever one the project has selected.
@@ -694,7 +694,7 @@ def preview_worker(project_id, proposal_id, alternative_id):
         traceback.print_exc()
         result = {"state": "failed", "alternative": alternative_id, "error": f"{type(error).__name__}: {error}"}
     finally:
-        paths.ROOT, studio.ROOT, paths.STUDIO, studio.STUDIO, paths.RUN = saved
+        paths.WORKSPACE, paths.RUN = saved
     atomic_json(status, result, replace=True)
     return result
 

@@ -35,11 +35,11 @@ def native_v2(tmp_path, monkeypatch):
         data["patterns"].append({"id": f"{identity}-pattern", "duration": 16, "events": events})
         data["clips"].append({"id": f"{identity}-clip", "pattern": f"{identity}-pattern", "pattern_revision": 1,
                               "track": identity, "start": 0, "duration": 16})
-    (tmp_path / "Shared").symlink_to(paths.ROOT / "Shared", target_is_directory=True)
     (tmp_path / ".studio").symlink_to(studio.STUDIO, target_is_directory=True)
-    monkeypatch.setattr(paths, "ROOT", tmp_path)
+    monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
     monkeypatch.setattr(paths, "STUDIO", tmp_path / "isolated-cache")
-    monkeypatch.setattr(studio, "ROOT", tmp_path)
+    monkeypatch.setattr(paths, "CACHE", (tmp_path / "isolated-cache") / ".cache")
+    monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
     monkeypatch.setattr(studio, "STUDIO", tmp_path / ".studio")
     spec.write_text(json.dumps(data))
     return {"lead": graph_save(PROJECT, "lead", "Lead", g1_lead()), "poly": graph_save(PROJECT, "poly", "Poly", g2_poly())}

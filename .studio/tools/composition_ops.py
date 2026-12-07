@@ -746,7 +746,7 @@ def retain_vocal_take(project_id, revision, phrase_id, wav_sha256, run=None):
     if run is not None:
         review = review / "Runs" / paths.identifier(run)
     manifest = json.loads((review / "render.json").read_text())
-    if manifest["source_checksums"].get(spec.relative_to(paths.ROOT).as_posix()) != revision:
+    if manifest["source_checksums"].get(paths.key(spec)) != revision:
         raise ValueError("Render belongs to a different project revision")
     record = next((item for rows in manifest.get("vocals", {}).values() for item in rows
                    if item["phrase"] == phrase_id), None)

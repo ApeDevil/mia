@@ -35,8 +35,9 @@ def fixture_workspace(tmp_path, monkeypatch):
     folder = tmp_path / "Projects/MIA-FIXTURE"
     shutil.copytree(Path(__file__).parent / "fixtures/procedural-reference", folder)
     for module in (paths, studio):
-        monkeypatch.setattr(module, "ROOT", tmp_path)
+        monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
         monkeypatch.setattr(module, "STUDIO", temp)
+        monkeypatch.setattr(paths, "CACHE", (temp) / ".cache")
     from imageio_ffmpeg import get_ffmpeg_exe
     monkeypatch.setattr(studio, "ffmpeg", get_ffmpeg_exe)
     return folder

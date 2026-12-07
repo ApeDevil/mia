@@ -29,11 +29,11 @@ CHORDS = [{"kind": "note", "beat": b, "duration": 4, "key": k, "velocity": 70}
 
 @pytest.fixture
 def draft(tmp_path, monkeypatch):
-    (tmp_path / "Shared").symlink_to(paths.ROOT / "Shared", target_is_directory=True)
     (tmp_path / ".studio").symlink_to(studio.STUDIO, target_is_directory=True)
     for module in (paths, studio):
-        monkeypatch.setattr(module, "ROOT", tmp_path)
+        monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
     monkeypatch.setattr(paths, "STUDIO", tmp_path / "isolated-cache")
+    monkeypatch.setattr(paths, "CACHE", (tmp_path / "isolated-cache") / ".cache")
     monkeypatch.setattr(studio, "STUDIO", tmp_path / ".studio")
     monkeypatch.setenv("MIA_RUNTIME_ROOT", str(tmp_path / "runtime"))
     created = dispatch("create", {"id": PROJECT, "title": "Workflow synthetic", "kind": "composition", "schema_version": 2})

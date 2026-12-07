@@ -25,6 +25,7 @@ def graph():
 @pytest.fixture
 def isolated_cache(tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "STUDIO", tmp_path)
+    monkeypatch.setattr(paths, "CACHE", (tmp_path) / ".cache")
 
 
 def node(identity, primitive, **parameters):
@@ -187,7 +188,7 @@ def test_project_graph_revision_history_and_variation(tmp_path, monkeypatch, gra
     spec = tmp_path / "Projects/TEST/Composition/project.json"
     spec.parent.mkdir(parents=True)
     spec.write_text('{"id":"TEST"}')
-    monkeypatch.setattr(paths, "ROOT", tmp_path)
+    monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
 
     first = graph_save("TEST", "pulse", "Pulse", graph)
     assert graph_list("TEST")[0]["revision"] == first["revision"]
@@ -243,7 +244,7 @@ def test_project_sound_preset_and_retained_sweep(graph, tmp_path, monkeypatch, i
     spec = tmp_path / "Projects/TEST/Composition/project.json"
     spec.parent.mkdir(parents=True)
     spec.write_text('{"id":"TEST"}')
-    monkeypatch.setattr(paths, "ROOT", tmp_path)
+    monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
     entry = graph_save("TEST", "pulse", "Pulse", graph)
     fields = {"graph_id": "pulse", "graph_revision": entry["revision"]}
     record = mia_core.dispatch("graph_sound_save", {"project_id": "TEST", "sound": {
@@ -289,10 +290,8 @@ def graph_sampler_draft(graph, root, monkeypatch):
     from tools import mia_core, studio
     from tools.sound_graph_store import graph_save
 
-    shared = paths.ROOT / "Shared"
-    (root / "Shared").symlink_to(shared, target_is_directory=True)
     (root / "Projects").mkdir()
-    monkeypatch.setattr(paths,"ROOT",root)
+    monkeypatch.setattr(paths, "WORKSPACE", root)
     project = "GRAPH-TEST"
     mia_core.dispatch("create",{"id":project,"title":"Graph sampler fixture","kind":"engineering"})
     first = graph_save(project,"signal","Signal",graph)
@@ -340,7 +339,7 @@ def test_native_graph_sampler_production_and_explicit_replacement(graph,tmp_path
         pytest.skip("Native graph sampler production requires sfizz")
     studio_overlay=tmp_path/".studio"
     studio_overlay.symlink_to(studio.STUDIO,target_is_directory=True)
-    monkeypatch.setattr(studio,"ROOT",tmp_path)
+    monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
     monkeypatch.setattr(studio,"STUDIO",studio_overlay)
     project, _, first, assigned = graph_sampler_draft(graph,tmp_path,monkeypatch)
     lane = assigned["project"]["tracks"][0]

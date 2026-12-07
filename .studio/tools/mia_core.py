@@ -197,7 +197,7 @@ def newest_render(p, name):
     except (ValueError, OSError):
         return None
     inputs = record.get("relocated_source_checksums") or record.get("source_checksums") or {}
-    source = inputs.get(str(paths.locate(p.id).relative_to(paths.ROOT)))
+    source = inputs.get(paths.key(paths.locate(p.id)))
     masters = sorted(PurePosixPath(relative).name for relative in (record.get("outputs") or {})
                      if PurePosixPath(relative).parent.as_posix() == "Masters")
     if record.get("project_revision") is None or not source or not masters:
@@ -218,7 +218,7 @@ def project_info(project_id):
     render_manifest = paths.repdir(p) / "render.json"
     manifest = json.loads(render_manifest.read_text()) if render_manifest.is_file() else {}
     rendered = manifest.get("project_revision")
-    render_hash = manifest.get("source_checksums", {}).get(str(paths.locate(p.id).relative_to(paths.ROOT)))
+    render_hash = manifest.get("source_checksums", {}).get(paths.key(paths.locate(p.id)))
     try:
         performed, performance_error = execution(p), None
     except ValueError as error:
@@ -230,7 +230,7 @@ def project_info(project_id):
             "rendered_revision": rendered,
             # The composition digest the newest render was made from: the Arrangement playhead resolves its timing.
             "rendered_source": (manifest.get("relocated_source_checksums") or manifest.get("source_checksums") or {})
-                .get(str(paths.locate(p.id).relative_to(paths.ROOT))),
+                .get(paths.key(paths.locate(p.id))),
             "render_stale": rendered is not None and not render_current(p, manifest, status["revision"], rendered, render_hash),
             "description": (root / "Notes.md").read_text()[:3600] if (root / "Notes.md").is_file() else "",
             "assets": list(paths.registry(p).values()),
@@ -413,7 +413,7 @@ def run_job(project_id, wait=False, performance=None, production=None, audition=
     sound.atomic_json(folder / "job.json", record)
     with (folder / "output.log").open("wb") as fd:
         try:
-            process = subprocess.Popen([str(paths.ROOT / "music"), "mia-worker", p.id, job, *([performance] if performance else [])],
+            process = subprocess.Popen([str(paths.APP / "music"), "mia-worker", p.id, job, *([performance] if performance else [])],
                                        stdin=subprocess.DEVNULL, stdout=fd, stderr=fd, start_new_session=True)
         except OSError as error:
             sound.atomic_json(folder / "result.json", {"state": "failed", "error": str(error)})
@@ -560,7 +560,7 @@ def worker(project_id, job, performance=None):
 
 def library_summary():
     sounds_by_id = sound.sounds()
-    variants = sorted(paths.resolve("shared:Sounds").glob("variant-*.json"),
+    variants = sorted(paths.shared_listing("shared:Sounds", "variant-*.json"),
                       key=lambda path: path.stat().st_mtime, reverse=True)
     from .sound_graph_resources import graph_sounds
     return {

@@ -45,7 +45,7 @@ def act(operation, **args):
 def build():
     """The 0.14 workflow composition: a legato lead and a 6-voice pad, a tempo ramp, a meter change, a
     Performance and a selected Production."""
-    if (paths.ROOT / "Projects" / PROJECT).exists():
+    if (paths.WORKSPACE / "Projects" / PROJECT).exists():
         sys.exit(f"Projects/{PROJECT} exists; use a fresh disposable checkout")
     dispatch("create", {"id": PROJECT, "title": "Render efficiency synthetic", "kind": "composition", "schema_version": 2})
     dispatch("graph_save", {"project_id": PROJECT, "graph_id": "lead", "name": "Lead", "graph": g1_lead()})

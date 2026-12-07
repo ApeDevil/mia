@@ -24,11 +24,11 @@ NOTES = [{"onset": 0.02, "offset": 0.32, "key": 84, "velocity": 96}, {"onset": 0
 
 @pytest.fixture
 def draft(tmp_path, monkeypatch):
-    (tmp_path / "Shared").symlink_to(paths.ROOT / "Shared", target_is_directory=True)
     (tmp_path / ".studio").symlink_to(studio.STUDIO, target_is_directory=True)
     for module in (paths, studio):
-        monkeypatch.setattr(module, "ROOT", tmp_path)
+        monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
     monkeypatch.setattr(paths, "STUDIO", tmp_path / "isolated-cache")
+    monkeypatch.setattr(paths, "CACHE", (tmp_path / "isolated-cache") / ".cache")
     monkeypatch.setattr(studio, "STUDIO", tmp_path / ".studio")
     monkeypatch.setenv("MIA_RUNTIME_ROOT", str(tmp_path / "runtime"))
     dispatch("create", {"id": PROJECT, "title": "Melody synthetic", "kind": "composition", "schema_version": 2})

@@ -20,7 +20,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import stage_store
+from . import paths, stage_store
 from .stages import digest
 
 VERSION = "1"
@@ -44,6 +44,7 @@ def _payload(entry, suffix):
 
 
 def _atomic(file, data):
+    paths.guard_write(file)
     file.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=file.parent, prefix=".partial-")
     try:

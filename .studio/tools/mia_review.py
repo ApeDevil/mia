@@ -86,7 +86,7 @@ def production_state(project, record, analysis, source, spec=None):
     outputs = record.get("outputs") or {}
     analyzed = analysis.get("output_checksums") or {}
     confirmed = bool(analyzed) and all(outputs.get(name) == digest for name, digest in analyzed.items())
-    path = (spec or paths.locate(project.id)).relative_to(paths.ROOT).as_posix()
+    path = paths.key(spec or paths.locate(project.id))
     inputs = record.get("relocated_source_checksums") or record.get("source_checksums") or {}
     source_digest = inputs.get(path)
     identity = record.get("identity") or {}
