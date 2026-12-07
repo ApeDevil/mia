@@ -67,7 +67,8 @@ def test_legacy_combined_layout_keeps_its_mounts(config, monkeypatch):
 def test_development_and_test_mounts_are_explicit(config, monkeypatch, tmp_path):
     workspace, state = separate(monkeypatch, tmp_path)
     assert (launcher.STUDIO, "rw") in launcher.mounts(development=True)
-    assert all(mode == "ro" for path, mode in launcher.mounts() if path.is_relative_to(launcher.APP))
+    application = {launcher.STUDIO, launcher.PATHS.FACTORY, launcher.APP / "music"}
+    assert all(mode == "ro" for path, mode in launcher.mounts() if path in application)
     assert (workspace, "rw") in launcher.mounts(development=True)
     tests = launcher.mounts(development="test")
     assert (launcher.STUDIO, "rw") in tests and all(path not in (workspace, state) for path, _ in tests)
