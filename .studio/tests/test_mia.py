@@ -74,10 +74,8 @@ def test_variant_rejects_stale_revision_and_preserves_parent(tmp_path, monkeypat
 
 
 def test_project_sampler_mutation_round_trip_and_stale_rejection(tmp_path, monkeypatch):
-    root = paths.ROOT
-    (tmp_path / "Shared").symlink_to(root / "Shared", target_is_directory=True)
     (tmp_path / "Projects").mkdir()
-    monkeypatch.setattr(paths, "ROOT", tmp_path)
+    monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
     # Production SFZ ownership must live under the temporary project's actual root.
     core.dispatch("create", {"id": "MIA-TEST", "title": "Draft", "kind": "experimental"})
     before = core.project_info("MIA-TEST")

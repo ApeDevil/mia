@@ -33,12 +33,12 @@ def source_revision():
     """Full commit and whether tracked files differ, for render manifests: ('uncommitted', False) when unknown."""
     if os.environ.get("MIA_SOURCE_COMMIT"):
         return os.environ["MIA_SOURCE_COMMIT"], os.environ.get("MIA_SOURCE_MODIFIED") == "1"
-    recorded = source_record.identity(paths.ROOT)
+    recorded = source_record.identity(paths.APP)
     if recorded:
         return recorded["commit"], recorded["modified"]
     try:
-        revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=paths.ROOT, capture_output=True, text=True).stdout.strip()
-        dirty = bool(subprocess.run(["git", "status", "--porcelain"], cwd=paths.ROOT, capture_output=True, text=True).stdout)
+        revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=paths.APP, capture_output=True, text=True).stdout.strip()
+        dirty = bool(subprocess.run(["git", "status", "--porcelain", "--untracked-files=no", "--", ".studio", "music"], cwd=paths.APP, capture_output=True, text=True).stdout)
     except OSError:
         return "uncommitted", False
     return revision or "uncommitted", dirty
@@ -51,12 +51,12 @@ def source_identity():
         return {"commit": os.environ["MIA_SOURCE_COMMIT"][:10], "branch": os.environ.get("MIA_SOURCE_BRANCH") or None,
                 "modified": os.environ.get("MIA_SOURCE_MODIFIED") == "1",
                 "installed": os.environ.get("MIA_SOURCE_KIND") or "git"}
-    recorded = source_record.identity(paths.ROOT)
+    recorded = source_record.identity(paths.APP)
     if recorded:
         return {**recorded, "commit": recorded["commit"][:10], "installed": "overlay"}
 
     def git(*args):
-        result = subprocess.run(["git", "-C", str(paths.ROOT), *args], capture_output=True, text=True, timeout=5)
+        result = subprocess.run(["git", "-C", str(paths.APP), *args], capture_output=True, text=True, timeout=5)
         return result.stdout.strip() if result.returncode == 0 else ""
     try:
         commit, branch = git("rev-parse", "--short=10", "HEAD"), git("branch", "--show-current")

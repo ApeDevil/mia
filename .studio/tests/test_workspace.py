@@ -7,8 +7,9 @@ from tools.studio import load,validate,sha,dump,check_render
 @pytest.fixture
 def sandbox(tmp_path,monkeypatch,synthetic_project):
     real=synthetic_project
-    monkeypatch.setattr(paths,'ROOT',tmp_path)
+    monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
     monkeypatch.setattr(paths,'STUDIO',tmp_path/'.studio')
+    monkeypatch.setattr(paths, "CACHE", (tmp_path/'.studio') / ".cache")
     monkeypatch.setattr(paths,'RUN',None)
     (tmp_path/'Shared').mkdir(exist_ok=True);dump(tmp_path/'Shared/assets.json',[])
     folder=tmp_path/'Projects'/('MP-001-Test')
@@ -23,7 +24,7 @@ def test_discovery_does_not_depend_on_cwd(sandbox,tmp_path,monkeypatch):
     assert paths.midi_dir(p)==folder/'Composition/MIDI'
 
 def test_duplicate_project_id(sandbox):
-    p,folder=sandbox;dump(paths.ROOT/'Projects/Duplicate/Composition/project.json',p.model_dump())
+    p,folder=sandbox;dump(paths.WORKSPACE/'Projects/Duplicate/Composition/project.json',p.model_dump())
     with pytest.raises(ValueError,match='Duplicate project'):paths.discover()
 
 @pytest.mark.parametrize('ref',['project:../secret','shared:../secret','runtime:/etc/passwd','/etc/passwd','unknown:file'])
@@ -33,12 +34,12 @@ def test_reference_escape(sandbox,ref):
 def test_shared_and_local_assets_and_duplicates(sandbox):
     p,folder=sandbox
     sample=folder/'Assets/Samples/local.wav';sample.parent.mkdir(parents=True,exist_ok=True);sample.write_bytes(b'local source')
-    shared=paths.ROOT/'Shared/Samples/shared.wav';shared.parent.mkdir();shared.write_bytes(b'shared source')
+    shared=paths.WORKSPACE/'Shared/Samples/shared.wav';shared.parent.mkdir();shared.write_bytes(b'shared source')
     local={'id':'asset-local','path':'project:Assets/Samples/local.wav','sha256':sha(sample),'license':'CC0-1.0','clearance':'verified-license'}
     common={'id':'asset-shared','path':'shared:Samples/shared.wav','sha256':sha(shared),'license':'CC0-1.0','clearance':'verified-license'}
-    dump(folder/'Assets/assets.json',[local]);dump(paths.ROOT/'Shared/assets.json',[common])
+    dump(folder/'Assets/assets.json',[local]);dump(paths.WORKSPACE/'Shared/assets.json',[common])
     assert paths.resolve(local['path'],p)==sample
-    assert set(paths.registry(p))=={'asset-local','asset-shared'}
+    assert {'asset-local','asset-shared'}<=set(paths.registry(p))  # beside the Factory registry
     sfz=folder/'Assets/Instruments/local.sfz';sfz.parent.mkdir();sfz.write_text('<region> sample=../Samples/local.wav pitch_keycenter=60\n')
     from tools.model import Instrument
     p.instruments=[Instrument(id='inst-local',engine='sfizz',path='project:Assets/Instruments/local.sfz',assets=['asset-local'])]
@@ -46,7 +47,7 @@ def test_shared_and_local_assets_and_duplicates(sandbox):
     assert validate(p)['valid']
     sample.unlink()
     with pytest.raises(ValueError,match='Missing SFZ'):validate(p)
-    common['id']='asset-local';dump(paths.ROOT/'Shared/assets.json',[common])
+    common['id']='asset-local';dump(paths.WORKSPACE/'Shared/assets.json',[common])
     with pytest.raises(ValueError,match='Duplicate asset'):paths.registry(p)
 
 def test_missing_dependency(sandbox):
@@ -77,11 +78,11 @@ def test_title_only_creation_allocates_unique_ids(sandbox):
     assert len(long)<=24 and paths.identifier(long)
     assert workspace.create_project(title='Tempo',schema_version=2,tempo=120.5)['project']=='TEMPO'
     assert json.loads(paths.locate('TEMPO').read_text())['tempo']==120.5
-    before=sorted(p.name for p in (paths.ROOT/'Projects').iterdir())
+    before=sorted(p.name for p in (paths.WORKSPACE/'Projects').iterdir())
     for bad in [dict(title='  '),dict(title='Bad',tempo=20),dict(title='Bad',tempo=300),dict(title='Bad',tempo=True),
                 dict(title='Bad',tempo='fast'),dict(title='Bad',id='../x'),dict(title='x'*121),dict(title='Bad',schema_version=3)]:
         with pytest.raises(ValueError):workspace.create_project(**bad)
-    assert sorted(p.name for p in (paths.ROOT/'Projects').iterdir())==before
+    assert sorted(p.name for p in (paths.WORKSPACE/'Projects').iterdir())==before
 
 def setup_master(sandbox,monkeypatch):
     p,folder=sandbox
@@ -101,7 +102,7 @@ def test_unapproved_master_rejected_without_writes(sandbox,monkeypatch):
     with pytest.raises(ValueError,match='human acceptance'):workspace.promote_master(p,None)
     a=json.loads(f.read_text());a['accepted']=False;dump(f,a)
     with pytest.raises(ValueError,match='human acceptance'):workspace.promote_master(p,f)
-    assert not (paths.ROOT/'Masters').exists()
+    assert not (paths.WORKSPACE/'Masters').exists()
 
 @pytest.mark.parametrize('failure',['audio','analysis','rights','acceptance'])
 def test_master_rejects_stale_or_uncleared(sandbox,monkeypatch,failure):
@@ -111,7 +112,7 @@ def test_master_rejects_stale_or_uncleared(sandbox,monkeypatch,failure):
     if failure=='rights':monkeypatch.setattr(workspace,'audit',lambda p:{'source_material_cleared':False})
     if failure=='acceptance':a=json.loads(f.read_text());a['revision']=999;dump(f,a)
     with pytest.raises(ValueError):workspace.promote_master(p,f)
-    assert not (paths.ROOT/'Masters').exists()
+    assert not (paths.WORKSPACE/'Masters').exists()
 
 def test_promotion_retains_canonical_bytes_and_prevents_overwrite(sandbox,monkeypatch):
     p,f=setup_master(sandbox,monkeypatch);source=paths.audio_path(p,'master.wav');original=source.read_bytes()

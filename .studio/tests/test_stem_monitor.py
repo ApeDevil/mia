@@ -16,7 +16,7 @@ def test_stem_layout_keeps_a_single_render_identity(tmp_path, monkeypatch):
     spec.parent.mkdir(parents=True)
     spec.write_text("{}")
     project = SimpleNamespace(id="FIXTURE", title="Synthetic", revision=2, tracks=[])
-    monkeypatch.setattr(paths, "ROOT", tmp_path)
+    monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
     monkeypatch.setattr(paths, "locate", lambda _: spec)
     monkeypatch.setattr(studio, "load", lambda _: project)
     review = folder / "Review/Runs/one"

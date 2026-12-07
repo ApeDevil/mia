@@ -36,10 +36,11 @@ git clone https://github.com/ApeDevil/mia.git
 cd mia
 python3 .studio/tools/launcher.py build            # once, and after dependency changes
 python3 .studio/tools/launcher.py install-launcher # optional: the global `mia` command and Start Mia
+mia workspace init ~/Music/Mia                     # once: your creative workspace, outside this checkout
 mia                                                # start Mia and open the browser
 ```
 
-Open [Mia on loopback](http://127.0.0.1:8765). `mia help` lists start, stop, restart, status, logs, build, update, test, shell, doctor and info. The browser uses the bundled HTML, CSS, and JavaScript directly. See the [container architecture](.studio/docs/architecture/container.md) and the [studio operations guide](.studio/README.md).
+Open [Mia on loopback](http://127.0.0.1:8765). `mia help` lists start, stop, restart, status, logs, build, update, test, shell, doctor, info and workspace. The browser uses the bundled HTML, CSS, and JavaScript directly. See the [container architecture](.studio/docs/architecture/container.md) and the [studio operations guide](.studio/README.md).
 
 ```bash
 ./music library coverage
@@ -52,7 +53,7 @@ Open [Mia on loopback](http://127.0.0.1:8765). `mia help` lists start, stop, res
 mia test -q
 ```
 
-`Projects/` owns compositions and their history. `Shared/` owns reusable creative assets. `Masters/` is the accepted listening collection. `.studio/` owns the software, environment, and documentation. Set up agent sessions with [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md).
+The application (this checkout) and your creative workspace are separate folders. The workspace's `Projects/` owns compositions and their history, its `Shared/` your reusable creative assets and `Masters/` the accepted listening collection; machine settings and disposable caches live in `~/.local/state/mia`. In this checkout, `.studio/` owns the software, environment, and documentation and `Shared/` the bundled Factory resources. Updating the software never touches the workspace, and the workspace can be moved or backed up on its own ([workspace contract](.studio/docs/architecture/workspace.md)). A checkout that still holds its own projects keeps working as a legacy combined layout until it is [migrated](.studio/docs/architecture/workspace-migration.md). Set up agent sessions with [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md).
 
 ## Rights and roadmap
 

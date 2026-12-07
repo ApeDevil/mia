@@ -70,8 +70,9 @@ def audio_project(tmp_path, monkeypatch):
     spec.write_text(json.dumps(value))
     (tmp_path / ".studio").symlink_to(studio.STUDIO, target_is_directory=True)
     for module in (paths, studio):
-        monkeypatch.setattr(module, "ROOT", tmp_path)
+        monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
         monkeypatch.setattr(module, "STUDIO", tmp_path / ".studio")
+        monkeypatch.setattr(paths, "CACHE", (tmp_path / ".studio") / ".cache")
     signal = np.zeros((480, 2), dtype=np.float32)
     signal[0] = .5
     stream = io.BytesIO()

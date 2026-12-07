@@ -2,6 +2,15 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Application and workspace separation (#35)
+
+- Mia now has three separate domains: the **application** (this checkout: `.studio`, `music`, Factory `Shared`), the artist's **creative workspace** (Projects, own Shared, Masters, all history; any folder outside the application, no Git needed) and **machine state** (`~/.local/state/mia`: `mia.env` settings, `state/`, disposable `cache/`). One contract, `tools/paths.py`, resolves them for Core, the CLI, the server and the launcher, independently of the working directory.
+- `mia workspace init DIR`, `mia workspace use DIR` and `mia workspace` create, select and show the workspace (`MIA_WORKSPACE` overrides the setting). Missing, unmarked, relative or overlapping configurations are refused with the command that fixes them; creative writes never fall back to the software checkout. `mia info`, `mia doctor`, the version badge and the Projects page show the active workspace and layout.
+- A checkout that already holds projects keeps working unchanged as the reported **legacy-combined** layout (same caches, settings, container identity and mounts) until it is migrated with the copy-first, reversible [procedure](.studio/docs/architecture/workspace-migration.md).
+- Factory and custom Shared resources are layers: Factory files stay read-only with the application, new shared material goes to the workspace, identical copies are one resource, and a differing copy is refused instead of silently shadowing. Registries merge without duplicate IDs. Checksum keys keep their earlier spelling, so source checksums, stage identities and historical evidence still match.
+- The container mounts the application read-only and only the workspace and state folder read-write; its identity binds the application and the workspace, so another workspace's server on the same port is a conflict, never attached to. `mia test` runs without the artist workspace in disposable state.
+- `tools/source_audit.py` refuses tracked projects, masters, custom Shared resources, machine state and media outside test fixtures, reporting only categories and counts; `mia test` (and so hosted CI) runs it first. `.gitignore` now ignores `Projects/*`. The accidentally tracked test project was removed from the current tree (it remains in earlier public history).
+
 ## Audio Editor (#33)
 
 - Sample Lab's take waveform and region fields became the **Audio Editor**: Play edited / Pause, Stop, Play original and Loop selection through the shared transport, a time ruler, a playhead that matches the audible source, ruler seeking and scrubbing, zoom, fit, scrolling and Follow. It edits a take before it is kept, or a kept mono Recording or Sample up to 60 s.

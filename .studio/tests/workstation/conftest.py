@@ -16,7 +16,7 @@ import pytest
 
 from tools import paths
 
-REAL_ROOT = paths.ROOT
+REAL_ROOT = paths.WORKSPACE or paths.APP
 SHARED = ("assets.json", "Instruments", "Synthesis", "Samples", "Primitives", "Knowledge", "Sounds")
 PROJECT_PARTS = ("Composition", "Notes.md", "Review/render.json")
 
@@ -68,7 +68,7 @@ def workstation_copy(tmp_path_factory):
 
 @pytest.fixture
 def reference(workstation_copy, monkeypatch):
-    """Return a loader for a disposable copy of one reference project; paths.ROOT points at the copy.
+    """Return a loader for a disposable copy of one reference project; paths.WORKSPACE points at the copy.
 
     Shared resources are copied once per session (and only read); projects are copied fresh per test."""
     root, target = workstation_copy
@@ -88,5 +88,5 @@ def reference(workstation_copy, monkeypatch):
                 shutil.copy2(source, destination)
         return target / "Projects" / folder.name
 
-    monkeypatch.setattr(paths, "ROOT", target)
+    monkeypatch.setattr(paths, "WORKSPACE", target)
     return copy

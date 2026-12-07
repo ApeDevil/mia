@@ -48,8 +48,8 @@ def primitives():
 
 
 def sounds(palette=None):
-    directory = paths.resolve("shared:Sounds")
-    files = [directory / "reference.json", *sorted(directory.glob("variant-*.json"))]
+    # Factory reference sounds, then the workspace's own variants (Shared layers, see tools.paths).
+    files = [paths.resolve("shared:Sounds/reference.json"), *paths.shared_listing("shared:Sounds", "variant-*.json")]
     result = {}
     palette = palette or primitives()
     for file in files:
@@ -153,6 +153,7 @@ def characterize(signal):
 
 
 def atomic_json(file, value, *, replace=False):
+    paths.guard_write(file)
     file.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=file.parent)
     try:

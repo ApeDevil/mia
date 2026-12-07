@@ -26,6 +26,7 @@ def reference(checksum, suffix):
 
 
 def put(file, data):
+    paths.guard_write(file)
     file.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=file.parent) as staged:
         staged.write(data)

@@ -33,7 +33,7 @@ def test_archived_review_only_serves_manifest_indexed_owner_audio(tmp_path, monk
 def test_current_candidate_uses_the_exact_revision_in_an_isolated_run(tmp_path, monkeypatch):
     project = SimpleNamespace(id="fixture", revision=3)
     spec = tmp_path / "Composition/project.json"
-    monkeypatch.setattr(paths, "ROOT", tmp_path)
+    monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
     monkeypatch.setattr(paths, "locate", lambda identity: spec)
     name = "Fixture.mp3"
     relative = f"Masters/{name}"

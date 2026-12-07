@@ -4,12 +4,15 @@
 Mia runs inside its canonical container (.studio/container/Containerfile). This launcher only manages that
 container with rootless Podman and stores nothing but its own runtime files; it needs the system Python 3
 standard library and Podman, never Mia's Python environment. Every operation it starts or stops belongs to
-this workspace's container (named mia-<workspace digest>); it never prunes or touches other containers,
-images or volumes.
+this application/workspace pair's container (named mia-<instance digest>); it never prunes or touches other
+containers, images or volumes.
 
-The workspace is mounted at its own absolute path, so project paths, manifests and messages read the same
-inside and outside. Mounted: Projects, Shared, Masters, .studio (source, caches, reports, local state) and
-the `music` entry point; not mounted: the private Git history, the rest of the home directory, credentials.
+The application, the artist workspace and machine-local state are resolved by tools/paths.py (the same contract
+Core uses). Each is mounted at its own absolute path, so paths, manifests and messages read the same inside and
+outside. With a separate workspace: the application's .studio, `music` and Factory Shared read-only, the
+workspace and the machine state folder read-write. The legacy combined layout keeps its earlier mounts. Never
+mounted: the Git history, the rest of the home directory, credentials. `mia test` and `mia shell` are
+development operations and mount the application's .studio read-write.
 """
 import argparse
 from collections import deque
@@ -28,14 +31,26 @@ import sys
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 import time
 
-ROOT = Path(__file__).resolve().parents[2]
-STUDIO = ROOT / ".studio"
-RUNTIME = STUDIO / ".cache/mia/launcher"
+def _load(name):
+    """A standard-library tool module of this application, loaded by path (the launcher runs on the host's system
+    Python, not in Mia's environment)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(f"mia_launcher_{name}", Path(__file__).with_name(f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+PATHS = _load("paths")
+APP = PATHS.APP
+ROOT = APP  # the application root (kept for the shortcut, the shim and older tests)
+STUDIO = PATHS.STUDIO
+RUNTIME = PATHS.CACHE / "mia/launcher"
 LOG = RUNTIME / "server.log"
-STATE = STUDIO / "state"
-SETTINGS = STATE / "container.env"
+STATE = PATHS.STATE
+SETTINGS = PATHS.SETTINGS
 CONTAINERFILE = STUDIO / "container/Containerfile"
-WORKSPACE = hashlib.sha256(os.fsencode(ROOT)).hexdigest()
+WORKSPACE = PATHS.instance_identity()
 CONTAINER = f"mia-{WORKSPACE[:12]}"
 IMAGE_REPOSITORY = "localhost/mia"
 DIGEST_LABEL = "io.mia.environment-digest"
@@ -46,10 +61,10 @@ SHORTCUT_MARKER = b"Mia workspace shortcut v1"
 STARTUP_SECONDS = 60
 # Paths inside the image (see Containerfile).
 IMAGE_MODELS = "/opt/mia/models"
-WORKSPACE_MOUNTS = ("Projects", "Shared", "Masters", ".studio")
+LEGACY_MOUNTS = ("Projects", "Shared", "Masters", ".studio")
 
 HELP = """\
-Open or manage Mia. Mia runs in its container; the host keeps the workspace.
+Open or manage Mia. Mia runs in its container; the host keeps the application, the workspace and machine state.
 
   mia                open Mia in the browser, starting it when needed
   mia start          start Mia without opening a tab (reuses a running Mia)
@@ -62,14 +77,19 @@ Open or manage Mia. Mia runs in its container; the host keeps the workspace.
   mia test [ARGS]    run the test suite (pytest ARGS) inside the container
   mia shell          an interactive shell inside the container
   mia doctor         check Podman, the image, mounts, port and Mia's runtime
-  mia info           source, image and container identities and mounts
+  mia info           source, image and container identities, locations and mounts
+  mia workspace      show the active creative workspace and where it was configured
+  mia workspace init DIR
+                     create a creative workspace in DIR (outside the application) and make it active
+  mia workspace use DIR
+                     make an existing workspace active (machine settings; the application is unchanged)
   mia record-source --commit SHA --export DIR
                      record the exact export overlaid into this workspace as its source identity
   mia ardour SESSION open an exported Ardour session in Ardour from the image (needs a desktop display)
   mia install-launcher | uninstall-launcher
                      register or remove the `mia` command and the Start Mia shortcut
 
-./music ARGS runs a Mia Core command inside the container. Settings: .studio/state/container.env
+./music ARGS runs a Mia Core command inside the container. Machine settings: see mia info (settings).
 """
 
 
@@ -80,14 +100,10 @@ class LauncherError(RuntimeError):
 # --- Settings -------------------------------------------------------------------------------------------
 
 def settings():
-    """Machine-local settings: .studio/state/container.env (KEY=VALUE lines), overridden by the environment."""
+    """Machine-local settings (KEY=VALUE lines in the settings file that mia info names), overridden by the
+    environment."""
     values = {"MIA_PORT": "8765", "MIA_CONTAINER_NETWORK": "auto", "MIA_PODMAN": "podman"}
-    if SETTINGS.is_file():
-        for line in SETTINGS.read_text().splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                key, value = line.split("=", 1)
-                values[key.strip()] = value.strip().strip('"')
+    values.update(PATHS.read_settings(SETTINGS))
     for key in list(values) + ["MIA_DIFFSINGER_BANK", "MIA_PIPER_MODELS", "MIA_BUILD_CA_BUNDLE", "MIA_MEMORY",
                                "MIA_CPUS", "MIA_BROWSER_OPEN"]:
         if os.environ.get(key):
@@ -179,11 +195,7 @@ def required_image(config):
 
 def _source_record():
     """tools/source_record.py, loaded by path: the launcher runs on the host's system Python."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("mia_source_record", STUDIO / "tools/source_record.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    return _load("source_record")
 
 
 def source_environment():
@@ -206,7 +218,7 @@ def source_environment():
     commit = git("rev-parse", "HEAD")
     if not commit:
         return {}
-    modified = bool(git("status", "--porcelain", "--untracked-files=no", "--", ".studio"))
+    modified = bool(git("status", "--porcelain", "--untracked-files=no", "--", ".studio", "music"))
     return {"MIA_SOURCE_COMMIT": commit, "MIA_SOURCE_BRANCH": git("branch", "--show-current"),
             "MIA_SOURCE_MODIFIED": "1" if modified else "0"}
 
@@ -222,36 +234,83 @@ def model_mounts(config):
         if source:
             path = Path(source).expanduser()
             if not path.is_dir():
-                raise LauncherError(f"{key}={source} is not a directory (see .studio/state/container.env)")
+                raise LauncherError(f"{key}={source} is not a directory (see {SETTINGS})")
             mounts.append((path.resolve(), target, "ro"))
     return mounts
 
 
-def container_options(config, digest, *, network):
+TEST_STATE = STUDIO / ".cache/container/test-state"
+
+
+def mounts(*, development=False):
+    """(host path, mode) of every folder the container sees, each at the same absolute path. Ordinary operation
+    keeps the application read-only; development (tests, shell) may write the application's .studio. The test
+    suite ("test") sees no separate workspace at all: it builds its own disposable workspaces."""
+    if development == "test" and PATHS.LAYOUT != "legacy-combined":
+        result = [(STUDIO, "rw")]
+        if PATHS.FACTORY.is_dir():
+            result.append((PATHS.FACTORY, "ro"))
+        return result + [(APP / "music", "ro")]
+    if PATHS.LAYOUT == "legacy-combined":
+        result = [(APP / name, "rw") for name in LEGACY_MOUNTS]
+        if PATHS.STATE_ROOT != STUDIO:
+            result.append((PATHS.STATE_ROOT, "rw"))
+    else:
+        result = [(STUDIO, "rw" if development else "ro")]
+        if PATHS.FACTORY.is_dir():
+            # `mia shell` is also the installation step that restores Factory samples (tools.restore_samples).
+            result.append((PATHS.FACTORY, "rw" if development else "ro"))
+        if PATHS.WORKSPACE is not None:
+            result.append((PATHS.WORKSPACE, "rw"))
+        result.append((PATHS.STATE_ROOT, "rw"))
+    return result + [(APP / "music", "ro")]
+
+
+def location_environment(development=False):
+    """The same path contract inside the container: the configured workspace and the state folder, explicitly."""
+    if development == "test" and PATHS.LAYOUT != "legacy-combined":
+        return [("MIA_STATE_ROOT", str(TEST_STATE))]
+    variables = [("MIA_STATE_ROOT", str(PATHS.STATE_ROOT))]
+    setting = os.environ.get("MIA_WORKSPACE") or PATHS.read_settings(PATHS.STATE_ROOT / PATHS.SETTINGS_NAME).get("MIA_WORKSPACE")
+    if PATHS.WORKSPACE is not None:
+        variables.append(("MIA_WORKSPACE", str(PATHS.WORKSPACE)))
+    elif setting:
+        variables.append(("MIA_WORKSPACE", setting))  # the container reports the same problem as the host
+    return variables
+
+
+def container_options(config, digest, *, network, development=False):
     """podman run options shared by the server and one-off commands."""
-    tmp = STUDIO / ".cache/container/tmp"
-    for folder in (tmp, STUDIO / ".cache/container/numba", STUDIO / ".cache/container/matplotlib", STATE / "ardour"):
+    isolated = development == "test" and PATHS.LAYOUT != "legacy-combined"
+    scratch = (TEST_STATE / "cache" if isolated else PATHS.CACHE) / "container"
+    state = TEST_STATE / "state" if isolated else STATE
+    tmp = scratch / "tmp"
+    for folder in (tmp, scratch / "numba", scratch / "matplotlib", state / "ardour"):
         folder.mkdir(parents=True, exist_ok=True)
-    for name in ("Projects", "Shared", "Masters"):
-        (ROOT / name).mkdir(exist_ok=True)
+    if development == "test":
+        TEST_STATE.mkdir(parents=True, exist_ok=True)
+    if PATHS.LAYOUT == "legacy-combined":
+        for name in ("Projects", "Shared", "Masters"):
+            (APP / name).mkdir(exist_ok=True)
     options = [
         # Rootless: files belong to the workstation user, never to root. (A root host user, as in some
         # sandboxes, is already that user; a user namespace there cannot share the host network.)
         *(["--userns=keep-id"] if os.geteuid() != 0 else []),
         "--security-opt=no-new-privileges", "--cap-drop=all",
         "--read-only", "--tmpfs=/tmp:rw,nosuid,nodev,size=512m",
-        f"--label={DIGEST_LABEL}={digest}", f"--label={WORKSPACE_LABEL}={ROOT}",
+        f"--label={DIGEST_LABEL}={digest}", f"--label={WORKSPACE_LABEL}={PATHS.WORKSPACE or APP}",
         "--env=HOME=/tmp/mia-home",
-        f"--env=TMPDIR={tmp}",                  # large render scratch on disk, inside the workspace
-        f"--env=NUMBA_CACHE_DIR={STUDIO / '.cache/container/numba'}",
-        f"--env=MPLCONFIGDIR={STUDIO / '.cache/container/matplotlib'}",
-        f"--env=MIA_ARDOUR_STATE={STATE / 'ardour'}",
+        f"--env=TMPDIR={tmp}",                  # large render scratch on disk, in machine state
+        f"--env=NUMBA_CACHE_DIR={scratch / 'numba'}",
+        f"--env=MPLCONFIGDIR={scratch / 'matplotlib'}",
+        f"--env=MIA_ARDOUR_STATE={state / 'ardour'}",
         f"--env=MIA_ENVIRONMENT_DIGEST={digest}",
-        f"--workdir={ROOT}",
+        f"--workdir={PATHS.WORKSPACE or APP}",
     ]
-    for name in WORKSPACE_MOUNTS:
-        options.append(f"--volume={ROOT / name}:{ROOT / name}:rw")
-    options.append(f"--volume={ROOT / 'music'}:{ROOT / 'music'}:ro")
+    for key, value in location_environment(development):
+        options.append(f"--env={key}={value}")
+    for path, mode in mounts(development=development):
+        options.append(f"--volume={path}:{path}:{mode}")
     for source, target, mode in model_mounts(config):
         options.append(f"--volume={source}:{target}:{mode}")
     if config.get("MIA_MEMORY"):
@@ -273,7 +332,7 @@ def server_command(config, digest, image):
     if mode == "published":
         options += [f"--publish=127.0.0.1:{port(config)}:{port(config)}", "--env=MIA_BIND_ADDRESS=0.0.0.0"]
     log = shlex.quote(str(LOG))
-    entry = shlex.quote(str(ROOT / "music"))
+    entry = shlex.quote(str(APP / "music"))
     return ["run", "--detach", "--rm", f"--name={CONTAINER}", "--stop-timeout=10", *options, image,
             "sh", "-c", f"exec {entry} ui --port {port(config)} >> {log} 2>&1"]
 
@@ -406,20 +465,23 @@ def build(config, *, quiet=False):
     return image, True
 
 
-def run_in_container(config, arguments, *, interactive=None, workdir=None, environment=()):
+def run_in_container(config, arguments, *, interactive=None, workdir=None, environment=(), development=False):
     """Run a command inside the container: in the running server's container when it uses the current
-    image, otherwise in a one-off container without network access. Returns the exit status."""
+    image (ordinary operation only), otherwise in a one-off container without network access. Returns the exit
+    status. Development commands (tests, shell) always use their own container, with .studio writable."""
     digest, image = required_image(config)
     tty = sys.stdin.isatty() and sys.stdout.isatty() if interactive is None else interactive
     flags = ["--interactive"] + (["--tty"] if tty else [])
     cwd = Path(workdir or os.getcwd()).resolve()
-    inside = cwd if any(cwd.is_relative_to(ROOT / name) for name in WORKSPACE_MOUNTS) else ROOT
+    visible = [path for path, _ in mounts(development=development)]
+    inside = cwd if any(cwd.is_relative_to(path) for path in visible) else (PATHS.WORKSPACE or APP)
     state = container_state(config)
-    if state is not None and state["running"] and state["image_digest"] == digest:
+    shared = state is not None and state["running"] and state["image_digest"] == digest
+    if shared and (not development or PATHS.LAYOUT == "legacy-combined"):
         variables = [f"--env={key}={value}" for key, value in (*source_environment().items(), *environment)]
         command = ["exec", *flags, f"--workdir={inside}", *variables, CONTAINER, *arguments]
     else:
-        options = [option for option in container_options(config, digest, network="none")
+        options = [option for option in container_options(config, digest, network="none", development=development)
                    if not option.startswith("--workdir=")]
         variables = [f"--env={key}={value}" for key, value in environment]
         command = ["run", "--rm", *flags, *options, *variables, f"--workdir={inside}", image, *arguments]
@@ -432,8 +494,9 @@ def ardour(config, arguments):
     if not arguments:
         raise LauncherError("Usage: mia ardour SESSION_FOLDER (a folder under Projects/*/Sessions)")
     session = Path(arguments[0]).expanduser().resolve()
-    if not session.is_dir() or not session.is_relative_to(ROOT / "Projects"):
-        raise LauncherError(f"{session} is not an exported session folder inside this workspace's Projects")
+    if PATHS.WORKSPACE is None or not session.is_dir() or not session.is_relative_to(PATHS.WORKSPACE / "Projects"):
+        raise LauncherError(f"{session} is not an exported session folder inside the active workspace's Projects "
+                            "(see mia workspace)")
     display = os.environ.get("DISPLAY")
     if not display or not Path("/tmp/.X11-unix").is_dir():
         raise LauncherError("Interactive Ardour needs an X11 or XWayland display (DISPLAY and /tmp/.X11-unix).")
@@ -457,7 +520,18 @@ def ardour(config, arguments):
 
 def doctor(config):
     problems = []
-    print(f"Workspace   {ROOT}")
+    print(f"Application {APP}")
+    if PATHS.WORKSPACE is None:
+        message = PATHS.CONFIGURATION.get("problem")
+        print(f"Workspace   {'invalid: ' + message if message else 'not configured (no projects; run mia workspace init DIR)'}")
+        if message:
+            problems.append(message)
+    else:
+        print(f"Workspace   {PATHS.WORKSPACE} ({PATHS.LAYOUT}; {PATHS.CONFIGURATION.get('origin')})")
+        if PATHS.LAYOUT == "legacy-combined":
+            print("Warning     legacy combined layout: creative work lives inside the application checkout. "
+                  "Migrate it to a separate workspace (see .studio/docs/architecture/workspace.md).")
+    print(f"State       {PATHS.STATE_ROOT} (settings {SETTINGS}; cache {PATHS.CACHE})")
     try:
         binary = podman_binary(config)
         version = podman(config, "version", "--format", "{{.Client.Version}}").stdout.strip()
@@ -485,7 +559,7 @@ def doctor(config):
         problems.append("Run mia build.")
     else:
         print("Mia runtime (inside the container):", flush=True)
-        if run_in_container(config, [str(ROOT / "music"), "doctor"], interactive=False):
+        if run_in_container(config, [str(APP / "music"), "doctor"], interactive=False):
             problems.append("music doctor failed inside the container")
     for problem in problems:
         print(f"Problem     {problem}")
@@ -498,14 +572,73 @@ def info(config):
     state = container_state(config)
     source = source_environment()
     print(json.dumps({
-        "workspace": str(ROOT), "container": CONTAINER, "container_state": state,
+        "workspace": str(PATHS.WORKSPACE) if PATHS.WORKSPACE else None, "locations": PATHS.describe(),
+        "container": CONTAINER, "container_state": state,
         "environment_digest": digest, "image": image, "image_built": image_exists(config, image),
         "network": network_mode(config), "url": url(config),
         "source": {"commit": source.get("MIA_SOURCE_COMMIT"), "branch": source.get("MIA_SOURCE_BRANCH"),
                    "modified": source.get("MIA_SOURCE_MODIFIED") == "1"} if source else None,
-        "mounts": [str(ROOT / name) for name in WORKSPACE_MOUNTS] + [str(ROOT / "music")]
+        "mounts": [f"{path} ({mode})" for path, mode in mounts()]
                   + [f"{s} -> {t}" for s, t, _ in model_mounts(config)],
     }, indent=1))
+    return 0
+
+
+# --- The creative workspace ----------------------------------------------------------------------------
+
+def set_setting(file, key, value):
+    """Set one KEY=VALUE line in the machine settings file, keeping every other line."""
+    file.parent.mkdir(parents=True, exist_ok=True)
+    lines = file.read_text().splitlines() if file.is_file() else ["# Mia machine settings (KEY=VALUE)."]
+    kept = [line for line in lines if line.split("=", 1)[0].strip() != key]
+    atomic_write(file, ("\n".join([*kept, f"{key}={value}"]) + "\n").encode(), 0o600)
+
+
+def workspace_target(text):
+    target = Path(text).expanduser()
+    if not target.is_absolute():
+        target = Path.cwd() / target
+    target = Path(os.path.abspath(target))
+    resolved = target.resolve() if target.exists() else target
+    if resolved == APP or resolved.is_relative_to(APP) or APP.is_relative_to(resolved):
+        raise LauncherError(f"{target} overlaps the application at {APP}. Choose a folder outside it, "
+                            f"for example {APP.parent / 'mia-workspace'}.")
+    state = PATHS.default_state_root() if PATHS.STATE_ROOT == STUDIO else PATHS.STATE_ROOT
+    if resolved == state or resolved.is_relative_to(state) or state.is_relative_to(resolved):
+        raise LauncherError(f"{target} overlaps the machine state folder {state}. Choose another folder.")
+    return resolved
+
+
+def workspace_command(arguments):
+    """Show, create or select the creative workspace. Changes only the machine settings file and, for init, the
+    new workspace folder; never moves, copies or deletes creative material."""
+    if not arguments:
+        print(json.dumps(PATHS.describe(), indent=1))
+        return 0 if PATHS.WORKSPACE is not None or not PATHS.CONFIGURATION.get("problem") else 1
+    action, rest = arguments[0], arguments[1:]
+    if action not in ("init", "use") or len(rest) != 1:
+        raise LauncherError("Usage: mia workspace [init DIR | use DIR]")
+    target = workspace_target(rest[0])
+    marker = target / PATHS.MARKER
+    if action == "init":
+        if target.exists() and any(target.iterdir()) and not marker.is_file():
+            raise LauncherError(f"{target} is not empty and not a Mia workspace. Choose an empty or new folder; "
+                                "existing creative material is moved only by the documented migration.")
+        for name in PATHS.CREATIVE:
+            (target / name).mkdir(parents=True, exist_ok=True)
+        if not marker.is_file():
+            atomic_write(marker, (json.dumps({"format": 1, "kind": "mia-workspace",
+                                              "created": datetime.now().astimezone().isoformat(timespec="seconds")},
+                                             indent=1) + "\n").encode(), 0o644)
+    elif not marker.is_file():
+        raise LauncherError(f"{target} is not a Mia workspace (no {PATHS.MARKER}). Create one with mia workspace init.")
+    state = PATHS.default_state_root() if PATHS.STATE_ROOT == STUDIO else PATHS.STATE_ROOT
+    settings_file = state / PATHS.SETTINGS_NAME
+    set_setting(settings_file, "MIA_WORKSPACE", str(target))
+    print(f"Active workspace: {target} (recorded in {settings_file}).")
+    if os.environ.get("MIA_WORKSPACE") and Path(os.environ["MIA_WORKSPACE"]).expanduser() != target:
+        print("Note: MIA_WORKSPACE in this environment overrides the setting.")
+    print("Restart Mia (mia restart) to use it. Model and port settings: copy them into that file if needed.")
     return 0
 
 
@@ -564,11 +697,12 @@ def owned(path, markers):
 def install(remove=False):
     bin_path = Path.home() / ".local/bin"
     command = bin_path / "mia"
-    shortcut = ROOT / "Start Mia"
+    # The shortcut goes where the artist browses: the separate workspace, else the application checkout.
+    shortcut = (PATHS.WORKSPACE if PATHS.LAYOUT == "separate" else APP) / "Start Mia"
     launcher = shlex.quote(str(Path(__file__).resolve()))
     shim = (f"#!/bin/sh\n# {MARKER}\nlauncher={launcher}\n"
             'if [ ! -f "$launcher" ]; then\n'
-            '    echo "Mia workspace moved or disappeared. Run ./music install-launcher in its new location." >&2\n'
+            '    echo "The Mia application moved or disappeared. Run ./music install-launcher in its new location." >&2\n'
             '    exit 1\nfi\nexec /usr/bin/python3 "$launcher" "$@"\n').encode()
     owned(shortcut, (SHORTCUT_MARKER,))
     registered = owned(command, (MARKER.encode(), *OLD_MARKERS))
@@ -594,12 +728,13 @@ def install(remove=False):
     shortcut.chmod(0o755)
     atomic_write(command, shim, 0o755)
     if shutil.which("gio"):
-        icon = ROOT / ".studio/docs/brand/mia-harmonic-ribbon.svg"
+        icon = STUDIO / "docs/brand/mia-harmonic-ribbon.svg"
         result = subprocess.run(["gio", "set", shortcut, "metadata::custom-icon", icon.as_uri()],
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True)
         if result.returncode:
             print(f"Custom shortcut icon unavailable in this session. {result.stderr.strip()}", file=sys.stderr)
-    print(f"Installed {command} for {ROOT}. Open Start Mia in Files or run mia.")
+    print(f"Installed {command} for the application at {APP}; Start Mia is in {shortcut.parent}. "
+          "Open Start Mia in Files or run mia.")
     if str(bin_path) not in os.get_exec_path():
         print(f"Use {command} directly or add {bin_path} to your PATH.")
 
@@ -607,7 +742,7 @@ def install(remove=False):
 # --- Command line ---------------------------------------------------------------------------------------
 
 ACTIONS = ("open", "start", "stop", "restart", "status", "logs", "build", "update", "test", "shell", "doctor",
-           "info", "help", "music", "ardour", "install-launcher", "uninstall-launcher", "record-source")
+           "info", "help", "music", "ardour", "install-launcher", "uninstall-launcher", "record-source", "workspace")
 
 
 def main(argv=None):
@@ -641,6 +776,8 @@ def main(argv=None):
             print(f"Recorded {record['commit'][:10]} ({len(record['files'])} files) in .studio/state/source.json"
                   + ("; this workspace differs from the export (shown as modified)" if modified else ""))
             return 0
+        if action == "workspace":
+            return workspace_command(rest)
         if action == "logs":
             if LOG.is_file():
                 with LOG.open(errors="replace") as stream:
@@ -650,7 +787,7 @@ def main(argv=None):
                 print("No server log yet. Run mia start first.")
             return 0
         if action == "music":
-            return run_in_container(config, [str(ROOT / "music"), *rest])
+            return run_in_container(config, [str(APP / "music"), *rest])
         if action == "test":
             # Test scratch (a full run writes several GiB of disposable renders) goes to one folder that is
             # emptied after the run, unless the caller chose --basetemp to inspect it.
@@ -660,10 +797,12 @@ def main(argv=None):
                 arguments = [f"--basetemp={scratch}", *arguments]
             pytest = ["sh", "-c", 'cd "$1" && scratch="$2" && shift 2 && /opt/mia/venv/bin/python -m pytest "$@"; '
                       'status=$?; rm -rf "$scratch"; exit $status', "mia-test", str(STUDIO), str(scratch), *arguments]
-            return run_in_container(config, pytest, workdir=STUDIO,
+            if _load("source_audit").main([]):
+                return 1
+            return run_in_container(config, pytest, workdir=STUDIO, development="test",
                                     environment=[("PYTHONPATH", "/opt/mia/test-oracles")])
         if action == "shell":
-            return run_in_container(config, rest or ["bash"])
+            return run_in_container(config, rest or ["bash"], development=True)
         if action == "doctor":
             return doctor(config)
         if action == "ardour":

@@ -202,7 +202,7 @@ def _stamp(names):
 def definition_dependencies(instrument, p):
     """Content identity of everything an Instrument's realization reads besides the performed material:
     {"files": {relative path: sha256}, "engine": {...}}. Raises Unqualified when it cannot be established."""
-    from .paths import ROOT, resolve
+    from .paths import resolve, key as workspace_key
     if instrument.engine not in {"sfizz", "faust"}:
         raise Unqualified(f"{instrument.engine} plugin state is not a checksummed definition")
     definition = resolve(instrument.path, p)
@@ -217,12 +217,14 @@ def definition_dependencies(instrument, p):
             if name.startswith("missing:"):
                 return name
             path = Path(name)
-            for base, prefix in ((ROOT, ""), (faust_library_dir(), "faust:")):
-                try:
-                    return prefix + path.relative_to(base).as_posix()
-                except ValueError:
-                    continue
-            return path.as_posix()
+            try:
+                return workspace_key(path, runtime=False)
+            except ValueError:
+                pass
+            try:
+                return "faust:" + path.relative_to(faust_library_dir()).as_posix()
+            except ValueError:
+                return path.as_posix()
         files = {label(name): sha for name, sha in sorted(found.items())}
         _DEPENDENCY_CACHE[key] = (list(found), _stamp(found), files)
     engine = {}

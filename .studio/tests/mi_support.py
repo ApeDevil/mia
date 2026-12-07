@@ -99,8 +99,9 @@ def install(tmp_path, monkeypatch, value=None):
     (folder / "Composition").mkdir(parents=True)
     shutil.copytree(Path(__file__).parent / "fixtures/procedural-reference/Assets", folder / "Assets")
     for module in (paths, studio):
-        monkeypatch.setattr(module, "ROOT", tmp_path)
+        monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
         monkeypatch.setattr(module, "STUDIO", temp)
+        monkeypatch.setattr(paths, "CACHE", (temp) / ".cache")
     from tools.composition import ProjectV2
     from tools.composition_ops import anchor
     project = ProjectV2.model_validate(value or manifest()).model_dump()

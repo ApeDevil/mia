@@ -7,7 +7,7 @@ from tools import paths, studio
 @pytest.fixture
 def synthetic_project(tmp_path, monkeypatch):
     root = tmp_path
-    monkeypatch.setattr(paths, "ROOT", root)
+    monkeypatch.setattr(paths, "WORKSPACE", root)
     project = {
         "id": "MP-001", "title": "Synthetic Test", "work_id": "fixture-work",
         "arrangement_id": "fixture-arrangement", "production_id": "fixture-production",

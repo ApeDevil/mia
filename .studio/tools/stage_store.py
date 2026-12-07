@@ -63,6 +63,7 @@ def _lock(exclusive):
 
 
 def _atomic(file, data):
+    paths.guard_write(file)
     file.parent.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=file.parent, prefix=".partial-")
     try:

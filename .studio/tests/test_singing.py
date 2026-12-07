@@ -66,6 +66,7 @@ def test_optional_diffsinger_stem(tmp_path, monkeypatch):
     if not vocal.RENDERERS["diffsinger"].describe()["available"]:
         pytest.skip("Optional Chiaki v1.6 and Linux headless OpenUtau renderer required")
     monkeypatch.setattr(paths, "STUDIO", tmp_path)
+    monkeypatch.setattr(paths, "CACHE", (tmp_path) / ".cache")
     voice = vocal.Voice(id="voice", name="Chiaki", renderer="diffsinger", profile="chiaki-v1-6")
     phrase = request()
     track = vocal.VocalTrack(id="melody", name="Singer", voice=voice.id, bus="classical",
@@ -82,6 +83,7 @@ def test_optional_piper_voice(tmp_path, monkeypatch):
     if not vocal.RENDERERS["piper"].describe()["available"]:
         pytest.skip("Optional pinned German Piper model and Piper 1.8 environment required")
     monkeypatch.setattr(paths, "STUDIO", tmp_path)
+    monkeypatch.setattr(paths, "CACHE", (tmp_path) / ".cache")
     voice = vocal.Voice(id="voice", name="Thorsten", renderer="piper", profile="thorsten-medium")
     spoken = vocal.Phrase(id="sp", text="Guten Tag.", start=0, duration=4, language="de")
     pcm, evidence = vocal.synthesize(voice, spoken)

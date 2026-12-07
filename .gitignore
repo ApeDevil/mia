@@ -31,6 +31,15 @@ Masters/*
 .mia-edit.lock
 Projects/*/Review/Runs/mia-baseline/
 
+# Creative work belongs in the separate artist workspace (see .studio/docs/architecture/workspace.md).
+# A legacy combined checkout keeps its projects here; they never enter the application repository.
+# .studio/tools/source_audit.py also refuses them when they are added by force.
+/Projects/*
+!/Projects/.gitkeep
+/Shared/Sounds/Experiments/
+/Shared/Sounds/variant-*.json
+/Start Mia
+
 # Local reference productions and creative evidence pending distribution approval.
 # These rules do not remove paths already in the index or commit history.
 /Projects/MP-001-Echoes-of-Tomorrow/

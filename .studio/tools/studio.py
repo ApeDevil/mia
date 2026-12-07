@@ -11,9 +11,10 @@ from .timemap import TimeMap
 from .vocal import VocalTrack
 from . import paths
 from .evidence_store import Ledger as EvidenceLedger
-from .paths import ROOT, STUDIO, locate, outdir, repdir, midi_dir, audio_path, audio_files, project_dir, registry
+from .paths import STUDIO, locate, outdir, repdir, midi_dir, audio_path, audio_files, project_dir, registry
 safe_path=paths.resolve
 def dump(path,data):
+    paths.guard_write(path)
     path.parent.mkdir(parents=True,exist_ok=True);path.write_text(json.dumps(data,indent=2,allow_nan=False)+'\n')
 def sha(path):
     h=hashlib.sha256()
@@ -45,10 +46,7 @@ def render_identity(p, performance=None, production=None):
 def runtime_key(f):
     """Checksum key of a runtime file, spelled .studio/.local/... wherever the runtime folder lives (a link to a
     shared folder, or the container's MIA_RUNTIME_ROOT)."""
-    try:
-        return str(f.relative_to(ROOT))
-    except ValueError:
-        return str((STUDIO/'.local').relative_to(ROOT)/f.relative_to(paths.RUNTIME.resolve()))
+    return paths.key(f)
 def validate(p, *, allow_empty=False):
     if not p.tracks and not allow_empty:raise ValueError("Nothing to render yet: place Clips, Audio Clips or vocal phrases on a Track first")
     assets=registry(p)
@@ -66,7 +64,7 @@ def validate(p, *, allow_empty=False):
                 if 'sample=' in line:
                     sample=line.split('sample=',1)[1].split(' pitch_keycenter=',1)[0]
                     resolved=(path.parent/sample).resolve()
-                    if not resolved.is_relative_to(paths.ROOT) or not resolved.is_file():raise ValueError('Missing SFZ sample '+sample)
+                    if not any(resolved.is_relative_to(base.resolve()) for base in (paths.workspace(), *paths.shared_layers())) or not resolved.is_file():raise ValueError('Missing SFZ sample '+sample)
                     mapped.append(resolved)
             declared={safe_path(assets[a]['path'],p) for a in i.assets if a in assets}
             if set(mapped)!=declared:raise ValueError('SFZ mapping and declared assets differ')
@@ -463,8 +461,8 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
     # but only the files this render wrote are its own; 'written' names them so analysis never reads a leftover.
     before={f:(f.stat().st_ino,f.stat().st_mtime_ns,f.stat().st_size) for f in audio_files(p)}
     for part in ['Stems','Mixes','Masters']:(dest/part).mkdir(exist_ok=True)
-    source_paths=[locate(p.id),STUDIO/'uv.lock',*sorted((STUDIO/'tools').glob('*.py')),*sorted((ROOT/'Shared/Synthesis').glob('*.dsp'))]
-    source_snapshot={**validation['source_checksums'],**{str(f.relative_to(ROOT)):sha(f) for f in source_paths}}
+    source_paths=[locate(p.id),STUDIO/'uv.lock',*sorted((STUDIO/'tools').glob('*.py')),*paths.shared_listing('shared:Synthesis','*.dsp')]
+    source_snapshot={**validation['source_checksums'],**{paths.key(f):sha(f) for f in source_paths}}
 
     time_map=TimeMap.of(p)
     duration=time_map.seconds(p.beats)+p.tail_seconds;start=time.monotonic();mix=np.zeros((2,round(duration*p.sample_rate)),np.float32)
@@ -581,7 +579,7 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
     recorder.add('delivery:mp3','delivery',recorder.artifact('loudness'),parameters={'codec':'libmp3lame','bitrate':'256k'},inputs=['loudness'],
                  container_sha256=sha(audio_path(p,'preview.mp3')),lossy=True)
     versions={d.metadata['Name']:d.version for d in importlib.metadata.distributions()}
-    source_paths=[locate(p.id),STUDIO/'uv.lock',*sorted((STUDIO/'tools').glob('*.py')),*sorted((ROOT/'Shared/Synthesis').glob('*.dsp'))]
+    source_paths=[locate(p.id),STUDIO/'uv.lock',*sorted((STUDIO/'tools').glob('*.py')),*paths.shared_listing('shared:Synthesis','*.dsp')]
     from .runtime_identity import source_revision, environment
     revision,dirty=source_revision()
     manifest={'project':p.id,'project_revision':p.revision,'git_revision':revision,'git_dirty':dirty,'runtime_environment':environment(),'source_checksums':source_snapshot,'versions':versions,'platform':platform.platform(),'seed':p.seed,'sample_rate':p.sample_rate,'block_size':512,'native_engines':{'sfizz':'1.2.3','surge_xt':'1.3.4','faust_cli':'2.81.10','ardour':'9.0.0+ds-1ubuntu2'},'duration':duration,'render_seconds':time.monotonic()-start,'mix_gain':headroom,'stems':'post-track-effects, post-pan/expression; pre-global-headroom and pre-master; bus stems include headroom','outputs':{str(f.relative_to(dest)):sha(f) for f in audio_files(p)},
@@ -1022,7 +1020,7 @@ def _runtime_environment():
 
 def doctor():
     names=['dawdreamer','pedalboard','numpy','scipy','soundfile','librosa','mido','pretty-midi','pydantic','pytest']
-    return {'platform':platform.platform(),'python':sys.version,'cpu_count':os.cpu_count(),'disk_free_gib':shutil.disk_usage(ROOT).free/2**30,'versions':{n:importlib.metadata.version(n) for n in names},'executables':{n:shutil.which(n) for n in ['ffmpeg','faust','rubberband','ardour','audacity','git','git-lfs']},'sfizz':bool(list((paths.RUNTIME/'sfizz-build').rglob('libsfizz.so'))),'surge':(paths.RUNTIME/'plugins/Surge XT.vst3').exists(),'ardour_luasession':(paths.RUNTIME/'root/usr/lib/ardour9/luasession').exists(),'runtime':_runtime_environment(),'audio_device_required':False}
+    return {'platform':platform.platform(),'python':sys.version,'cpu_count':os.cpu_count(),'disk_free_gib':shutil.disk_usage(paths.WORKSPACE or paths.APP).free/2**30,'locations':paths.describe(),'versions':{n:importlib.metadata.version(n) for n in names},'executables':{n:shutil.which(n) for n in ['ffmpeg','faust','rubberband','ardour','audacity','git','git-lfs']},'sfizz':bool(list((paths.RUNTIME/'sfizz-build').rglob('libsfizz.so'))),'surge':(paths.RUNTIME/'plugins/Surge XT.vst3').exists(),'ardour_luasession':(paths.RUNTIME/'root/usr/lib/ardour9/luasession').exists(),'runtime':_runtime_environment(),'audio_device_required':False}
 
 def main():
     if len(sys.argv) > 1 and sys.argv[1] in {'ui','mia','library','sound','experiment','mia-worker','mia-proposal-preview','audio-import'}:
@@ -1033,7 +1031,7 @@ def main():
     paths.RUN=ns.run
     if ns.command in ['doctor','environment']:
         if ns.command=='environment' and ns.args!=['check']:parser.error('Use environment check')
-        result=doctor();dump(STUDIO/'reports/environment/doctor.json',result)
+        result=doctor();dump(paths.STATE/'reports/doctor.json',result)
     elif ns.command=='project' and ns.args==['list']:result=[{'id':id,'path':str(f)} for id,f in paths.discover().items()]
     elif ns.command=='project' and ns.args==['create']:
         from .workspace import create_project
@@ -1065,4 +1063,8 @@ def main():
         else:result={'validate':validate,'compile':compile_project,'analyze':analyze,'audit':audit,'report':report,'reproduce':reproduce}[ns.command](p)
     print(json.dumps(result,indent=2))
     if ns.command=='analyze' and not result['passed']:sys.exit(1)
-if __name__=='__main__':main()
+if __name__=='__main__':
+    try:main()
+    except paths.WorkspaceError as error:
+        # Configuration problems are the operator's to fix: say what to do, without a traceback.
+        print(f'Mia: {error}',file=sys.stderr);sys.exit(2)

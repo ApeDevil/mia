@@ -132,7 +132,8 @@ def serve(port):
     host = f"127.0.0.1:{port}"
     origin = f"http://{host}"
     token = secrets.token_urlsafe(32)
-    workspace = hashlib.sha256(os.fsencode(paths.ROOT)).hexdigest()
+    workspace = paths.instance_identity()
+    location = paths.describe()
     version = tomllib.loads(paths.resolve("studio:pyproject.toml").read_text())["project"]["version"]
     build = source_identity()
     from .runtime_identity import environment
@@ -210,7 +211,7 @@ def serve(port):
                 elif url.path == "/mia-logo.svg":
                     self.file(paths.resolve("studio:docs/brand/mia-harmonic-ribbon.svg"))
                 elif url.path == "/api/session":
-                    self.response(200, {"token": token, "version": version, "build": build, "runtime": runtime, "workspace": workspace, "pid": os.getpid()})
+                    self.response(200, {"token": token, "version": version, "build": build, "runtime": runtime, "workspace": workspace, "location": location, "pid": os.getpid()})
                 elif url.path == "/audio":
                     self.file(media(parse_qs(url.query)))
                 elif url.path in {"/review", "/evidence"}:

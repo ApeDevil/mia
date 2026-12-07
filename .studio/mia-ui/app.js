@@ -25,10 +25,18 @@ const state={tab:'Projects',project:preference('recent-projects',[])[0]||null,re
   last:null,mode:'Arrangement',turn:0};
 const session = fetch('/api/session').then(r=>r.json());
 // Development identity, not a release number: the branch and commit of the running source.
-session.then(({build,runtime})=>{ const environment=runtime?[runtime.execution,runtime.environment_digest?'environment '+runtime.environment_digest.slice(0,12):'',runtime.os||''].filter(Boolean).join(' · '):'';
-  if(!build){$('app-version').textContent='source outside Git';$('app-version').title=environment;return;}
+// Where creative work is written: the artist workspace, never the application checkout.
+const workspaceNote=location=>{
+  if(!location)return '';
+  if(!location.workspace)return `<p class="workspace-location warning" role="status">${escape(location.problem||'No creative workspace is configured.')}</p>`;
+  const legacy=location.layout==='legacy-combined'?' · legacy combined layout: the workspace is the application checkout; migrate it to a separate folder':'';
+  return `<p class="workspace-location quiet">Workspace <code>${escape(location.workspace)}</code>${legacy}</p>`;
+};
+session.then(({build,runtime,location})=>{ state.location=location; const environment=runtime?[runtime.execution,runtime.environment_digest?'environment '+runtime.environment_digest.slice(0,12):'',runtime.os||''].filter(Boolean).join(' · '):'';
+  if(!build){$('app-version').textContent='source outside Git';$('app-version').title=environment+(location?'\nworkspace '+(location.workspace||'not configured'):'');return;}
   const label=(build.branch?build.branch+' @ ':'')+build.commit+(build.modified?' · modified':'')+(build.installed==='overlay'?' · installed by source overlay':'');
-  $('app-version').textContent=build.commit+(build.modified?'*':'')+(runtime&&runtime.execution!=='container'?' · '+runtime.execution:''); $('app-version').title=label+(environment?'\n'+environment:''); }).catch(()=>{});
+  const place=location?'\nworkspace '+(location.workspace||'not configured')+' ('+location.layout+')\napplication '+location.application:'';
+  $('app-version').textContent=build.commit+(build.modified?'*':'')+(runtime&&runtime.execution!=='container'?' · '+runtime.execution:'')+(location&&location.layout==='legacy-combined'?' · legacy layout':''); $('app-version').title=label+(environment?'\n'+environment:'')+place; }).catch(()=>{});
 const hz = n=>Number(n).toLocaleString('en',{maximumFractionDigits:1});
 const audioURL = args => '/audio?'+new URLSearchParams(args);
 const previewURL = take => audioURL(take.audio||{preview:take.key});
@@ -515,11 +523,12 @@ async function renderWorkspace(tab) {
       const detail=projects.some(p=>p.id===state.project)?await op('project',{project_id:state.project}):null;
       if(turn!==state.turn)return;
       state.detail=detail;
-      area.innerHTML=`<div class="workspace-heading"><h1>Projects</h1>${continueStrip(projects,state.recent)}</div>`+
+      const located=await session.then(value=>value.location).catch(()=>null);if(turn!==state.turn)return;
+      area.innerHTML=`<div class="workspace-heading"><h1>Projects</h1>${continueStrip(projects,state.recent)}</div>`+workspaceNote(located)+
         `<div class="tools directory-tools"><label class="sr-only" for="project-search">Search projects</label><input id="project-search" type="search" value="${escape(state.projectQuery||'')}" placeholder="Search projects">
         <label>Sort <select id="project-sort">${options([['name','Name'],['recent','Revision']],state.projectSort)}</select></label>
         ${subnav([['grid','Grid'],['list','List']],state.directoryFormat,'project-format')}</div>`+
-        (projects.length?'<div id="project-results"></div>':`<section class="empty projects-empty">${icon('folder')}<h2>No projects yet</h2><p>Give a project a title and start composing.</p>${button(icon('add')+' New Project','new-project','','primary')}</section>`)+
+        (projects.length?'<div id="project-results"></div>':located&&!located.workspace?`<section class="empty projects-empty">${icon('folder')}<h2>No workspace yet</h2><p>Create a creative workspace outside the application, for example with <code>mia workspace init ~/Music/Mia</code>, then restart Mia.</p></section>`:`<section class="empty projects-empty">${icon('folder')}<h2>No projects yet</h2><p>Give a project a title and start composing.</p>${button(icon('add')+' New Project','new-project','','primary')}</section>`)+
         (detail?projectDetails(detail,'selected-project'): '')+
         (jobs.length?`<details class="surface production-activity"><summary>Production activity <small class="quiet">${jobs.filter(j=>j.state==='running').length?jobs.filter(j=>j.state==='running').length+' running':jobs.length+' recent'}</small></summary><div id="jobs">${jobRows(jobs.slice(0,5),projects)}</div></details>`:'');
       projectFilter();

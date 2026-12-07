@@ -62,7 +62,7 @@ def bound(view, record):
     from . import studio
     from .mia_review import render_dependency_current
     spec = paths.locate(view["source"]["project_id"])
-    key = spec.relative_to(paths.ROOT).as_posix()
+    key = paths.key(spec)
     inputs = record.get("relocated_source_checksums") or record.get("source_checksums") or {}
     if inputs.get(key) == view["source"]["revision"]:
         return True

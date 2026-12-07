@@ -18,22 +18,63 @@ def config(monkeypatch):
     return launcher.settings()
 
 
-def test_server_runs_rootless_on_loopback_with_only_workspace_mounts(config, monkeypatch):
+def separate(monkeypatch, tmp_path):
+    """A separate workspace and machine state folder, outside the application."""
+    workspace, state = tmp_path / "workspace", tmp_path / "state"
+    workspace.mkdir()
+    (workspace / launcher.PATHS.MARKER).write_text("{}")
+    for name, value in {"LAYOUT": "separate", "WORKSPACE": workspace, "STATE_ROOT": state,
+                        "CACHE": state / "cache", "STATE": state / "state"}.items():
+        monkeypatch.setattr(launcher.PATHS, name, value)
+    monkeypatch.setattr(launcher, "STATE", state / "state")
+    return workspace, state
+
+
+def test_server_runs_rootless_on_loopback_with_only_workspace_mounts(config, monkeypatch, tmp_path):
     monkeypatch.setenv("MIA_CONTAINER_NETWORK", "published")
     monkeypatch.setattr(launcher.os, "geteuid", lambda: 1000)
+    workspace, state = separate(monkeypatch, tmp_path)
     command = launcher.server_command(launcher.settings(), "d" * 64, "localhost/mia:env-dddddddddddd")
     joined = " ".join(command)
     assert "--userns=keep-id" in command and "--cap-drop=all" in command and "--read-only" in command
     assert "--publish=127.0.0.1:8765:8765" in command
     assert not any(option.startswith("--privileged") for option in command)
     volumes = [option.split("=", 1)[1] for option in command if option.startswith("--volume=")]
-    sources = {volume.split(":")[0] for volume in volumes}
-    root = launcher.ROOT
-    assert sources == {str(root / name) for name in launcher.WORKSPACE_MOUNTS} | {str(root / "music")}
+    modes = {volume.split(":")[0]: volume.split(":")[2] for volume in volumes}
+    root = launcher.APP
+    # The application is read-only; only the workspace and machine state are writable.
+    expected = {str(root / ".studio"): "ro", str(root / "music"): "ro", str(workspace): "rw", str(state): "rw"}
+    if (root / "Shared").is_dir():
+        expected[str(root / "Shared")] = "ro"
+    assert modes == expected
     assert all(volume.split(":")[0] == volume.split(":")[1] for volume in volumes), "same absolute paths inside"
     assert str(root / ".git") not in joined and str(Path.home()) + ":" not in joined
+    assert f"--env=MIA_WORKSPACE={workspace}" in command and f"--env=MIA_STATE_ROOT={state}" in command
     assert f"--name={launcher.CONTAINER}" in command and "--rm" in command
     assert command[-1].endswith(f"ui --port 8765 >> {launcher.LOG} 2>&1")
+
+
+def test_legacy_combined_layout_keeps_its_mounts(config, monkeypatch):
+    monkeypatch.setattr(launcher.PATHS, "LAYOUT", "legacy-combined")
+    monkeypatch.setattr(launcher.PATHS, "WORKSPACE", launcher.APP)
+    monkeypatch.setattr(launcher.PATHS, "STATE_ROOT", launcher.STUDIO)
+    monkeypatch.setattr(launcher.PATHS, "CACHE", launcher.STUDIO / ".cache")
+    monkeypatch.setattr(launcher.PATHS, "STATE", launcher.STUDIO / "state")
+    root = launcher.APP
+    assert launcher.mounts() == [(root / name, "rw") for name in launcher.LEGACY_MOUNTS] + [(root / "music", "ro")]
+
+
+def test_development_and_test_mounts_are_explicit(config, monkeypatch, tmp_path):
+    workspace, state = separate(monkeypatch, tmp_path)
+    assert (launcher.STUDIO, "rw") in launcher.mounts(development=True)
+    application = {launcher.STUDIO, launcher.PATHS.FACTORY, launcher.APP / "music"}
+    assert all(mode == "ro" for path, mode in launcher.mounts() if path in application)
+    assert (workspace, "rw") in launcher.mounts(development=True)
+    tests = launcher.mounts(development="test")
+    assert (launcher.STUDIO, "rw") in tests and all(path not in (workspace, state) for path, _ in tests)
+    options = launcher.container_options(config, "d" * 64, network="none", development="test")
+    assert f"--env=MIA_STATE_ROOT={launcher.TEST_STATE}" in options
+    assert not any(option.startswith("--env=MIA_WORKSPACE=") for option in options)
 
 
 def test_host_network_mode_keeps_the_loopback_binding(config, monkeypatch):
@@ -132,7 +173,7 @@ def test_an_overlaid_workspace_reports_its_recorded_source_not_its_private_head(
     assert launcher.source_environment()["MIA_SOURCE_MODIFIED"] == "1"
     from tools import paths, runtime_identity
     monkeypatch.delenv("MIA_SOURCE_COMMIT", raising=False)
-    monkeypatch.setattr(paths, "ROOT", workspace)
+    monkeypatch.setattr(paths, "APP", workspace)
     assert runtime_identity.source_identity() == {"commit": "c" * 10, "branch": "main", "modified": True,
                                                   "installed": "overlay"}
     assert runtime_identity.source_revision() == (commit, True)

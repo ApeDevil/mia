@@ -31,8 +31,9 @@ def test_procedural_reference_pipeline(tmp_path, monkeypatch):
     shutil.copytree(paths.STUDIO / "tools", temp_studio / "tools", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(FIXTURE, tmp_path / "Projects/MIA-FIXTURE")
     for module in (paths, studio):
-        monkeypatch.setattr(module, "ROOT", tmp_path)
+        monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
         monkeypatch.setattr(module, "STUDIO", temp_studio)
+        monkeypatch.setattr(paths, "CACHE", (temp_studio) / ".cache")
     monkeypatch.setattr(paths, "RUN", None)
     # Use the FFmpeg binary supplied by the locked dependency on every host.
     from imageio_ffmpeg import get_ffmpeg_exe
