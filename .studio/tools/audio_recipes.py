@@ -68,7 +68,25 @@ class TimeStretch(Strict):
     speed: float = Field(ge=0.5, le=2, strict=True)
 
 
-Step = Annotated[Reverse|Gain|Fade|Resample|Channels|Repeat|Trim|PitchShift|TimeStretch, Field(discriminator="op")]
+class Placement(Strict):
+    start: Frame
+    end: Frame
+    at: Frame
+
+
+class Sequence(Strict):
+    """An edited single-lane sequence of regions of the current signal (the Audio Editor, #33).
+
+    Each placement copies the half-open interval start..end to output frame `at`. Gaps are silence; overlaps are
+    refused. The output ends with the last placement. Each edge gets a linear fade of `fade_frames` (at most half the
+    region), except where a placement continues the preceding one seamlessly in both source and sequence."""
+    op: Literal["sequence"]
+    placements: list[Placement] = Field(min_length=1, max_length=64)
+    fade_frames: int = Field(default=0, strict=True, ge=0, le=9600)
+
+
+Step = Annotated[Reverse|Gain|Fade|Resample|Channels|Repeat|Trim|PitchShift|TimeStretch|Sequence,
+                 Field(discriminator="op")]
 
 
 class Recipe(Strict):
@@ -100,6 +118,32 @@ def phase_transform(signal, rate, step):
     return time_stretch(signal.T, rate=step.speed).T
 
 
+def arrange(signal, rate, step):
+    order = sorted(step.placements, key=lambda item: (item.at, item.start))
+    for item in order:
+        interval(item.start, item.end, len(signal))
+    for previous, item in zip(order, order[1:]):
+        if item.at < previous.at + previous.end - previous.start:
+            raise ValueError("Sequence placements overlap; move one so that each starts after the previous ends")
+    length = max(item.at + item.end - item.start for item in order)
+    check_size(length, rate, signal.shape[1])
+    out = np.zeros((length, signal.shape[1]), dtype=np.float64)
+    for index, item in enumerate(order):
+        piece = signal[item.start:item.end].astype(np.float64, copy=True)
+        size = len(piece)
+        fade = min(step.fade_frames, size // 2)
+        before = order[index - 1] if index else None
+        after = order[index + 1] if index + 1 < len(order) else None
+        joined_before = before is not None and before.at + before.end - before.start == item.at and before.end == item.start
+        joined_after = after is not None and item.at + size == after.at and item.end == after.start
+        if fade and not joined_before:
+            piece[:fade] *= (np.arange(fade) / fade)[:, None]
+        if fade and not joined_after:
+            piece[size - fade:] *= (np.arange(fade - 1, -1, -1) / fade)[:, None]
+        out[item.at:item.at + size] = piece
+    return out
+
+
 def execute(signal, rate, steps):
     for step in steps:
         if isinstance(step,Trim):
@@ -126,6 +170,8 @@ def execute(signal, rate, steps):
             rate=step.rate
         elif isinstance(step, (PitchShift, TimeStretch)):
             signal = phase_transform(signal, rate, step)
+        elif isinstance(step, Sequence):
+            signal = arrange(signal, rate, step)
         elif isinstance(step,Repeat):
             frames=len(signal)
             overlap=step.crossfade_frames
@@ -178,6 +224,8 @@ def materialize_audio(project_id, asset_id, expected, recipe, name=None):
     if any(isinstance(step, (PitchShift, TimeStretch)) for step in recipe.steps):
         metadata["method"] = "mia-audio-recipe-v1/librosa-phase-vocoder-v1"
         metadata["dependencies"].update({key: version(key) for key in ("librosa", "soxr", "numba")})
+    if any(isinstance(step, Sequence) for step in recipe.steps):
+        metadata["method"] += "/sequence-v1"
     if name is None:
         key = digest([project.id, metadata])
         folder = preview_folder(key)

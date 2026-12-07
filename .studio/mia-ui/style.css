@@ -769,3 +769,30 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .melody-panel tr.flagged td:last-child { color:var(--state-warning) }
 .melody-plan { border:1px dashed var(--intent-mark); border-radius:var(--radius-sm); padding:8px 12px; margin-top:8px }
 .melody-sources { border:1px solid var(--border-subtle); border-radius:var(--radius-sm); display:flex; gap:var(--space-2) }
+
+/* Audio Editor (#33): one lane of slices over the immutable source, a ruler with the playhead, and range selection. */
+.audio-editor .editor-transport .editor-time { font-family:var(--font-code); font-variant-numeric:tabular-nums; min-width:19ch }
+.audio-editor .editor-tools button span:empty { display:none }
+.audio-editor .editor-zoom { display:inline-flex; gap:var(--space-1) }
+.audio-editor .editor-view { overflow-x:auto; overflow-y:hidden; margin:var(--space-2) 0; border:1px solid var(--border-subtle);
+  border-radius:var(--radius); background:var(--surface-sunken); touch-action:pan-y }
+.audio-editor .editor-view:focus-visible { outline:2px solid var(--focus); outline-offset:2px; box-shadow:0 0 0 4px var(--focus-halo) }
+.audio-editor .editor-spacer { min-width:100% }
+.audio-editor .editor-svg { position:sticky; left:0; display:block; user-select:none; touch-action:none }
+.audio-editor .editor-ruler { fill:var(--surface-header); cursor:col-resize }
+.audio-editor .editor-tick { stroke:var(--text-3) }
+.audio-editor .editor-label { fill:var(--text-3); font-size:10px; pointer-events:none }
+.audio-editor .editor-lane { fill:var(--surface-lane) }
+.audio-editor .editor-slice rect { fill:var(--audio-fill); stroke:var(--audio-mark); stroke-width:1 }
+.audio-editor .editor-slice.selected rect { fill:var(--audio-fill-hi); stroke:var(--select); stroke-width:2 }
+.audio-editor .editor-slice.refused rect { stroke:var(--state-error); stroke-dasharray:4 3 }
+.audio-editor .editor-wave { stroke:var(--audio-ink); stroke-width:1; fill:none; pointer-events:none }
+.audio-editor .editor-wave.original { stroke:var(--audio-mark) }
+.audio-editor .editor-used { fill:var(--audio-fill); opacity:.7 }
+.audio-editor .editor-slice-label { fill:var(--audio-ink); font-size:10px; pointer-events:none }
+.audio-editor .editor-range { fill:var(--select); opacity:.16; pointer-events:none }
+.audio-editor .editor-playhead path { stroke:var(--playhead); stroke-width:2; pointer-events:none }
+.audio-editor .editor-playhead .editor-playhead-handle { fill:var(--playhead); stroke:none }
+.audio-editor .editor-details { margin-top:var(--space-2) }
+.take-sequence { border:1px solid var(--border-subtle); border-radius:var(--radius); padding:var(--space-1) var(--space-2); display:flex; flex-wrap:wrap; gap:var(--space-2); align-items:center }
+.audio-editor .editor-mode { display:inline-flex; gap:var(--space-2); padding-inline:var(--space-1); border:1px solid var(--border-subtle); border-radius:var(--radius) }

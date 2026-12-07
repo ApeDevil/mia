@@ -1,34 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Sample Lab's microphone take recorder: the interface around mic-capture.js. A take lives only in this page until
 // the artist keeps it; keeping hands a WAV to the existing recording import. Leaving the recorder, changing project,
-// cancelling, stopping or a device failure always releases the microphone.
+// cancelling, stopping or a device failure always releases the microphone. Listening to and editing a finished take
+// is the Audio Editor's work (audio-editor.js); this module records, keeps and discards.
 import {escape, preference, remember} from "/ui.js";
-import {TAKE_LIMIT_SECONDS, captureMessage, encodeWav, lightVariation, listInputs, microphoneSupport,
-  startCapture, waveformBuckets} from "/mic-capture.js";
+import {TAKE_LIMIT_SECONDS, captureMessage, encodeWav, listInputs, microphoneSupport, startCapture} from "/mic-capture.js";
+
+// A finished take that was neither kept nor discarded survives leaving and reopening Sample Lab in this page.
+let retained = null;
+let takeCount = 0;
+export const hasUnkeptTake = () => Boolean(retained);
 
 const seconds = value => `${value.toFixed(2)} s`;
 const dbfs = value => value > 0 ? `${(20 * Math.log10(value)).toFixed(1)} dBFS` : '−∞ dBFS';
 const today = () => new Date().toLocaleDateString('en-CA');
 const stamp = () => new Date().toTimeString().slice(0, 5);
 
-export function createTakeRecorder(container, {audition, keep, onTake = () => {}}) {
-  let project = null, session = null, take = null, selection = null, state = 'idle', message = '', devices = [];
-  let device = preference('take-device', ''), urls = [], gesture = null, liveClipped = 0, shown = 0;
-  let variation = {gainDb: 0, fadeIn: 0, fadeOut: 0, playbackRate: 1};
+export function createTakeRecorder(container, {keep, onTake = () => {}, onEdit = () => {}}) {
+  let project = null, session = null, take = retained?.take || null, state = take ? 'ready' : 'idle', message = '', devices = [];
+  let device = preference('take-device', ''), liveClipped = 0, shown = 0, edited = null;
   const support = microphoneSupport();
 
-  const url = blob => {
-    const next = URL.createObjectURL(blob);
-    urls.push(next);
-    // The transport may still hold the previous preview: keep the two most recent.
-    while (urls.length > 2) URL.revokeObjectURL(urls.shift());
-    return next;
-  };
   const clear = () => {
-    for (const item of urls) URL.revokeObjectURL(item);
-    urls = [];
     take = null;
-    selection = null;
+    retained = null;
   };
   const abandon = (text = '') => {
     if (session) { session.cancel(); session = null; }
@@ -97,7 +92,8 @@ export function createTakeRecorder(container, {audition, keep, onTake = () => {}
   }
   function ready(finished, text = '') {
     take = finished;
-    selection = [0, take.frames];
+    take.key = `take:${++takeCount}`;
+    retained = {take};
     state = 'ready';
     message = text;
     draw();
@@ -116,21 +112,14 @@ export function createTakeRecorder(container, {audition, keep, onTake = () => {}
   function discard() {
     clear();
     state = 'idle';
-    message = 'Take discarded. Nothing was kept.';
+    message = edited ? 'Take and its edits discarded. Nothing was kept.' : 'Take discarded. Nothing was kept.';
+    edited = null;
     draw();
-  }
-  function play(useVariation) {
-    if (!take) return;
-    const source = useVariation ? lightVariation(take, {start: selection[0], end: selection[1], ...variation})
-      : lightVariation(take, {start: selection[0], end: selection[1]});
-    audition(useVariation ? 'Take · variation preview' : 'Take · selection', url(encodeWav(source)));
-    message = source.frames < 2 ? 'The selection is too short to hear.' : '';
-    const status = container.querySelector('[data-take-message]');
-    if (status) status.textContent = message;
   }
   async function save(values) {
     if (!take || !project?.editable || state === 'saving') return;
-    const kept = take, region = selection.slice(), name = values.name.trim() || `Take ${stamp()}`;
+    const kept = take, name = values.name.trim() || `Take ${stamp()}`;
+    const sequenceName = edited && values.sequence_name !== undefined ? values.sequence_name.trim() : '';
     remember('take-creator', values.creator);
     const label = (kept.device || 'the default microphone').slice(0, 200);
     const date = today();
@@ -143,7 +132,7 @@ export function createTakeRecorder(container, {audition, keep, onTake = () => {}
     state = 'saving';
     draw();
     try {
-      await keep({blob: encodeWav(kept), filename, name, rights, selection: region});
+      await keep({blob: encodeWav(kept), filename, name, rights, take: kept, sequenceName});
       if (take === kept) clear();
       state = 'idle';
       message = '';
@@ -155,17 +144,10 @@ export function createTakeRecorder(container, {audition, keep, onTake = () => {}
     }
   }
 
-  function waveform() {
-    const buckets = waveformBuckets(take, 300), x = frame => frame * 600 / take.frames;
-    return `<svg class="chart" data-take-wave viewBox="0 0 600 78" role="img" aria-label="Recorded take waveform">
-      <rect data-take-selection x="${x(selection[0])}" width="${x(selection[1]) - x(selection[0])}" y="0" height="78" class="wave-selection"/>
-      <path d="M0 39H600" stroke="currentColor" opacity=".3"/>
-      <path d="${buckets.map(([min, max], i) => `M${(i + .5) * 2} ${39 - 37 * Math.max(-1, min)}V${39 - 37 * Math.min(1, max)}`).join('')}" class="wave-trace" stroke-width="2"/></svg>`;
-  }
   function draw() {
     if (!container.isConnected && state !== 'idle') return;
-    // The finished take and its selection, for page-local consumers such as Melody to notes; null when there is none.
-    onTake(take && (state === 'ready' || state === 'saving') ? {take, selection: selection.slice()} : null);
+    // The finished take, for page-local consumers (the Audio Editor, Melody to notes); null when there is none.
+    onTake(take && (state === 'ready' || state === 'saving') ? take : null);
     if (!project) { container.hidden = true; container.innerHTML = ''; return; }
     container.hidden = false;
     const intro = `<p class="muted">Record a short whistle or hum from a microphone. Mia asks the browser for access when you start, records up to ${TAKE_LIMIT_SECONDS} s, never plays the input back while recording, and keeps nothing until you choose Keep.</p>`;
@@ -188,22 +170,10 @@ export function createTakeRecorder(container, {audition, keep, onTake = () => {}
       const rate = take.sampleRate, warnings = [];
       if (take.silent) warnings.push('This take is silent. Check the microphone input or level, then record again.');
       if (take.clipped) warnings.push(`${take.clipped} samples reached full scale (clipping). Move away from the microphone or lower its input level.`);
-      const field = (name, label, value, step, min, max) =>
-        `<label>${label} <input name="${name}" type="number" step="${step}" min="${min}" max="${max}" value="${value}" required></label>`;
       const busy = state === 'saving' ? 'disabled' : '';
       content = `<p>${seconds(take.frames / rate)} · ${rate} Hz · mono · peak ${dbfs(take.peak)} · ${escape(take.device || 'default microphone')}</p>
         ${warnings.map(text => `<p class="take-warning" role="alert">${escape(text)}</p>`).join('')}
-        ${waveform()}
-        <form class="tools" data-take-form="variation">
-          ${field('start', 'Start (s)', (selection[0] / rate).toFixed(3), '0.001', 0, (take.frames / rate).toFixed(3))}
-          ${field('end', 'End (s)', (selection[1] / rate).toFixed(3), '0.001', 0, (take.frames / rate).toFixed(3))}
-          ${field('gainDb', 'Gain (dB)', variation.gainDb, '0.5', -24, 24)}
-          ${field('fadeIn', 'Fade in (s)', variation.fadeIn, '0.01', 0, 5)}
-          ${field('fadeOut', 'Fade out (s)', variation.fadeOut, '0.01', 0, 5)}
-          ${field('playbackRate', 'Playback rate', variation.playbackRate, '0.01', 0.25, 4)}
-          <button type="button" data-take="play" ${busy}>Audition selection</button>
-          <button type="submit" ${busy}>Audition variation</button></form>
-        <p class="muted">Playback rate changes pitch and length together. For pitch shift or time stretch that preserves the other, keep the take and use the Recipe in Sample Lab.</p>
+        <div class="tools"><button type="button" data-take="edit" ${busy}>Edit the take in the Audio Editor</button></div>
         <form class="tools" data-take-form="keep">
           <label>Take name <input name="name" maxlength="120" value="Take ${escape(stamp())}" required></label>
           <label>Creator <input name="creator" maxlength="180" value="${escape(preference('take-creator', ''))}" required></label>
@@ -211,44 +181,25 @@ export function createTakeRecorder(container, {audition, keep, onTake = () => {}
           <label><input type="checkbox" name="commercial"> Allow commercial use</label>
           <label><input type="checkbox" name="redistribute"> Allow redistribution</label>
           <label><input type="checkbox" name="attest" required> I performed and recorded this take myself</label>
-          <button ${busy}>${state === 'saving' ? 'Keeping take…' : 'Keep take in project'}</button>
+          <fieldset class="take-sequence" data-take-sequence ${edited ? '' : 'hidden'}><legend>Edited sequence</legend>
+            <label>Edited sequence name <input name="sequence_name" maxlength="120" value="Take ${escape(stamp())} · edited"></label>
+            <span class="muted" data-take-sequence-summary>${edited ? escape(edited.text) : ''}</span>
+            <span class="muted">Leave the name empty to keep only the original take; the edits stay in the editor.</span></fieldset>
+          <button ${busy}>${state === 'saving' ? 'Keeping take…' : edited ? 'Keep take and edited sequence' : 'Keep take in project'}</button>
           <button type="button" data-take="discard" ${busy}>Discard take</button></form>`;
     }
     container.innerHTML = `<h2>Record a take</h2>${intro}${content}<p role="status" class="muted" data-take-message>${escape(message)}</p>`;
   }
-  const frameAt = (svg, event) => {
-    const box = svg.getBoundingClientRect();
-    return Math.round(Math.min(1, Math.max(0, (event.clientX - box.x) / box.width)) * take.frames);
-  };
-  const highlight = ([first, last]) => {
-    const rect = container.querySelector('[data-take-selection]');
-    if (!rect) return;
-    rect.setAttribute('x', first * 600 / take.frames);
-    rect.setAttribute('width', (last - first) * 600 / take.frames);
-  };
   container.addEventListener('click', event => {
     const action = event.target.closest('[data-take]')?.dataset.take;
     if (action === 'start') void start();
     if (action === 'stop') void stop();
     if (action === 'cancel') cancel();
     if (action === 'discard') discard();
-    if (action === 'play') {
-      try { play(false); } catch (error) { message = error.message; container.querySelector('[data-take-message]').textContent = message; }
-    }
+    if (action === 'edit' && take) onEdit(take);
   });
   container.addEventListener('change', event => {
     if (event.target.name === 'take-device') { device = event.target.value; remember('take-device', device); }
-    const form = event.target.closest('[data-take-form=variation]');
-    if (form && take) {
-      const values = Object.fromEntries(new FormData(form));
-      const first = Math.round(Number(values.start) * take.sampleRate), last = Math.round(Number(values.end) * take.sampleRate);
-      if (Number.isFinite(first) && Number.isFinite(last) && last > first) {
-        selection = [Math.max(0, first), Math.min(take.frames, last)];
-        highlight(selection);
-        onTake({take, selection: selection.slice()});
-      }
-      for (const key of Object.keys(variation)) if (Number.isFinite(Number(values[key]))) variation[key] = Number(values[key]);
-    }
   });
   container.addEventListener('submit', event => {
     const action = event.target.dataset.takeForm;
@@ -256,29 +207,7 @@ export function createTakeRecorder(container, {audition, keep, onTake = () => {}
     event.preventDefault();
     event.stopPropagation();
     if (action === 'keep') void save(Object.fromEntries(new FormData(event.target)));
-    if (action === 'variation') {
-      try { play(true); } catch (error) { message = error.message; container.querySelector('[data-take-message]').textContent = message; }
-    }
   });
-  container.addEventListener('pointerdown', event => {
-    const svg = event.target.closest('[data-take-wave]');
-    if (!svg || !take || event.button !== 0) return;
-    const frame = frameAt(svg, event);
-    gesture = {id: event.pointerId, svg, start: frame};
-    svg.setPointerCapture(event.pointerId);
-  });
-  container.addEventListener('pointermove', event => {
-    if (gesture?.id !== event.pointerId) return;
-    const frame = frameAt(gesture.svg, event);
-    highlight([Math.min(gesture.start, frame), Math.max(gesture.start, frame)]);
-  });
-  container.addEventListener('pointerup', event => {
-    if (gesture?.id !== event.pointerId) return;
-    const frames = [gesture.start, frameAt(gesture.svg, event)].sort((a, b) => a - b);
-    gesture = null;
-    if (frames[1] > frames[0]) { selection = frames; draw(); } else highlight(selection);
-  });
-  container.addEventListener('pointercancel', () => { gesture = null; if (take) highlight(selection); });
   // Navigation replaces the workspace; any later level report or permission answer then releases the microphone.
   const leave = () => queueMicrotask(connected);
   const unload = () => abandon();
@@ -295,7 +224,18 @@ export function createTakeRecorder(container, {audition, keep, onTake = () => {}
       project = next;
       draw();
     },
-    dispose() { abandon(); clear(); detach(); },
+    dispose() { abandon(); detach(); },
+    // edited: {text} describing the Audio Editor's edits of this take, or null when it plays the take unchanged.
+    setEdited(next) {
+      edited = next;
+      const box = container.querySelector('[data-take-sequence]');
+      if (!box) return;
+      box.hidden = !edited;
+      const summary = box.querySelector('[data-take-sequence-summary]');
+      if (summary) summary.textContent = edited?.text || '';
+      const button = container.querySelector('[data-take-form=keep] > button:not([type])');
+      if (button && state === 'ready') button.textContent = edited ? 'Keep take and edited sequence' : 'Keep take in project';
+    },
     get state() { return state; },
   };
 }

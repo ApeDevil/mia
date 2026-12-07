@@ -107,7 +107,7 @@ export function createTransport(notice, follow, onMeters, onMediaChange) {
     for(const id of ['play','stop','restart'])$(id).disabled=true;
     tick();
   }
-  function load(name,url,take,source={kind:'Audition'},compare=false,{autoplay=true,at=null}={}) {
+  function load(name,url,take,source={kind:'Audition'},compare=false,{autoplay=true,at=null,loop=false}={}) {
     // Keep the listening position when switching between renders of one source, or between renders of one
     // composition (for example two Performances): they share the arrangement's timeline.
     const compatible=compare&&source.kind===context?.kind&&context.project===source.project&&
@@ -118,6 +118,8 @@ export function createTransport(notice, follow, onMeters, onMediaChange) {
     dropDecoded();
     onMediaChange?.();
     player.pause();
+    // Only the Audio Editor's loop audition repeats; every other source plays once.
+    player.loop=Boolean(loop);
     player.src=url;
     envelope=take?.profile?.waveform;
     label(name,source);
@@ -130,6 +132,7 @@ export function createTransport(notice, follow, onMeters, onMediaChange) {
     release();
     dropDecoded();
     player.pause();
+    player.loop=false;
     player.removeAttribute('src');
     player.load();
     envelope=null;

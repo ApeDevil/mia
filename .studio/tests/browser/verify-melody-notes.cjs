@@ -87,7 +87,7 @@ async function main() {
     if (!response.ok) throw new Error(`${operation}: ${body.error}`);
     return body.result;
   }, [operation, args]);
-  const recorder = '[data-take-recorder]', panel = '[data-melody-panel]';
+  const recorder = '[data-take-recorder]', panel = '[data-melody-panel]', editor = '[data-audio-editor]';
   const melodyMessage = () => page.locator(`${panel} [data-melody-message]`).textContent();
   const shot = async name => {
     if (!screenshots) return;
@@ -106,7 +106,7 @@ async function main() {
     await page.waitForSelector(`${recorder} [data-take=stop]`, {timeout: 10000});
     await page.waitForTimeout(milliseconds);
     await page.click(`${recorder} [data-take=stop]`);
-    await page.waitForSelector(`${recorder} [data-take-wave]`);
+    await page.waitForSelector(`${editor} [data-edit-slice]`);
   };
   // Waits for the outcome of Add notes and fails with the panel's message unless the notes were added.
   const committed = async () => {
@@ -135,10 +135,9 @@ async function main() {
 
     // ---- Record a take: recording, audition and light editing never load transcription.
     await record(3000);
-    await page.click(`${recorder} [data-take=play]`);
-    await page.waitForFunction(() => document.getElementById('playing').textContent === 'Take · selection');
-    await page.fill(`${recorder} [name=end]`, '2.9');
-    await page.locator(`${recorder} [name=end]`).dispatchEvent('change');
+    await page.click(`${editor} [data-edit=play]`);
+    await page.waitForFunction(() => document.getElementById('playing').textContent.endsWith('edited sequence'));
+    await page.click(`${editor} [data-edit=stop]`);
     check('Melody to notes offers the take', await page.locator(`${panel} [data-melody=transcribe]`).isVisible());
     check('the panel says nothing is analysed or written until asked', /Nothing is analysed until you choose Transcribe.*nothing is written until you add the notes/s
       .test(await page.locator(panel).textContent()));
@@ -260,11 +259,16 @@ async function main() {
     await page.click(`${panel} [data-melody=undo]`);
     await page.waitForFunction(() => document.querySelector('[data-melody-message]')?.textContent.startsWith('Undone'));
 
-    // ---- A changed selection: the finished result is marked as earlier and offers no placement.
-    await page.fill(`${recorder} [name=start]`, '0.5');
-    await page.locator(`${recorder} [name=start]`).dispatchEvent('change');
+    // ---- An edit in the Audio Editor: the finished result is marked as earlier and offers no placement.
+    await page.locator(`${editor} [data-edit-svg]`).scrollIntoViewIfNeeded();
+    const box = await page.locator(`${editor} [data-edit-svg]`).boundingBox();
+    await page.mouse.click(box.x + box.width * .1, box.y + 80);
+    await page.click(`${editor} [data-edit=split]`);
     await page.waitForSelector(`${panel} .take-warning`);
-    check('a result from an earlier selection cannot be placed', !(await page.locator(`${panel} [data-melody-form=prepare]`).count()));
+    check('a result from before an edit cannot be placed', !(await page.locator(`${panel} [data-melody-form=prepare]`).count()));
+    await page.click(`${editor} [data-edit=undo]`);
+    await page.waitForSelector(`${panel} [data-melody-form=prepare]`);
+    check('undoing the edit makes the result current again', !(await page.locator(`${panel} .take-warning`).count()));
 
     // ---- The page stays usable while analysing, and Cancel stops the job without a result. The analyzer served to
     // the worker is slowed (a busy wait every eighth frame), so the job runs for seconds on the worker thread.
@@ -279,8 +283,8 @@ async function main() {
     await page.waitForSelector(`${panel} [data-melody=cancel]`);
     await page.waitForFunction(() => document.querySelector('[data-melody-progress]')?.value > 0.1, null, {timeout: 30000});
     const clickAt = Date.now();
-    await page.click(`${recorder} [data-take=play]`);
-    await page.waitForFunction(() => document.getElementById('playing').textContent === 'Take · selection', null, {timeout: 5000});
+    await page.click(`${editor} [data-edit=play]`);
+    await page.waitForFunction(() => document.getElementById('playing').textContent.endsWith('edited sequence'), null, {timeout: 5000});
     measurements.audition_while_analysing_ms = Date.now() - clickAt;
     check('the take can be auditioned while analysing', await page.locator(`${panel} [data-melody=cancel]`).isVisible(), measurements.audition_while_analysing_ms);
     const longest = await page.evaluate(() => Math.max(0, ...globalThis.__melodyLongTasks));
