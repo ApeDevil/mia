@@ -53,6 +53,7 @@ const paths = {
   structure:'M4 5h6v4H4z M12 5h8v4h-8z M4 15h16',
   phrase:'M9 18V6l10-2v12 M4 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0 M14 16a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0',
   end:'M19 5v14M5 5l10 7-10 7z', 'zoom-in':'M10 4a6 6 0 100 12 6 6 0 000-12zm10 16-5.5-5.5M7 10h6m-3-3v6', 'zoom-out':'M10 4a6 6 0 100 12 6 6 0 000-12zm10 16-5.5-5.5M7 10h6',
+  loop:'M17 3l3 3-3 3 M4 11V9a3 3 0 013-3h13 M7 21l-3-3 3-3 M20 13v2a3 3 0 01-3 3H4',
   mixer:'M5 4v16m7-16v16m7-16v16M3 8h4m3 8h4m3-7h4', revision:'M4 12a8 8 0 118 8m-8-8V6m0 6h6m2-4v5l3 2',
 };
 export const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name] || paths.clip}"/></svg>`;

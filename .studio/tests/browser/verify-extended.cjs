@@ -118,9 +118,10 @@ async function main() {
     await page.click('[data-action=nav][data-value=Sample]');
     await page.waitForSelector('#sample-lab [name=owner]');
     await page.selectOption('#sample-lab [name=owner]', 'MI-SYNTH');
-    await page.waitForSelector('#sample-lab form[data-sample-form=import]', {state: 'attached'});
-    await page.locator('#sample-lab details:has(form[data-sample-form=import]) summary').click();
-    const form = '#sample-lab form[data-sample-form=import]';
+    // Import from the header: the form opens in the inspector; the registered audio becomes the original lane.
+    await page.click('#sample-lab [data-lab=import]');
+    const form = '#inspector form[data-sample-form=import]';
+    await page.waitForSelector(form);
     await page.setInputFiles(`${form} [name=file]`, phrase());
     for (const [name, value] of Object.entries({creator: 'Browser verification', source: 'Synthesized by the check',
       evidence: 'Generated sine phrase', license: 'CC0-1.0', recording_rights: 'Owned', composition_rights: 'Owned'}))
@@ -128,31 +129,36 @@ async function main() {
     await page.fill(`${form} [name=acquired]`, '2026-01-01');
     for (const name of ['use', 'modify']) await page.check(`${form} [name=${name}]`);
     await page.click(`${form} button`);
-    await page.waitForSelector('#sample-lab [data-sample=acoustic]', {timeout: 60000})
+    await page.waitForSelector('#sample-lab [data-lab-lane=source]', {timeout: 60000})
       .catch(async error => { throw new Error(error.message + ' ' + await failNotice()); });
-    await page.click('#sample-lab [data-sample=acoustic]');
-    await page.waitForSelector('#sample-lab .acoustic-plot', {timeout: 180000})
+    // Detailed acoustic analysis (pYIN) is the Core option of Audio to Melody for a registered original.
+    await page.click('#sample-lab [data-lab-lane=source]');
+    await page.click('#sample-lab [data-lab=transform]');
+    await page.check('#inspector [name=route][value=melody]');
+    await page.locator('#inspector details:has([data-lab=run-evidence]) summary').click();
+    await page.click('#inspector [data-lab=run-evidence]');
+    await page.waitForSelector('#inspector .acoustic-plot', {timeout: 180000})
       .catch(async error => { throw new Error(error.message + ' ' + await failNotice()); });
-    const evidence = await page.locator('#sample-lab .acoustic-evidence').innerText();
+    const evidence = await page.locator('#inspector .acoustic-evidence').innerText();
     for (const method of ['pitch-contour', 'note-candidates', 'onsets', 'tempo-candidates', 'tonal-candidates'])
       check(`Sample Lab shows ${method}`, evidence.includes(method));
     check('measured and estimated are distinguished', evidence.includes('Measured') && evidence.includes('Estimated'));
     check('tempo candidates are not the project tempo', /(not|never) the project tempo/.test(evidence));
-    check('note candidates are drawn hollow', await page.locator('#sample-lab .acoustic-note').count() >= 4);
+    check('note candidates are drawn hollow in the evidence lane', await page.locator('#sample-lab .acoustic-note').count() >= 4);
     const style = await page.locator('#sample-lab .acoustic-note').first().evaluate(n => [getComputedStyle(n).fill, getComputedStyle(n).strokeDasharray]);
     check('estimated notes are hollow and dashed', style[0] === 'none' && style[1] !== 'none', JSON.stringify(style));
     await noHorizontalOverflow('Sample Lab analysis');
     await shot('sample-lab-analysis');
 
-    await page.click('#sample-lab form[data-sample-form=transcribe] button');
-    await page.waitForSelector('#sample-lab section.proposal.transcription', {timeout: 120000})
+    await page.click('#inspector form[data-sample-form=transcribe] button');
+    await page.waitForSelector('#inspector section.proposal.transcription', {timeout: 120000})
       .catch(async error => { throw new Error(error.message + ' ' + await failNotice()); });
-    const transcription = await page.locator('#sample-lab section.proposal.transcription').innerText();
+    const transcription = await page.locator('#inspector section.proposal.transcription').innerText();
     check('transcription offers measured, quantized and performed alternatives',
       ['measured', 'quantized-1-16', 'performed-1-16'].every(id => transcription.includes(id)), transcription.slice(0, 600));
     check('transcription keeps the project tempo', /project tempo .* is unchanged/.test(transcription));
     await shot('sample-lab-transcription');
-    const decide = '#sample-lab form[data-sample-form=transcribe-decide]';
+    const decide = '#inspector form[data-sample-form=transcribe-decide]';
     await page.selectOption(`${decide} [name=alternative]`, 'quantized-1-16');
     await page.fill(`${decide} [name=decided_by]`, 'Browser verification');
     await page.click(`${decide} button`);
@@ -161,7 +167,7 @@ async function main() {
     await page.click(`${decide} button`);
     await page.waitForFunction(() => document.querySelector('#sample-lab [data-message]')?.textContent.includes('Applied as one revision'), null, {timeout: 60000})
       .catch(async error => { throw new Error(error.message + ' ' + await failNotice()); });
-    const after = await page.locator('#sample-lab section.proposal.transcription').innerText();
+    const after = await page.locator('#inspector section.proposal.transcription').innerText();
     check('the Proposal records the decision', /Applied|applied/.test(after));
     await noHorizontalOverflow('Sample Lab after apply');
 

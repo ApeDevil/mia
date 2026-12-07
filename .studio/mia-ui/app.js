@@ -116,6 +116,8 @@ const graphLab=createSoundLab(op,notice,(name,take)=>audition(name,audioURL(take
   });
 const repaintInspector=parent=>['Library','Lab'].includes(parent);
 function showInspector() {
+  // Sample Lab (#39) owns the inspector while it is open: it shows the selected lane.
+  if(state.tab==='Sample')return;
   const s=state.selected;
   if(!s){inspector.innerHTML='<div class="inspector-label">Resource inspector</div><p class="quiet">Select a resource to inspect it.</p>';return;}
   if(!s.preview){inspector.innerHTML=`<p class="eyebrow">Resource</p><h2>${escape(s.name)}</h2><p>${escape(s.engine||s.category||s.morphology)}</p>
@@ -323,7 +325,7 @@ function renderPanels() {
   shell.style.setProperty('--inspector-width',sizes.inspector+'px');
   shell.style.setProperty('--resource-width',sizes.resources+'px');
   shell.style.setProperty('--editor-height',sizes.editor+'px');
-  const relevant=['Studio','Projects','Library','Lab','Atlas','Matrix','Experiments'].includes(state.tab);
+  const relevant=['Studio','Projects','Library','Lab','Sample','Atlas','Matrix','Experiments'].includes(state.tab);
   inspector.hidden=!relevant||panels.inspector;
   $('inspector-toggle').hidden=!relevant;
   $('inspector-toggle').setAttribute('aria-expanded',String(!inspector.hidden));
@@ -512,7 +514,8 @@ async function renderWorkspace(tab) {
         area.innerHTML=controls+'<div id="sample-lab"></div>';
         const projects=await op('projects');if(turn!==state.turn)return;
         await mountSampleLab($('sample-lab'),{op,token:session,projects,project:state.project,assetId:state.sampleSource,
-          chooseProject,audition:(name,args)=>audition(name,audioURL(args)),auditionURL:(name,url)=>audition(name,url),openStudio:()=>navigate('Studio','Arrangement'),chart,transport});
+          chooseProject,audition:(name,args)=>audition(name,audioURL(args)),openStudio:()=>navigate('Studio','Arrangement'),chart,transport,
+          inspector,revealInspector:()=>{if(panels.inspector)togglePanel('inspector');}});
       }else if(tab==='Construct'||tab==='Lab'){
         const showGraph=tab==='Construct'||graphLab.active();
         area.innerHTML=controls+(showGraph?'<div id="sound-graph-lab"><p class="loading">Loading sound graphs…</p></div>':lab());

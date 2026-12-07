@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Microphone take (#29) browser check. Chromium's fake capture device plays synthetic WAV files (a hum, silence,
+// Microphone take (#29) browser check, in the Sample Lab workspace of #39. Chromium's fake capture device plays synthetic WAV files (a hum, silence,
 // full-scale clipping) as the microphone, so no real microphone or private audio is involved.
 // Covers: start/stop with level feedback, no network or Core processing before the first preview, light on-device
 // variations, cancel, discard, navigation and device failure releasing the microphone, denied permission and a
 // missing device (stubbed getUserMedia errors), silence and clipping warnings, the take limit, keeping a take through
-// the recording import and making a pitch-shifted named derivative in Sample Lab with the original unchanged.
+// the recording import and making a pitch-shifted named derivative of a range in Sample Lab with the original unchanged.
 // Run against a disposable workspace:
 //   MIA_UI_URL=http://127.0.0.1:8791/ node verify-microphone-take.cjs
 // It creates a project titled "Microphone take <time>". MIA_TAKE_LIMIT_CHECK=0 skips the 30 s limit check.
@@ -85,31 +85,43 @@ async function main() {
     if (!response.ok) throw new Error(`${operation}: ${body.error}`);
     return body.result;
   }, [operation, args]);
-  const recorder = '[data-take-recorder]', editor = '[data-audio-editor]';
-  // Selects the take's only slice in the Audio Editor and trims it to start..end seconds of the source.
-  const selectSlice = async (start, end) => {
-    await page.locator(`${editor} [data-edit-svg]`).scrollIntoViewIfNeeded();
-    const box = await page.locator(`${editor} [data-edit-svg]`).boundingBox();
-    await page.mouse.click(box.x + 4, box.y + 80);
-    await page.fill(`${editor} [data-edit-form=slice] [name=start]`, String(start));
-    await page.fill(`${editor} [data-edit-form=slice] [name=end]`, String(end));
-    await page.fill(`${editor} [data-edit-form=slice] [name=at]`, '0');
-    await page.click(`${editor} [data-edit-form=slice] button`);
+  const header = '.lab-header', lab = '[data-lab-timeline]', inspector = '#inspector';
+  const status = () => page.locator('[data-message]').textContent();
+  const inspectorText = () => page.locator(inspector).textContent();
+  // Selects start..end seconds of the original lane with the Range tool.
+  const selectRange = async (start, end) => {
+    await page.check(`${lab} [name=edit-tool][value=range]`);
+    const svg = page.locator(`${lab} [data-edit-svg]`);
+    await svg.scrollIntoViewIfNeeded();
+    const box = await svg.boundingBox();
+    const data = await svg.evaluate(node => ({scale: Number(node.dataset.scale), scroll: Number(node.dataset.scroll), rate: Number(node.dataset.rate)}));
+    const band = await page.locator(`${lab} [data-edit-svg] [data-lane=source]`).evaluate(node => ({top: Number(node.dataset.top), bottom: Number(node.dataset.bottom)}));
+    const x = seconds => box.x + seconds * data.rate / data.scale - data.scroll, y = box.y + (band.top + band.bottom) / 2;
+    await page.mouse.move(x(start), y);
+    await page.mouse.down();
+    await page.mouse.move(x((start + end) / 2), y, {steps: 4});
+    await page.mouse.move(x(end), y, {steps: 4});
+    await page.mouse.up();
+    await page.check(`${lab} [name=edit-tool][value=move]`);
   };
-  const takeMessage = () => page.locator(`${recorder} [data-take-message]`).textContent();
   const released = () => page.evaluate(() => globalThis.__takeStreams.every(stream => stream.getTracks().every(track => track.readyState === 'ended'))
     && globalThis.__takeContexts.every(context => context.state === 'closed'));
   const waitReleased = () => page.waitForFunction(() => globalThis.__takeStreams.every(stream => stream.getTracks().every(track => track.readyState === 'ended'))
     && globalThis.__takeContexts.every(context => context.state === 'closed'), null, {timeout: 5000});
+  const waitStatus = (pattern, timeout = 15000) => page.waitForFunction(source => new RegExp(source).test(document.querySelector('[data-message]')?.textContent || ''), pattern.source, {timeout});
   let project;
   const openSampleLab = async () => {
     await page.goto(`${appURL}#lab?view=Sample&project=${project}`);
-    await page.waitForSelector(`${recorder}:not([hidden]) h2`);
+    await page.waitForSelector(`${header} [data-take=start]`);
   };
   const record = async milliseconds => {
-    await page.click(`${recorder} [data-take=start]`);
-    await page.waitForSelector(`${recorder} [data-take=stop]`, {timeout: 10000});
+    await page.click(`${header} [data-take=start]`);
+    await page.waitForSelector(`${header} [data-take=stop]`, {timeout: 10000});
     await page.waitForTimeout(milliseconds);
+  };
+  const discard = async () => {
+    await page.click(`${lab} [data-lab-lane=source]`);
+    await page.click(`${inspector} [data-take=discard]`);
   };
   const registered = async () => (await call('audio_list', {project_id: project})).length;
   try {
@@ -120,59 +132,64 @@ async function main() {
     check('a disposable v2 project exists', Boolean(project), project);
     const scoreBefore = (await call('composition_inspect', {project_id: project})).revision;
     await openSampleLab();
-    check('Sample Lab offers to record a take', await page.locator(`${recorder} [data-take=start]`).isVisible());
-    check('the recorder explains permission and that nothing is monitored or kept',
-      /asks the browser for access.*never plays the input back.*keeps nothing until you choose Keep/s.test(await page.locator(recorder).textContent()));
+    check('Sample Lab offers to record a take in its header', await page.locator(`${header} [data-take=start]`).isVisible());
+    check('Record says the input is never played back', /never played back/.test(await page.locator(`${header} [data-take=start]`).getAttribute('title')));
+    check('Sample Lab says only Keep, Save and Add to Studio write', /Keep, Save and Add to Studio are the only actions that write/.test(await page.locator('#sample-lab').textContent()));
 
     // ---- Record a hum: live state and level, then Stop. No API request from Start until the first preview plays.
     const startedAt = Date.now();
     await record(1500);
-    check('the recording state is shown', await page.locator(`${recorder} .take-live`).isVisible());
-    check('the elapsed time counts', /\d\.\d\d s of 30 s/.test(await page.locator(`${recorder} [data-take-time]`).textContent()));
-    const level = await page.locator(`${recorder} [data-take-level]`).evaluate(node => node.value);
+    check('the recording state is shown', await page.locator(`${header} .take-live`).isVisible());
+    check('the elapsed time counts', /\d\.\d\d s of 30 s/.test(await page.locator(`${header} [data-take-time]`).textContent()));
+    const level = await page.locator(`${header} [data-take-level]`).evaluate(node => node.value);
     check('the input level meter moves', level > .05, level);
-    check('no clipping is reported for the hum', await page.locator(`${recorder} [data-take-clip]`).isHidden());
+    check('no clipping is reported for the hum', await page.locator(`${header} [data-take-clip]`).isHidden());
     const stopAt = Date.now();
-    await page.click(`${recorder} [data-take=stop]`);
-    await page.waitForSelector(`${editor} [data-edit-slice]`);
+    await page.click(`${header} [data-take=stop]`);
+    await page.waitForSelector(`${lab} [data-edit-slice]`);
     await waitReleased();
     check('stopping releases the microphone and its audio context', await released());
-    check('the take shows duration, rate and peak', /\d\.\d\d s · \d+ Hz · mono · peak -\d/.test(await page.locator(recorder).textContent()));
-    check('the hum is neither silent nor clipped', !(await page.locator(`${recorder} .take-warning`).count()));
-    await page.click(`${editor} [data-edit=play]`);
+    check('the take shows duration, rate and peak', /Length\s*\d\.\d\d s.*Format\s*\d+ Hz · mono.*Peak\s*-\d/s.test(await inspectorText()), await inspectorText());
+    check('the hum is neither silent nor clipped', !(await page.locator(`${inspector} .take-warning`).count()));
+    await page.click(`${lab} [data-edit=play]`);
     await page.waitForFunction(() => !document.getElementById('player').paused && document.getElementById('player').currentTime > 0, null, {timeout: 5000});
     measurements.stop_to_first_sound_ms = Date.now() - stopAt;
-    check('the take auditions from the page', (await page.locator('#playing').textContent()) === 'Microphone take (not kept yet) · edited sequence');
+    check('the take auditions from the page', (await page.locator('#playing').textContent()).startsWith('Microphone take'), await page.locator('#playing').textContent());
     check('the audition source is local to the page', (await page.evaluate(() => document.getElementById('player').src)).startsWith('blob:'));
     const early = requests.filter(item => item.at >= startedAt);
     check('capture and first preview make no API request', early.length === 0, JSON.stringify(early));
 
-    // ---- Light on-device variation of a selected slice (0.2–1.2 s): gain, fades and playback rate.
-    await selectSlice(.2, 1.2);
-    await page.click(`${editor} .editor-details summary`);
-    await page.fill(`${editor} [name=gainDb]`, '-6');
-    await page.fill(`${editor} [name=fadeIn]`, '0.05');
-    await page.fill(`${editor} [name=playbackRate]`, '1.5');
+    // ---- Light on-device variation of a selected range (0.2–1.2 s): gain, fades and playback rate, as a lane.
+    await page.click(`${lab} [data-edit=stop]`);
+    await selectRange(.2, 1.2);
+    await page.click(`${header} [data-lab=transform]`);
+    await page.check(`${inspector} [name=route][value=sound]`);
+    await page.fill(`${inspector} [name=gainDb]`, '-6');
+    await page.fill(`${inspector} [name=fadeIn]`, '0.05');
+    await page.fill(`${inspector} [name=playbackRate]`, '1.5');
     const variationAt = Date.now();
-    await page.click(`${editor} [data-edit-form=variation] button`);
-    await page.waitForFunction(() => document.getElementById('playing').textContent.endsWith('variation preview'));
-    await page.waitForFunction(() => !document.getElementById('player').paused, null, {timeout: 5000});
+    await page.click(`${inspector} [data-sample-form=variation] button`);
+    await page.waitForFunction(() => /Listening only/.test(document.querySelector('[data-lab-timeline]').textContent));
+    const variation = await page.locator(`${lab} [data-lab-lane]`).last().getAttribute('data-lab-lane');
+    await page.click(`${lab} [data-lab-listen="${variation}"]`);
+    await page.waitForFunction(() => !document.getElementById('player').paused && Number.isFinite(document.getElementById('player').duration), null, {timeout: 5000});
     const duration = await page.evaluate(() => document.getElementById('player').duration);
-    check('playback rate 1.5 shortens a 1 s selection', Math.abs(duration - 1 / 1.5) < .01, duration);
     measurements.variation_to_sound_ms = Date.now() - variationAt;
+    check('playback rate 1.5 shortens a 1 s selection', Math.abs(duration - 1 / 1.5) < .02, duration);
     check('variations stay on the device', requests.filter(item => item.at >= startedAt).length === 0);
 
     // ---- Discard: nothing registered and the score is unchanged.
-    await page.click(`${recorder} [data-take=discard]`);
-    check('discard confirms nothing was kept', (await takeMessage()).includes('Nothing was kept'));
+    await discard();
+    check('discard confirms nothing was kept', (await status()).includes('Nothing was kept'), await status());
     check('a discarded take registers nothing', await registered() === 0);
+    check('discarding removes the take and its lanes', (await page.locator(`${lab} [data-lab-lane]`).count()) === 0);
 
     // ---- Cancel while recording.
     await record(400);
-    await page.click(`${recorder} [data-take=cancel]`);
+    await page.click(`${header} [data-take=cancel]`);
     await waitReleased();
     check('cancel releases the microphone', await released());
-    check('cancel confirms nothing was kept', (await takeMessage()).includes('Recording cancelled'));
+    check('cancel confirms nothing was kept', (await status()).includes('Recording cancelled'), await status());
 
     // ---- Navigation while recording releases the microphone.
     await record(400);
@@ -184,42 +201,42 @@ async function main() {
     await openSampleLab();
     await record(400);
     await page.evaluate(() => globalThis.__takeStreams.at(-1).getAudioTracks()[0].dispatchEvent(new Event('ended')));
-    await page.waitForFunction(() => document.querySelector('[data-take-message]')?.textContent.includes('stopped delivering audio'));
+    await waitStatus(/stopped delivering audio/);
     await waitReleased();
     check('a device failure releases the microphone and discards the take', await released() && await registered() === 0);
 
     // ---- Denied permission and a missing device (synthetic getUserMedia errors).
     for (const [failure, expected] of [['NotAllowedError', 'denied'], ['NotFoundError', 'No usable microphone']]) {
       await page.evaluate(name => { globalThis.__takeFailure = name; }, failure);
-      await page.click(`${recorder} [data-take=start]`);
-      await page.waitForFunction(text => document.querySelector('[data-take-message]')?.textContent.includes(text), expected);
-      check(`${failure} is explained`, await page.locator(`${recorder} [data-take=start]`).isVisible(), await takeMessage());
+      await page.click(`${header} [data-take=start]`);
+      await page.waitForFunction(value => document.querySelector('[data-message]')?.textContent.includes(value), expected);
+      check(`${failure} is explained`, await page.locator(`${header} [data-take=start]`).isVisible(), await status());
     }
     await page.evaluate(() => { globalThis.__takeFailure = null; });
 
     // ---- Take limit: recording stops on its own at 30 s and keeps the take for review.
     if (process.env.MIA_TAKE_LIMIT_CHECK !== '0') {
-      await page.click(`${recorder} [data-take=start]`);
-      await page.waitForSelector(`${recorder} [data-take=edit]`, {timeout: 40000});
-      check('the take limit stops recording', (await takeMessage()).includes('30 s take limit'));
-      check('the limited take is 30 s long', /30\.00 s · /.test(await page.locator(recorder).textContent()));
+      await page.click(`${header} [data-take=start]`);
+      await page.waitForSelector(`${lab} [data-edit-slice]`, {timeout: 40000});
+      check('the take limit stops recording', (await status()).includes('30 s take limit'), await status());
+      check('the limited take is 30 s long', /Length\s*30\.00 s/.test(await inspectorText()));
       await waitReleased();
-      await page.click(`${recorder} [data-take=discard]`);
+      await discard();
     }
 
-    // ---- Keep a take, then work with it in Sample Lab.
+    // ---- Keep a take, then transform a range of it in Core.
     await record(2000);
-    await page.click(`${recorder} [data-take=stop]`);
-    await page.waitForSelector(`${editor} [data-edit-slice]`);
-    await selectSlice(.25, 1.25);
-    // Keep only the original take: no edited sequence is saved when its name is empty.
-    await page.fill(`${recorder} [name=sequence_name]`, '');
-    await page.fill(`${recorder} [name=name]`, 'Hum take');
-    await page.fill(`${recorder} [name=creator]`, 'Browser fixture');
-    await page.check(`${recorder} [name=attest]`);
+    await page.click(`${header} [data-take=stop]`);
+    await page.waitForSelector(`${lab} [data-edit-slice]`);
+    await selectRange(.25, 1.25);
+    await page.click(`${header} [data-lab=save]`);
+    check('an unedited take offers no edited sequence', !(await page.locator(`${inspector} [data-take-sequence]`).count()));
+    await page.fill(`${inspector} [data-take-form=keep] [name=name]`, 'Hum take');
+    await page.fill(`${inspector} [data-take-form=keep] [name=creator]`, 'Browser fixture');
+    await page.check(`${inspector} [data-take-form=keep] [name=attest]`);
     const keepRequests = requests.length;
-    await page.click(`${recorder} [data-take-form=keep] button:not([type=button])`);
-    await page.waitForSelector('[data-sample-body] [data-wave]', {timeout: 15000});
+    await page.click(`${inspector} [data-take-form=keep] button.primary`);
+    await waitStatus(/Take kept|not kept/);
     const imports = requests.slice(keepRequests).filter(item => item.path === '/api/audio-import');
     check('keeping uses the existing recording import once', imports.length === 1, JSON.stringify(imports));
     const rows = await call('audio_list', {project_id: project});
@@ -229,28 +246,30 @@ async function main() {
       && take.rights.use && take.rights.modify && !take.rights.redistribute && take.clearance === 'private-use-review', JSON.stringify(take.rights));
     check('the take keeps its name and mono 24-bit working audio', take.name === 'Hum take' && take.channels === 1 && take.canonical_encoding === 'PCM_24');
     const rate = take.sample_rate;
-    check('Sample Lab opens the kept take with the selected slice\'s region', (await page.locator('[data-sample-body]').textContent())
-      .includes(`Selected ${Math.round(.25 * rate)}–${Math.round(1.25 * rate)} frames`), await page.locator('[data-sample-body] .tools span').first().textContent());
+    check('Sample Lab opens the kept take as the original lane', /Original Recording · kept/.test(await page.locator(`${lab} [data-lab-lane=source]`).textContent()));
     check('keeping a take does not change the score', (await call('composition_inspect', {project_id: project})).revision === scoreBefore);
 
-    // Dry source selection and a pitch-preserving transform are requested explicitly; only then does Core process.
+    // A pitch shift of the selected range is requested explicitly; only then does Core process, and nothing registers.
     check('no recipe ran before it was requested', !requests.some(item => item.operation === 'audio_transform'));
-    await page.click('[data-sample=selection]');
-    await page.waitForFunction(() => document.getElementById('playing').textContent === 'Source selection', null, {timeout: 15000});
-    await page.selectOption('[data-sample-form=step] [name=operation]', 'pitch-shift');
-    await page.fill('[data-sample-form=step] [name=semitones]', '5');
-    await page.click('[data-sample-form=step] button');
-    await page.waitForSelector('text=pitch-shift');
-    await page.click('[data-sample-form=transform] button');
-    await page.waitForFunction(() => document.getElementById('playing').textContent === 'Processed selection', null, {timeout: 30000});
-    check('the transformed preview registers nothing', await registered() === 1);
-    await page.fill('[data-sample-form=transform] [name=name]', 'Hum up a fourth');
-    await page.click('[data-sample-form=transform] button');
-    await page.waitForFunction(() => document.querySelector('[data-message]')?.textContent.includes('Saved a new immutable sample'), null, {timeout: 30000});
+    await page.click(`${lab} [data-lab-lane=source]`);
+    await selectRange(.25, 1.25);
+    const selected = await page.locator(`${lab} [data-edit-summary]`).textContent();
+    await page.click(`${header} [data-lab=transform]`);
+    await page.check(`${inspector} [name=route][value=sound]`);
+    await page.selectOption(`${inspector} [data-sample-form=add-step] [name=operation]`, 'pitch-shift');
+    await page.fill(`${inspector} [data-sample-form=add-step] [name=semitones]`, '5');
+    await page.click(`${inspector} [data-sample-form=add-step] button`);
+    await page.click(`${inspector} [data-lab=run-sound]`);
+    await waitStatus(/Preview added|not/, 30000);
+    check('the transformed preview registers nothing', await registered() === 1, await status());
+    await page.fill(`${inspector} [data-sample-form=save-lane] [name=name]`, 'Hum up a fourth');
+    await page.click(`${inspector} [data-sample-form=save-lane] button`);
+    await waitStatus(/Saved Sample Hum up a fourth/, 30000);
     const after = await call('audio_list', {project_id: project});
     const derived = after.find(item => item.name === 'Hum up a fourth');
     check('a named derivative is saved from the take', derived && derived.source_asset === take.id && derived.recipe.steps[0].op === 'pitch-shift', JSON.stringify(derived).slice(0, 300));
-    check('the derivative pins the selection', derived.recipe.start === Math.round(.25 * rate) && derived.recipe.end === Math.round(1.25 * rate));
+    check('the derivative pins the selection', Math.abs(derived.recipe.start - Math.round(.25 * rate)) < rate * .01 && Math.abs(derived.recipe.end - Math.round(1.25 * rate)) < rate * .01,
+      `${derived.recipe.start} ${derived.recipe.end} · ${selected}`);
     const original = after.find(item => item.id === take.id);
     check('the original take is unchanged', original.sha256 === take.sha256 && original.original_sha256 === take.original_sha256);
     check('the score is still unchanged', (await call('composition_inspect', {project_id: project})).revision === scoreBefore);
@@ -262,12 +281,12 @@ async function main() {
       ({browser, page, errors, requests} = await session(file));
       await openSampleLab();
       await record(1200);
-      if (expectation === 'clipping') check('clipping is shown while recording', await page.locator(`${recorder} [data-take-clip]`).isVisible());
-      await page.click(`${recorder} [data-take=stop]`);
-      await page.waitForSelector(`${recorder} .take-warning`);
-      const warning = await page.locator(`${recorder} .take-warning`).first().textContent();
+      if (expectation === 'clipping') check('clipping is shown while recording', await page.locator(`${header} [data-take-clip]`).isVisible());
+      await page.click(`${header} [data-take=stop]`);
+      await page.waitForSelector(`${inspector} .take-warning`);
+      const warning = await page.locator(`${inspector} .take-warning`).first().textContent();
       check(`a ${expectation} take is reported`, warning.toLowerCase().includes(expectation), warning);
-      await page.click(`${recorder} [data-take=discard]`);
+      await discard();
       check(`the ${expectation} take is not kept`, await registered() === 2);
       check(`no page errors (${expectation})`, !errors.length, errors.join(' | '));
       await browser.close();

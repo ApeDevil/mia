@@ -2,6 +2,14 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Sample Lab workspace (#39)
+
+- Sample Lab is one track-based workspace: the original, its edited sequence and every transformation are **lanes** under one time ruler with one zoom, scroll and playhead. A compact header holds the project and source and the primary actions (Record, Import, Transform, Keep take or Save, Add to Studio); one toolbar holds playback and editing; the selected lane's details and forms moved into the app inspector; playback stays on the shared transport.
+- **Transform** creates a branch below the selected lane: **Audio to Sound** runs the existing Core recipe steps as a preview lane (chains up to 12 steps, saved as immutable Samples; quick page-local variations for unkept audio) and **Audio to Melody** runs the on-device transcriber as a notes lane aligned with its audio (the pYIN Core analysis is an optional evidence lane of a kept original).
+- Lanes name their time domain (source, sequence or transformed time). Results of an earlier version of their parent are marked, stay valid alternatives and are only made again explicitly. Compare switches between a lane and its parent at the same position.
+- **Add to Studio** places the Recording or a saved result as an Audio Clip, makes a sampled Instrument, or prepares and adds notes as one revision with undo. Lanes are page-local and never Studio Tracks.
+- No Core operation, schema or recipe changed. `audio-editor.js` became `lab-timeline.js` (lanes and toolbar) with the pure lane model `lab-lanes.js`. New checks `tests/browser/verify-lab-lanes.mjs`, `tests/browser/verify-sample-lab.cjs` (replacing `verify-audio-editor.cjs`) and `tests/test_sample_lab.py`; the microphone-take, melody and extended browser checks follow the new layout, and `install_mi_synth.py` installs into the configured workspace.
+
 ## Musical keyboard and LYNXtone (#37)
 
 - Studio → **Keyboard** plays notes and chords from the computer keyboard (piano rows or scale rows, by physical key position so QWERTY and QWERTZ agree), an imported or calibrated ergonomic layout, or the pointer, with an explicit musical mode, held-key and note-name display, octave/register, named dynamics, sustain and All notes off.
