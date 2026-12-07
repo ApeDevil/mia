@@ -751,51 +751,117 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .take-live { color:var(--state-error); font-weight:600 }
 .take-clip { color:var(--state-error) }
 .take-warning { color:var(--text); border-left:3px solid var(--state-warning); padding:4px 10px; margin:6px 0 }
-/* Melody to notes (#30): proposed notes in the intent family, flagged notes dashed in the warning state, uncertain
-   regions shaded; the measured contour as in acoustic evidence. Excluded notes stay visible, hollow and faint. */
-.melody-roll { max-height:170px; cursor:default }
-.melody-roll .melody-grid { stroke:var(--grid-bar) }
-.melody-roll .melody-label { fill:var(--text-3); font-size:9px }
-.melody-roll .melody-contour { stroke:var(--analysis-ink); stroke-width:1.2; fill:none; opacity:.8 }
-.melody-roll .melody-region { fill:var(--state-warning-surface); opacity:.85 }
-.melody-roll .melody-note { fill:var(--intent-fill); stroke:var(--intent-mark); stroke-width:1.4; cursor:pointer }
-.melody-roll .melody-note.flagged { stroke:var(--state-warning); stroke-dasharray:3 2 }
-.melody-roll .melody-note.excluded { fill:none; opacity:.4 }
-.melody-panel .legend .key { display:inline-block; width:14px; height:8px; margin-inline:4px 2px; vertical-align:middle }
-.melody-panel .legend .key.note { background:var(--intent-fill); border:1px solid var(--intent-mark) }
-.melody-panel .legend .key.region { background:var(--state-warning-surface) }
-.melody-panel .legend .key.contour { border-top:2px solid var(--analysis-ink); height:0 }
-.melody-panel progress { width:160px }
-.melody-panel tr.flagged td:last-child { color:var(--state-warning) }
+/* Proposed notes (#30, drawn in Sample Lab lanes since #39): the intent family, flagged notes dashed in the warning
+   state, uncertain regions shaded; the measured contour as in acoustic evidence. Excluded notes stay visible, hollow
+   and faint. */
+.lab-timeline .melody-grid { stroke:var(--grid-bar) }
+.lab-timeline .melody-label { fill:var(--text-3); font-size:9px; pointer-events:none }
+.lab-timeline .melody-contour { stroke:var(--analysis-ink); stroke-width:1.2; fill:none; opacity:.8; pointer-events:none }
+.lab-timeline .melody-region { fill:var(--state-warning-surface); opacity:.85 }
+.lab-timeline .melody-note { fill:var(--intent-fill-hi); stroke:var(--intent-mark); stroke-width:1.4; cursor:pointer }
+.lab-timeline .melody-note.flagged { stroke:var(--state-warning); stroke-dasharray:3 2 }
+.lab-timeline .melody-note.excluded { fill:none; opacity:.45 }
+.lab-timeline .acoustic-note { fill:none; stroke:var(--intent-mark); stroke-width:1.2; stroke-dasharray:3 2 }
+.lab-timeline .acoustic-onset { stroke:var(--analysis-line); stroke-width:1 }
+.lab-inspector .legend .key { display:inline-block; width:14px; height:8px; margin-inline:4px 2px; vertical-align:middle }
+.lab-inspector .legend .key.note { background:var(--intent-fill); border:1px solid var(--intent-mark) }
+.lab-inspector .legend .key.region { background:var(--state-warning-surface) }
+.lab-inspector .legend .key.contour { border-top:2px solid var(--analysis-ink); height:0 }
+.lab-inspector progress { width:120px }
+.lab-inspector tr.flagged td:last-child { color:var(--state-warning) }
 .melody-plan { border:1px dashed var(--intent-mark); border-radius:var(--radius-sm); padding:8px 12px; margin-top:8px }
-.melody-sources { border:1px solid var(--border-subtle); border-radius:var(--radius-sm); display:flex; gap:var(--space-2) }
 
-/* Audio Editor (#33): one lane of slices over the immutable source, a ruler with the playhead, and range selection. */
-.audio-editor .editor-transport .editor-time { font-family:var(--font-code); font-variant-numeric:tabular-nums; min-width:19ch }
-.audio-editor .editor-tools button span:empty { display:none }
-.audio-editor .editor-zoom { display:inline-flex; gap:var(--space-1) }
-.audio-editor .editor-view { overflow-x:auto; overflow-y:hidden; margin:var(--space-2) 0; border:1px solid var(--border-subtle);
-  border-radius:var(--radius); background:var(--surface-sunken); touch-action:pan-y }
-.audio-editor .editor-view:focus-visible { outline:2px solid var(--focus); outline-offset:2px; box-shadow:0 0 0 4px var(--focus-halo) }
-.audio-editor .editor-spacer { min-width:100% }
-.audio-editor .editor-svg { position:sticky; left:0; display:block; user-select:none; touch-action:none }
-.audio-editor .editor-ruler { fill:var(--surface-header); cursor:col-resize }
-.audio-editor .editor-tick { stroke:var(--text-3) }
-.audio-editor .editor-label { fill:var(--text-3); font-size:10px; pointer-events:none }
-.audio-editor .editor-lane { fill:var(--surface-lane) }
-.audio-editor .editor-slice rect { fill:var(--audio-fill); stroke:var(--audio-mark); stroke-width:1 }
-.audio-editor .editor-slice.selected rect { fill:var(--audio-fill-hi); stroke:var(--select); stroke-width:2 }
-.audio-editor .editor-slice.refused rect { stroke:var(--state-error); stroke-dasharray:4 3 }
-.audio-editor .editor-wave { stroke:var(--audio-ink); stroke-width:1; fill:none; pointer-events:none }
-.audio-editor .editor-wave.original { stroke:var(--audio-mark) }
-.audio-editor .editor-used { fill:var(--audio-fill); opacity:.7 }
-.audio-editor .editor-slice-label { fill:var(--audio-ink); font-size:10px; pointer-events:none }
-.audio-editor .editor-range { fill:var(--select); opacity:.16; pointer-events:none }
-.audio-editor .editor-playhead path { stroke:var(--playhead); stroke-width:2; pointer-events:none }
-.audio-editor .editor-playhead .editor-playhead-handle { fill:var(--playhead); stroke:none }
-.audio-editor .editor-details { margin-top:var(--space-2) }
-.take-sequence { border:1px solid var(--border-subtle); border-radius:var(--radius); padding:var(--space-1) var(--space-2); display:flex; flex-wrap:wrap; gap:var(--space-2); align-items:center }
-.audio-editor .editor-mode { display:inline-flex; gap:var(--space-2); padding-inline:var(--space-1); border:1px solid var(--border-subtle); border-radius:var(--radius) }
+/* Sample Lab (#39): a compact header of primary actions, one toolbar, lanes on one time ruler, the shared inspector. */
+.lab-shell { display:grid; gap:var(--space-2); align-content:start; min-width:0 }
+.lab-header { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:6px 8px; border:1px solid var(--border-subtle); border-radius:var(--radius); background:var(--surface-header) }
+.lab-header .lab-field { display:inline-flex; align-items:center; gap:5px; color:var(--text-3); font-size:var(--text-xs) }
+.lab-header .lab-field { flex:1 1 110px; min-width:0; max-width:220px }
+.lab-header .lab-field select { width:100%; min-width:0 }
+.lab-header .lab-field > .lab-field-name { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+.lab-header button span, .lab-toolbar button span { white-space:nowrap }
+.lab-record-slot { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px }
+.lab-record .icon { color:var(--state-error) }
+.lab-record-slot meter { width:110px }
+.lab-device select { max-width:64px }
+.lab-clock { font-family:var(--font-code); font-variant-numeric:tabular-nums }
+.lab-status { min-height:1.4em; margin:0 }
+.lab-status:empty { display:none }
+.take-live { color:var(--state-error); font-weight:600 }
+.take-clip { color:var(--state-error) }
+.take-warning { color:var(--text); border-left:3px solid var(--state-warning); padding:4px 10px; margin:6px 0 }
+.take-sequence { border:1px solid var(--border-subtle); border-radius:var(--radius); padding:var(--space-1) var(--space-2); display:grid; gap:var(--space-1) }
+.lab-empty { padding:var(--space-4); text-align:left }
+.lab-footnote { margin:0 }
+.lab-timeline { padding:6px 8px; min-width:0 }
+.lab-toolbar { margin-block:0 6px; gap:4px }
+.lab-toolbar .lab-group { display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px }
+.lab-toolbar button span:empty { display:none }
+.lab-toolbar .editor-time { font-family:var(--font-code); font-variant-numeric:tabular-nums; min-width:19ch; color:var(--text-2) }
+.lab-toolbar .editor-zoom { display:inline-flex; gap:var(--space-1) }
+.lab-toolbar .editor-mode { display:inline-flex; gap:var(--space-2); padding-inline:var(--space-1); border:1px solid var(--border-subtle); border-radius:var(--radius) }
+.lab-timeline-grid { display:grid; grid-template-columns:minmax(150px,var(--lab-head-width,196px)) minmax(0,1fr); border:1px solid var(--border-subtle); border-radius:var(--radius); overflow:hidden; background:var(--surface-sunken) }
+.lab-heads { display:flex; flex-direction:column; border-right:1px solid var(--border); background:var(--surface-header); min-width:0 }
+.lab-ruler-head { display:flex; align-items:center; padding-left:12px; color:var(--text-3); font-size:var(--text-xs); border-bottom:1px solid var(--border-subtle); box-sizing:border-box }
+.lab-head { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:stretch; border-bottom:1px solid var(--border-subtle); box-sizing:border-box; min-width:0 }
+.lab-head .track-head { position:static; height:100%; border-right:0; grid-template-columns:4px 16px minmax(0,1fr); align-content:center }
+.lab-head .track-head .name { gap:1px }
+.lab-head.selected .track-head { background:var(--surface-raised); box-shadow:inset 0 0 0 2px var(--select) }
+.lab-head.stale .track-head strong { font-style:italic }
+.lab-badge { justify-self:start; max-width:100%; overflow:hidden; text-overflow:ellipsis; border:1px solid var(--border); border-radius:999px; padding:0 6px; font-size:var(--text-xs) }
+.lab-badge.good { color:var(--state-positive); border-color:currentColor }
+.lab-badge.warning { color:var(--state-warning); border-color:currentColor }
+.lab-badge.proposal { color:var(--intent-ink); border:1px dashed var(--intent-mark) }
+.lab-listen { align-self:center; margin-right:6px; min-width:30px; padding-inline:6px }
+.lab-listen[aria-pressed=true] { box-shadow:inset 0 0 0 2px var(--select) }
+.lab-view { overflow-x:auto; overflow-y:hidden; touch-action:pan-y; min-width:0 }
+.lab-view:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
+.lab-timeline .editor-spacer { min-width:100% }
+.lab-timeline .editor-svg { position:sticky; left:0; display:block; user-select:none; touch-action:none }
+.lab-timeline .editor-ruler { fill:var(--surface-header); cursor:col-resize }
+.lab-timeline .editor-tick { stroke:var(--text-3) }
+.lab-timeline .editor-label { fill:var(--text-3); font-size:10px; pointer-events:none }
+.lab-timeline .editor-lane { fill:var(--surface-lane) }
+.lab-timeline .lab-lane-body.selected .editor-lane { fill:var(--surface-raised) }
+.lab-timeline .lab-lane-body.stale .editor-wave, .lab-timeline .lab-lane-body.stale .melody-note { opacity:.55 }
+.lab-timeline .lab-lane-rule { stroke:var(--border-subtle) }
+.lab-timeline .editor-slice rect { fill:var(--audio-fill); stroke:var(--audio-mark); stroke-width:1 }
+.lab-timeline .editor-slice.selected rect { fill:var(--audio-fill-hi); stroke:var(--select); stroke-width:2 }
+.lab-timeline .editor-slice.refused rect { stroke:var(--state-error); stroke-dasharray:4 3 }
+.lab-timeline .editor-wave { stroke:var(--audio-ink); stroke-width:1; fill:none; pointer-events:none }
+.lab-timeline .editor-wave.original { stroke:var(--audio-mark) }
+.lab-timeline .editor-used { fill:var(--audio-fill); opacity:.7 }
+.lab-timeline .editor-slice-label { fill:var(--audio-ink); font-size:10px; pointer-events:none }
+.lab-timeline .editor-range { fill:var(--select); opacity:.16; pointer-events:none }
+.lab-timeline .lab-marker { stroke:var(--composition-mark); stroke-width:2 }
+.lab-timeline .lab-candidate { stroke:var(--state-warning); stroke-width:1.5 }
+.lab-timeline .lab-lane-note { fill:var(--text-3); font-size:11px; pointer-events:none }
+.lab-timeline .lab-progress-track { fill:var(--border-subtle) }
+.lab-timeline .lab-progress { fill:var(--intent-mark) }
+.lab-timeline .lab-source-position { stroke:var(--playhead); stroke-width:1.5; stroke-dasharray:3 3; pointer-events:none }
+.lab-timeline .editor-playhead path { stroke:var(--playhead); stroke-width:2; pointer-events:none }
+.lab-timeline .editor-playhead .editor-playhead-handle { fill:var(--playhead); stroke:none }
+.lab-summary { margin:4px 0 0; font-size:var(--text-sm) }
+.lab-inspector-head { display:grid; grid-template-columns:20px minmax(0,1fr); gap:8px; align-items:start; border-left:3px solid var(--fam-mark); padding-left:8px; margin-bottom:8px }
+.lab-inspector-head > .icon { color:var(--fam-mark); width:18px; height:18px; margin-top:3px }
+.lab-inspector-head h2 { margin:0 }
+.lab-inspector h3 { font-size:var(--text-md); margin:12px 0 4px }
+.lab-facts { display:grid; grid-template-columns:auto minmax(0,1fr); gap:2px 10px; margin:6px 0; font-size:var(--text-sm) }
+.lab-facts dt { color:var(--text-3) }
+.lab-facts dd { margin:0; overflow-wrap:anywhere }
+.lab-details { border-top:1px solid var(--border-subtle); padding-block:6px }
+.lab-details summary { cursor:pointer; color:var(--text-2) }
+.lab-routes { border:1px solid var(--border-subtle); border-radius:var(--radius); display:grid; gap:4px; padding:6px 8px }
+.lab-routes small { color:var(--text-3); display:block; padding-left:22px }
+.inspect .melody-notes-list { overflow-x:auto }
+.inspect .melody-notes-list table { font-size:var(--text-xs) }
+.inspect .melody-notes-list :is(th, td) { padding:3px 5px; white-space:nowrap }
+.lab-steps { padding-left:20px }
+.lab-steps button { padding:0 4px; min-height:0 }
+.inspect .lab-form label.choice, .inspect form .choice { display:flex; grid-template-columns:none; gap:6px }
+@media (max-width:880px) {
+  .lab-timeline-grid { --lab-head-width:128px }
+  .lab-toolbar .lab-group > [data-edit=original], .lab-toolbar .editor-time { display:none }
+}
 
 /* The active creative workspace, shown where projects are listed. */
 .workspace-location { margin:-4px 0 12px; color:var(--text-3); font-size:var(--text-sm); overflow-wrap:anywhere }

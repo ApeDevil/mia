@@ -197,5 +197,8 @@ export function createAcousticEvidence({op}) {
     return "Applied as one revision. Undo in Studio restores the previous revision.";
   }
 
-  return {section, analyse, transcribe, preview, decide, refresh};
+  // The finished analysis of exactly this interval, for drawing it as a lane (#39), or null.
+  const current = ({owner, asset, selection}) => results?.key === keyOf(owner, asset, selection) ? results.items : null;
+
+  return {section, analyse, transcribe, preview, decide, refresh, current};
 }

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Sample Lab's microphone take recorder: the interface around mic-capture.js. A take lives only in this page until
-// the artist keeps it; keeping hands a WAV to the existing recording import. Leaving the recorder, changing project,
-// cancelling, stopping or a device failure always releases the microphone. Listening to and editing a finished take
-// is the Audio Editor's work (audio-editor.js); this module records, keeps and discards.
-import {escape, preference, remember} from "/ui.js";
+// the artist keeps it; keeping hands a WAV to the existing recording import. Leaving Sample Lab, changing project,
+// cancelling, stopping or a device failure always releases the microphone. Since #39 the recorder draws its controls
+// (Record, the live level, Stop and Cancel) in Sample Lab's header; the finished take becomes the original lane, and
+// the Keep form with its ownership declarations appears in the inspector when the artist chooses Keep.
+import {escape, icon, preference, remember} from "/ui.js";
 import {TAKE_LIMIT_SECONDS, captureMessage, encodeWav, listInputs, microphoneSupport, startCapture} from "/mic-capture.js";
 
 // A finished take that was neither kept nor discarded survives leaving and reopening Sample Lab in this page.
@@ -12,19 +13,18 @@ let takeCount = 0;
 export const hasUnkeptTake = () => Boolean(retained);
 
 const seconds = value => `${value.toFixed(2)} s`;
-const dbfs = value => value > 0 ? `${(20 * Math.log10(value)).toFixed(1)} dBFS` : '−∞ dBFS';
+export const dbfs = value => value > 0 ? `${(20 * Math.log10(value)).toFixed(1)} dBFS` : '−∞ dBFS';
 const today = () => new Date().toLocaleDateString('en-CA');
 const stamp = () => new Date().toTimeString().slice(0, 5);
 
-export function createTakeRecorder(container, {keep, onTake = () => {}, onEdit = () => {}}) {
+// container: the header slot for the record controls. keep({blob, filename, name, rights, take, sequenceName}) keeps a
+// take; onTake(take|null) reports the finished take; onChange() asks Sample Lab to redraw what depends on the state.
+export function createTakeRecorder(container, {keep, onTake = () => {}, onChange = () => {}}) {
   let project = null, session = null, take = retained?.take || null, state = take ? 'ready' : 'idle', message = '', devices = [];
-  let device = preference('take-device', ''), liveClipped = 0, shown = 0, edited = null;
+  let device = preference('take-device', ''), liveClipped = 0, shown = 0;
   const support = microphoneSupport();
 
-  const clear = () => {
-    take = null;
-    retained = null;
-  };
+  const clear = () => { take = null; retained = null; };
   const abandon = (text = '') => {
     if (session) { session.cancel(); session = null; }
     if (state === 'requesting' || state === 'recording') state = 'idle';
@@ -43,11 +43,12 @@ export function createTakeRecorder(container, {keep, onTake = () => {}, onEdit =
   }
 
   async function start() {
-    if (!project?.editable) return;
+    if (!project?.editable || state === 'requesting' || state === 'recording' || state === 'saving') return;
     message = '';
     state = 'requesting';
     liveClipped = 0;
     shown = 0;
+    // A new recording replaces an unkept take, as Record always has: the previous take is discarded first.
     clear();
     draw();
     let opened;
@@ -109,16 +110,16 @@ export function createTakeRecorder(container, {keep, onTake = () => {}, onEdit =
     abandon('Recording cancelled. Nothing was kept.');
     draw();
   }
-  function discard() {
+  function discard(edited = false) {
+    if (state === 'saving') return;
     clear();
     state = 'idle';
     message = edited ? 'Take and its edits discarded. Nothing was kept.' : 'Take discarded. Nothing was kept.';
-    edited = null;
     draw();
   }
-  async function save(values) {
+  async function save(values, {edited = false} = {}) {
     if (!take || !project?.editable || state === 'saving') return;
-    const kept = take, name = values.name.trim() || `Take ${stamp()}`;
+    const kept = take, name = (values.name || '').trim() || `Take ${stamp()}`;
     const sequenceName = edited && values.sequence_name !== undefined ? values.sequence_name.trim() : '';
     remember('take-creator', values.creator);
     const label = (kept.device || 'the default microphone').slice(0, 200);
@@ -141,72 +142,64 @@ export function createTakeRecorder(container, {keep, onTake = () => {}, onEdit =
       state = 'ready';
       message = `The take was not kept: ${error.message}`;
       draw();
+      throw error;
     }
+  }
+
+  // The Keep form for the inspector: the ownership declarations a self-recorded take carries. edited: a description
+  // of the take's edits, which can be kept as a named edited sequence at the same time.
+  function keepForm({edited = null} = {}) {
+    if (!take || !project) return '';
+    if (!project.editable) return `<p>${escape(project.reason || 'Keeping a take needs an editable project.')}</p>`;
+    const busy = state === 'saving' ? 'disabled' : '';
+    return `<form class="tools lab-form" data-take-form="keep" aria-label="Keep the take">
+      <label>Take name <input name="name" maxlength="120" value="Take ${escape(stamp())}" required></label>
+      <label>Creator <input name="creator" maxlength="180" value="${escape(preference('take-creator', ''))}" required></label>
+      <label>Composition rights <input name="composition_rights" maxlength="300" value="Original material by the creator" required></label>
+      <label class="choice"><input type="checkbox" name="commercial"> Allow commercial use</label>
+      <label class="choice"><input type="checkbox" name="redistribute"> Allow redistribution</label>
+      <label class="choice"><input type="checkbox" name="attest" required> I performed and recorded this take myself</label>
+      ${edited ? `<fieldset class="take-sequence" data-take-sequence><legend>Edited sequence</legend>
+        <label>Edited sequence name <input name="sequence_name" maxlength="120" value="Take ${escape(stamp())} · edited"></label>
+        <span class="muted" data-take-sequence-summary>${escape(edited)}</span>
+        <span class="muted">Leave the name empty to keep only the original take; the edits stay in the lanes.</span></fieldset>` : ''}
+      <button class="primary" ${busy}>${state === 'saving' ? 'Keeping take…' : edited ? 'Keep take and edited sequence' : 'Keep take in project'}</button>
+      <button type="button" data-take="discard" ${busy}>Discard take</button></form>
+      <p class="quiet">Keeping registers the complete take as a private project Recording (self-recorded, original); its audio never changes afterwards.</p>`;
   }
 
   function draw() {
     if (!container.isConnected && state !== 'idle') return;
-    // The finished take, for page-local consumers (the Audio Editor, Melody to notes); null when there is none.
+    // The finished take, for the lanes and transformations; null when there is none.
     onTake(take && (state === 'ready' || state === 'saving') ? take : null);
-    if (!project) { container.hidden = true; container.innerHTML = ''; return; }
-    container.hidden = false;
-    const intro = `<p class="muted">Record a short whistle or hum from a microphone. Mia asks the browser for access when you start, records up to ${TAKE_LIMIT_SECONDS} s, never plays the input back while recording, and keeps nothing until you choose Keep.</p>`;
+    if (!project) { container.innerHTML = ''; onChange(); return; }
     let content;
-    if (!project.editable) content = `<p>${escape(project.reason || 'Recording needs an editable project.')}</p>`;
-    else if (!support.ok) content = `<p>${escape(support.reason)}</p>`;
-    else if (state === 'idle') content = `<div class="tools"><label>Microphone <select name="take-device">
-        <option value="">Default microphone</option>${devices.filter(item => item.id && item.id !== 'default').map(item =>
-          `<option value="${escape(item.id)}" ${item.id === device ? 'selected' : ''}>${escape(item.label)}</option>`).join('')}</select></label>
-        <button type="button" data-take="start">Start recording</button></div>`;
-    else if (state === 'requesting') content = `<div class="tools"><span>Waiting for microphone access…</span>
-        <button type="button" data-take="cancel">Cancel</button></div>`;
-    else if (state === 'recording') content = `<div class="tools take-recording"><span class="take-live">● Recording</span>
-        <span data-take-time>${seconds(session?.seconds() || 0)} of ${TAKE_LIMIT_SECONDS} s</span>
-        <label>Input level <meter data-take-level min="0" max="1" low=".5" high=".9" optimum=".3" value="0"></meter></label>
+    const disabled = !project.editable || !support.ok;
+    const why = !project.editable ? project.reason || 'Recording needs an editable project.' : support.reason;
+    if (state === 'requesting') content = `<span class="lab-live">Waiting for microphone access…</span>
+        <button type="button" data-take="cancel">${icon('stop')}<span>Cancel</span></button>`;
+    else if (state === 'recording') content = `<span class="take-live" role="status">● Recording</span>
+        <span data-take-time class="lab-clock">${seconds(session?.seconds() || 0)} of ${TAKE_LIMIT_SECONDS} s</span>
+        <meter data-take-level min="0" max="1" low=".5" high=".9" optimum=".3" value="0" aria-label="Input level" title="${escape(session?.device || 'Default microphone')}"></meter>
         <strong data-take-clip class="take-clip" ${liveClipped ? '' : 'hidden'}>Clipping</strong>
-        <button type="button" data-take="stop">Stop</button><button type="button" data-take="cancel">Cancel</button></div>
-        <p class="muted">${escape(session?.device || 'Default microphone')}</p>`;
-    else {
-      const rate = take.sampleRate, warnings = [];
-      if (take.silent) warnings.push('This take is silent. Check the microphone input or level, then record again.');
-      if (take.clipped) warnings.push(`${take.clipped} samples reached full scale (clipping). Move away from the microphone or lower its input level.`);
-      const busy = state === 'saving' ? 'disabled' : '';
-      content = `<p>${seconds(take.frames / rate)} · ${rate} Hz · mono · peak ${dbfs(take.peak)} · ${escape(take.device || 'default microphone')}</p>
-        ${warnings.map(text => `<p class="take-warning" role="alert">${escape(text)}</p>`).join('')}
-        <div class="tools"><button type="button" data-take="edit" ${busy}>Edit the take in the Audio Editor</button></div>
-        <form class="tools" data-take-form="keep">
-          <label>Take name <input name="name" maxlength="120" value="Take ${escape(stamp())}" required></label>
-          <label>Creator <input name="creator" maxlength="180" value="${escape(preference('take-creator', ''))}" required></label>
-          <label>Composition rights <input name="composition_rights" maxlength="300" value="Original material by the creator" required></label>
-          <label><input type="checkbox" name="commercial"> Allow commercial use</label>
-          <label><input type="checkbox" name="redistribute"> Allow redistribution</label>
-          <label><input type="checkbox" name="attest" required> I performed and recorded this take myself</label>
-          <fieldset class="take-sequence" data-take-sequence ${edited ? '' : 'hidden'}><legend>Edited sequence</legend>
-            <label>Edited sequence name <input name="sequence_name" maxlength="120" value="Take ${escape(stamp())} · edited"></label>
-            <span class="muted" data-take-sequence-summary>${edited ? escape(edited.text) : ''}</span>
-            <span class="muted">Leave the name empty to keep only the original take; the edits stay in the editor.</span></fieldset>
-          <button ${busy}>${state === 'saving' ? 'Keeping take…' : edited ? 'Keep take and edited sequence' : 'Keep take in project'}</button>
-          <button type="button" data-take="discard" ${busy}>Discard take</button></form>`;
-    }
-    container.innerHTML = `<h2>Record a take</h2>${intro}${content}<p role="status" class="muted" data-take-message>${escape(message)}</p>`;
+        <button type="button" class="primary" data-take="stop">${icon('stop')}<span>Stop</span></button>
+        <button type="button" data-take="cancel"><span>Cancel</span></button>`;
+    else content = `<button type="button" class="lab-record" data-take="start" ${disabled || state === 'saving' ? 'disabled' : ''}
+          title="${escape(disabled ? why : `Record a take of up to ${TAKE_LIMIT_SECONDS} s from the microphone. The input is never played back.`)}">${icon('record')}<span>Record</span></button>
+        ${support.ok && project.editable ? `<label class="lab-device"><span class="sr-only">Microphone</span><select name="take-device" title="Microphone input">
+          <option value="">Mic</option>${devices.filter(item => item.id && item.id !== 'default').map(item =>
+            `<option value="${escape(item.id)}" ${item.id === device ? 'selected' : ''}>${escape(item.label)}</option>`).join('')}</select></label>` : ''}`;
+    container.innerHTML = content;
+    onChange();
   }
   container.addEventListener('click', event => {
     const action = event.target.closest('[data-take]')?.dataset.take;
     if (action === 'start') void start();
     if (action === 'stop') void stop();
     if (action === 'cancel') cancel();
-    if (action === 'discard') discard();
-    if (action === 'edit' && take) onEdit(take);
   });
   container.addEventListener('change', event => {
     if (event.target.name === 'take-device') { device = event.target.value; remember('take-device', device); }
-  });
-  container.addEventListener('submit', event => {
-    const action = event.target.dataset.takeForm;
-    if (!action) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (action === 'keep') void save(Object.fromEntries(new FormData(event.target)));
   });
   // Navigation replaces the workspace; any later level report or permission answer then releases the microphone.
   const leave = () => queueMicrotask(connected);
@@ -225,17 +218,12 @@ export function createTakeRecorder(container, {keep, onTake = () => {}, onEdit =
       draw();
     },
     dispose() { abandon(); detach(); },
-    // edited: {text} describing the Audio Editor's edits of this take, or null when it plays the take unchanged.
-    setEdited(next) {
-      edited = next;
-      const box = container.querySelector('[data-take-sequence]');
-      if (!box) return;
-      box.hidden = !edited;
-      const summary = box.querySelector('[data-take-sequence-summary]');
-      if (summary) summary.textContent = edited?.text || '';
-      const button = container.querySelector('[data-take-form=keep] > button:not([type])');
-      if (button && state === 'ready') button.textContent = edited ? 'Keep take and edited sequence' : 'Keep take in project';
-    },
+    keepForm,
+    save,
+    discard,
+    get take() { return take && (state === 'ready' || state === 'saving') ? take : null; },
     get state() { return state; },
+    get message() { return message; },
+    clearMessage() { message = ''; },
   };
 }
