@@ -1,8 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {escape, token as designToken} from "/ui.js";
 import {createAcousticEvidence} from "/acoustic-evidence.js";
-import {createTakeRecorder} from "/take-recorder.js";
+import {createTakeRecorder, hasUnkeptTake} from "/take-recorder.js";
 import {createMelodyPanel} from "/melody-notes.js";
+import {createAudioEditor, dropDraft, hasUnsavedEdits, moveDraft} from "/audio-editor.js";
+
+// A page reload or close would lose an unkept take or unsaved edits: ask first. Switching workspace keeps them.
+let guarded=false;
+const guardUnload=()=>{
+  if(guarded)return;
+  guarded=true;
+  window.addEventListener('beforeunload',event=>{if(hasUnkeptTake()||hasUnsavedEdits()){event.preventDefault();event.returnValue='';}});
+};
+const EDITOR_SECONDS=60;
 
 const number=(name,label,value)=>`<label>${label} <input required name="${name}" type="number" step="1" min="0" value="${value}"></label>`;
 const text=(name,label)=>`<label>${label} <input required name="${name}"></label>`;
@@ -10,10 +20,12 @@ const commands=['trim','reverse','gain','fade-in','fade-out','resample','channel
 const defaults={trim:{start:0,end:1},reverse:{},gain:{db:-3},'fade-in':{frames:240},
   'fade-out':{frames:240},resample:{rate:48000},channels:{channels:2},repeat:{count:2,crossfade_frames:0},'pitch-shift':{semitones:3},'time-stretch':{speed:.8}};
 
-export async function mountSampleLab(root, {op, token, projects, project, assetId, chooseProject, audition, auditionURL, openStudio, chart}) {
+export async function mountSampleLab(root, {op, token, projects, project, assetId, chooseProject, audition, auditionURL, openStudio, chart, transport}) {
+  guardUnload();
   root.innerHTML=`<label>Project <select name="owner"><option value="">Select a project</option>${projects.map(p=>
     `<option value="${escape(p.id)}" ${p.id===project?'selected':''}>${escape(p.title||p.id)}</option>`).join('')}</select></label>
     <p role="status" class="muted" data-message></p><section class="surface" data-take-recorder hidden></section>
+    <section class="surface audio-editor" data-audio-editor hidden></section>
     <section class="surface melody-panel" data-melody-panel hidden></section><div data-sample-body></div>`;
   const message=root.querySelector('[data-message]'), body=root.querySelector('[data-sample-body]');
   const owner=root.querySelector('[name=owner]');
@@ -35,15 +47,57 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       return {samples,sampleRate:decoded.sampleRate};
   };
   const melody=createMelodyPanel(root.querySelector("[data-melody-panel]"),{op,audition:auditionURL,openStudio});
-  const takeIds=new WeakMap();
-  let takeCount=0;
-  const takeSource=current=>{
-    if(!current){melody.setSource('take',null);return;}
-    const {take,selection:[first,last]}=current;
-    if(!takeIds.has(take))takeIds.set(take,++takeCount);
-    melody.setSource('take',{key:`take:${takeIds.get(take)}:${first}:${last}`,label:'Microphone take (not kept yet)',
-      seconds:(last-first)/take.sampleRate,load:async()=>({samples:take.samples.slice(first,last),sampleRate:take.sampleRate}),
-      provenance:{text:`a microphone take that was not kept (${((last-first)/take.sampleRate).toFixed(3)} s)`}});
+  // The Audio Editor (#33) edits the unkept take or a short mono Recording; its edited sequence is a page-local
+  // source for listening, Melody to notes and, when saved, a named Sample made by the Core `sequence` recipe step.
+  let currentTake=null;
+  const editorTake=take=>({key:take.key,kind:'take',label:'Microphone take (not kept yet)',samples:take.samples,sampleRate:take.sampleRate});
+  const editorChanged=current=>{
+    if(current?.source.kind==='take')recorder.setEdited(current.edited?{text:`${current.slices} ${current.slices===1?'slice':'slices'} · ${current.seconds.toFixed(3)} s`}:null);
+    else recorder.setEdited(null);
+    if(!current?.edited){melody.setSource('edit',null);return;}
+    const {source}=current, describe=`${current.slices} ${current.slices===1?'slice':'slices'}, ${current.seconds.toFixed(3)} s, edge fades ${(current.fadeFrames/source.sampleRate*1000).toFixed(1)} ms`;
+    melody.setSource('edit',{key:`edit:${source.key}:${current.key}`,label:`Edited sequence of ${source.kind==='take'?'the take':source.label} (${current.slices} ${current.slices===1?'slice':'slices'})`,
+      seconds:current.seconds,load:async()=>({samples:current.assembled().slice(),sampleRate:source.sampleRate}),
+      provenance:{text:source.kind==='take'?`an Audio Editor sequence of a microphone take that was not kept (${describe})`
+        :`an Audio Editor sequence of Recording ${source.label} (${source.asset.id}, sha256 ${source.asset.sha256.slice(0,12)}; ${describe})`}});
+  };
+  // Reproduces the edited sequence in Core as a named Sample and checks it against the page-local preview.
+  const saveSequence=async({name,state,asset:target=state.source.asset})=>{
+    const step=state.step(), preview=state.assembled();
+    const result=await op('audio_transform',{project_id:owner.value,asset_id:target.id,expected:target.sha256,
+      recipe:{start:0,end:target.frames,steps:[step]},name});
+    const saved=await decodeAudio({project:owner.value,audio_asset:result.id},target.sample_rate);
+    let difference=saved.samples.length===preview.length?0:Infinity;
+    for(let i=0;i<preview.length&&difference<Infinity;i++)difference=Math.max(difference,Math.abs(saved.samples[i]-preview[i]));
+    if(root.isConnected)await handlers.load(result.id);
+    const verdict=difference<=3e-7?'It matches the edited preview within the PCM 24-bit encoding':`Warning: it differs from the edited preview by up to ${difference.toFixed(7)}`;
+    return {result,difference,text:`Saved Sample ${result.name} (${result.frames} frames). ${verdict}. The source stays unchanged.`};
+  };
+  const editor=createAudioEditor(root.querySelector('[data-audio-editor]'),{transport,onChange:editorChanged,
+    save:async({name,state})=>{
+      if(busy)throw Error('Wait for the current Sample Lab action to finish.');
+      let text='';
+      await send(async()=>{text=(await saveSequence({name,state})).text;return text;});
+      if(!text)throw Error(message.textContent||'The Sample was not saved.');
+      return text;
+    }});
+  const openRecordingInEditor=async(record,owned=owner.value)=>{
+    const decoded=await decodeAudio({project:owned,audio_asset:record.id},record.sample_rate);
+    editor.setSource({key:`asset:${owned}:${record.id}:${record.sha256}`,kind:'recording',label:record.name,name:record.name,
+      samples:decoded.samples,sampleRate:decoded.sampleRate,asset:record,project:owned});
+  };
+  const takeSource=take=>{
+    const previous=currentTake;
+    currentTake=take;
+    if(!take){
+      melody.setSource('take',null);
+      if(previous){dropDraft(previous.key);if(editor.source?.key===previous.key)editor.setSource(null);}
+      return;
+    }
+    melody.setSource('take',{key:`take:${take.key}`,label:'Microphone take as recorded (not kept yet)',
+      seconds:take.frames/take.sampleRate,load:async()=>({samples:take.samples.slice(),sampleRate:take.sampleRate}),
+      provenance:{text:`a microphone take that was not kept (${(take.frames/take.sampleRate).toFixed(3)} s)`}});
+    if(previous!==take&&(!editor.source||editor.source.kind==='take'))editor.setSource(editorTake(take));
   };
   const recordingSource=()=>{
     if(!asset?.rights.use||!selection){melody.setSource('recording',null);return;}
@@ -58,15 +112,29 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
   };
   // A take stays in the page until it is kept; keeping uses the same import, bounds and provenance as a file.
   const recorder=createTakeRecorder(root.querySelector('[data-take-recorder]'),{
-    audition:auditionURL,onTake:takeSource,
-    keep:async({blob,filename,name,rights,selection:region})=>{
+    onTake:takeSource,onEdit:take=>editor.setSource(editorTake(take)),
+    keep:async({blob,filename,name,rights,take,sequenceName})=>{
       if(busy)throw Error('Wait for the current Sample Lab action to finish.');
+      const edits=editor.source?.key===take.key?editor.state():null;
       const kept=await upload(blob,filename,rights,name);
+      const assetKey=`asset:${owner.value}:${kept.id}:${kept.sha256}`;
+      // The take's edits continue on the kept Recording, whose audio is the take in the PCM24 working encoding.
+      moveDraft(take.key,assetKey);
+      let failure=null;
       await send(async()=>{
+        await openRecordingInEditor(kept);
+        if(edits?.edited&&sequenceName){
+          try{return 'Take kept as a private project Recording. '+(await saveSequence({name:sequenceName,state:editor.state(),asset:kept})).text;}
+          catch(error){failure=error;}
+        }
         await handlers.load(kept.id);
-        if(asset&&region[0]<region[1]&&region[1]<=asset.frames){selection=region;await draw();}
-        return 'Take kept as a private project Recording. Its original stays unchanged; select a region and use the Recipe to make named derivatives.';
+        // Without a saved sequence, Sample Lab selects the editor's selected region of the take.
+        const region=edits?.region;
+        if(!failure&&asset&&region&&region[0]<region[1]&&region[1]<=asset.frames){selection=region;await draw();}
+        if(failure)return `Take kept as a private project Recording, but the edited sequence was not saved: ${failure.message} The edits remain in the Audio Editor.`;
+        return 'Take kept as a private project Recording. Its original stays unchanged; edit it in the Audio Editor or select a region and use the Recipe to make named derivatives.';
       });
+      if(!failure&&edits?.edited&&sequenceName)editor.markSaved();
     },
   });
   let asset, wave, measured, recipe=[], selection, file, busy=false, gesture, segments, selectedSlice, selectedMarker;
@@ -211,12 +279,16 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     'transcribe-decide'(values){return acoustic.decide({owner:owner.value,values}).then(async m=>{await draw();return m;});},
   };
   async function draw() {
+    if(editor.source?.kind==='recording'&&editor.source.project!==owner.value)editor.setSource(null);
     if(!owner.value){recorder.setProject(null);melody.setProject(null);body.innerHTML='<p class="empty">Select a project to work with recorded audio.</p>';return;}
     const [rows,detail]=await Promise.all([op('audio_list',{project_id:owner.value}),op('composition_inspect',{project_id:owner.value})]);
     if(!root.isConnected)return;
     const protectedProject=detail.protected;
-    recorder.setProject({id:owner.value,editable:!protectedProject,reason:'This reference project is protected: choose another project to record a take.'});
+    // Melody to notes first: a new project clears its sources, which the take and the editor then offer again.
     melody.setProject({id:owner.value,editable:!protectedProject&&detail.project.schema_version===2,reason:'This project cannot be edited: you can transcribe and listen, but not add notes.'});
+    recorder.setProject({id:owner.value,editable:!protectedProject,reason:'This reference project is protected: choose another project to record a take.'});
+    if(currentTake)takeSource(currentTake);
+    editorChanged(editor.state());
     recordingSource();
     const writable=!protectedProject&&detail.project.schema_version===2;
     const form=(action,content,label)=>`<form class="tools" data-sample-form="${action}">${content}<button>${label}</button></form>`;
@@ -243,6 +315,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       ${ready?`<div class="tools"><button type="button" data-sample="play">Audition source</button>
         <button type="button" data-sample="selection">Audition selection</button>
         <button type="button" data-sample="fit">Fit complete recording</button>
+        ${asset.channels===1&&asset.frames<=EDITOR_SECONDS*asset.sample_rate?'<button type="button" data-sample="edit-audio">Edit in Audio Editor</button>':''}
         <span>Selected ${selection[0]}–${selection[1]} frames · ${((selection[1]-selection[0])/asset.sample_rate).toFixed(3)} s</span></div>`:''}
       ${ready?form('analyze',`<input type="hidden" name="start" value="${selection[0]}"><input type="hidden" name="end" value="${selection[1]}">
          <label>Transient sensitivity <input type="number" name="sensitivity" min=".01" max=".95" step=".01" value=".12"></label>`,'Measure first 8 seconds of region'):''}
@@ -343,6 +416,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     });
     if(command?.dataset.sample==='transcribe-refresh')send(async()=>{await acoustic.refresh(owner.value);await draw();});
     if(command?.dataset.sample==='fit')send(()=>handlers.region({start:0,end:asset.frames}));
+    if(command?.dataset.sample==='edit-audio')send(async()=>{await openRecordingInEditor(asset);root.querySelector('[data-audio-editor]').scrollIntoView({block:'nearest'});});
     if(command?.dataset.sample==='remove-step')send(async()=>{recipe.splice(Number(command.dataset.index),1);await draw();});
   });
   root.addEventListener('dragover',event=>{if(event.target.closest('[data-drop]'))event.preventDefault();});

@@ -275,7 +275,7 @@ export function createMelodyPanel(container, {op, audition, openStudio}) {
     if (analysed && state === 'ready') {
       const {result} = analysed;
       const flagged = result.notes.filter(n => n.flags.length).length;
-      const stale = analysed.key !== current?.key ? '<p class="take-warning">These notes come from an earlier selection. Transcribe again to use the current one.</p>' : '';
+      const stale = analysed.key !== current?.key ? '<p class="take-warning">These notes come from an earlier selection or edit. Transcribe again to use the current one.</p>' : '';
       body += `${stale}<div class="melody-result" data-melody-status="${escape(result.status)}">
         <p>${result.status === 'ok' ? `<span class="badge proposal">Proposed · not added</span> ${result.notes.length} notes · ${flagged} flagged · ${result.regions.length} uncertain regions${result.tuning_cents ? ` · tuned ${result.tuning_cents > 0 ? '+' : ''}${result.tuning_cents} cents from A4 = ${result.reference_hz} Hz` : ''}` : `<span class="badge warning">No notes</span> ${escape(result.reason)}`}</p>
         ${roll()}
@@ -354,14 +354,16 @@ export function createMelodyPanel(container, {op, audition, openStudio}) {
       project = next;
       void redraw();
     },
-    // kind: 'take' or 'recording'. source: {key, label, seconds, load() -> {samples, sampleRate}, provenance: {text}} or null.
+    // kind: 'take', 'recording' or 'edit' (the Audio Editor's edited sequence). source: {key, label, seconds, load() -> {samples, sampleRate}, provenance: {text}} or null.
     // A changed selection cancels a running transcription; a finished one stays, marked as from an earlier selection.
     setSource(kind, next) {
       const previous = sources[kind];
       if (previous?.key === next?.key) { if (next) sources[kind] = next; return; }
       if (next) sources[kind] = next; else delete sources[kind];
-      if (!sources[chosen]) chosen = sources.take ? 'take' : sources.recording ? 'recording' : null;
-      if (next && kind === 'take') chosen = 'take';
+      if (!sources[chosen]) chosen = sources.edit ? 'edit' : sources.take ? 'take' : sources.recording ? 'recording' : null;
+      // A new take, or the first edit of a source, becomes the default; a later edit keeps the artist's choice.
+      if (next && kind === 'take') chosen = sources.edit ? chosen : 'take';
+      if (next && kind === 'edit' && !previous) chosen = 'edit';
       if ((state === 'analysing' || state === 'loading') && previous && chosen === kind) reset('The selection changed: the transcription was cancelled. Nothing was written.');
       plan = null;
       void redraw();

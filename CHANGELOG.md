@@ -2,6 +2,15 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Audio Editor (#33)
+
+- Sample Lab's take waveform and region fields became the **Audio Editor**: Play edited / Pause, Stop, Play original and Loop selection through the shared transport, a time ruler, a playhead that matches the audible source, ruler seeking and scrubbing, zoom, fit, scrolling and Follow. It edits a take before it is kept, or a kept mono Recording or Sample up to 60 s.
+- Non-destructive edits on one lane of slices: split at the playhead, remove a slice or range (leaving silence, or closing the gap), move and trim by dragging with edge snapping, duplicate, close gaps, exact numeric slice editing, keyboard shortcuts and local undo/redo. Overlaps are refused; slice edges get a declared 5 ms fade except at seamless joins. A drag previews and commits once; Escape cancels.
+- Edits are page-local and survive switching project, source or workspace; the browser asks before a reload loses an unkept take or unsaved edits. Keeping an edited take also saves the edited sequence as a named Sample, and a Recording's edits save as further Samples; Sample Lab checks each saved Sample against the preview (within PCM24).
+- New recipe step `sequence` (`placements` of `start`, `end`, `at`; `fade_frames`) reproduces the edited sequence in Core through the existing `audio_transform`; method `mia-audio-recipe-v1/sequence-v1`. Existing recipes and assets are unchanged.
+- Melody to notes offers the edited sequence as a source and marks a result stale after a further edit. The light gain/fade/rate variation moved into the editor.
+- `tests/browser/verify-audio-edit.mjs` (edit model), `tests/test_audio_editor.py` (Core step and derivative) and `tests/browser/verify-audio-editor.cjs` (end to end on a synthetic take) cover it; the microphone-take and melody checks use the editor.
+
 ## Project-first workspace (#27)
 
 - Projects is the starting workspace. Home is removed as a destination; the default route, the brand link and old `#home` links open Projects (the address is replaced, so Back never lands on a Home page). Its useful parts moved into Projects as a compact **Continue** shortcut in the heading and a collapsed **Production activity** list.

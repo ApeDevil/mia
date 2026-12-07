@@ -94,7 +94,7 @@ playhead=createPlayhead({transport,op,notice,cue:cueRender,cueable:()=>Boolean(s
 // Read-only transport diagnostics for the browser checks (tests/browser/verify-playhead.cjs); nothing writes here.
 globalThis.miaPlaybackProbe=Object.freeze({time:()=>transport.time(),active:()=>transport.active(),scrub:()=>transport.scrubState(),
   grains:()=>transport.scrubLog.length,log:()=>transport.scrubLog.slice(),decodedBytes:()=>transport.decodedBytes(),
-  alignment:()=>playhead.alignment(),following:()=>playhead.following()});
+  alignment:()=>playhead.alignment(),following:()=>playhead.following(),context:()=>transport.context()&&{...transport.context()}});
 const audition=(name,url,take=null)=>transport.load(name,url,take);
 const graphLab=createSoundLab(op,notice,(name,take)=>audition(name,audioURL(take.audio),take.profile?take:null),chart,
   project=>{chooseProject(project);libraryCache.clear();}, async(project,id)=>{
@@ -497,7 +497,7 @@ async function renderWorkspace(tab) {
         area.innerHTML=controls+'<div id="sample-lab"></div>';
         const projects=await op('projects');if(turn!==state.turn)return;
         await mountSampleLab($('sample-lab'),{op,token:session,projects,project:state.project,assetId:state.sampleSource,
-          chooseProject,audition:(name,args)=>audition(name,audioURL(args)),auditionURL:(name,url)=>audition(name,url),openStudio:()=>navigate('Studio','Arrangement'),chart});
+          chooseProject,audition:(name,args)=>audition(name,audioURL(args)),auditionURL:(name,url)=>audition(name,url),openStudio:()=>navigate('Studio','Arrangement'),chart,transport});
       }else if(tab==='Construct'||tab==='Lab'){
         const showGraph=tab==='Construct'||graphLab.active();
         area.innerHTML=controls+(showGraph?'<div id="sound-graph-lab"><p class="loading">Loading sound graphs…</p></div>':lab());
