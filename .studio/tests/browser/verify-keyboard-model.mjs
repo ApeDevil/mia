@@ -3,10 +3,11 @@
 //   node .studio/tests/browser/verify-keyboard-model.mjs [--json]
 // Original synthetic fixtures only: scale arithmetic, octave boundaries, LYNXtone degree topology and finger
 // conflicts, note lifecycles with sustain, missed key-ups and mapping changes, diagnostics, and polyphonic capture.
-import {CONVENTIONAL, SPLIT_DEMO, DEFAULT_SETTINGS, FALLBACK_SCALES, CHROMATIC, LAYOUT_FORMAT, RESERVED_CODES, validateLayout, binding, diagnose, mapLayout,
+import {DEFAULT_SETTINGS, FALLBACK_SCALES, CHROMATIC, LAYOUT_FORMAT, RESERVED_CODES, validateLayout, binding, diagnose, mapLayout,
   applyControl, createNoteState, degreeKey, noteName, chordName, usesFlats, codeIndex, survey, vialKeycode, vilBinding} from '../../mia-ui/keyboard-model.js';
 import {LYNX_V4} from '../../mia-ui/lynx-v4-layout.js';
-import {irregularLayout, irregularKeymap, KEYMAP_CODES} from './keyboard-fixtures.mjs';
+import {irregularLayout, irregularKeymap, KEYMAP_CODES, splitLayout} from './keyboard-fixtures.mjs';
+const SPLIT = splitLayout();
 import {createRecorder, captureNotes, noteRequests, buildCapturePlan} from '../../mia-ui/keyboard-capture.js';
 
 const json = process.argv.includes('--json');
@@ -17,7 +18,7 @@ const throws = (fn, pattern) => { try { fn(); return false; } catch (error) { re
 // The scale collection as served by knowledge_scales (Shared/Knowledge/collections/western-tonal-scales.json).
 const SCALES = [...FALLBACK_SCALES, {id: 'harmonic-minor', name: 'Harmonic minor', steps: [0, 2, 3, 5, 7, 8, 11]},
   {id: 'dorian', name: 'Dorian', steps: [0, 2, 3, 5, 7, 9, 10]}];
-const lynx = (extra = {}) => mapLayout(SPLIT_DEMO, {...DEFAULT_SETTINGS, mapping: 'lynxtone', ...extra}, SCALES);
+const lynx = (extra = {}) => mapLayout(SPLIT, {...DEFAULT_SETTINGS, mapping: 'lynxtone', ...extra}, SCALES);
 const noteOf = (m, id) => m.actions.get(id)?.key;
 
 // ---- Scale arithmetic and octave boundaries -------------------------------------------------------------------
@@ -40,7 +41,7 @@ check('left reach keys play D F A C (degrees 2 4 6 8)', ['index', 'middle', 'rin
 check('lower keys play each home note a semitone lower (B E♭ G♭ B♭)', ['index', 'middle', 'ring', 'pinky'].map(f => noteOf(c, `L-${f}-lower`)).join() === '47,51,54,58');
 check('right hand mirrors the fingers an octave higher', ['index', 'middle', 'ring', 'pinky'].map(f => noteOf(c, `R-${f}-home`)).join() === '60,64,67,71');
 check('inner index column stays unassigned', !c.actions.has('L-inner-home') && ![...c.actions.keys()].some(id => id.includes('inner')));
-check('split demo home keys sit on F D S A and J K L ;', ['L-index-home', 'L-pinky-home', 'R-index-home', 'R-pinky-home'].map(id => SPLIT_DEMO.keys.find(k => k.id === id).code).join() === 'KeyF,KeyA,KeyJ,Semicolon');
+check('the synthetic split puts its home keys on F D S A and J K L ;', ['L-index-home', 'L-pinky-home', 'R-index-home', 'R-pinky-home'].map(id => SPLIT.keys.find(k => k.id === id).code).join() === 'KeyF,KeyA,KeyJ,Semicolon');
 check('thumbs: left sustain and register, right register and dynamics',
   c.actions.get('L-thumb-3')?.control === 'sustain' && c.actions.get('L-thumb-1')?.control === 'register-down' && c.actions.get('R-thumb-1')?.control === 'register-down'
   && c.actions.get('R-thumb-4')?.control === 'dynamics-up');
@@ -51,7 +52,7 @@ check('lower keys can be left unassigned', !lynx({lowerRow: 'off'}).actions.has(
 // degrees 4 and 6 (IVmaj7, vi7 in major) put two tones on one finger and are split between the hands instead.
 function fingering(mapping, keys, hand = 'left') {
   const byKey = new Map();
-  for (const k of SPLIT_DEMO.keys) {
+  for (const k of SPLIT.keys) {
     const a = mapping.actions.get(k.id);
     if (a?.type === 'note' && k.hand === hand && k.role !== 'lower') byKey.set(a.key % 12, [...(byKey.get(a.key % 12) || []), k]);
   }
@@ -91,17 +92,9 @@ check('melody: scale steps alternate home and reach on one finger, then the next
 }).join() === 'index-home,index-reach,middle-home,middle-reach');
 check('chromatic LYNXtone plays consecutive semitones', ['index', 'middle', 'ring', 'pinky'].flatMap(f => [`L-${f}-home`, `L-${f}-reach`]).map(id => noteOf(lynx({scale: 'chromatic'}), id)).join() === '48,49,50,51,52,53,54,55');
 check('registers move by octaves and stay in range', applyControl({...DEFAULT_SETTINGS, left: 0}, {control: 'register-down', hand: 'left'}).left === 0
-  && applyControl(DEFAULT_SETTINGS, {control: 'register-up', hand: 'right'}).right === 5 && applyControl({...DEFAULT_SETTINGS, octave: 8}, {control: 'octave-up'}).octave === 8);
+  && applyControl(DEFAULT_SETTINGS, {control: 'register-up', hand: 'right'}).right === 5);
 check('keys stay inside MIDI 0–127 at extreme registers', [...lynx({left: 0, right: 8, root: 11}).actions.values()].every(a => a.type !== 'note' || (a.key >= 0 && a.key <= 127)));
 check('dynamics are bounded named steps', applyControl({...DEFAULT_SETTINGS, dynamics: 5}, {control: 'dynamics-up'}).dynamics === 5);
-
-// ---- Conventional profiles ---------------------------------------------------------------------------------------
-const piano = mapLayout(CONVENTIONAL, {...DEFAULT_SETTINGS, mapping: 'piano'}, SCALES);
-check('piano rows: Z is C4, S is C♯4, Q is C5, I is C6', ['KeyZ', 'KeyS', 'KeyQ', 'KeyI'].map(id => noteOf(piano, id)).join() === '60,61,72,84');
-check('piano rows: Space sustains, arrows move octave and dynamics', piano.actions.get('Space').control === 'sustain' && piano.actions.get('ArrowLeft').control === 'octave-down' && piano.actions.get('ArrowUp').control === 'dynamics-up');
-const rows = mapLayout(CONVENTIONAL, {...DEFAULT_SETTINGS, mapping: 'scale-rows', root: 2, scale: 'natural-minor'}, SCALES);
-check('scale rows in D minor: Z X C = D E F, Q = D an octave up', ['KeyZ', 'KeyX', 'KeyC', 'KeyQ'].map(id => noteOf(rows, id)).join() === '62,64,65,74');
-check('the conventional layout uses positions, so QWERTZ keys keep their place', CONVENTIONAL.keys.some(k => k.code === 'KeyZ' && k.y === 3));
 
 // ---- Note lifecycle -------------------------------------------------------------------------------------------------
 function harness() {
@@ -169,7 +162,6 @@ check('descriptors are validated', throws(() => validateLayout({format: 'x'}), /
   check('cells are validated and unique', throws(() => validateLayout({...irregularLayout(), keys: [{id: 'a', x: 0, y: 0, cell: [1, 2]}, {id: 'b', x: 1, y: 0, cell: [1, 2]}]}), /appears twice/)
     && throws(() => validateLayout({format: LAYOUT_FORMAT, id: 'c', keys: [{id: 'a', x: 0, y: 0, cell: [1]}]}), /cell/)
     && throws(() => validateLayout({format: LAYOUT_FORMAT, id: 'c', keys: [{id: 'a', x: 0, y: 0, emits: 'telepathy'}]}), /emits/));
-  check('the demo layout says it is a demo, not a device', SPLIT_DEMO.kind === 'demo' && /not a real device/.test(SPLIT_DEMO.name) && CONVENTIONAL.kind === 'computer');
   {
     const lynx = mapLayout(LYNX_V4, {...DEFAULT_SETTINGS, mapping: 'lynxtone'}, SCALES), by = role => LYNX_V4.keys.filter(k => k.role === role);
     check('the built-in LYNX v4 is a public device layout of 64 switches with unique matrix cells', LYNX_V4.kind === 'device' && !LYNX_V4.private

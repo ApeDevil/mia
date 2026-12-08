@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Studio → Keyboard (#37): play notes and chords from the computer keyboard or a calibrated ergonomic keyboard, hear
+// Studio → Keyboard (#37): play notes and chords from the artist's LYNX v4 (the built-in layout, mia-ui/lynx-v4-layout.js), hear
 // them at once from a small audition synthesizer on this device, and capture a performed idea into editable notes.
 //
 // Musical keys are captured only while musical mode is explicitly on. Text fields, browser and system shortcuts
@@ -7,10 +7,10 @@
 // leaves musical mode and releases every note. Losing focus, hiding the page, leaving the workspace, changing the
 // transport's source and "All notes off" release everything. Auditioning never writes: only "Add notes" applies one
 // exact-revision composition batch (one revision, one undo step). Controller settings, calibrations and imported
-// layouts are browser-local preferences and never reach the score or the server.
+// keymaps are browser-local preferences and never reach the score or the server.
 import {escape, icon, preference, remember} from '/ui.js';
-import {CONVENTIONAL, SPLIT_DEMO, DEFAULT_SETTINGS, DYNAMICS, FALLBACK_SCALES, CHROMATIC, RESERVED_CODES, codeLabel,
-  validateLayout, binding, diagnose, survey, codeIndex, vilBinding, mapLayout, applyControl, createNoteState, noteName, chordName} from '/keyboard-model.js';
+import {DEFAULT_SETTINGS, DYNAMICS, FALLBACK_SCALES, CHROMATIC, RESERVED_CODES, codeLabel,
+  binding, diagnose, survey, codeIndex, vilBinding, mapLayout, applyControl, createNoteState, noteName, chordName} from '/keyboard-model.js';
 import {LYNX_V4} from '/lynx-v4-layout.js';
 import {createAudition} from '/keyboard-audition.js';
 import {MAX_CAPTURE_NOTES, MAX_CAPTURE_SECONDS, createRecorder, performedNotes, placedNotes, noteRequests, buildCapturePlan} from '/keyboard-capture.js';
@@ -57,8 +57,8 @@ export function parseKeyLabel(text) {
 export function createKeyboardPanel({op, notice, refresh, transport}) {
   let container = null, detail = null, enabled = false, scales = FALLBACK_SCALES, scaleSource = 'fallback', hostLabels = new Map();
   let settings = {...DEFAULT_SETTINGS, ...preference('keyboard-settings', {})};
-  let profileId = preference('keyboard-profile', 'piano');
-  let imported = (preference('keyboard-layouts', []) || []).flatMap(item => { try { return [validateLayout(item)]; } catch { return []; } });
+  // The artist's own keyboard is the only profile: the LYNX v4 with the LYNXtone mapping.
+  const profileId = `lynxtone-${LYNX_V4.id}`;
   let calibrations = preference('keyboard-calibration', {}) || {};
   // Where a layout's binding came from and what each unreadable switch sends ({layoutId: {source, layer, emits}}),
   // from an imported Vial keymap. Browser-local, like the calibration it accompanies.
@@ -83,7 +83,6 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     if ([capture, ...[...projectTakes.values()].map(item => item.capture)].some(item => edited(item))) { event.preventDefault(); event.returnValue = ''; }
   });
 
-  const BUILT_IN_DEVICES = [LYNX_V4];
   const sink = {
     on(note) {
       audition.on(note, note.at);
@@ -96,25 +95,16 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
   const now = () => performance.now();
 
   // ---- Profiles ----------------------------------------------------------------------------------------------
-  function profiles() {
-    const list = [{id: 'piano', name: 'Computer keyboard · piano rows', group: 'Computer keyboard', layout: CONVENTIONAL, mapping: 'piano'},
-      {id: 'scale-rows', name: 'Computer keyboard · scale rows', group: 'Computer keyboard', layout: CONVENTIONAL, mapping: 'scale-rows'}];
-    // A layout imported into this browser with a built-in device's id replaces that built-in copy.
-    for (const layout of BUILT_IN_DEVICES) if (!imported.some(l => l.id === layout.id)) list.push({id: `lynxtone-${layout.id}`, name: `LYNXtone · ${layout.name}`, group: 'LYNX devices', layout, mapping: 'lynxtone'});
-    for (const layout of imported) list.push({id: `lynxtone-${layout.id}`, name: `LYNXtone · ${layout.name}`, group: 'Devices in this browser', layout, mapping: 'lynxtone', imported: true});
-    list.push({id: 'lynxtone-split-demo', name: 'LYNXtone · demo layout (synthetic)', group: 'Demo, not a real device', layout: SPLIT_DEMO, mapping: 'lynxtone'});
-    return list;
-  }
+  const PROFILE = {id: profileId, name: `LYNXtone · ${LYNX_V4.name}`, layout: LYNX_V4, mapping: 'lynxtone'};
   function remap() {
-    profile = profiles().find(item => item.id === profileId) || profiles()[0];
-    profileId = profile.id;
+    profile = PROFILE;
     mapped = mapLayout(profile.layout, {...settings, mapping: profile.mapping}, scales);
     bound = binding(profile.layout, calibrations[profile.layout.id] || {});
     // One host code plays one switch: a switch the mapping uses wins a shared code over one it does not.
     codeToKey = codeIndex(bound, new Set(mapped.actions.keys()));
   }
   const velocity = () => DYNAMICS[settings.dynamics][1];
-  const save = () => { remember('keyboard-settings', settings); remember('keyboard-profile', profileId); };
+  const save = () => remember('keyboard-settings', settings);
 
   // ---- Musical mode and input --------------------------------------------------------------------------------
   function enable() {
@@ -545,29 +535,20 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     const all = [...scales, CHROMATIC];
     const names = mapped.flats ? ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'] : ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
     const key = parseKeyLabel(detail?.project?.key);
-    const lynx = profile.mapping === 'lynxtone';
     const register = hand => `<span class="kb-stepper"><button type="button" data-kb="register" data-value="${hand}:-1" aria-label="${hand} register down" title="${hand === 'left' ? 'Left' : 'Right'} hand an octave lower">−</button><output data-kb-register="${hand}">${noteName(12 * (settings[hand] + 1) + settings.root, mapped.flats)}</output><button type="button" data-kb="register" data-value="${hand}:1" aria-label="${hand} register up" title="${hand === 'left' ? 'Left' : 'Right'} hand an octave higher">+</button></span>`;
     return `<form class="kb-settings" data-kb-form="settings">
       <fieldset class="kb-group" aria-label="Key and scale"><legend title="Key and scale">${icon('phrase')}<span class="sr-only">Key</span></legend>
         <label>Root <select name="root">${names.map((n, i) => `<option value="${i}" ${i === settings.root ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-        ${profile.mapping === 'piano' ? '' : `<label>Scale <select name="scale">${all.map(s => `<option value="${escape(s.id)}" ${s.id === settings.scale ? 'selected' : ''}>${escape(s.name)}</option>`).join('')}</select></label>`}
+        <label>Scale <select name="scale">${all.map(s => `<option value="${escape(s.id)}" ${s.id === settings.scale ? 'selected' : ''}>${escape(s.name)}</option>`).join('')}</select></label>
         ${key ? `<button type="button" data-kb="project-key" title="Only the controller changes; the project key is not written">Project key (${escape(detail.project.key)})</button>` : ''}</fieldset>
       <fieldset class="kb-group" aria-label="Register"><legend title="Register">${icon('structure')}<span class="sr-only">Register</span></legend>
-        ${lynx ? `<label>Left ${register('left')}</label><label>Right ${register('right')}</label>
-          <label>Lower keys <select name="lowerRow"><option value="flat" ${settings.lowerRow === 'flat' ? 'selected' : ''}>Home ♭</option><option value="off" ${settings.lowerRow === 'off' ? 'selected' : ''}>Unassigned</option></select></label>`
-          : `<label>Octave <span class="kb-stepper"><button type="button" data-kb="octave" data-value="-1" aria-label="Octave down" title="Octave down">−</button><output data-kb-octave>${settings.octave}</output><button type="button" data-kb="octave" data-value="1" aria-label="Octave up" title="Octave up">+</button></span></label>`}</fieldset>
+        <label>Left ${register('left')}</label><label>Right ${register('right')}</label>
+        <label>Lower keys <select name="lowerRow"><option value="flat" ${settings.lowerRow === 'flat' ? 'selected' : ''}>Home ♭</option><option value="off" ${settings.lowerRow === 'off' ? 'selected' : ''}>Unassigned</option></select></label></fieldset>
       <fieldset class="kb-group" aria-label="Dynamics and sustain"><legend title="Dynamics and sustain">${icon('expression')}<span class="sr-only">Dynamics</span></legend>
         <label title="A computer key is not touch-sensitive: this sets the velocity of the next notes">Dynamics <select name="dynamics">${DYNAMICS.map(([n, v], i) => `<option value="${i}" ${i === settings.dynamics ? 'selected' : ''}>${n} (${v})</option>`).join('')}</select></label>
         <button type="button" data-kb="sustain-latch" aria-pressed="${notes.latched}" title="Keep sustain down until pressed again">Sustain latch</button>
         <label title="Audition volume">${icon('volume')}<span class="sr-only">Audition volume</span><input type="range" name="gain" min="0" max="1" step="0.05" value="${preference('keyboard-gain', 0.5)}" aria-label="Audition volume"></label></fieldset>
       </form>`;
-  }
-
-  function profileSelect() {
-    const groups = new Map();
-    for (const p of profiles()) groups.set(p.group, [...(groups.get(p.group) || []), p]);
-    return `<label class="kb-profile" title="Layout and mapping">${icon('keys')}<span class="sr-only">Profile</span><select name="profile" form="kb-profile-form" aria-label="Profile">${[...groups].map(([group, list]) =>
-      `<optgroup label="${escape(group)}">${list.map(p => `<option value="${escape(p.id)}" ${p.id === profileId ? 'selected' : ''}>${escape(p.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>`;
   }
 
   function toolbar() {
@@ -576,8 +557,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       ${kbButton('keys', enabled ? 'Musical keys on' : 'Musical keys', 'toggle', {cls: enabled ? 'primary' : '', pressed: enabled, title: enabled ? 'Esc leaves musical keys' : 'Play notes from your keyboard'})}
       ${kbButton('silence', 'All notes off', 'panic', {title: 'Release every held and sustained note'})}
       <span class="toolbar-divider"></span>
-      <form id="kb-profile-form" data-kb-form="settings" class="kb-profile-form">${profileSelect()}</form>
-      <label class="kb-file" title="Import a layout descriptor (mia-keyboard-layout/1) into this browser">${icon('import')}<span class="label-text">Import layout…</span><input type="file" accept=".json,application/json" data-kb-import="layout"></label>
+      <span class="kb-device" data-kb-device title="${escape(LYNX_V4.origin)}">${icon('keys')}<span class="label-text">${escape(PROFILE.name)}</span></span>
       <span class="toolbar-divider"></span>
       ${recording ? kbButton('stop', 'Stop capture', 'capture-stop', {cls: 'primary'}) : kbButton('record', capture ? 'Capture again' : 'Capture', 'capture-start', {title: 'Record what you play; nothing is written until you add it'})}
 </div>`;
@@ -624,25 +604,20 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
   }
   function inspectorView() {
     const layout = profile.layout;
-    const kind = {device: 'Device', demo: 'Demo, not a device', computer: 'Computer keyboard'}[layout.kind] || 'Layout';
+    const kind = 'Your keyboard';
     const notesUsed = [...mapped.actions.values()].filter(a => a.type === 'note').length, controls = mapped.actions.size - notesUsed;
-    const help = layout.kind === 'device' && bound.size ? '' : `<details class="kb-help" data-kb-help><summary>Use your LYNX</summary><ol>
-      <li>Choose <strong>LYNXtone · LYNX v4</strong> under LYNX devices. Another device can bring its own layout descriptor (<code>mia-keyboard-layout/1</code>) with <strong>Import layout…</strong>; it stays in this browser.</li>
-      <li>It plays the LYNXgram keymap (Vial layer 0). If your Vial keymap differs, import the one you saved (<strong>Import Vial keymap…</strong>) or <strong>Calibrate keys…</strong> by pressing them. Mia remembers it in this browser.</li>
-      <li>Check the switches listed under Layout and calibration.</li></ol></details>`;
     return `<div class="resize-handle" data-resize="inspector" title="Drag to resize inspector"></div>
       <div class="kb-inspector" data-kb-inspector>
       <p class="eyebrow">Keyboard profile</p><h2>${escape(layout.name)}</h2>
-      <p><span class="badge ${layout.kind === 'demo' ? 'warning' : ''}" data-kb-kind="${escape(layout.kind)}">${escape(kind)}</span> ${layout.private ? '<span class="badge" title="Derived from private sources; it stays in this browser">Private · local</span>' : ''}</p>
+      <p><span class="badge" data-kb-kind="${escape(layout.kind)}">${escape(kind)}</span></p>
       <p class="quiet">${escape(layout.origin)}${layout.geometry ? ` · ${escape(layout.geometry)}` : ''}</p>
-      <p class="quiet" data-kb-counts>${layout.keys.length} switches · ${notesUsed} play notes · ${controls} controls · ${layout.keys.length - mapped.actions.size} unassigned · ${escape(profile.mapping === 'lynxtone' ? 'LYNXtone harmonic fingers' : profile.mapping === 'piano' ? 'Piano rows' : 'Scale rows')}</p>
-      ${help}
+      <p class="quiet" data-kb-counts>${layout.keys.length} switches · ${notesUsed} play notes · ${controls} controls · ${layout.keys.length - mapped.actions.size} unassigned · LYNXtone harmonic fingers</p>
       <h3>Selected key</h3><div data-kb-selected>${selectedView()}</div>
       ${diagnostics()}
       <details class="kb-legend-box"><summary>Legend</summary><p class="quiet kb-legend">Top line: note or control; bottom line: the key that plays it, or what the switch sends instead (mouse, layer, mod+, custom, — nothing).${layout.keys.some(k => k.finger) ? ' Stripe: finger (index, middle, ring, pinky, thumb). Bar: home key.' : ''} Outline: the tonic. Dashed: no readable key. Orange: a shared code.</p></details>
       <p class="quiet" data-kb-sound>The sound is a light audition synthesizer on this device, not the assigned Instrument: render the project to hear the Instrument.</p>
       <p class="quiet">${scaleSource === 'knowledge' ? 'Scales from the knowledge collection.' : 'Scales: built-in fallback (the knowledge collection was not read).'} Settings, layouts and calibration stay in this browser.</p>
-      ${profile.imported ? `<div class="tools">${kbButton('delete', 'Remove this layout', 'remove-layout', {title: 'Remove the imported layout and its calibration from this browser'})}</div>` : ''}</div>`;
+</div>`;
   }
   function paintInspector() {
     if (!inspectorEl || !container) return;
@@ -668,7 +643,6 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     const action = target.dataset.kb;
     if (action === 'toggle') { enabled ? disable() : enable(); return; }
     if (action === 'panic') { const n = release('panic'); message = `All notes off${n ? ` (${n} released)` : ''}.`; drawStatus(); return; }
-    if (action === 'octave') { settings = applyControl(settings, {control: Number(target.dataset.value) < 0 ? 'octave-down' : 'octave-up'}); save(); draw(); return; }
     if (action === 'register') { const [hand, step] = target.dataset.value.split(':'); settings = applyControl(settings, {control: Number(step) < 0 ? 'register-down' : 'register-up', hand}); save(); draw(); return; }
     if (action === 'sustain-latch') { notes.setSustain(!notes.latched, now(), {latch: true}); target.setAttribute('aria-pressed', String(notes.latched)); drawStatus(); return; }
     if (action === 'project-key') { const key = parseKeyLabel(detail?.project?.key); if (key) { settings = {...settings, root: key.root, scale: key.scale}; save(); message = `Controller set to ${detail.project.key}. The project is unchanged.`; draw(); } return; }
@@ -676,18 +650,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     if (action === 'calibrate-skip') { advance(); return; }
     if (action === 'calibrate-none') { assign(calibrating.keys[calibrating.index], null); advance(); return; }
     if (action === 'calibrate-end') { calibrating = null; message = 'Calibration ended.'; draw(); return; }
-    if (action === 'reset-calibration') { forget(profile.layout.id); message = 'Calibration reset to the layout\'s default codes.'; draw(); return; }
-    if (action === 'remove-layout') {
-      const id = profile.layout.id;
-      release('profile');
-      imported = imported.filter(l => l.id !== id); remember('keyboard-layouts', imported);
-      // A built-in device keeps the keymap binding of its id: the imported copy only replaced its geometry.
-      const builtIn = BUILT_IN_DEVICES.some(l => l.id === id);
-      if (!builtIn) forget(id);
-      selected = null;
-      profileId = builtIn ? `lynxtone-${id}` : imported.length ? `lynxtone-${imported[0].id}` : 'piano'; save();
-      message = builtIn ? 'The imported copy was removed; the built-in layout and its keymap binding are back.' : 'The imported layout and its calibration were removed from this browser.'; draw(); return;
-    }
+    if (action === 'reset-calibration') { forget(profile.layout.id); message = 'Calibration reset to the LYNXgram keymap.'; draw(); return; }
     if (action === 'zoom') { zoom = Math.max(0, Math.min(ZOOMS.length - 1, Number(target.dataset.value))); remember('keyboard-zoom', ZOOMS[zoom]); draw(); return; }
     if (action === 'show-diagnostics') {
       const box = inspectorEl?.querySelector('[data-kb-diagnostics]');
@@ -704,13 +667,12 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
   }
   function onChange(event) {
     const form = event.target.closest('[data-kb-form]');
-    if (event.target.matches('[data-kb-import]')) { const file = event.target.files?.[0]; void (event.target.dataset.kbImport === 'keymap' ? importKeymap(file) : importLayout(file)); return; }
+    if (event.target.matches('[data-kb-import]')) { const file = event.target.files?.[0]; void importKeymap(file); return; }
     if (event.target.name === 'vil-layer') { remember('keyboard-vil-layer', Math.max(0, Math.min(31, Number(event.target.value) || 0))); return; }
     if (!form) return;
     const {name, value} = event.target;
     if (form.dataset.kbForm === 'settings') {
-      if (name === 'profile') { release('profile'); profileId = value; selected = null; calibrating = null; }
-      else if (name === 'gain') { remember('keyboard-gain', Number(value)); audition.setGain(Number(value)); return; }
+      if (name === 'gain') { remember('keyboard-gain', Number(value)); audition.setGain(Number(value)); return; }
       else settings = {...settings, [name]: ['root', 'dynamics'].includes(name) ? Number(value) : value};
       save(); draw(); return;
     }
@@ -720,20 +682,6 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       container.querySelector('[data-kb-plan]')?.remove();
       if (name === 'source') drawTransfer();
     }
-  }
-  async function importLayout(file) {
-    if (!file) return;
-    try {
-      if (file.size > 256 * 1024) throw new RangeError('A layout descriptor is at most 256 KiB');
-      const layout = validateLayout(JSON.parse(await file.text()));
-      if ([CONVENTIONAL.id, SPLIT_DEMO.id].includes(layout.id)) throw new RangeError(`The id ${layout.id} belongs to a built-in layout`);
-      imported = [...imported.filter(l => l.id !== layout.id), layout];
-      remember('keyboard-layouts', imported);
-      release('profile');
-      profileId = `lynxtone-${layout.id}`; selected = null; save();
-      message = `Imported ${layout.name} (${layout.keys.length} switches) into this browser; it stays selected after a restart. ${layout.keys.some(k => k.cell) ? 'Import its Vial keymap or calibrate the keys, then check the inspector.' : 'Calibrate any key the inspector lists.'}`;
-    } catch (error) { message = `The layout was not imported: ${error.message}`; }
-    draw();
   }
   // A keymap saved by Vial binds the current layout's switches by matrix cell; the result is this browser's
   // calibration of that layout (replacing earlier per-key calibration of the bound switches).
