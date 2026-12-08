@@ -73,36 +73,68 @@ jobs:
           assert not paths.discover(), "The current public baseline must not include project scores"
           assert not list_masters(), "The public checkout must not include accepted recordings"
           '
-      - name: Require procedural fixture to render and pass
+      # One complete run of the suite; each group contract below is then held against that single report
+      # (junit_gate --select), so no test runs twice. Group gates still require their counts, no failure and
+      # no skip, exactly as when every group ran separately.
+      - name: Run the complete suite
+        id: suite
         run: |
           mkdir -p .studio/.cache/ci
-          python3 .studio/tools/launcher.py test -ra -s tests/test_procedural_fixture.py::test_procedural_reference_pipeline tests/test_composition.py::test_fixture_projection_matches_real_pipeline tests/test_sound_graph.py::test_graph_fixture_renders_and_repeats tests/test_sound_graph.py::test_graph_fixture_registers_exact_sampler_and_migrates tests/test_graph_instruments.py::test_graph_fixture_registers_in_existing_v2 tests/test_recorded_audio.py::test_recorded_audio_pipeline --junitxml=.cache/ci/fixture.xml
-          python3 .studio/tests/junit_gate.py .studio/.cache/ci/fixture.xml --exactly 6
+          python3 .studio/tools/launcher.py test -ra --durations=25 --junitxml=.cache/ci/all.xml
+      - name: Require procedural fixture to render and pass
+        if: ${{ !cancelled() && steps.suite.conclusion != 'skipped' }}
+        run: >-
+          python3 .studio/tests/junit_gate.py .studio/.cache/ci/all.xml --label "Procedural fixture" --exactly 6
+          --select tests/test_procedural_fixture.py::test_procedural_reference_pipeline
+          --select tests/test_composition.py::test_fixture_projection_matches_real_pipeline
+          --select tests/test_sound_graph.py::test_graph_fixture_renders_and_repeats
+          --select tests/test_sound_graph.py::test_graph_fixture_registers_exact_sampler_and_migrates
+          --select tests/test_graph_instruments.py::test_graph_fixture_registers_in_existing_v2
+          --select tests/test_recorded_audio.py::test_recorded_audio_pipeline
       - name: Require Musical Intelligence tests without optional oracles
-        run: |
-          python3 .studio/tools/launcher.py test -ra -p no:cacheprovider tests/test_musical_intelligence.py tests/test_symbolic_analysis.py tests/test_transactions.py tests/test_transaction_integrity.py tests/test_track_applicability.py tests/test_proposals.py tests/test_preview_storage.py tests/test_observation_currency.py tests/test_realization.py --junitxml=.cache/ci/intelligence.xml
-          python3 .studio/tests/junit_gate.py .studio/.cache/ci/intelligence.xml --at-least 100
+        if: ${{ !cancelled() && steps.suite.conclusion != 'skipped' }}
+        run: >-
+          python3 .studio/tests/junit_gate.py .studio/.cache/ci/all.xml --label "Musical Intelligence" --at-least 100
+          --select tests/test_musical_intelligence.py --select tests/test_symbolic_analysis.py
+          --select tests/test_transactions.py --select tests/test_transaction_integrity.py
+          --select tests/test_track_applicability.py --select tests/test_proposals.py
+          --select tests/test_preview_storage.py --select tests/test_observation_currency.py
+          --select tests/test_realization.py
       - name: Require Extended Intelligence tests without optional models
-        run: |
-          python3 .studio/tools/launcher.py test -ra -p no:cacheprovider tests/test_extended_contracts.py tests/test_acoustic_intelligence.py tests/test_render_qualification.py tests/test_transcription.py tests/test_compositional_intelligence.py tests/test_creative_intelligence.py tests/test_production_intelligence.py tests/test_acoustic_robustness.py --junitxml=.cache/ci/extended.xml
-          python3 .studio/tests/junit_gate.py .studio/.cache/ci/extended.xml --at-least 98
+        if: ${{ !cancelled() && steps.suite.conclusion != 'skipped' }}
+        run: >-
+          python3 .studio/tests/junit_gate.py .studio/.cache/ci/all.xml --label "Extended Intelligence" --at-least 98
+          --select tests/test_extended_contracts.py --select tests/test_acoustic_intelligence.py
+          --select tests/test_render_qualification.py --select tests/test_transcription.py
+          --select tests/test_compositional_intelligence.py --select tests/test_creative_intelligence.py
+          --select tests/test_production_intelligence.py --select tests/test_acoustic_robustness.py
       - name: Require Legacy production equivalence and expressive takes
-        run: |
-          python3 .studio/tools/launcher.py test -ra tests/test_legacy_equivalence.py tests/test_expressive_takes.py tests/test_stage_identities.py tests/test_productions.py tests/test_processors_routing.py tests/test_stage_reuse.py --junitxml=.cache/ci/production.xml
-          python3 .studio/tests/junit_gate.py .studio/.cache/ci/production.xml --at-least 42
+        if: ${{ !cancelled() && steps.suite.conclusion != 'skipped' }}
+        run: >-
+          python3 .studio/tests/junit_gate.py .studio/.cache/ci/all.xml --label "Production equivalence" --at-least 42
+          --select tests/test_legacy_equivalence.py --select tests/test_expressive_takes.py
+          --select tests/test_stage_identities.py --select tests/test_productions.py
+          --select tests/test_processors_routing.py --select tests/test_stage_reuse.py
       - name: Require Musical Time tests
-        run: |
-          python3 .studio/tools/launcher.py test -ra tests/test_musical_time.py tests/test_musical_time_ops.py tests/test_musical_time_render.py --junitxml=.cache/ci/time.xml
-          python3 .studio/tests/junit_gate.py .studio/.cache/ci/time.xml --at-least 44
+        if: ${{ !cancelled() && steps.suite.conclusion != 'skipped' }}
+        run: >-
+          python3 .studio/tests/junit_gate.py .studio/.cache/ci/all.xml --label "Musical Time" --at-least 44
+          --select tests/test_musical_time.py --select tests/test_musical_time_ops.py
+          --select tests/test_musical_time_render.py
       - name: Require native Graph Instrument tests
-        run: |
-          python3 .studio/tools/launcher.py test -ra tests/test_native_instruments.py tests/test_native_project.py --junitxml=.cache/ci/native-graph.xml
-          python3 .studio/tests/junit_gate.py .studio/.cache/ci/native-graph.xml --at-least 50
+        if: ${{ !cancelled() && steps.suite.conclusion != 'skipped' }}
+        run: >-
+          python3 .studio/tests/junit_gate.py .studio/.cache/ci/all.xml --label "Native Graph Instruments" --at-least 50
+          --select tests/test_native_instruments.py --select tests/test_native_project.py
       - name: Require native engines of the canonical container
-        run: |
-          python3 .studio/tools/launcher.py test -ra tests/test_sampler_pitch.py tests/test_equal_key_overlap.py tests/test_stage_dependencies.py tests/test_vocal.py tests/test_ardour_projection.py tests/test_oracles.py tests/test_launcher.py --junitxml=.cache/ci/native.xml
-          python3 .studio/tests/junit_gate.py .studio/.cache/ci/native.xml --at-least 20
-      - name: Run the complete suite and report skips
-        run: |
-          python3 .studio/tools/launcher.py test -ra --junitxml=.cache/ci/all.xml
-          python3 .studio/tests/junit_gate.py .studio/.cache/ci/all.xml --at-least 400 --allow-skip "Optional Chiaki" --allow-skip "Optional pinned German Piper" --allow-skip "workstation check"
+        if: ${{ !cancelled() && steps.suite.conclusion != 'skipped' }}
+        run: >-
+          python3 .studio/tests/junit_gate.py .studio/.cache/ci/all.xml --label "Native engines" --at-least 20
+          --select tests/test_sampler_pitch.py --select tests/test_equal_key_overlap.py
+          --select tests/test_stage_dependencies.py --select tests/test_vocal.py
+          --select tests/test_ardour_projection.py --select tests/test_oracles.py --select tests/test_launcher.py
+      - name: Require the complete suite and report skips
+        if: ${{ !cancelled() && steps.suite.conclusion != 'skipped' }}
+        run: >-
+          python3 .studio/tests/junit_gate.py .studio/.cache/ci/all.xml --label "Complete suite" --at-least 400
+          --allow-skip "Optional Chiaki" --allow-skip "Optional pinned German Piper" --allow-skip "workstation check"

@@ -12,7 +12,8 @@ from tools import launcher
 @pytest.fixture
 def config(monkeypatch):
     monkeypatch.setattr(launcher, "source_environment", lambda: {"MIA_SOURCE_COMMIT": "a" * 40})
-    for key in ("MIA_PORT", "MIA_CONTAINER_NETWORK", "MIA_DIFFSINGER_BANK", "MIA_PIPER_MODELS", "MIA_MEMORY"):
+    for key in ("MIA_PORT", "MIA_CONTAINER_NETWORK", "MIA_DIFFSINGER_BANK", "MIA_PIPER_MODELS", "MIA_MEMORY",
+                "MIA_BUILD_JOBS"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(launcher, "SETTINGS", Path("/nonexistent/container.env"))
     return launcher.settings()
@@ -110,6 +111,26 @@ def test_environment_digest_covers_the_dependency_definition_only(tmp_path):
     allowed = [line[1:].rstrip("/") for line in (launcher.STUDIO / ".containerignore").read_text().splitlines()
                if line.startswith("!")]
     assert allowed and all(path in script for path in allowed), "every build input is part of the digest"
+
+
+def test_build_runs_independent_stages_side_by_side_only_when_the_image_is_missing(config, monkeypatch):
+    calls, present = [], set()
+    monkeypatch.setattr(launcher, "environment_digest", lambda: "e" * 64)
+    monkeypatch.setattr(launcher, "podman_binary", lambda _config: "/usr/bin/podman")
+    monkeypatch.setattr(launcher, "image_exists", lambda _config, image: image in present)
+    monkeypatch.setattr(launcher, "podman", lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, stdout=""))
+    def run(command, **kwargs):
+        if command[1:2] == ["build"]:
+            calls.append(command)
+            present.add(command[command.index("--tag") + 1])
+        return subprocess.CompletedProcess(command, 0)
+    monkeypatch.setattr(launcher.subprocess, "run", run)
+    image, built = launcher.build(config, quiet=True)
+    assert built and len(calls) == 1 and "--jobs=3" in calls[0] and "--target" in calls[0]
+    assert launcher.build(config, quiet=True) == (image, False) and len(calls) == 1, "a current image is reused"
+    assert launcher.build_jobs({"MIA_BUILD_JOBS": "1"}) == 1
+    with pytest.raises(launcher.LauncherError):
+        launcher.build_jobs({"MIA_BUILD_JOBS": "0"})
 
 
 def test_image_name_and_settings_file(tmp_path, monkeypatch):
