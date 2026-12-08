@@ -70,6 +70,9 @@ const paths = {
   matrix:'M3 4h18v16H3z M3 9h18M3 14h18M9 4v16M15 4v16',
   primitive:'M12 3l8 4.5v9L12 21l-8-4.5v-9z M12 12l8-4.5M12 12v9M12 12 4 7.5',
   sample:'M3 6h18v12H3z M6 12h1l1-3 2 6 2-8 2 7 1-2h3',
+  // Musical keyboard (#50): silence every note (speaker struck through), calibrate a switch (crosshair), fit to width.
+  silence:'M3 9h4l5-4v14l-5-4H3z M16 9l5 6m0-6-5 6', calibrate:'M12 3v4m0 10v4M3 12h4m10 0h4 M7 12a5 5 0 1 0 10 0a5 5 0 1 0 -10 0',
+  fit:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
 };
 export const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name] || paths.clip}"/></svg>`;
 export const button = (label, action, value='', cls='') =>

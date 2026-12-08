@@ -10,6 +10,7 @@ safe in hosted CI logs; `--show-paths` lists the offending paths for a local ope
 Standard library only: the host launcher runs it before `mia test`, outside the container, where Git is.
 """
 import argparse
+import re
 from collections import Counter
 import subprocess
 import sys
@@ -32,6 +33,9 @@ STUDIO_PRIVATE = (".studio/state/", ".studio/.cache/", ".studio/.local/", ".stud
 # Recorded or rendered audio and native sessions: only synthetic test fixtures may carry them.
 MEDIA = (".wav", ".flac", ".mp3", ".ogg", ".oga", ".opus", ".aif", ".aiff", ".m4a", ".mid", ".midi", ".ardour")
 FIXTURES = ".studio/tests/fixtures/"
+# A keyboard's own saved configuration (Vial keymaps) and keyboard layout descriptors marked private (#50) describe
+# the artist's hardware and personal key assignments; they stay in the browser or the workspace.
+KEYBOARD_PRIVATE = (".vil",)
 
 
 def category(path):
@@ -50,7 +54,20 @@ def category(path):
         return "unexpected top-level material"
     if path.lower().endswith(MEDIA) and not path.startswith(FIXTURES):
         return "audio, MIDI or session files outside test fixtures"
+    if path.lower().endswith(KEYBOARD_PRIVATE):
+        return "private keyboard configuration"
     return None
+
+
+def private_layout(path, root=APP):
+    """True for a tracked JSON keyboard layout descriptor that marks itself private (derived from private sources)."""
+    if not path.lower().endswith(".json"):
+        return False
+    try:
+        text = (root / path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return "mia-keyboard-layout/1" in text and re.search(r'"private"\s*:\s*true', text) is not None
 
 
 def tracked(root=APP):
@@ -58,11 +75,11 @@ def tracked(root=APP):
     return [name for name in result.stdout.decode("utf-8", "surrogateescape").split("\0") if name]
 
 
-def audit(files):
+def audit(files, root=APP):
     """{category: [paths]} of disallowed tracked files."""
     found = {}
     for name in files:
-        kind = category(name)
+        kind = category(name) or ("private keyboard configuration" if private_layout(name, root) else None)
         if kind:
             found.setdefault(kind, []).append(name)
     return found
@@ -85,7 +102,7 @@ def main(argv=None):
     if not (options.root / ".git").exists():
         print("Source audit skipped: not a Git checkout.")
         return 0
-    found = audit(tracked(options.root))
+    found = audit(tracked(options.root), options.root)
     if not found:
         print("Source audit: only software, fixtures and Factory resources are tracked.")
         return 0

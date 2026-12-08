@@ -228,6 +228,17 @@ def test_source_audit_refuses_tracked_creative_material_without_naming_it():
     assert "project material: 2 tracked file(s) in 1 project folder(s)" in text and "SECRET" not in text
 
 
+def test_source_audit_refuses_private_keyboard_configuration(tmp_path):
+    """#50: a saved Vial keymap or a keyboard layout descriptor marked private never enters the repository; an
+    ordinary synthetic descriptor may."""
+    (tmp_path / ".studio/a").mkdir(parents=True)
+    (tmp_path / ".studio/a/device.json").write_text('{"format": "mia-keyboard-layout/1", "id": "x", "private": true, "keys": []}')
+    (tmp_path / ".studio/a/fixture.json").write_text('{"format": "mia-keyboard-layout/1", "id": "y", "private": false, "keys": []}')
+    found = source_audit.audit([".studio/a/device.json", ".studio/a/fixture.json", ".studio/docs/board.vil"], tmp_path)
+    assert sorted(found.get("private keyboard configuration", [])) == [".studio/a/device.json", ".studio/docs/board.vil"]
+    assert ".studio/a/fixture.json" not in sum(found.values(), [])
+
+
 # --- Relocation qualification -----------------------------------------------------------------------------
 
 def fixture_project(root):
