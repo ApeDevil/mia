@@ -11,6 +11,7 @@
 import {escape, icon, preference, remember} from '/ui.js';
 import {CONVENTIONAL, SPLIT_DEMO, DEFAULT_SETTINGS, DYNAMICS, FALLBACK_SCALES, CHROMATIC, RESERVED_CODES, codeLabel,
   validateLayout, binding, diagnose, survey, codeIndex, vilBinding, mapLayout, applyControl, createNoteState, noteName, chordName} from '/keyboard-model.js';
+import {LYNX_V4} from '/lynx-v4-layout.js';
 import {createAudition} from '/keyboard-audition.js';
 import {createRecorder, captureNotes, noteRequests, buildCapturePlan} from '/keyboard-capture.js';
 // The Track and Instrument choice is shared with Melody to notes; it loads with the first capture, so opening the
@@ -73,6 +74,7 @@ export function createKeyboardPanel({op, notice, refresh}) {
   let targets = null;
   let capture = null, captureId = 0, plan = null, added = null, previewTimers = [], placement = {target: '', anchor: 0, snap: '', sustain: 'sounding', extend: true, name: ''};
 
+  const BUILT_IN_DEVICES = [LYNX_V4];
   const sink = {
     on(note) { audition.on(note, note.at); recorder.record({type: 'on', id: note.id, key: note.key, velocity: note.velocity, at: note.at}); },
     off(note) { audition.off(note); recorder.record({type: 'off', id: note.id, at: note.at}); },
@@ -85,6 +87,8 @@ export function createKeyboardPanel({op, notice, refresh}) {
   function profiles() {
     const list = [{id: 'piano', name: 'Computer keyboard · piano rows', group: 'Computer keyboard', layout: CONVENTIONAL, mapping: 'piano'},
       {id: 'scale-rows', name: 'Computer keyboard · scale rows', group: 'Computer keyboard', layout: CONVENTIONAL, mapping: 'scale-rows'}];
+    // A layout imported into this browser with a built-in device's id replaces that built-in copy.
+    for (const layout of BUILT_IN_DEVICES) if (!imported.some(l => l.id === layout.id)) list.push({id: `lynxtone-${layout.id}`, name: `LYNXtone · ${layout.name}`, group: 'LYNX devices', layout, mapping: 'lynxtone'});
     for (const layout of imported) list.push({id: `lynxtone-${layout.id}`, name: `LYNXtone · ${layout.name}`, group: 'Devices in this browser', layout, mapping: 'lynxtone', imported: true});
     list.push({id: 'lynxtone-split-demo', name: 'LYNXtone · demo layout (synthetic)', group: 'Demo, not a real device', layout: SPLIT_DEMO, mapping: 'lynxtone'});
     return list;
@@ -529,13 +533,12 @@ export function createKeyboardPanel({op, notice, refresh}) {
 
   function toolbar() {
     const recording = recorder.recording;
-    const device = imported.length > 0;
     return `<div class="kb-toolbar" role="toolbar" aria-label="Keyboard">
       ${kbButton('keys', enabled ? 'Musical keys on' : 'Musical keys', 'toggle', {cls: enabled ? 'primary' : '', pressed: enabled, title: enabled ? 'Esc leaves musical keys' : 'Play notes from your keyboard'})}
       ${kbButton('silence', 'All notes off', 'panic', {title: 'Release every held and sustained note'})}
       <span class="toolbar-divider"></span>
       <form id="kb-profile-form" data-kb-form="settings" class="kb-profile-form">${profileSelect()}</form>
-      <label class="kb-file" title="Import a layout descriptor (mia-keyboard-layout/1) into this browser">${icon('import')}<span class="label-text">${device ? 'Import layout…' : 'Import LYNX layout…'}</span><input type="file" accept=".json,application/json" data-kb-import="layout"></label>
+      <label class="kb-file" title="Import a layout descriptor (mia-keyboard-layout/1) into this browser">${icon('import')}<span class="label-text">Import layout…</span><input type="file" accept=".json,application/json" data-kb-import="layout"></label>
       <span class="toolbar-divider"></span>
       ${recording ? kbButton('stop', 'Stop capture', 'capture-stop', {cls: 'primary'}) : kbButton('record', capture ? 'Capture again' : 'Capture', 'capture-start', {title: 'Record what you play; nothing is written until you add it'})}
       ${capture?.notes.length && !recording ? kbButton('play', 'Preview', 'capture-preview', {title: 'Play the capture with the audition sound'}) : ''}</div>`;
@@ -582,9 +585,9 @@ export function createKeyboardPanel({op, notice, refresh}) {
     const layout = profile.layout;
     const kind = {device: 'Device', demo: 'Demo, not a device', computer: 'Computer keyboard'}[layout.kind] || 'Layout';
     const notesUsed = [...mapped.actions.values()].filter(a => a.type === 'note').length, controls = mapped.actions.size - notesUsed;
-    const help = imported.length ? '' : `<details class="kb-help" data-kb-help><summary>Use your LYNX</summary><ol>
-      <li>Import its layout descriptor (a private <code>mia-keyboard-layout/1</code> file) with <strong>Import LYNX layout…</strong>. It stays in this browser and is selected again after a restart.</li>
-      <li>Import the keymap you saved in Vial (<strong>Import Vial keymap…</strong>) to bind every switch, or <strong>Calibrate keys…</strong> by pressing them.</li>
+    const help = layout.kind === 'device' && bound.size ? '' : `<details class="kb-help" data-kb-help><summary>Use your LYNX</summary><ol>
+      <li>Choose <strong>LYNXtone · LYNX v4</strong> under LYNX devices. Another device can bring its own layout descriptor (<code>mia-keyboard-layout/1</code>) with <strong>Import layout…</strong>; it stays in this browser.</li>
+      <li>It plays the LYNXgram keymap (Vial layer 0). If your Vial keymap differs, import the one you saved (<strong>Import Vial keymap…</strong>) or <strong>Calibrate keys…</strong> by pressing them. Mia remembers it in this browser.</li>
       <li>Check the switches listed under Layout and calibration.</li></ol></details>`;
     return `<div class="resize-handle" data-resize="inspector" title="Drag to resize inspector"></div>
       <div class="kb-inspector" data-kb-inspector>
@@ -637,8 +640,12 @@ export function createKeyboardPanel({op, notice, refresh}) {
       const id = profile.layout.id;
       release('profile');
       imported = imported.filter(l => l.id !== id); remember('keyboard-layouts', imported);
-      forget(id); selected = null;
-      profileId = imported.length ? `lynxtone-${imported[0].id}` : 'piano'; save(); message = 'The imported layout and its calibration were removed from this browser.'; draw(); return;
+      // A built-in device keeps the keymap binding of its id: the imported copy only replaced its geometry.
+      const builtIn = BUILT_IN_DEVICES.some(l => l.id === id);
+      if (!builtIn) forget(id);
+      selected = null;
+      profileId = builtIn ? `lynxtone-${id}` : imported.length ? `lynxtone-${imported[0].id}` : 'piano'; save();
+      message = builtIn ? 'The imported copy was removed; the built-in layout and its keymap binding are back.' : 'The imported layout and its calibration were removed from this browser.'; draw(); return;
     }
     if (action === 'zoom') { zoom = Math.max(0, Math.min(ZOOMS.length - 1, Number(target.dataset.value))); remember('keyboard-zoom', ZOOMS[zoom]); draw(); return; }
     if (action === 'show-diagnostics') {
