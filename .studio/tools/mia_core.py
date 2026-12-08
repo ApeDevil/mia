@@ -385,10 +385,49 @@ def job_root():
     return paths.resolve("studio:.cache/mia/jobs")
 
 
+# Resource contract (Cost-Efficient Design, see docs/architecture/cost-efficient-design.md): a render worker is a
+# whole Python process holding a project's stems in memory and one CPU core. At most this many run at once, and
+# an equal request (same project, source, Performance, Production and passage) while one runs joins the running
+# job instead of starting another worker. Past the limit a new render is refused before any work, never queued.
+DEFAULT_RENDER_JOBS = 2
+
+
+def render_job_limit():
+    value = os.environ.get("MIA_RENDER_JOBS", "").strip()
+    try:
+        limit = int(value) if value else DEFAULT_RENDER_JOBS
+    except ValueError:
+        raise ValueError("MIA_RENDER_JOBS must be a whole number of concurrent render jobs") from None
+    if limit < 1:
+        raise ValueError("MIA_RENDER_JOBS must be at least 1")
+    return limit
+
+
+def _request_identity(record):
+    """What makes two render jobs equal: they would produce the same result."""
+    return {key: record.get(key) for key in ("project", "source", "performance", "production", "audition")}
+
+
+def _active_jobs():
+    """Job records whose worker process is still alive (rendering, or drawing charts after its result)."""
+    active = []
+    for file in job_root().glob("*/job.json") if job_root().exists() else []:
+        try:
+            record = json.loads(file.read_text())
+        except (OSError, ValueError):
+            continue
+        if record.get("worker_start") and process_start(record.get("worker_pid")) == record["worker_start"]:
+            active.append(record)
+    return active
+
+
 def run_job(project_id, wait=False, performance=None, production=None, audition=None):
     """Render in an isolated job; `production` renders a named Production (or 'legacy') without selecting it.
     `audition` ({start, end} beats) renders only up to the master stage into a disposable folder and returns
-    that passage: the edited Production heard exactly, before whole-program loudness and delivery."""
+    that passage: the edited Production heard exactly, before whole-program loudness and delivery.
+
+    Admission is bounded (`render_job_limit`): an equal running job is returned with `joined` set, and a new
+    worker past the limit is refused."""
     if performance is not None:
         paths.identifier(performance)
     if production is not None:
@@ -397,11 +436,8 @@ def run_job(project_id, wait=False, performance=None, production=None, audition=
         find(studio.load_source(project_id), production)   # refuse an unknown Production before starting
     p = studio.load(project_id, performance)
     studio.validate(p)
-    job = "mia-" + uuid.uuid4().hex[:16]
-    folder = job_root() / job
-    folder.mkdir(parents=True)
-    record = {"id": job, "project": p.id, "revision": p.revision,
-              "source": studio.sha(paths.locate(p.id))}
+    limit = render_job_limit()
+    record = {"project": p.id, "revision": p.revision, "source": studio.sha(paths.locate(p.id))}
     if performance is not None:
         record["performance"] = performance
     if production is not None:
@@ -410,18 +446,37 @@ def run_job(project_id, wait=False, performance=None, production=None, audition=
         if not (0 <= audition["start"] < audition["end"]):
             raise ValueError("A passage needs 0 <= start < end (beats)")
         record["audition"] = {"start": audition["start"], "end": audition["end"]}
-    sound.atomic_json(folder / "job.json", record)
-    with (folder / "output.log").open("wb") as fd:
-        try:
-            process = subprocess.Popen([str(paths.APP / "music"), "mia-worker", p.id, job, *([performance] if performance else [])],
-                                       stdin=subprocess.DEVNULL, stdout=fd, stderr=fd, start_new_session=True)
-        except OSError as error:
-            sound.atomic_json(folder / "result.json", {"state": "failed", "error": str(error)})
-            return job_status(job)
-    started = process_start(process.pid)
-    if started is not None:
-        sound.atomic_json(folder / "job.json", {**record, "worker_pid": process.pid, "worker_start": started},
-                          replace=True)
+    job_root().mkdir(parents=True, exist_ok=True)
+    # Admission and the worker's start are one step for every caller (Studio, CLI, another server process).
+    with open(job_root() / ".admission", "a+b") as admission:
+        fcntl.flock(admission, fcntl.LOCK_EX)
+        active = _active_jobs()
+        equal = next((r for r in active if _request_identity(r) == _request_identity(record)), None)
+        if equal is not None:
+            fcntl.flock(admission, fcntl.LOCK_UN)
+            if wait:
+                _wait_for(equal)
+            return {**job_status(equal["id"]), "joined": True}
+        if len(active) >= limit:
+            names = ", ".join(sorted(f"{r['id']} ({r['project']})" for r in active))
+            raise ValueError(f"{len(active)} render jobs are running ({names}); at most {limit} run at once "
+                             "(MIA_RENDER_JOBS). Wait for one to finish, then render again.")
+        job = "mia-" + uuid.uuid4().hex[:16]
+        record = {"id": job, **record}
+        folder = job_root() / job
+        folder.mkdir(parents=True)
+        sound.atomic_json(folder / "job.json", record)
+        with (folder / "output.log").open("wb") as fd:
+            try:
+                process = subprocess.Popen([str(paths.APP / "music"), "mia-worker", p.id, job, *([performance] if performance else [])],
+                                           stdin=subprocess.DEVNULL, stdout=fd, stderr=fd, start_new_session=True)
+            except OSError as error:
+                sound.atomic_json(folder / "result.json", {"state": "failed", "error": str(error)})
+                return job_status(job)
+        started = process_start(process.pid)
+        if started is not None:
+            sound.atomic_json(folder / "job.json", {**record, "worker_pid": process.pid, "worker_start": started},
+                              replace=True)
     def reap():
         code = process.wait()
         outcome = folder / "result.json"
@@ -445,6 +500,12 @@ def process_start(pid):
         return fields[19] if fields[0] != "Z" else None
     except (OSError, IndexError):
         return None
+
+
+def _wait_for(record, interval=0.2):
+    """Wait for a joined job's worker (not a child of this process) to exit."""
+    while process_start(record.get("worker_pid")) == record.get("worker_start"):
+        time.sleep(interval)
 
 
 def job_status(job):
