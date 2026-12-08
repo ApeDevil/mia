@@ -10,6 +10,8 @@ import {escape} from "/ui.js";
 export const LIMIT_SECONDS = 30;
 const SNAPS = [['', 'Performed timing (no snapping)'], ['1/16', 'Snap to 1/16'], ['1/8', 'Snap to 1/8'], ['1/8T', 'Snap to 1/8 triplets'], ['beat', 'Snap to beats']];
 const DIVISION_BEATS = {'1/16': 0.25, '1/8': 0.5, '1/8T': 1 / 3, beat: 1};
+// One dynamics for every note, shared with the Sample Lab audition (#43); empty keeps each note's estimated level.
+export const DYNAMICS = [['', 'Performed (estimated)'], ['40', 'Soft · 40'], ['80', 'Medium · 80'], ['112', 'Loud · 112']];
 const fixed = (value, digits = 2) => Number(value).toFixed(digits);
 const short = sha => (sha || '').slice(0, 10);
 const stamp = () => new Date().toTimeString().slice(0, 5);
@@ -114,7 +116,7 @@ export function createMelodyHandoff({op}) {
     const {planner} = loaded || {};
     if (!detail || !planner) return '<p class="quiet">Reading the project…</p>';
     if (detail.protected || detail.project.schema_version !== 2) return '<p class="quiet">Use an editable v2 project to add the notes; you can still listen to them here.</p>';
-    const settings = lane.settings ||= {target: '', anchor: 0, snap: '', transpose: 0, extend: true, name: ''};
+    const settings = lane.settings ||= {target: '', anchor: 0, snap: '', transpose: 0, velocity: null, extend: true, name: ''};
     const {tracks, instruments} = planner.melodyTargets(detail.project);
     const choices = [...tracks.map(t => [`track:${t.id}`, `Track ${t.name} (${t.instrument})`, t.reason]),
       ...instruments.map(i => [`instrument:${i.id}`, `New Track playing ${i.name}`, i.reason])];
@@ -126,7 +128,8 @@ export function createMelodyHandoff({op}) {
         `<option value="${escape(value)}" ${value === settings.target ? 'selected' : ''} ${reason ? 'disabled' : ''}>${escape(label)}${reason ? ' — ' + escape(reason) : ''}</option>`).join('')}</select></label>
       <label>Insert at beat <input name="anchor" type="number" min="0" step="any" value="${settings.anchor}" required></label>
       <label>Timing <select name="snap">${SNAPS.map(([value, label]) => `<option value="${value}" ${value === settings.snap ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
-      <label>Octave <select name="transpose">${[-2, -1, 0, 1, 2].map(v => `<option value="${v}" ${v === settings.transpose ? 'selected' : ''}>${v > 0 ? '+' : ''}${v}</option>`).join('')}</select></label>
+      <label>Octave <select name="transpose">${[-2, -1, 0, 1, 2].map(v => `<option value="${v}" ${v === Number(settings.transpose || 0) ? 'selected' : ''}>${v > 0 ? '+' : ''}${v}</option>`).join('')}</select></label>
+      <label>Dynamics <select name="velocity">${DYNAMICS.map(([v, label]) => `<option value="${v}" ${String(settings.velocity ?? '') === v ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
       <label>Pattern name <input name="name" maxlength="80" value="${escape(settings.name || `Melody ${stamp()}`)}"></label>
       <label class="choice"><input type="checkbox" name="extend" ${settings.extend ? 'checked' : ''}> Append a Section if the melody passes the end of the arrangement</label>
       <button>Prepare notes</button></form>
@@ -139,6 +142,7 @@ export function createMelodyHandoff({op}) {
     const extended = plan.extendBy ? ` The arrangement grows by a Section of ${plan.extendBy} beats.` : '';
     return `<div class="melody-plan" data-melody-plan>
       <p><strong>${plan.events.length} notes</strong> on ${escape(plan.targetLabel)} from beat ${fixed(plan.first, 3)} to ${fixed(plan.last, 3)}, ${escape(plan.timing)}, at project revision <code>${short(plan.revision)}</code>.${extended}</p>
+      <p class="${plan.mismatch ? 'take-warning' : 'quiet'}" data-melody-audition>${escape(plan.audition)} Choices: ${escape(plan.choices)}.</p>
       ${plan.earlier ? '<p class="take-warning">These notes come from an earlier version of their source lane, not the current one.</p>' : ''}
       ${plan.merged.length ? `<p class="quiet">${plan.merged.length} notes snapped onto an earlier note's start and are left out.</p>` : ''}
       ${plan.outside.length ? `<p class="take-warning">${plan.outside.length} notes are left out: ${escape(plan.outside[0].reason)}${plan.outside.length > 1 ? ' and others' : ''}.</p>` : ''}
@@ -154,7 +158,7 @@ export function createMelodyHandoff({op}) {
     const notes = included(lane.analysis);
     if (!notes.length) throw new Error('Include at least one note.');
     const settings = lane.settings = {target: values.target, anchor: Number(values.anchor), snap: values.snap, transpose: Number(values.transpose),
-      extend: values.extend === 'on', name: (values.name || '').trim() || `Melody ${stamp()}`};
+      velocity: values.velocity ? Number(values.velocity) : null, extend: values.extend === 'on', name: (values.name || '').trim() || `Melody ${stamp()}`};
     detail = await op('composition_inspect', {project_id: project});
     const revision = detail.revision;
     if (detail.protected || detail.project.schema_version !== 2) throw new Error('Use an editable v2 project to add notes.');
@@ -168,12 +172,22 @@ export function createMelodyHandoff({op}) {
     const track = detail.project.tracks.find(t => t.id === id), instrument = detail.project.instruments.find(i => i.id === id);
     const {result, provenance} = lane.analysis;
     const description = `Melody transcribed on this device from ${provenance.text} by ${result.method.id} v${result.method.version}; `
-      + (settings.snap ? `snapped to ${settings.snap}` : 'performed timing kept') + (settings.transpose ? `; transposed ${settings.transpose > 0 ? '+' : ''}${settings.transpose} octave(s)` : '') + '.';
+      + (settings.snap ? `snapped to ${settings.snap}` : 'performed timing kept') + (settings.transpose ? `; transposed ${settings.transpose > 0 ? '+' : ''}${settings.transpose} octave(s)` : '')
+      + (settings.velocity ? `; velocity ${settings.velocity} for every note` : '') + '.';
     const built = planner.buildPlan({notes, beats: pairs, anchor: settings.anchor, minimum: DIVISION_BEATS[settings.snap] || 1 / 16,
-      transpose: settings.transpose, arrangement: detail.project.beats, extend: settings.extend, name: settings.name, description,
+      transpose: settings.transpose, velocity: settings.velocity, arrangement: detail.project.beats, extend: settings.extend, name: settings.name, description,
       target: kind === 'track' ? {track: id} : {instrument: id, trackName: settings.name}});
+    // What was auditioned and what will play (#43): the chosen Instrument, octave and dynamics, stated before Add.
+    const plays = kind === 'track' ? track?.instrument : id, playsName = detail.project.instruments.find(i => i.id === plays)?.name || plays;
+    const heard = lane.sound?.kind === 'instrument' ? lane.sound : null;
+    let audition = '';
+    if (!heard) audition = `You auditioned the reference tone; the notes will play on ${playsName}.`;
+    else if (heard.ref.source === 'library') audition = `You auditioned ${heard.name} from the Shared library, which is not an Instrument of this project, and Sample Lab cannot add it. The notes will play on ${playsName}; add ${heard.name} to the project first to hear them as auditioned.`;
+    else if (heard.ref.id !== plays) audition = `You auditioned ${heard.name}, but the notes will play on ${playsName}.`;
+    else audition = `The notes will play on ${heard.name}, the Instrument you auditioned.`;
     lane.plan = {...built, revision, key: lane.analysis.key, earlier, targetLabel: kind === 'track' ? `Track ${track?.name || id}` : `a new Track playing ${instrument?.name || id}`,
-      notes: notes.length, timing: settings.snap ? `snapped to ${settings.snap}` : 'performed timing'};
+      notes: notes.length, timing: settings.snap ? `snapped to ${settings.snap}` : 'performed timing', audition, mismatch: Boolean(heard) && (heard.ref.source === 'library' || heard.ref.id !== plays),
+      choices: `octave ${settings.transpose > 0 ? '+' : ''}${settings.transpose || 0}, ${settings.velocity ? `velocity ${settings.velocity} for every note` : 'performed dynamics'}`};
     return '';
   }
 

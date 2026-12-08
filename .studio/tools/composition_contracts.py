@@ -824,6 +824,61 @@ class NativeAuditionArguments(BaseModel):
     overrides: dict[str, Any] | None = None
 
 
+class MelodyInstrumentsArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project_id: Identifier
+
+
+class MelodyInstruments(BaseModel):
+    """Instruments a Sample Lab melody can be auditioned on, with exact identities and diagnostics."""
+    model_config = ConfigDict(extra="allow")
+    project_id: Identifier
+    revision: Sha256
+    instruments: list[dict[str, Any]]
+    limits: dict[str, Number]
+
+
+class MelodyInstrumentReference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source: Literal["project", "library"]
+    id: StrictStr = Field(min_length=1, max_length=120)
+
+
+class MelodyNote(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    key: StrictInt = Field(ge=0, le=127)
+    onset: Number = Field(ge=0)
+    offset: Number = Field(gt=0)
+    velocity: StrictInt | None = Field(default=None, ge=1, le=127)
+
+
+class MelodyAuditionArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project_id: Identifier
+    instrument: MelodyInstrumentReference
+    notes: list[MelodyNote] = Field(min_length=1, max_length=400)
+    transpose: StrictInt = Field(default=0, ge=-2, le=2)
+    velocity: StrictInt | None = Field(default=None, ge=1, le=127)
+    expected: Sha256 | None = None
+
+
+class MelodyAudition(BaseModel):
+    """An offline realization of melody notes on an actual Instrument. Never real-time; nothing is written."""
+    model_config = ConfigDict(extra="allow")
+    key: Sha256
+    sha256: Sha256
+    audio: dict[str, StrictStr]
+    frames: StrictInt
+    channels: StrictInt
+    sample_rate: StrictInt
+    duration: Number
+    notes_end: Number
+    realization: StrictStr
+    reused: StrictBool
+    realtime: Literal[False]
+    instrument: dict[str, Any]
+
+
 class NativeAudition(BaseModel):
     """An offline audition: preview key, per-channel measurements and voice evidence. Never real-time."""
     model_config = ConfigDict(extra="allow")

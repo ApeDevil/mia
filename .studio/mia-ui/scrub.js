@@ -26,11 +26,13 @@ export function scheduleGrain(context, voices, at, velocity, when, options = {})
   for (const voice of voices) {
     const buffer = voice.buffer, sampleRate = buffer.sampleRate;
     const length = Math.max(2, Math.ceil(span * rate * sampleRate) + 2);
-    const first = Math.round(at * sampleRate);
+    // A voice may start later on the shared ruler (Sample Lab lanes, #43): `offset` seconds before its first frame.
+    const first = Math.round((at - (voice.offset || 0)) * sampleRate);
+    if (first + length <= 0 && velocity > 0 || first < 0 && velocity < 0 || first >= buffer.length && velocity > 0) continue;
     const copy = context.createBuffer(buffer.numberOfChannels, length, sampleRate);
     for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
       const data = voice.channels?.[channel] ?? buffer.getChannelData(channel), out = copy.getChannelData(channel);
-      if (velocity > 0) out.set(data.subarray(Math.max(0, first), Math.max(0, Math.min(data.length, first + length))));
+      if (velocity > 0) out.set(data.subarray(Math.max(0, first), Math.max(0, Math.min(data.length, first + length))), Math.max(0, -first));
       else for (let i = 0; i < length; i++) { const j = first - i; out[i] = j >= 0 && j < data.length ? data[j] : 0; }
     }
     frames += length * buffer.numberOfChannels;

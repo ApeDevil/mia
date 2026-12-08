@@ -16,7 +16,7 @@ from . import mia_core as core, mia_sound as sound, mia_review, paths, studio
 
 # Microphone takes are auditioned from in-page blob: URLs before anything is kept (recorded-audio.md).
 CSP = "default-src 'self'; media-src 'self' blob:; connect-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
-STATIC = {"/sample-lab.js": "sample-lab.js", "/lab-timeline.js": "lab-timeline.js", "/lab-lanes.js": "lab-lanes.js", "/audio-edit.js": "audio-edit.js", "/take-recorder.js": "take-recorder.js", "/mic-capture.js": "mic-capture.js", "/mic-worklet.js": "mic-worklet.js", "/melody-notes.js": "melody-notes.js", "/melody-plan.js": "melody-plan.js", "/melody-transcriber.js": "melody-transcriber.js", "/melody-worker.js": "melody-worker.js", "/acoustic-evidence.js": "acoustic-evidence.js", "/graph-instrument-ui.js": "graph-instrument-ui.js", "/sound-lab.js": "sound-lab.js", "/": "index.html", "/app.js": "app.js", "/composition.js": "composition.js", "/understanding.js": "understanding.js", "/performance-ui.js": "performance-ui.js", "/style.css": "style.css", "/tokens.css": "tokens.css", "/theme.js": "theme.js",
+STATIC = {"/sample-lab.js": "sample-lab.js", "/lab-timeline.js": "lab-timeline.js", "/lab-lanes.js": "lab-lanes.js", "/lab-monitor.js": "lab-monitor.js", "/audio-edit.js": "audio-edit.js", "/take-recorder.js": "take-recorder.js", "/mic-capture.js": "mic-capture.js", "/mic-worklet.js": "mic-worklet.js", "/melody-notes.js": "melody-notes.js", "/melody-plan.js": "melody-plan.js", "/melody-transcriber.js": "melody-transcriber.js", "/melody-worker.js": "melody-worker.js", "/acoustic-evidence.js": "acoustic-evidence.js", "/graph-instrument-ui.js": "graph-instrument-ui.js", "/sound-lab.js": "sound-lab.js", "/": "index.html", "/app.js": "app.js", "/composition.js": "composition.js", "/understanding.js": "understanding.js", "/performance-ui.js": "performance-ui.js", "/style.css": "style.css", "/tokens.css": "tokens.css", "/theme.js": "theme.js",
           "/ui.js": "ui.js", "/transport.js": "transport.js", "/workspace.js": "workspace.js", "/musical-edit.js": "musical-edit.js", "/musical-time.js": "musical-time.js", "/studio-gestures.js": "studio-gestures.js", "/vocal-editor.js": "vocal-editor.js", "/stem-monitor.js": "stem-monitor.js", "/production-ui.js": "production-ui.js", "/production-intelligence.js": "production-intelligence.js", "/curve-editor.js": "curve-editor.js", "/playhead.js": "playhead.js", "/scrub.js": "scrub.js", "/new-project.js": "new-project.js",
           "/keyboard-model.js": "keyboard-model.js", "/keyboard-audition.js": "keyboard-audition.js", "/keyboard-capture.js": "keyboard-capture.js", "/keyboard-panel.js": "keyboard-panel.js"}
 EVIDENCE = {"overview.png", "piano-roll.png", "analysis.json", "rights.json",
@@ -88,6 +88,9 @@ def media(query):
     if "graph_experiment" in query:
         from .sound_graph_resources import experiment_audio
         return experiment_audio(query["project"][0], query["graph_experiment"][0], int(query["index"][0]))
+    if "melody_audition" in query:
+        from .melody_audition import audio_file as melody_file
+        return melody_file(query["melody_audition"][0])
     if "graph_preview" in query:
         from .sound_graph_render import audio_file
         return audio_file(query["graph_preview"][0])

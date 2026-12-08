@@ -65,6 +65,7 @@ the ones a later change should close; they are kept here rather than hidden.
 | Proposal preview | Understanding panel | one worker per alternative, once | budget refusal, `started` marker | bounded |
 | Sound and graph previews | Library, Lab | one render per exact request | content key; graph compile timeout | reused; cache grows, reported |
 | Vocal phrases | Studio vocal render | one synthesis per request | subprocess timeouts | reused; cache grows, reported, never pruned here (may hold unretained takes) |
+| Melody Instrument audition | Sample Lab | one in-process realization per exact request | content key; browser dispatch serialized | reused; cache grows, reported |
 | Analysis Observations | `analysis_run` | one per input and method | content key | reused; cache grows, reported |
 | Browser operations | UI | one Core dispatch | 64 KiB body; dispatch serialized | bounded |
 | Job polling | UI while a job runs | one `jobs` read per 1.8 s, only while one runs | stops when none runs | bounded |
