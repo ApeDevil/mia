@@ -92,8 +92,16 @@ th { color:var(--text-3); font-weight:600; font-size:var(--text-sm) }
 .panels { grid-area:2/1; display:flex; min-width:0; min-height:0 }
 #view { flex:1; min-width:0; min-height:0; overflow:auto }
 #workspace-content { padding:16px 18px; width:100% }
-.workspace-heading { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px }
-.workspace-heading h1 { margin:0 }
+/* Workspace bar (#41): the title at the upper left, its view tabs on the same row, then context and actions.
+   It wraps only when the width runs out. Content starts right below it. */
+.workspace-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; min-height:32px; margin:0 0 10px }
+.workspace-bar h1 { margin:0; font-size:var(--text-xl); line-height:1.2; white-space:nowrap }
+.workspace-bar .workspace-tabs { margin:0 }
+.workspace-bar-context { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; color:var(--text-2); font-size:var(--text-sm) }
+.workspace-bar-context input[type=search] { width:170px; min-height:28px }
+.workspace-bar-context select { min-height:28px }
+.bar-field { display:inline-flex; align-items:center; gap:5px; color:var(--text-2); font-size:var(--text-sm) }
+.workspace-bar-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-left:auto; min-width:0 }
 .inspect { flex:0 0 clamp(190px,var(--inspector-width,288px),33%); min-width:0; overflow:auto; position:relative; border-left:1px solid var(--border); background:var(--surface-panel); padding:12px }
 .inspector-label { margin-bottom:6px }
 .inspect h2 { font-size:var(--text-lg); margin-bottom:10px; overflow-wrap:anywhere }
@@ -111,8 +119,12 @@ th { color:var(--text-3); font-weight:600; font-size:var(--text-sm) }
 .tools input,.tools select { max-width:100% }
 .tools input[type=number] { width:75px }
 .workspace-tabs { display:inline-flex; gap:0; min-width:0; flex-wrap:wrap; margin:0 0 7px; border:1px solid var(--border); border-radius:var(--radius); width:fit-content; overflow:hidden }
-.workspace-tabs button { background:transparent; color:var(--text-2); border:0; border-radius:0; min-height:27px; padding:2px 11px; font-size:var(--text-md) }
-.workspace-tabs button[aria-pressed=true] { background:var(--surface-canvas); color:var(--text) }
+.workspace-tabs button { background:transparent; color:var(--text-2); border:0; border-radius:0; min-height:28px; padding:2px 10px; gap:5px; font-size:var(--text-md); white-space:nowrap }
+.workspace-tabs button + button { border-left:1px solid var(--border-subtle) }
+.workspace-tabs button .icon { width:15px; height:15px; color:var(--text-3) }
+.workspace-tabs button[aria-pressed=true] { background:var(--surface-canvas); color:var(--text); font-weight:600; box-shadow:inset 0 -2px 0 var(--text-2) }
+.workspace-tabs button[aria-pressed=true] .icon { color:var(--text) }
+.workspace-tabs button:focus-visible { position:relative; z-index:1; outline-offset:-2px }
 .surface,.card { background:var(--surface-panel); border:1px solid var(--border-subtle); border-radius:var(--radius); padding:12px; min-width:0 }
 .card.selected,.project-tile.selected { box-shadow:inset 0 0 0 2px var(--select); border-color:transparent }
 .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); gap:8px }
@@ -141,7 +153,7 @@ th { color:var(--text-3); font-weight:600; font-size:var(--text-sm) }
 
 /* Projects */
 .continue-strip { display:flex; align-items:baseline; gap:8px; min-width:0; font-size:var(--text-sm) }
-.continue-strip strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.continue-strip strong { min-width:0; max-width:clamp(80px,10vw,260px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .continue-strip button { align-self:center; min-height:27px }
 .production-activity { margin-top:12px }
 .production-activity summary small { margin-left:6px; font-weight:400 }
@@ -175,7 +187,15 @@ th { color:var(--text-3); font-weight:600; font-size:var(--text-sm) }
 .param { display:grid; grid-template-columns:115px minmax(80px,1fr) 85px; align-items:center; gap:8px; margin:8px 0 }
 .param input { width:100%; min-width:0 }
 #parameters { max-width:720px; margin-block:13px }
-.library-controls { border-block:1px solid var(--border-subtle); padding-block:8px }
+.library-controls { margin-top:0; padding-bottom:8px; border-bottom:1px solid var(--border-subtle) }
+.library-controls .workspace-tabs { margin:0 }
+.search-field { position:relative }
+.search-field .icon { position:absolute; left:8px; width:15px; height:15px; color:var(--text-3); pointer-events:none }
+.library-filters > summary .icon { width:15px; height:15px }
+.library-filters .toolbar-popover { display:grid; gap:8px; inset-inline-start:0; inset-inline-end:auto; min-width:240px }
+.library-filters .toolbar-popover label { display:grid; grid-template-columns:96px minmax(0,1fr); align-items:center }
+.card-actions { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px }
+.card .card-actions button { margin:0 }
 .library-list { display:grid; gap:4px }
 .library-list .card { display:grid; grid-template-columns:120px minmax(130px,1fr) minmax(100px,200px) auto auto; align-items:center; gap:9px; padding:6px 8px; border-left:3px solid var(--fam-mark,var(--border)) }
 .library-list .chart { height:28px }
@@ -864,8 +884,8 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 }
 
 /* The active creative workspace, shown where projects are listed. */
-.workspace-location { margin:-4px 0 12px; color:var(--text-3); font-size:var(--text-sm); overflow-wrap:anywhere }
-.workspace-location.warning { color:var(--state-warning) }
+.workspace-location { margin:12px 0 0; color:var(--text-3); font-size:var(--text-sm); overflow-wrap:anywhere }
+.workspace-location.warning { margin:0 0 12px; color:var(--state-warning) }
 
 /* Studio Keyboard (#37): musical keys, the physical diagram and capture. */
 .keyboard-page { display:grid; gap:var(--space-3); align-content:start }
@@ -901,3 +921,27 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .kb-calibrate { border-color:var(--focus) }
 .kb-import input { max-width:220px }
 .kb-diagnostics ul { margin:var(--space-1) 0; padding-inline-start:var(--space-4) }
+
+/* UI consistency (#41): rules that refine shared controls inside the workspace bar and toolbars.
+   Kept last so they win over the generic control rules above without raising specificity. */
+.tools .search-field input[type=search] { padding-left:28px; width:230px; min-height:28px }
+.toolbar-menu.library-filters > summary { display:inline-flex; align-items:center; gap:5px; height:28px; padding:0 9px; border:1px solid var(--border); border-radius:var(--radius); color:var(--text-2); font-size:var(--text-sm); white-space:nowrap }
+.graph-head { padding-block:6px }
+.graph-head-row { display:flex; flex-wrap:wrap; align-items:center; gap:0 12px }
+.graph-head-row > .tools, .graph-head-row > form { margin-block:4px }
+.graph-head button .icon { width:15px; height:15px }
+
+/* Responsive view tabs: below 1180 px the Studio modes, and below 880 px every workspace's view tabs, keep the
+   label of the current view and show the others as icons with their name in the tooltip and accessible name. */
+@media (max-width:1180px) {
+  .studio-switcher .workspace-tabs button:not([aria-pressed=true]) .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
+  .studio-switcher .workspace-tabs button { padding-inline:8px }
+}
+@media (max-width:880px) {
+  .workspace-bar .workspace-tabs button:not([aria-pressed=true]) .label-text, .library-controls .workspace-tabs button:not([aria-pressed=true]) .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
+  .workspace-bar .workspace-tabs button, .library-controls .workspace-tabs button { padding-inline:8px }
+  .studio-switcher { flex-wrap:wrap }
+  .studio-switcher .project-select select { max-width:110px }
+  .studio-switcher { padding-inline:8px }
+  .tools .search-field input[type=search] { width:180px }
+}

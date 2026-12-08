@@ -49,11 +49,11 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       <label class="lab-field" title="Source audio"><span class="lab-field-name">Source</span><select name="source" data-lab-source></select></label>
       <span class="toolbar-divider"></span>
       <span class="lab-record-slot" data-take-recorder></span>
-      <button type="button" data-lab="import" title="Register an authorized local audio file in this project">${icon('add')}<span>Import</span></button>
+      <button type="button" data-lab="import" title="Register an authorized local audio file in this project">${icon('import')}<span>Import</span></button>
       <span class="toolbar-divider"></span>
       <button type="button" data-lab="transform" title="Derive a new lane from the selected lane: Audio to Sound or Audio to Melody">${icon('branch')}<span>Transform</span></button>
       <button type="button" data-lab="save"></button>
-      <button type="button" data-lab="studio" title="Add the selected material to the project in Studio">${icon('export')}<span>Add to Studio</span></button>
+      <button type="button" data-lab="studio" title="Add the selected material to the project in Studio">${icon('send')}<span>Add to Studio</span></button>
     </div>
     <p role="status" class="lab-status muted" data-message></p>
     <section class="lab-timeline surface" data-lab-timeline hidden></section>
@@ -443,17 +443,17 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     if (!state) return {save, studio};
     const locked = protectedProject() ? 'This reference project is protected.' : '';
     // Everything in a take's session is page-local: keeping the take (and its edited sequence) is the one way to save.
-    if (active?.kind === 'take') save = {label: 'Keep take', icon: 'check', enabled: !locked, why: locked || 'Keep the take in the project, with its ownership declarations'};
+    if (active?.kind === 'take') save = {label: 'Keep take', icon: 'keep', enabled: !locked, why: locked || 'Keep the take in the project, with its ownership declarations'};
     else if (laneId === 'sequence') {
       const saved = session().saved?.key === state.key;
-      save = {label: saved ? 'Saved' : 'Save', icon: 'check', enabled: !locked && !saved && state.edited, why: locked || (saved ? 'This edited sequence is saved.' : 'Save the edited sequence as a new immutable Sample')};
+      save = {label: saved ? 'Saved' : 'Save', icon: 'keep', enabled: !locked && !saved && state.edited, why: locked || (saved ? 'This edited sequence is saved.' : 'Save the edited sequence as a new immutable Sample')};
     } else if (laneId === 'source') {
       const range = state.selection?.kind === 'range' && (state.selection.lane === 'source' || !state.edited);
-      save = {label: range ? 'Save range' : 'Kept', icon: 'check', enabled: !locked && range && active.asset.rights.modify,
+      save = {label: range ? 'Save range' : 'Kept', icon: 'keep', enabled: !locked && range && active.asset.rights.modify,
         why: locked || (range ? 'Extract the selected range as a new Sample' : 'This Recording is kept. Select a range to extract it as a Sample.')};
     } else if (lane?.kind === 'sound') {
-      if (lane.route === 'local') save = {label: 'Save', icon: 'check', enabled: false, why: 'Quick variations are for listening only. Keep the take and use a Core recipe to save a transformation.'};
-      else save = {label: lane.saved ? 'Saved' : 'Save', icon: 'check', enabled: !locked && !lane.saved && !lane.busy, why: locked || (lane.saved ? `Saved as ${lane.saved.name}` : 'Save this transformation as a new immutable Sample')};
+      if (lane.route === 'local') save = {label: 'Save', icon: 'keep', enabled: false, why: 'Quick variations are for listening only. Keep the take and use a Core recipe to save a transformation.'};
+      else save = {label: lane.saved ? 'Saved' : 'Save', icon: 'keep', enabled: !locked && !lane.saved && !lane.busy, why: locked || (lane.saved ? `Saved as ${lane.saved.name}` : 'Save this transformation as a new immutable Sample')};
     } else if (lane?.kind === 'melody') save = {label: 'Save', enabled: false, why: 'Proposed notes are kept by adding them to Studio.'};
     if (!writable()) studio = {enabled: false, why: protectedProject() ? 'This reference project is protected.' : 'Use an editable v2 project to add material to Studio.'};
     else if (laneId === 'source' && active?.kind === 'recording') studio = {enabled: active.asset.rights.use, why: 'Place the original (or its selected range) as an Audio Clip, or make a sampled Instrument'};
@@ -468,7 +468,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     const state = timeline.state(), {save, studio} = intents();
     const saveButton = root.querySelector('[data-lab=save]'), studioButton = root.querySelector('[data-lab=studio]');
     const transformButton = root.querySelector('[data-lab=transform]'), importButton = root.querySelector('[data-lab=import]');
-    saveButton.innerHTML = `${icon(save.icon || 'check')}<span>${escape(save.label)}</span>`;
+    saveButton.innerHTML = `${icon(save.icon || 'keep')}<span>${escape(save.label)}</span>`;
     saveButton.title = save.why;
     saveButton.disabled = busy || !save.enabled;
     studioButton.title = studio.why;
@@ -482,7 +482,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     root.querySelector('[data-lab-footnote]').hidden = !state;
   }
   function drawEmpty() {
-    if (!owner.value) { empty.innerHTML = '<section class="empty lab-empty"><h2>Sample Lab</h2><p>Select a project to record a take or open its recorded audio.</p></section>'; return; }
+    if (!owner.value) { empty.innerHTML = '<section class="empty lab-empty"><h2>No project selected</h2><p>Select a project to record a take or open its recorded audio.</p></section>'; return; }
     if (timeline.state()) { empty.innerHTML = ''; return; }
     if (active?.kind === 'recording' && !active.asset.rights.use) { empty.innerHTML = `<section class="empty lab-empty"><h2>${escape(active.asset.name)}</h2><p>Playback and transformation need use permission for this audio. Its provenance is in the inspector.</p></section>`; return; }
     if (recorder.state === 'recording' || recorder.state === 'requesting') { empty.innerHTML = '<section class="empty lab-empty"><p>Recording… The take appears here as the original lane when you stop.</p></section>'; return; }
@@ -530,7 +530,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
         ['Lifetime', 'In this page until you keep or discard it']])}
       ${warnings.map(value => `<p class="take-warning" role="alert">${escape(value)}</p>`).join('')}
       ${mode === 'save' || mode === 'keep' ? `<h3>Keep the take</h3>${recorder.keepForm({edited})}`
-        : `<div class="tools"><button type="button" class="primary" data-lab="save">${icon('check')}<span>Keep take…</span></button><button type="button" data-take="discard">Discard take</button></div>`}
+        : `<div class="tools"><button type="button" class="primary" data-lab="save">${icon('keep')}<span>Keep take…</span></button><button type="button" data-take="discard">Discard take</button></div>`}
       ${regionNote(state)}`;
   }
   function regionNote(state) {
@@ -571,7 +571,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       <p class="quiet">Saving makes a new immutable Sample from this Recording and the exact slice order, gaps and fades; the Recording stays unchanged and these edits stay editable here.</p>`;
     else if (asset && mode === 'studio' && savedHere) saving = studioPanel(saved.asset, [0, saved.asset.frames]);
     else if (active?.kind === 'take') saving = `<p class="quiet">To keep the edited sequence, keep the take: the Keep form names the edited sequence, and Mia saves the original take and a Sample made from these edits.</p>
-      <div class="tools"><button type="button" class="primary" data-lab="save">${icon('check')}<span>Keep take…</span></button></div>`;
+      <div class="tools"><button type="button" class="primary" data-lab="save">${icon('keep')}<span>Keep take…</span></button></div>`;
     return `${heading('Edited sequence', `Audio edit of ${laneName('source')} · page-local`, 'slice')}
       ${facts([['Slices', String(state.slices)], ['Length', clock(state.seconds)], ['Gaps', gaps > 0 ? `${(gaps / rate).toFixed(3)} s of silence` : 'none'],
         ['Time', 'Sequence time: positions follow the edits; shading on the original shows the regions used'], ['Saved', savedHere ? `${escape(saved.asset.name)} (sha256 ${short(saved.asset.sha256)})` : saved ? 'An earlier version was saved' : 'Not yet']])}
@@ -583,7 +583,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       ${regionNote(state)}
       ${disclosure('Edge fades', `${form('fade', `<label>Edge fade (ms) <input name="fade" type="number" min="0" max="50" step="0.5" value="${state.fadeMs}" required></label>`, 'Set fades')}
         <p class="quiet">Each slice edge that is not a seamless continuation fades over this time to avoid clicks. The source regions stay exact; the fade belongs to the edited sequence.</p>`)}
-      ${saving}${asset && !savedHere && mode !== 'save' ? `<div class="tools"><button type="button" data-lab="save" ${protectedProject() || !state.edited ? 'disabled' : ''}>${icon('check')}<span>Save as Sample…</span></button></div>` : ''}
+      ${saving}${asset && !savedHere && mode !== 'save' ? `<div class="tools"><button type="button" data-lab="save" ${protectedProject() || !state.edited ? 'disabled' : ''}>${icon('keep')}<span>Save as Sample…</span></button></div>` : ''}
       ${savedHere && mode !== 'studio' ? `<div class="tools"><button type="button" data-lab="open-saved" data-value="${escape(saved.asset.id)}">Open ${escape(saved.asset.name)} as source</button></div>` : ''}`;
   }
   function ancestry(lane) {
@@ -599,7 +599,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     const actions = lane.route === 'local'
       ? '<p class="quiet">A quick variation made in the page from audio that is not kept. It is for listening and comparing; keep the take and use a Core recipe to save a transformation.</p>'
       : lane.saved ? (mode === 'studio' ? studioPanel(lane.saved, [0, lane.saved.frames]) : `<p>Saved as <strong>${escape(lane.saved.name)}</strong> (sha256 ${short(lane.saved.sha256)}).</p>
-        <div class="tools"><button type="button" data-lab="studio">${icon('export')}<span>Add to Studio…</span></button><button type="button" data-lab="open-saved" data-value="${escape(lane.saved.id)}">Open as source</button></div>`)
+        <div class="tools"><button type="button" data-lab="studio">${icon('send')}<span>Add to Studio…</span></button><button type="button" data-lab="open-saved" data-value="${escape(lane.saved.id)}">Open as source</button></div>`)
       : lane.busy ? `<div class="tools"><span>Processing in Core…</span><button type="button" data-lab="remove" data-lab-cancel="1" data-value="${escape(lane.id)}">Cancel</button></div>`
       : `<h3>Save as Sample</h3>${form('save-lane', `<input type="hidden" name="lane" value="${escape(lane.id)}"><label>Sample name <input name="name" maxlength="120" required value="${escape(laneName('source'))} · ${escape(lane.name)}"></label>`, 'Save as Sample', protectedProject() ? 'hidden' : '')}
         <p class="quiet">Saving runs the same recipe again in Core and registers an immutable Sample that pins its source and every step.</p>`;
@@ -626,7 +626,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       <div class="tools"><button type="button" data-melody="listen" data-value="original">Listen to source</button>
         ${result.notes.length ? `<button type="button" data-melody="listen" data-value="notes">Listen to notes</button><button type="button" data-melody="listen" data-value="both">Listen to both</button>` : ''}</div>
       ${melodyTable(analysis)}
-      ${result.notes.length ? `<h3>Add to Studio</h3>${mode === 'studio' || lane.plan || lane.added ? melody.handoff(lane, {openStudio}) : `<div class="tools"><button type="button" class="primary" data-lab="studio">${icon('export')}<span>Add notes to Studio…</span></button></div>`}` : ''}
+      ${result.notes.length ? `<h3>Add to Studio</h3>${mode === 'studio' || lane.plan || lane.added ? melody.handoff(lane, {openStudio}) : `<div class="tools"><button type="button" class="primary" data-lab="studio">${icon('send')}<span>Add notes to Studio…</span></button></div>`}` : ''}
       <div class="tools"><button type="button" data-lab="remove" data-value="${escape(lane.id)}">${icon('delete')}<span>Remove lane</span></button></div>`;
   }
   function evidencePanel(lane) {

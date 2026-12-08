@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {escape, options, preference, remember, token} from "/ui.js";
+import {escape, icon, options, preference, remember, token} from "/ui.js";
 
 const starter = () => ({
   duration:1, nodes:[{id:'oscillator',primitive:'sine',parameters:{}},{id:'output-gain',primitive:'gain',parameters:{}}],
@@ -21,7 +21,9 @@ const nativeStarter = () => ({
 // frequency dash-dot. Node outlines carry the scope: per voice, shared (global) or after the Voice mix (post).
 const WIRE = {audio:[[],2.5], stereo:[[],1.5], control:[[5,4],1.25], gate:[[1.5,3],1.5], frequency:[[8,3,2,3],1.5]};
 const field = (label,name,value,extra='') => `<label>${escape(label)} <input name="${name}" value="${escape(value)}" ${extra}></label>`;
-const action = (label,name,value='',extra='') => `<button type="button" data-graph-action="${name}" data-value="${escape(value)}" ${extra}>${escape(label)}</button>`;
+const action = (label,name,value='',extra='',glyph='') => `<button type="button" data-graph-action="${name}" data-value="${escape(value)}" ${extra}>${glyph?icon(glyph):''}${escape(label)}</button>`;
+// Compact icon-only graph tools (zoom, undo, redo) keep their accessible name and tooltip.
+const tool = (label,name,glyph,value='',extra='') => `<button type="button" class="icon-button" data-graph-action="${name}" data-value="${escape(value)}" aria-label="${escape(label)}" title="${escape(label)}" ${extra}>${icon(glyph)}</button>`;
 const select = (label,name,entries,current) => `<label>${escape(label)} <select name="${name}" aria-label="${escape(label)}">${options(entries,current)}</select></label>`;
 const width=960, height=520;
 const SCOPES = {voice:'per voice', global:'shared', post:'after Voice mix'};
@@ -142,7 +144,7 @@ export function createSoundLab(op,notice,audition,chart,resourcesChanged,useInSt
           <button>Add connection</button></form>${wireList()}</details>
       </details>
       <section class="surface graph-center" aria-label="Graph canvas">
-        <div class="tools">${action('Zoom in','zoom',1.25)}${action('Zoom out','zoom',.8)}${action('Fit graph','fit')}
+        <div class="tools">${tool('Zoom in','zoom','zoom-in',1.25)}${tool('Zoom out','zoom','zoom-out',.8)}${action('Fit graph','fit')}
         ${select('Audio output','output',audioNodes.map(node=>[node.id,node.id]),graph.output.node)}</div>
         <div class="graph-scroll" tabindex="0" aria-label="Scroll graph canvas">
           <div class="graph-space" style="width:${width*zoom}px;height:${height*zoom}px">
@@ -156,7 +158,7 @@ export function createSoundLab(op,notice,audition,chart,resourcesChanged,useInSt
       </section>
       <details class="surface" open><summary>Node inspector</summary>
         ${node?`<h3>${escape(node.id)}</h3>
-        <div class="tools">${action('Duplicate node','duplicate',node.id)}${action('Remove node','remove',node.id)}</div>
+        <div class="tools">${action('Duplicate node','duplicate',node.id,'','duplicate')}${action('Remove node','remove',node.id,'','delete')}</div>
         ${parameterFields(node,Object.entries(primitive(node).parameters).map(([key,contract])=>[key,contract.label]))}
         ${Object.keys(primitive(node).parameters).length?`<form data-graph-form="expose">
           ${select('Expose parameter','parameter',Object.keys(primitive(node).parameters).map(key=>[key,key]))}
@@ -235,18 +237,18 @@ export function createSoundLab(op,notice,audition,chart,resourcesChanged,useInSt
       ${saved?`<span class="quiet">${native()?'Native Instrument graph':'Sound graph'}</span>`:select('Graph contract','contract',[['1','Sound (rendered once)'],['2','Native Instrument (voices)']],native()?'2':'1')}
       ${native()?select('Channels','channels',[['1','Mono'],['2','Stereo']],String(graph.channels)):''}
       <span class="quiet">${saved?escape(saved.revision.slice(0,12)):'Draft'}${draftDirty()?' · Unsaved edits':''}</span></div>
-      <form class="tools" data-graph-form="save">
+      <div class="graph-head-row"><form class="tools" data-graph-form="save">
         ${field('Graph ID','graph_id',saved?.id||'sound-graph','required pattern="[a-z][a-z0-9\\-]{0,47}"'+(saved?' readonly':''))}
         ${field('Graph name','name',saved?.name||'Sound graph','required maxlength="80"')}
-        <button ${project?'':'disabled'}>${saved?'Save revision':'Save graph'}</button>
-        ${saved?action('Fork saved revision','fork'):''}
+        <button ${project?'':'disabled'}>${icon('keep')}${saved?'Save revision':'Save graph'}</button>
+        ${saved?action('Fork saved revision','fork','','','branch'):''}
       </form>
-      <div class="tools">
+      <div class="tools"><span class="toolbar-divider"></span>
         ${field('Preview duration (s)','duration',graph.duration,'type="number" min=".125" max="8" step="any"')}
-        ${action('Undo graph edit','undo','',history.length?'':'disabled')}
-        ${action('Redo graph edit','redo','',future.length?'':'disabled')}
+        ${tool('Undo graph edit','undo','undo','',history.length?'':'disabled')}
+        ${tool('Redo graph edit','redo','redo','',future.length?'':'disabled')}
         ${action('Discard graph edits','reset','',draftDirty()?'':'disabled')}
-      </div>
+      </div></div>
       </section>
       ${editing?construct():`<section class="surface graph-shape"><h2>Exposed parameters</h2>
       ${graph.exposed.length?graph.nodes.map(node=>parameterFields(node,graph.exposed.filter(entry=>entry.node===node.id)
