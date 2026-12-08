@@ -37,6 +37,8 @@ async function main() {
   const browser = await chromium.launch({args: ['--autoplay-policy=no-user-gesture-required']});
   const context = await browser.newContext({viewport: {width, height}, deviceScaleFactor: 1, colorScheme: theme});
   await context.addInitScript(value => localStorage.setItem('mia:theme', JSON.stringify(value)), theme);
+  // Main-thread long tasks, for the responsiveness of capture editing and playback (#52).
+  await context.addInitScript(() => { globalThis.__longTasks = []; try { new PerformanceObserver(list => { for (const e of list.getEntries()) globalThis.__longTasks.push(e.duration); }).observe({type: 'longtask', buffered: false}); } catch {} });
   const page = await context.newPage();
   const errors = [], requests = [], foreign = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -259,6 +261,20 @@ async function main() {
     for (const code of ['KeyA', 'KeyE', 'KeyI', 'KeyC']) await page.keyboard.down(code);
     check('the LYNXgram left home keys play the LYNXtone home chord', (await probe('held')).map(n => n.key).join() === '48,52,55,59');
     for (const code of ['KeyA', 'KeyE', 'KeyI', 'KeyC']) await page.keyboard.up(code);
+    // A capture on the LYNX v4 opens the same editor (#52): the left home chord, then the right index home key.
+    await page.click(`${panel} [data-kb=capture-start]`);
+    for (const code of ['KeyA', 'KeyE', 'KeyI', 'KeyC']) await page.keyboard.down(code);
+    await settle(200);
+    for (const code of ['KeyA', 'KeyE', 'KeyI', 'KeyC']) await page.keyboard.up(code);
+    await settle(100);
+    await page.keyboard.down('KeyH'); await settle(150); await page.keyboard.up('KeyH');
+    await page.click(`${panel} [data-kb=capture-stop]`);
+    await page.waitForSelector(`${panel} [data-kb-take] [data-take-lane=notes]`);
+    const lynxTake = await probe('take');
+    check('a LYNX v4 capture opens the capture editor with its notes', lynxTake.original.map(n => n.key).sort((a, b) => a - b).join() === '48,52,55,59,60'
+      && await page.locator(`${panel} [data-kb-take] [data-note]:not(.ghost)`).count() === 5, JSON.stringify(lynxTake.original.map(n => n.key)));
+    await page.click(`${panel} [data-kb-take] [data-take=discard]`);
+    check('an unedited capture is discarded without asking', (await probe('take')) === null);
     await page.keyboard.press('Escape');
     await selectProfile('piano');
     await page.setInputFiles(`${panel} [data-kb-import=layout]`, deviceFile);
@@ -314,18 +330,21 @@ async function main() {
     await page.waitForFunction(() => globalThis.miaKeyboardProbe.profile() === 'piano');
     check('removing the device forgets its calibration', !(await page.evaluate(() => localStorage.getItem('mia:keyboard-binding-notes'))).includes('irregular-split'));
 
-    // ---- Capture a performed idea: chord with sustain, rests, a melody.
+    // ---- Capture a performed idea: chord with sustain, rests, a melody, varied dynamics.
     await enable();
     const scoreBefore = (await inspect()).revision;
     await page.click(`${panel} [data-kb=capture-start]`);
     await page.waitForSelector(`${panel} [data-kb=capture-stop]`);
+    const badge = await page.locator(`${panel} [data-kb-recording]`).evaluate(n => ({cls: n.className, before: getComputedStyle(n, '::before').content, text: n.textContent}));
+    check('capturing shows a running recording indicator, not an error', /\blive\b/.test(badge.cls) && !/\berror\b/.test(badge.cls) && !/Error/.test(badge.before + badge.text), JSON.stringify(badge));
     const tap = async (codes, holdMs, gapMs) => { for (const c of codes) await page.keyboard.down(c); await settle(holdMs); for (const c of codes) await page.keyboard.up(c); await settle(gapMs); };
     await settle(200);
     await page.keyboard.down('Space');
     await tap(['KeyZ', 'KeyC', 'KeyB'], 300, 150);
     await page.keyboard.up('Space');
     await settle(200);
-    await tap(['KeyQ'], 150, 100);
+    await page.keyboard.press('ArrowUp');                 // louder for the melody
+    await tap(['KeyQ'], 150, 400);
     await tap(['KeyW'], 150, 100);
     await tap(['KeyE'], 300, 50);
     await page.click(`${panel} [data-kb=capture-stop]`);
@@ -335,11 +354,119 @@ async function main() {
       JSON.stringify(captured.notes));
     check('sustain lengthened the chord and is reported', captured.report.pedal === 1 && captured.report.extended === 3);
     check('rests are kept between the melody notes', captured.notes[4].onset - captured.notes[3].offset > 0.05);
+    check('varied dynamics are kept', captured.notes[3].velocity > captured.notes[0].velocity);
     check('capturing wrote nothing', (await inspect()).revision === scoreBefore);
-    await page.click(`${panel} [data-kb=capture-preview]`);
-    await page.waitForFunction(() => globalThis.miaKeyboardProbe.voices() >= 3, null, {timeout: 3000});
-    check('the preview plays the capture with the audition sound', true);
-    await page.click(`${panel} [data-kb=panic]`);
+    const opsBeforeEditing = requests.filter(r => r.path === '/api/operation').length;   // after this check's own request
+    await page.evaluate(() => { globalThis.__longTasks.length = 0; });
+
+    // ---- The capture editor appears below the keyboard at once (#52).
+    const takeBox = `${panel} [data-kb-take]`;
+    const take = () => probe('take');
+    check('Stop reveals the capture editor below the keyboard', await page.locator(takeBox).isVisible()
+      && (await page.locator(takeBox).boundingBox()).y > (await page.locator(`${panel} [data-kb-diagram]`).boundingBox()).y);
+    check('the notes are shown at once as a piano roll', await page.locator(`${takeBox} [data-take-lane=notes] [data-note]:not(.ghost)`).count() === 6);
+    await page.waitForFunction(() => globalThis.miaKeyboardProbe.take()?.audio.original, null, {timeout: 10000});
+    let state = await take();
+    const original = state.original, eventCount = state.events;
+    measurements.preview_render_ms = state.audio.original.ms;
+    check('the original waveform is drawn from rendered audio', await page.locator(`${takeBox} .take-wave.original`).count() === 1 && state.audio.original.peak > 0.05
+      && state.audio.original.duration >= state.length);
+    const [chord, q, w] = [original[0], original[3], original[4]];
+    const sounding = await page.evaluate(([a, b]) => globalThis.miaKeyboardProbe.take().rms('original', a, b), [chord.onset + 0.05, chord.onset + 0.25]);
+    const rest = await page.evaluate(([a, b]) => globalThis.miaKeyboardProbe.take().rms('original', a, b), [q.end + 0.2, w.onset - 0.01]);
+    check('the audio sounds with the notes and rests between them', sounding > 0.01 && rest < sounding / 20, JSON.stringify({sounding, rest}));
+
+    // Geometry helpers: seconds to page x on the take timeline, keys to page y in the note lane.
+    const scroller = `${takeBox} [data-take-scroll]`;
+    const xAt = async seconds => { const box = await page.locator(scroller).boundingBox(); const s = await take(); const left = await page.locator(scroller).evaluate(n => n.scrollLeft); return box.x + seconds * s.scale - left; };
+    const noteBox = id => page.locator(`${takeBox} [data-note="${id}"]:not(.ghost) .take-body`).boundingBox();
+    const ops = () => requests.filter(r => r.path === '/api/operation').length;
+
+    // Play, seek on the ruler, select a passage, loop it.
+    await page.click(`${takeBox} [data-take=play]`);
+    await page.waitForFunction(() => globalThis.miaPlaybackProbe.active() && globalThis.miaPlaybackProbe.context()?.kind === 'Keyboard capture');
+    await settle(400);
+    const moved = await page.locator(`${takeBox} [data-take-playhead]`).evaluate(n => n.style.transform);
+    check('Play runs the shared transport with a moving playhead', /translateX\((?!0px)/.test(moved) && (await probe('take')).ours, moved);
+    await page.click(`${takeBox} [data-take=play]`);
+    const ruler = await page.locator(`${takeBox} [data-take-ruler]`).boundingBox();
+    await page.mouse.click(await xAt(q.onset), ruler.y + ruler.height / 2);
+    await page.waitForFunction(at => Math.abs(globalThis.miaPlaybackProbe.time() - at) < 0.03, q.onset);
+    check('clicking the ruler seeks the transport', true);
+    const lane = await page.locator(`${takeBox} [data-take-lane=notes]`).boundingBox();
+    // Drag across empty space of the note lane, below the lowest note, to select the passage of Q and W.
+    await page.mouse.move(await xAt(q.onset - 0.05), lane.y + lane.height - 3);
+    await page.mouse.down(); await page.mouse.move(await xAt(w.end + 0.02), lane.y + lane.height - 3, {steps: 6}); await page.mouse.up();
+    state = await take();
+    check('dragging across the notes selects a passage and the notes in it', state.range && state.selection.join() === [q.id, w.id].join(), JSON.stringify([state.range, state.selection]));
+    await page.click(`${takeBox} [data-take=loop]`);
+    await page.waitForFunction(() => globalThis.miaPlaybackProbe.context()?.loop && globalThis.miaPlaybackProbe.active());
+    await settle(Math.ceil((state.range.end - state.range.start) * 1000 * 1.6) + 200);
+    const looped = await page.evaluate(() => ({time: globalThis.miaPlaybackProbe.time(), deck: globalThis.miaPlaybackProbe.deck()}));
+    check('the passage loops on the transport', looped.deck.stats.iterations >= 2 && looped.time >= state.range.start - 0.01 && looped.time <= state.range.end + 0.01, JSON.stringify(looped));
+    await page.click(`${takeBox} [data-take=stop]`);
+    check('playback and selection made no request', ops() === opsBeforeEditing, JSON.stringify(requests.filter(r => r.path === '/api/operation').slice(opsBeforeEditing)));
+
+    // Edits: cut the passage (closing the gap), undo/redo, move and resize a note, duplicate, set a velocity.
+    await page.click(`${takeBox} [data-take=cut]`);
+    state = await take();
+    const passage = looped && (await page.evaluate(() => globalThis.miaPlaybackProbe.context().range)) || null;
+    check('cutting the passage removes its notes and closes the gap', state.notes.length === 4 && state.edited && passage
+      && Math.abs(state.notes.find(n => n.id === original[5].id).onset - (original[5].onset - (passage.end - passage.start))) < 1e-4, JSON.stringify([passage, state.notes.map(n => [n.id, n.onset])]));
+    await page.click(`${takeBox} [data-take=undo]`);
+    check('undo restores the cut notes', (await take()).notes.length === 6);
+    await page.click(`${takeBox} [data-take=redo]`);
+    check('redo cuts again', (await take()).notes.length === 4);
+    const last = original[5].id;
+    let nb = await noteBox(last);
+    const before = (await take()).notes.find(n => n.id === last);
+    const row = nb.height + 1;
+    await page.mouse.move(nb.x + nb.width / 2, nb.y + nb.height / 2);
+    await page.mouse.down(); await page.mouse.move(nb.x + nb.width / 2 + 0.2 * (await take()).scale, nb.y + nb.height / 2 - row, {steps: 8}); await page.mouse.up();
+    let after = (await take()).notes.find(n => n.id === last);
+    check('dragging a note moves it in time and pitch as one edit', Math.abs(after.onset - before.onset - 0.2) < 0.02 && after.key === before.key + 1 && Math.abs((after.end - after.onset) - (before.end - before.onset)) < 1e-6,
+      JSON.stringify([before, after]));
+    nb = await noteBox(last);
+    await page.mouse.move(nb.x + nb.width - 1, nb.y + nb.height / 2);
+    await page.mouse.down(); await page.mouse.move(nb.x + nb.width - 1 + 0.1 * (await take()).scale, nb.y + nb.height / 2, {steps: 6}); await page.mouse.up();
+    const resized = (await take()).notes.find(n => n.id === last);
+    check('dragging its end changes the key length', Math.abs((resized.release - resized.onset) - (after.release - after.onset) - 0.1) < 0.02, JSON.stringify([after, resized]));
+    await page.click(`${takeBox} [data-take=duplicate]`);
+    state = await take();
+    const copy = state.notes.find(n => n.id === state.selection[0]);
+    check('duplicating copies the selection after it', state.notes.length === 5 && copy && copy.id !== last && copy.key === resized.key && Math.abs(copy.onset - resized.end) < 1e-6);
+    await page.fill(`${takeBox} [data-take-form=note] [name=velocity]`, '40');
+    await page.click(`${takeBox} [data-take-form=note] button`);
+    check('a precise velocity applies to the selected note', (await take()).notes.find(n => n.id === copy.id).velocity === 40);
+    check('the recorded events are unchanged by editing', (await take()).events === eventCount && JSON.stringify((await take()).original) === JSON.stringify(original));
+    check('editing made no request', ops() === opsBeforeEditing);
+    await page.waitForFunction(() => globalThis.miaKeyboardProbe.take().preview === 'current', null, {timeout: 10000});
+    state = await take();
+    check('the edited audio is rendered from the current edit', state.audio.edited.rev === state.rev && await page.locator(`${takeBox} .take-wave.edited`).count() === 1);
+    const copyRms = await page.evaluate(([a, b]) => globalThis.miaKeyboardProbe.take().rms('edited', a, b), [copy.onset + 0.02, copy.onset + 0.1]);
+    check('the edited audio sounds where the copied note now is', copyRms > 0.003, String(copyRms));
+    measurements.edited_preview_ms = state.audio.edited.ms;
+    measurements.longest_task_while_editing_ms = Math.max(0, ...await page.evaluate(() => globalThis.__longTasks));
+    measurements.heap_mb = await page.evaluate(() => performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null);
+    check('editing and playback keep the page responsive (no task over 200 ms)', measurements.longest_task_while_editing_ms < 200, String(measurements.longest_task_while_editing_ms));
+
+    // Compare: original and edited on one deck; switching only changes the monitor gains.
+    await page.click(`${takeBox} [data-take=play]`);
+    await page.waitForFunction(() => globalThis.miaPlaybackProbe.active());
+    const decksBefore = (await take()).stats.decks;
+    await page.check(`${takeBox} input[name=take-hear][value=original]`);
+    await settle(150);
+    const gains = (await page.evaluate(() => globalThis.miaPlaybackProbe.deck())).gains;
+    check('comparing switches lanes without restarting playback', gains.original > 0.5 && gains.edited < 0.05 && (await take()).stats.decks === decksBefore && await page.evaluate(() => globalThis.miaPlaybackProbe.active()), JSON.stringify(gains));
+    await page.check(`${takeBox} input[name=take-hear][value=edited]`);
+    await page.click(`${takeBox} [data-take=stop]`);
+
+    // Capturing again keeps edited notes unless the artist confirms.
+    await page.click(`${panel} [data-kb=capture-start]`);
+    await page.waitForSelector(`${takeBox} [data-take-confirm=replace]`);
+    await page.click(`${takeBox} [data-take=confirm-no]`);
+    check('capture again asks before replacing edited notes', !(await probe('recording')) && (await take()).edited);
+    await shot('take');
 
     // ---- Typing into the placement form while musical keys are on types text.
     await page.fill(`${panel} [name=anchor]`, '');
@@ -349,15 +476,23 @@ async function main() {
     check('a text field takes its keys, not the music', (await page.locator(`${panel} [name=anchor]`).inputValue()) === '2' && (await probe('stats')).started === startedBefore);
     await page.locator(`${panel} [name=name]`).fill('Played idea');
     await page.selectOption(`${panel} [name=target]`, `track:${track}`);
+    check('the edited notes are the default material', (await page.locator(`${panel} [name=source]`).inputValue()) === 'edited');
     await page.click(`${panel} [data-kb-form=prepare] button`);
     await page.waitForSelector(`${panel} [data-kb-plan]`);
-    const planned = await probe('plan');
+    let planned = await probe('plan');
+    const editedNotes = (await probe('capture')).notes;
     const revision = (await inspect()).revision;
     // Expected beats: performed seconds from beat 2 through the Tempo Map (96 BPM to beat 4, then 150 BPM).
     const anchor = (await call('time_convert', {project_id: project, revision, positions: [{beat: 2}]})).positions[0].seconds;
-    const expected = (await call('time_convert', {project_id: project, revision, positions: captured.notes.map(n => ({seconds: anchor + n.onset}))})).positions.map(p => p.beat - 2);
-    check('performed timing goes through the Tempo Map', planned.events.every((e, i) => Math.abs(e.beat - expected.slice().sort((a, b) => a - b)[i]) < 1e-5),
+    const expected = (await call('time_convert', {project_id: project, revision, positions: editedNotes.map(n => ({seconds: anchor + n.onset}))})).positions.map(p => p.beat - 2);
+    check('the prepared notes are the edited ones, through the Tempo Map', planned.events.length === 5 && planned.events.every((e, i) => Math.abs(e.beat - expected.slice().sort((a, b) => a - b)[i]) < 1e-5),
       JSON.stringify([planned.events.map(e => e.beat), expected]));
+    // An edit after preparing invalidates the plan.
+    await page.click(`${takeBox} [data-take=undo]`);
+    check('an edit after preparing discards the prepared notes', (await probe('plan')) === null && await page.locator(`${panel} [data-kb-plan]`).count() === 0);
+    await page.click(`${takeBox} [data-take=redo]`);
+    await page.click(`${panel} [data-kb-form=prepare] button`);
+    await page.waitForSelector(`${panel} [data-kb-plan]`);
     // A stale plan: the project changes after preparing.
     await act('section_append', {name: 'More', duration: 4});
     await page.click(`${panel} [data-kb=commit]`);
@@ -365,17 +500,22 @@ async function main() {
     check('a stale prepared plan writes nothing', (await inspect()).project.patterns.length === 0);
     await page.click(`${panel} [data-kb-form=prepare] button`);
     await page.waitForSelector(`${panel} [data-kb-plan]`);
+    planned = await probe('plan');
     const commitStart = Date.now();
     await page.click(`${panel} [data-kb=commit]`);
     await page.waitForSelector(`${panel} [data-kb-added]`, {timeout: 15000});
     measurements.commit_ms = Date.now() - commitStart;
-    const after = await inspect();
-    const pattern = after.project.patterns.find(p => p.name === 'Played idea');
-    check('one Pattern and one Clip were added', pattern && after.project.clips.filter(c => c.pattern === pattern.id).length === 1);
+    const after2 = await inspect();
+    const pattern = after2.project.patterns.find(p => p.name === 'Played idea');
+    check('one Pattern and one Clip were added', pattern && after2.project.clips.filter(c => c.pattern === pattern.id).length === 1);
+    check('the added notes are the edited notes', pattern.events.length === 5 && JSON.stringify(pattern.events.map(e => [e.key, e.velocity]).sort()) === JSON.stringify(editedNotes.map(n => [n.key, n.velocity]).sort()),
+      JSON.stringify([pattern.events.map(e => [e.key, e.velocity]), editedNotes.map(n => [n.key, n.velocity])]));
     check('the chord is three overlapping notes starting together (performed spread under 0.05 beat)', pattern.events.filter(e => e.beat - pattern.events[0].beat < 0.05).length === 3
       && pattern.events.slice(0, 3).every(e => e.beat + e.duration > pattern.events[2].beat));
-    check('the added notes are on the Track', after.project.clips.find(c => c.pattern === pattern.id).track === track);
+    check('the added notes are on the Track', after2.project.clips.find(c => c.pattern === pattern.id).track === track);
     check('rendering on the Instrument is offered', await page.locator(`${panel} [data-kb-added] [data-action=render-project]`).count() === 1);
+    const rendered = await call('render', {project_id: project, wait: true});
+    check('the project with the edited notes renders on its Instrument', rendered.state === 'passed', JSON.stringify(rendered).slice(0, 200));
     await shot('added');
     await page.click(`${panel} [data-kb=undo]`);
     await page.waitForFunction(() => /^Undone/.test(document.querySelector('#keyboard-panel [data-kb-message]')?.textContent || ''));
@@ -401,7 +541,25 @@ async function main() {
     await page.waitForSelector(`${panel} [data-kb-capture]`);
     check('without an Instrument the capture names how to add one', /no Instrument that can play/.test(await page.locator(panel).textContent())
       && await page.locator(`${panel} [data-action=studio-mode][data-value=Editor]`).count() === 1);
+    check('each project keeps its own capture', (await probe('take')).original.length === 1);
+    // An empty capture shows an empty state.
+    await page.click(`${panel} [data-kb=capture-start]`);
+    await settle(150);
+    await page.click(`${panel} [data-kb=capture-stop]`);
+    await page.waitForSelector(`${panel} [data-kb-take-empty]`);
+    check('a capture without notes explains itself', /No notes were played/.test(await page.locator(`${panel} [data-kb-take-empty]`).textContent()));
     await page.keyboard.press('Escape');
+
+    // ---- Bounds of the preview: the largest capture (400 notes over ten minutes) renders in bounded time and memory.
+    const bound = await page.evaluate(async () => {
+      const {renderPreview} = await import('/keyboard-audition.js');
+      const notes = Array.from({length: 400}, (_, i) => ({key: 48 + (i * 7) % 36, velocity: 40 + (i % 5) * 20, onset: i * 1.49, end: i * 1.49 + 0.6 + (i % 3) * 0.4}));
+      const started = performance.now();
+      const audio = await renderPreview(notes, {length: 600});
+      return {ms: performance.now() - started, bytes: audio.channels[0].length * 4, duration: audio.duration, peak: audio.peak};
+    });
+    measurements.max_preview = bound;
+    check('the largest capture renders its preview within bounds', bound.ms < 20000 && bound.bytes < 80 * 1024 * 1024 && bound.peak > 0.05 && bound.peak <= 1, JSON.stringify(bound));
 
     check('nothing left the Mia origin', !foreign.length, foreign.join(' '));
     check('no page errors', !errors.length, errors.join(' | '));

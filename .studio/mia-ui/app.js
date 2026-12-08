@@ -100,7 +100,7 @@ function cueRender(seconds){
   return true;
 }
 // Musical keyboard (#37): browser-local audition and capture; edits go through the same exact-revision Core batch.
-const keyboardPanel=createKeyboardPanel({op,notice,refresh:()=>refreshStudio()});
+const keyboardPanel=createKeyboardPanel({op,notice,refresh:()=>refreshStudio(),transport});
 globalThis.miaKeyboardProbe=keyboardPanel.probe;
 playhead=createPlayhead({transport,op,notice,cue:cueRender,cueable:()=>Boolean(state.detail?.newest_render),detail:()=>state.tab==='Studio'?state.detail:null});
 // Read-only transport diagnostics for the browser checks (tests/browser/verify-playhead.cjs); nothing writes here.

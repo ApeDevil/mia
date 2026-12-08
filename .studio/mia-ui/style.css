@@ -1032,3 +1032,68 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 @media (max-width:600px) {
   .kb-toolbar button:not(.primary) .label-text, .kb-file .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
 }
+
+/* Keyboard capture editor (#52): the take beneath the keyboard, one ruler, audition waveforms and editable notes. */
+.badge.live { color:var(--state-error); border-color:currentColor; font-weight:600 }
+.badge.live .icon { animation:pulse 1.4s ease-in-out infinite }
+.kb-take, .kb-transfer { margin-top:var(--space-2) }
+.kb-transfer h2 { font-size:var(--text-md); margin:0 0 4px }
+.kb-take-head { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:6px }
+.kb-take-head h2 { margin:0 }
+.kb-take-head [data-kb-capture] { display:inline-flex; flex-wrap:wrap; gap:4px; align-items:baseline }
+.kb-take-spacer { flex:1 1 auto }
+.kb-take-tools { display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-bottom:6px }
+.kb-take-tools .lab-group { display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px }
+.kb-take-tools button { min-height:28px; padding-inline:8px }
+.kb-take-tools button.icon-only { width:30px; padding:0 }
+.kb-take-tools .editor-mode { display:inline-flex; gap:var(--space-2); padding-inline:var(--space-1); border:1px solid var(--border-subtle); border-radius:var(--radius); font-size:var(--text-sm) }
+.kb-take-tools .editor-time { font-family:var(--font-code); font-variant-numeric:tabular-nums; min-width:8ch; color:var(--text-2) }
+.kb-take-tools .editor-zoom { display:inline-flex; gap:2px }
+.kb-take-tools .choice { font-size:var(--text-sm) }
+.kb-take-lanes { display:grid; grid-template-columns:132px minmax(0,1fr); border:1px solid var(--border-subtle); border-radius:var(--radius); overflow:hidden; background:var(--surface-sunken) }
+.kb-take-heads { display:flex; flex-direction:column; border-right:1px solid var(--border); background:var(--surface-header); min-width:0 }
+.kb-take-head-ruler { border-bottom:1px solid var(--border-subtle) }
+.kb-take-lane-head { position:relative; display:flex; align-items:flex-start; gap:6px; padding:5px 8px; border-bottom:1px solid var(--border-subtle); box-sizing:border-box; min-width:0; font-size:var(--text-sm) }
+.kb-take-lane-head > span { display:grid; gap:2px; min-width:0 }
+.kb-take-lane-head small { color:var(--text-3) }
+.kb-take-lane-head.notes .icon { color:var(--composition-mark) }
+.kb-take-keys { position:absolute; inset:0 0 0 auto; width:34px; pointer-events:none }
+.kb-take-keys span { position:absolute; right:3px; display:flex; align-items:center; font-size:10px; color:var(--text-3) }
+.kb-take-scroll { overflow-x:auto; overflow-y:hidden; min-width:0; outline-offset:-2px }
+.kb-take-canvas { position:relative }
+.kb-take-canvas svg { display:block }
+.kb-take-lane { border-bottom:1px solid var(--border-subtle); box-sizing:border-box }
+.kb-take-lane:last-of-type { border-bottom:0 }
+.take-ruler-bg { fill:var(--surface-header); cursor:pointer }
+.kb-take-ruler { border-bottom:1px solid var(--border-subtle); box-sizing:border-box }
+.kb-take-ruler text { fill:var(--text-3); font-size:10px; pointer-events:none }
+.take-tick { stroke:var(--text-3); stroke-width:1; pointer-events:none }
+.take-mid { stroke:var(--border-subtle); stroke-width:1 }
+.take-wave { fill:var(--text-3); opacity:.8 }
+.take-wave.edited { fill:var(--sound-mark); opacity:.9 }
+.take-span { fill:var(--select); opacity:.12; pointer-events:none }
+.take-black { fill:var(--grid-beat) }
+.take-octave { stroke:var(--grid-bar); stroke-width:1 }
+.take-note { cursor:grab }
+.take-note .take-body { fill:color-mix(in srgb, var(--composition-mark) var(--velocity,80%), var(--composition-fill)); stroke:var(--composition-mark); stroke-width:1; rx:2 }
+.take-note .take-tail { fill:var(--composition-mark); opacity:.35 }
+.take-note .take-edge { fill:transparent; cursor:ew-resize }
+.take-note.selected .take-body { stroke:var(--select); stroke-width:2 }
+.take-note.ghost { pointer-events:none; cursor:default }
+.take-note.ghost .take-body { fill:none; stroke:var(--text-3); stroke-dasharray:3 2; opacity:.8 }
+.take-note.ghost .take-tail { fill:var(--text-3); opacity:.25 }
+.kb-take-playhead { position:absolute; top:0; bottom:0; left:0; width:2px; margin-left:-1px; background:var(--playhead); pointer-events:none }
+.kb-take-selection { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:6px 0 0; min-height:30px; font-size:var(--text-sm) }
+.kb-take-selection label { display:inline-flex; gap:4px; align-items:center }
+.kb-take-selection input[type=number] { width:9ch }
+.kb-take-lane-head .lab-badge { white-space:nowrap; justify-self:start }
+.kb-take-selection .lab-span-scope { font-weight:600 }
+.kb-take-note { margin:6px 0 0 }
+.kb-take-confirm { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
+@media (max-width:880px) {
+  .kb-take-lanes { grid-template-columns:92px minmax(0,1fr) }
+  .kb-take-tools .label-text { font-size:var(--text-sm) }
+}
+@media (max-width:600px) {
+  .kb-take-tools button:not(.primary) .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
+}

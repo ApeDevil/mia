@@ -13,7 +13,8 @@ import {CONVENTIONAL, SPLIT_DEMO, DEFAULT_SETTINGS, DYNAMICS, FALLBACK_SCALES, C
   validateLayout, binding, diagnose, survey, codeIndex, vilBinding, mapLayout, applyControl, createNoteState, noteName, chordName} from '/keyboard-model.js';
 import {LYNX_V4} from '/lynx-v4-layout.js';
 import {createAudition} from '/keyboard-audition.js';
-import {createRecorder, captureNotes, noteRequests, buildCapturePlan} from '/keyboard-capture.js';
+import {MAX_CAPTURE_NOTES, MAX_CAPTURE_SECONDS, createRecorder, performedNotes, placedNotes, noteRequests, buildCapturePlan} from '/keyboard-capture.js';
+import {createTake, createTakeEditor, edited} from '/keyboard-take-view.js';
 // The Track and Instrument choice is shared with Melody to notes; it loads with the first capture, so opening the
 // app never fetches Sample Lab's melody modules.
 let targetModule = null;
@@ -53,7 +54,7 @@ export function parseKeyLabel(text) {
   return {root: (base + shift + 12) % 12, scale: minor ? 'natural-minor' : 'major'};
 }
 
-export function createKeyboardPanel({op, notice, refresh}) {
+export function createKeyboardPanel({op, notice, refresh, transport}) {
   let container = null, detail = null, enabled = false, scales = FALLBACK_SCALES, scaleSource = 'fallback', hostLabels = new Map();
   let settings = {...DEFAULT_SETTINGS, ...preference('keyboard-settings', {})};
   let profileId = preference('keyboard-profile', 'piano');
@@ -72,11 +73,22 @@ export function createKeyboardPanel({op, notice, refresh}) {
   const audition = createAudition({gain: preference('keyboard-gain', 0.5)});
   const recorder = createRecorder();
   let targets = null;
-  let capture = null, captureId = 0, plan = null, added = null, previewTimers = [], placement = {target: '', anchor: 0, snap: '', sustain: 'sounding', extend: true, name: ''};
+  // The capture is a take (keyboard-take-view.js): recorded events, performed notes and a page-local edit draft. Each
+  // project keeps its own take, prepared notes and placement while this page is open.
+  let capture = null, captureId = 0, plan = null, added = null, placement = {target: '', anchor: 0, snap: '', sustain: 'sounding', extend: true, name: '', source: 'edited'};
+  const projectTakes = new Map();
+  let capturedNotes = 0;
+  const editor = createTakeEditor({transport, notice, onEdit: () => { if (plan) { plan = null; message = 'The notes changed: prepare them again to add them.'; drawStatus(); } drawTransfer(); }});
+  window.addEventListener('beforeunload', event => {
+    if ([capture, ...[...projectTakes.values()].map(item => item.capture)].some(item => edited(item))) { event.preventDefault(); event.returnValue = ''; }
+  });
 
   const BUILT_IN_DEVICES = [LYNX_V4];
   const sink = {
-    on(note) { audition.on(note, note.at); recorder.record({type: 'on', id: note.id, key: note.key, velocity: note.velocity, at: note.at}); },
+    on(note) {
+      audition.on(note, note.at);
+      if (recorder.record({type: 'on', id: note.id, key: note.key, velocity: note.velocity, at: note.at}) && ++capturedNotes >= MAX_CAPTURE_NOTES) limitStop(`Capture stopped at its limit of ${MAX_CAPTURE_NOTES} notes`);
+    },
     off(note) { audition.off(note); recorder.record({type: 'off', id: note.id, at: note.at}); },
     sustain(down, at) { recorder.record({type: 'sustain', down, at}); },
   };
@@ -125,7 +137,6 @@ export function createKeyboardPanel({op, notice, refresh}) {
     const count = notes.panic(now());
     pressedKeys.clear(); controlSources.clear();
     audition.allOff();
-    stopPreview();
     if (reason !== 'mode' && container) paintHeld();
     return count;
   }
@@ -138,6 +149,7 @@ export function createKeyboardPanel({op, notice, refresh}) {
     if (!enabled) return;
     if (event.code === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); disable(); return; }
     if (editable(event.target)) return;
+    if (event.target?.closest?.('[data-take-scroll]')) return;    // the capture timeline has its own editing keys
     if (event.ctrlKey || event.metaKey || event.altKey) {
       // A system shortcut can swallow later key-ups (notably with Meta), so held notes are released first.
       if (['MetaLeft', 'MetaRight', 'OSLeft', 'OSRight'].includes(event.code) && notes.held.length) { release('modifier'); message = 'Notes released: the Meta key can hide key releases.'; drawStatus(); }
@@ -228,10 +240,17 @@ export function createKeyboardPanel({op, notice, refresh}) {
   }
 
   // ---- Capture -----------------------------------------------------------------------------------------------
-  function startCapture() {
-    stopPreview();
+  // Capturing again or discarding never silently loses an edited draft: the editor asks first.
+  function startCapture({confirmed = false} = {}) {
+    if (!confirmed && edited(capture)) {
+      editor.confirm({kind: 'replace', text: 'Capture again replaces this capture and its edited notes (they were not added).', yes: 'Replace and capture', no: 'Keep editing',
+        noText: 'The edited capture is kept.', onYes: () => startCapture({confirmed: true})});
+      return;
+    }
+    editor.pause();
     const at = now();
     recorder.start(at);
+    capturedNotes = 0;
     capture = null; plan = null; added = null;
     // Notes already sounding when the capture starts begin at its start.
     for (const note of [...notes.held, ...notes.sustained]) recorder.record({type: 'on', id: note.id, key: note.key, velocity: note.velocity, at});
@@ -239,42 +258,45 @@ export function createKeyboardPanel({op, notice, refresh}) {
     message = 'Capturing. Play your idea; Stop when it is done. Nothing is written while you play.';
     if (!enabled) enable(); else draw();
   }
+  // Stop: notes still held or sustained end at Stop (they are reported), and the capture editor opens below.
   function stopCapture() {
     if (!recorder.recording) return;
     recorder.stop(now());
-    capture = {id: ++captureId, events: recorder.events, length: recorder.length};
-    refreshCapture();
-    message = capture.notes.length ? `Captured ${capture.notes.length} notes in ${capture.length.toFixed(2)} s. Preview it, discard it or prepare it for the project.`
+    const length = recorder.length, events = recorder.events, performed = performedNotes(events, length);
+    const extended = performed.notes.filter(n => n.end - n.release > 1e-6).length;
+    capture = createTake({id: ++captureId, events, length, performed: performed.notes,
+      report: {pedal: performed.pedal, heldAtStop: performed.heldAtStop, extended, unsupported: ['key pressure and release velocity (computer keys are binary)']}});
+    placement.source = 'edited';
+    message = capture.original.notes.length ? `Captured ${capture.original.notes.length} notes in ${length.toFixed(2)} s. Listen, edit them below, then prepare them for the project.`
       : 'The capture has no notes. Nothing was written.';
     draw();
+    container?.querySelector('[data-kb-take]')?.scrollIntoView({block: 'nearest'});
   }
-  function refreshCapture() {
-    if (!capture) return;
-    const result = captureNotes(capture.events, capture.length, {sustain: placement.sustain});
-    capture.notes = result.notes; capture.report = result.report;
-  }
-  function discardCapture() { stopPreview(); recorder.clear(); capture = null; plan = null; message = 'Capture discarded. Nothing was written.'; draw(); }
-  function previewCapture() {
-    stopPreview();
-    if (!capture?.notes.length) return;
-    const origin = now();
-    for (const note of capture.notes) {
-      const item = {id: `pv${note.index}`, key: note.key, velocity: note.velocity};
-      previewTimers.push(setTimeout(() => audition.on(item, now()), note.onset * 1000));
-      previewTimers.push(setTimeout(() => audition.off(item), note.offset * 1000));
-    }
-    previewTimers.push(setTimeout(() => { previewTimers = []; drawStatus(); }, (Math.max(...capture.notes.map(n => n.offset)) + 0.3) * 1000));
-    message = `Previewing the capture with the audition sound (${(Math.max(...capture.notes.map(n => n.offset))).toFixed(1)} s) from ${Math.round(now() - origin)} ms.`;
+  // A limit ends the capture (keeping what was played) and says so; it is not an error of the performance.
+  function limitStop(text) {
+    if (!recorder.recording) return;
+    stopCapture();
+    message = `${text}. ${capture?.original.notes.length || 0} notes were kept; capture again to continue the idea.`;
     drawStatus();
   }
-  function stopPreview() { for (const timer of previewTimers) clearTimeout(timer); if (previewTimers.length) audition.allOff(); previewTimers = []; }
+  function discardCapture({confirmed = false} = {}) {
+    if (!confirmed && edited(capture)) {
+      editor.confirm({kind: 'discard', text: 'Discard this capture and its edited notes? They were not added and cannot be recovered.', yes: 'Discard', no: 'Keep',
+        noText: 'The capture is kept.', onYes: () => discardCapture({confirmed: true})});
+      return;
+    }
+    editor.pause(); recorder.clear(); capture = null; plan = null; message = 'Capture discarded. Nothing was written.'; draw();
+  }
+  // The notes a plan places: the edited draft (default) or, when explicitly chosen, the notes as played.
+  const sourceNotes = () => capture ? placedNotes(placement.source === 'original' ? capture.original.notes : capture.present.notes, placement.sustain) : [];
 
   async function prepare(values) {
     plan = null; added = null;
-    if (!capture?.notes.length) throw new Error('Capture an idea first.');
+    if (!capture?.original.notes.length) throw new Error('Capture an idea first.');
     placement = {target: values.target, anchor: Number(values.anchor), snap: values.snap, sustain: values.sustain, extend: values.extend === 'on',
-      name: (values.name || '').trim() || `Keyboard idea ${stamp()}`};
-    refreshCapture();
+      name: (values.name || '').trim() || `Keyboard idea ${stamp()}`, source: values.source === 'original' ? 'original' : 'edited'};
+    const chosen = sourceNotes(), rev = capture.present.rev;
+    if (!chosen.length) throw new Error('The chosen notes are empty: restore or undo an edit, or choose the original capture.');
     detail = await op('composition_inspect', {project_id: detail.project.id});
     const revision = detail.revision;
     if (detail.protected || detail.project.schema_version !== 2) throw new Error('Use an editable v2 project to add notes.');
@@ -282,26 +304,29 @@ export function createKeyboardPanel({op, notice, refresh}) {
     if (!id) throw new Error('Choose a Track or an Instrument.');
     const project_id = detail.project.id;
     const [anchor] = (await op('time_convert', {project_id, revision, positions: [{beat: placement.anchor}]})).positions;
-    const converted = (await op('time_convert', {project_id, revision, positions: noteRequests(capture.notes, anchor.seconds)})).positions;
+    const converted = (await op('time_convert', {project_id, revision, positions: noteRequests(chosen, anchor.seconds)})).positions;
     let beats = converted.map(p => p.beat);
     if (placement.snap) beats = (await op('time_snap', {project_id, revision, positions: beats, division: placement.snap, mode: 'nearest'})).positions;
-    const pairs = capture.notes.map((_, i) => [beats[2 * i], beats[2 * i + 1]]);
+    const pairs = chosen.map((_, i) => [beats[2 * i], beats[2 * i + 1]]);
     const track = detail.project.tracks.find(t => t.id === id), instrument = detail.project.instruments.find(i => i.id === id);
     const report = capture.report;
     const description = `Performed on the ${profile.name} in Mia's Keyboard workspace; `
+      + (placement.source === 'edited' && edited(capture) ? 'edited in the capture editor; ' : '')
       + (placement.snap ? `snapped to ${placement.snap}` : 'performed timing kept')
       + (report.pedal ? (placement.sustain === 'keys' ? '; sustain pedal not written (key lengths)' : '; sustain written as longer notes') : '')
       + '; velocities from named dynamics, not touch.';
-    const built = buildCapturePlan({notes: capture.notes, beats: pairs, anchor: placement.anchor, minimum: DIVISION_BEATS[placement.snap] || 1 / 16,
+    const built = buildCapturePlan({notes: chosen, beats: pairs, anchor: placement.anchor, minimum: DIVISION_BEATS[placement.snap] || 1 / 16,
       arrangement: detail.project.beats, extend: placement.extend, name: placement.name, description,
       target: kind === 'track' ? {track: id} : {instrument: id, trackName: placement.name}});
-    plan = {...built, revision, capture: capture.id, targetLabel: kind === 'track' ? `Track ${track?.name || id}` : `a new Track playing ${instrument?.name || id}`,
+    if (capture.present.rev !== rev) throw new Error('The notes changed while preparing. Prepare them again.');
+    plan = {...built, revision, capture: capture.id, rev, source: placement.source, count: chosen.length, targetLabel: kind === 'track' ? `Track ${track?.name || id}` : `a new Track playing ${instrument?.name || id}`,
       instrument: kind === 'track' ? detail.project.instruments.find(i => i.id === track?.instrument)?.name || track?.instrument : instrument?.name || id,
       timing: placement.snap ? `snapped to ${placement.snap}` : 'performed timing'};
     return '';
   }
   async function commit() {
     if (!plan || plan.capture !== capture?.id) { plan = null; throw new Error('The prepared notes belong to an earlier capture. Prepare them again.'); }
+    if (plan.rev !== capture.present.rev || plan.source !== placement.source) { plan = null; throw new Error('The notes changed after they were prepared. Prepare them again.'); }
     const prepared = plan;
     let result;
     try {
@@ -402,7 +427,7 @@ export function createKeyboardPanel({op, notice, refresh}) {
       <span class="badge ${notes.sustain ? 'good' : ''}" data-kb-sustain>${notes.sustain ? 'Sustain on' : 'Sustain off'}</span>
       <span class="badge" data-kb-voices>${audition.voices}/${audition.limit} voices${audition.stats.stolen ? ` · ${audition.stats.stolen} stolen` : ''}</span>
       <span class="badge">${DYNAMICS[settings.dynamics][0]} · velocity ${velocity()}</span>
-      ${recorder.recording ? `<span class="badge error" data-kb-recording>● Capturing ${recorder.seconds.toFixed(1)} s</span>` : ''}
+      ${recorder.recording ? `<span class="badge live" data-kb-recording role="status" title="Recording what you play in this page; nothing is written">${icon('record')} Capturing ${recorder.seconds.toFixed(1)} s</span>` : ''}
       ${latency.handled_ms != null ? `<span class="quiet" title="Measured in this browser: event to scheduled sound, plus the audio buffer the browser reports. Device output latency is not included unless the browser reports it.">Input → sound ${latency.handled_ms.toFixed(1)} ms${latency.base_ms != null ? ` · buffer ${latency.base_ms.toFixed(1)} ms` : ''}${latency.output_ms ? ` · output ${latency.output_ms.toFixed(1)} ms` : ''}</span>` : ''}`;
     const note = container.querySelector('[data-kb-message]');
     if (note) note.textContent = message;
@@ -467,6 +492,7 @@ export function createKeyboardPanel({op, notice, refresh}) {
     if (!usable.length) return `<p class="quiet">This project has no Instrument that can play these notes yet. Create one in Studio Editor (Sample instruments) or Sound Lab, then add the capture. You can keep auditioning meanwhile.</p>
       <div class="tools"><button type="button" data-action="studio-mode" data-value="Editor">${icon('pattern')}<span class="label-text">Open Studio Editor</span></button></div>`;
     return `<form class="tools kb-place" data-kb-form="prepare">
+      <label title="Which notes to add: the edited draft or the notes exactly as played">Notes <select name="source"><option value="edited" ${placement.source !== 'original' ? 'selected' : ''}>${edited(capture) ? 'Edited notes' : 'Notes as played'} (${capture.present.notes.length})</option>${edited(capture) ? `<option value="original" ${placement.source === 'original' ? 'selected' : ''}>Original capture (${capture.original.notes.length})</option>` : ''}</select></label>
       <label>Play on <select name="target" required>${choices.map(([value, label, reason]) =>
         `<option value="${escape(value)}" ${value === placement.target ? 'selected' : ''} ${reason ? 'disabled' : ''}>${escape(label)}${reason ? ' — ' + escape(reason) : ''}</option>`).join('')}</select></label>
       <label>At beat <input name="anchor" type="number" min="0" step="any" value="${placement.anchor}" required></label>
@@ -478,26 +504,39 @@ export function createKeyboardPanel({op, notice, refresh}) {
   }
   function planView() {
     if (!plan) return '';
-    return `<div class="melody-plan" data-kb-plan><p><strong>${plan.events.length} notes</strong> on ${escape(plan.targetLabel)} from beat ${plan.first.toFixed(3)} to ${plan.last.toFixed(3)}, ${escape(plan.timing)}, at project revision <code>${short(plan.revision)}</code>.${plan.extendBy ? ` The arrangement grows by a Section of ${plan.extendBy} beats.` : ''}</p>
+    return `<div class="melody-plan" data-kb-plan><p><strong>${plan.events.length} ${plan.source === 'original' ? 'original' : edited(capture) ? 'edited' : ''} notes</strong> on ${escape(plan.targetLabel)} from beat ${plan.first.toFixed(3)} to ${plan.last.toFixed(3)}, ${escape(plan.timing)}, at project revision <code>${short(plan.revision)}</code>.${plan.extendBy ? ` The arrangement grows by a Section of ${plan.extendBy} beats.` : ''}</p>
       ${plan.trimmed.length ? `<p class="quiet">${plan.trimmed.length} repeated notes of the same key were shortened where the next one starts.</p>` : ''}
       ${plan.outside.length ? `<p class="take-warning">${plan.outside.length} notes are left out: ${escape(plan.outside[0].reason)}.</p>` : ''}
       <div class="tools">${kbButton('add', `Add ${plan.events.length} notes`, 'commit', {cls: 'primary'})}<button type="button" data-kb="discard-plan">Discard</button></div>
       <p class="quiet">One Pattern and one Clip as a single revision; Undo restores the previous revision.</p></div>`;
   }
-  // Capture tools live in the workspace toolbar; this section holds a finished capture and what to do with it.
-  function captureView() {
+  // Capture tools live in the workspace toolbar. Below the keyboard, the capture editor (keyboard-take-view.js) shows a
+  // finished capture; this section transfers the chosen notes into the project and shows what was added.
+  function transferView() {
     if (recorder.recording || (!capture && !added)) return '';
     let body = '';
-    if (capture) {
+    if (capture?.original.notes.length) {
       const r = capture.report;
-      body += `<p data-kb-capture="${capture.notes.length}"><span class="badge proposal">Captured · not added</span> ${capture.notes.length} notes · ${capture.length.toFixed(2)} s${r.pedal ? ` · sustain pressed ${r.pedal}×, ${r.extended} notes lengthened by it` : ''}${r.heldAtStop ? ` · ${r.heldAtStop} still held at Stop (ended there)` : ''}
-        ${capture.notes.length ? kbButton('delete', 'Discard', 'capture-discard') : ''}</p>
-        <p class="quiet">Written: each note's key, start, length and velocity. Not representable: ${escape(r.unsupported.join('; '))}.</p>`;
-      if (capture.notes.length) body += placementForm() + planView();
+      body += `<p class="quiet">Written: each note's key, start, length and velocity. Not representable: ${escape(r.unsupported.join('; '))}${r.pedal ? '; the sustain pedal itself (choose how it shapes the notes under Sustain)' : ''}.</p>`;
+      body += placementForm() + planView();
     }
     if (added) body += `<div class="kb-added surface" data-kb-added><p>Added ${added.events} notes to ${escape(added.target)}. You heard the audition sound; to hear them on <strong>${escape(added.instrument || 'the Instrument')}</strong>, render the project.</p>
       <div class="tools"><button type="button" data-action="render-project">${icon('render')}<span class="label-text">Render the project</span></button><button type="button" data-action="studio-mode" data-value="Arrangement">${icon('arrangement')}<span class="label-text">Open Arrangement</span></button>${kbButton('undo', 'Undo adding the notes', 'undo')}</div></div>`;
-    return `<section class="surface kb-capture" aria-label="Capture"><h2>Capture</h2>${body}</section>`;
+    if (!body) return '';
+    return `<section class="surface kb-transfer" aria-label="Add to the project"><h2>Add to the project</h2>${body}</section>`;
+  }
+  function drawTransfer() {
+    const box = container?.querySelector('[data-kb-transfer]');
+    if (!box) return;
+    const focus = box.contains(document.activeElement) ? document.activeElement.dataset?.kb || document.activeElement.name : null;
+    box.innerHTML = transferView();
+    if (focus) box.querySelector(`[data-kb="${CSS.escape(focus)}"],[name="${CSS.escape(focus)}"]`)?.focus({preventScroll: true});
+  }
+  function drawCapture() {
+    const host = container?.querySelector('[data-kb-take-host]');
+    if (!host) return;
+    editor.mount(host, recorder.recording ? null : capture, {discard: () => discardCapture()});
+    drawTransfer();
   }
 
   // Grouped settings: musical key, registers, dynamics and sustain, the audition's level. Each control keeps a label
@@ -541,7 +580,7 @@ export function createKeyboardPanel({op, notice, refresh}) {
       <label class="kb-file" title="Import a layout descriptor (mia-keyboard-layout/1) into this browser">${icon('import')}<span class="label-text">Import layout…</span><input type="file" accept=".json,application/json" data-kb-import="layout"></label>
       <span class="toolbar-divider"></span>
       ${recording ? kbButton('stop', 'Stop capture', 'capture-stop', {cls: 'primary'}) : kbButton('record', capture ? 'Capture again' : 'Capture', 'capture-start', {title: 'Record what you play; nothing is written until you add it'})}
-      ${capture?.notes.length && !recording ? kbButton('play', 'Preview', 'capture-preview', {title: 'Play the capture with the audition sound'}) : ''}</div>`;
+</div>`;
   }
 
   // One line for problems that stop keys the mapping uses from playing: always visible where the artist plays.
@@ -555,7 +594,8 @@ export function createKeyboardPanel({op, notice, refresh}) {
     if (!container) return;
     remap();
     const focus = container.contains(document.activeElement) ? document.activeElement.dataset?.kb || document.activeElement.name : null;
-    container.innerHTML = `<section class="surface kb-play ${enabled ? 'enabled' : ''}" data-kb-mode="${enabled ? 'on' : 'off'}" aria-label="Musical keyboard">
+    if (!container.querySelector('[data-kb-main]')) container.innerHTML = '<div data-kb-main></div><div data-kb-take-host></div><div data-kb-transfer></div>';
+    container.querySelector('[data-kb-main]').innerHTML = `<section class="surface kb-play ${enabled ? 'enabled' : ''}" data-kb-mode="${enabled ? 'on' : 'off'}" aria-label="Musical keyboard">
       ${toolbar()}
       <p class="kb-mode-note muted ${enabled ? 'on' : ''}" data-kb-mode-note>${enabled ? '<strong>Musical keys are on.</strong> Esc leaves; text fields and Ctrl/Alt/⌘ shortcuts keep working.'
         : 'Musical keys are off: keys type as usual. Turn them on, or click and hold a key below.'}</p>
@@ -565,7 +605,8 @@ export function createKeyboardPanel({op, notice, refresh}) {
       <div class="kb-surface" tabindex="0" data-kb-surface aria-label="Musical keyboard: ${escape(profile.name)}">${diagram()}</div>
       <div class="kb-foot"><div class="kb-status tools" data-kb-status></div>
         <div class="kb-zoom" role="group" aria-label="Diagram size">${kbTool('fit', 'Fit to width', 'zoom', '0', zoom === 0)}${kbTool('zoom-out', 'Smaller', 'zoom', String(zoom - 1), zoom === 0)}${kbTool('zoom-in', 'Larger', 'zoom', String(zoom + 1), zoom === ZOOMS.length - 1)}</div></div>
-      <p role="status" class="muted" data-kb-message></p></section>${captureView()}`;
+      <p role="status" class="muted" data-kb-message></p></section>`;
+    drawCapture();
     paintHeld();
     paintInspector();
     if (focus) container.querySelector(`[data-kb="${CSS.escape(focus)}"],[name="${CSS.escape(focus)}"]`)?.focus({preventScroll: true});
@@ -656,7 +697,6 @@ export function createKeyboardPanel({op, notice, refresh}) {
     }
     if (action === 'capture-start') { startCapture(); return; }
     if (action === 'capture-stop') { stopCapture(); return; }
-    if (action === 'capture-preview') { previewCapture(); return; }
     if (action === 'capture-discard') { discardCapture(); return; }
     if (action === 'commit') { target.disabled = true; void busy(commit); return; }
     if (action === 'discard-plan') { plan = null; message = 'Prepared notes discarded. Nothing was written.'; draw(); return; }
@@ -677,8 +717,8 @@ export function createKeyboardPanel({op, notice, refresh}) {
     if (form.dataset.kbForm === 'prepare') {
       placement = {...placement, [name]: event.target.type === 'checkbox' ? event.target.checked : name === 'anchor' ? Number(value) : value};
       plan = null;
-      if (name === 'sustain') refreshCapture();
       container.querySelector('[data-kb-plan]')?.remove();
+      if (name === 'source') drawTransfer();
     }
   }
   async function importLayout(file) {
@@ -760,7 +800,20 @@ export function createKeyboardPanel({op, notice, refresh}) {
     // across re-renders of the same project; another project discards the capture and prepared notes.
     // `inspector` (optional) is the Studio inspector, which shows the keyboard's own context while it is open.
     async mount(element, next, {inspector = null, revealInspector = null} = {}) {
-      if (detail?.project.id !== next.project.id) { recorder.clear(); capture = null; plan = null; added = null; placement.anchor = 0; }
+      // Each project keeps its own capture (and its edits), prepared notes and placement while the page is open.
+      if (detail && detail.project.id !== next.project.id) {
+        if (recorder.recording) stopCapture();
+        editor.pause();
+        // Its rendered preview audio is released and rendered again on return: only the open project holds PCM.
+        if (capture) { capture.audio = {original: null, edited: null}; capture.pending = {original: false, edited: false}; }
+        projectTakes.set(detail.project.id, {capture, plan: null, added, placement: {...placement}});
+        const kept = projectTakes.get(next.project.id);
+        projectTakes.delete(next.project.id);
+        recorder.clear();
+        ({capture, added} = kept || {capture: null, added: null});
+        plan = null;
+        placement = kept?.placement || {...placement, anchor: 0, target: '', source: 'edited'};
+      }
       container = element; detail = next;
       if (inspectorEl !== inspector) {
         inspectorEl?.removeEventListener('click', onClick); inspectorEl?.removeEventListener('change', onChange);
@@ -778,7 +831,10 @@ export function createKeyboardPanel({op, notice, refresh}) {
       await scalesLoaded;
       if (container === element) draw();
       clearInterval(recordingTicker);
-      recordingTicker = setInterval(() => { if (recorder.recording && container?.isConnected) drawStatus(); }, 250);
+      recordingTicker = setInterval(() => {
+        if (recorder.recording && recorder.seconds >= MAX_CAPTURE_SECONDS) limitStop(`Capture stopped at its limit of ${MAX_CAPTURE_SECONDS / 60} minutes`);
+        else if (recorder.recording && container?.isConnected) drawStatus();
+      }, 250);
     },
     // Leaving the Keyboard workspace: musical mode ends and every note is released; a capture in progress stops.
     unmount() {
@@ -789,6 +845,7 @@ export function createKeyboardPanel({op, notice, refresh}) {
       clearInterval(recordingTicker);
       inspectorEl?.removeEventListener('click', onClick); inspectorEl?.removeEventListener('change', onChange);
       inspectorEl = null;
+      editor.unmount();
       container = null;
       void audition.dispose();
     },
@@ -801,7 +858,7 @@ export function createKeyboardPanel({op, notice, refresh}) {
       voices: () => audition.voices, sounding: () => audition.sounding, stats: () => ({...audition.stats, scheduling: audition.stats.scheduling.slice(), log: audition.stats.log.slice()}),
       latency: () => audition.latency(), analyser: () => audition.analyser, context: () => audition.context,
       actions: () => Object.fromEntries([...mapped.actions].map(([id, a]) => [id, {...a, code: bound.get(id) || null}])),
-      settings: () => ({...settings}), profile: () => profileId, selected: () => selected, codes: () => Object.fromEntries(codeToKey), capture: () => capture && {notes: capture.notes, report: capture.report},
+      settings: () => ({...settings}), profile: () => profileId, selected: () => selected, codes: () => Object.fromEntries(codeToKey), capture: () => capture && {notes: sourceNotes(), report: capture.report}, take: () => editor.probe(),
       recording: () => recorder.recording, plan: () => plan && {events: plan.events, steps: plan.steps},
     }),
   };
