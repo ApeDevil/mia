@@ -8,7 +8,7 @@ import {createCompositionEditor} from "/composition.js";
 import {createUnderstanding} from "/understanding.js";
 import {createPerformanceUI} from "/performance-ui.js";
 import {createProductionUI, createABGraph} from "/production-ui.js";
-import {$,escape,button,options,json,icon,preference,remember,theme,setTheme,familyClass} from "/ui.js";
+import {$,escape,button,iconButton,viewTabs,workspaceBar,options,json,icon,preference,remember,theme,setTheme,familyClass} from "/ui.js";
 import {createTransport} from "/transport.js";
 import {createProjectDialog} from "/new-project.js";
 import {createPlayhead} from "/playhead.js";
@@ -45,7 +45,7 @@ const previewRevision = sound => sound.applied_graph_revision||sound.revision;
 const shapePreview = sound => state.last?.id===sound.id&&state.last.revision===previewRevision(sound)
   ?state.last.preview:sound.preview;
 const metrics = p => p?`<div class="metrics"><span>Centroid</span><strong>${hz(p.centroid)} Hz</strong><span>Attack</span><strong>${Math.round(p.attack*1000)} ms</strong><span>Duration</span><strong>${p.duration.toFixed(2)} s</strong><span>RMS</span><strong>${(20*Math.log10(p.rms)).toFixed(1)} dBFS</strong><span>Persistence</span><strong>${Math.round(100*p.persistence)}%</strong></div>`:'<p class="quiet">Silent output has no measured profile.</p>';
-const title = name=>`<div class="workspace-heading"><h1>${name}</h1></div>`;
+const title = name=>workspaceBar({title:name});
 const chart = (take, kind='waveform') => {
   if(!take?.profile?.[kind==='spectrogram'?'spectrogram_db':kind])return '';
   if (kind==='spectrogram') {
@@ -121,12 +121,12 @@ function showInspector() {
   const s=state.selected;
   if(!s){inspector.innerHTML='<div class="inspector-label">Resource inspector</div><p class="quiet">Select a resource to inspect it.</p>';return;}
   if(!s.preview){inspector.innerHTML=`<p class="eyebrow">Resource</p><h2>${escape(s.name)}</h2><p>${escape(s.engine||s.category||s.morphology)}</p>
-    ${s.entity_type==='voice'?button('Use voice in Studio','use-voice',s.id):''}<details><summary>Source and provenance</summary>${json(s)}</details>`;return;}
+    ${s.entity_type==='voice'?iconButton('send','Use voice in Studio','use-voice',s.id):''}<details><summary>Source and provenance</summary>${json(s)}</details>`;return;}
   const take=s.preview;
   inspector.innerHTML=`<p class="label">Sound object · ${escape(s.primitive)}</p><h2>${escape(s.name)}</h2>
   ${chart(take)}${metrics(take.profile)}<small>POWER SPECTRUM · 20 HZ–20 KHZ</small>${chart(take,'spectrum')}
-  <div class="tools">${button('Audition','audition-selected')}${button('Open Lab','nav','Lab')}</div>
-  <div class="tools">${button('Use in Studio','use-sound')}</div>
+  <div class="tools">${iconButton('play','Audition','audition-selected')}${iconButton('shape','Shape in Lab','nav','Lab')}</div>
+  <div class="tools">${iconButton('send','Use in Studio','use-sound')}</div>
   <p class="muted">${escape(s.morphology)} · ${escape(s.rights)}${s.parent?' · derived from '+escape(s.parent):''}</p>
   <details><summary>Definition and provenance</summary><p>${escape(s.id)} · ${escape(take.engine)}</p><pre>${escape(take.source)}</pre>
   <p>Audio SHA-256</p><pre>${take.sha256}</pre></details>`;
@@ -161,13 +161,17 @@ async function loadLibrary(turn=state.turn) {
   state.items=items;
   fillLibrary();
 }
-function libraryControls() {
-  const more=state.kind==='sound-object'?`<label>Definition <select id="definition" aria-label="Definition">${options([['','All'],['legacy','Legacy generator'],['graph','Sound Graph']],state.definition)}</select></label>
+function libraryControls(views='') {
+  // Views, search and sort stay in the toolbar; the three measurement filters share one Filters menu (#41).
+  const more=state.kind==='sound-object'?`<details class="toolbar-menu library-filters"><summary title="Filters">${icon('shape')}<span class="label-text">Filters</span><span class="filter-count">${filterCount()}</span></summary>
+    <div class="toolbar-popover" role="group" aria-label="Sound filters"><label>Definition <select id="definition" aria-label="Definition">${options([['','All'],['legacy','Legacy generator'],['graph','Sound Graph']],state.definition)}</select></label>
     <label>Morphology <select id="morphology">${options([['','All'],...['impulse','attack-decay','sustained','pulsating','swelling','evolving'].map(x=>[x,x])],state.morphology)}</select></label>
-    <label>Energy band <select id="band">${options([['','All'],...['20–60','60–250','250–500','500–2k','2–4k','4–8k','8–20k'].map((x,i)=>[String(i),x+' Hz'])],state.band)}</select></label>
+    <label>Energy band <select id="band">${options([['','All'],...['20–60','60–250','250–500','500–2k','2–4k','4–8k','8–20k'].map((x,i)=>[String(i),x+' Hz'])],state.band)}</select></label></div></details>
     <label>Sort <select id="sort">${options([['name','Name'],['centroid','Spectral centroid']],state.sort)}</select></label>`:'';
-  return `<div class="tools library-controls"><label>Search <input id="query" type="search" value="${escape(state.query)}" placeholder="Name, tag, source"></label>${more}</div>`;
+  return `<div class="tools library-controls" role="toolbar" aria-label="Library filters">${views}<label class="search-field"><span class="sr-only">Search resources</span>${icon('observe')}<input id="query" type="search" value="${escape(state.query)}" placeholder="Search name, tag, source"></label>${more}</div>`;
 }
+// The number of active measurement filters, shown on the Filters menu.
+const filterCount=()=>{const n=[state.definition,state.morphology,state.band].filter(value=>value!=='').length;return n?`· ${n} active`:'';};
 // The same entity keeps its family, glyph and name in every view.
 function libraryKind(s){
   const type=s.entity_type||s.kind||'';
@@ -187,15 +191,17 @@ function soundCard(s) {
       <p>${escape(s.installation)}</p><p><a href="${escape(s.source)}" rel="noopener noreferrer">${escape(s.license)}</a>
       ${s.attribution?`<br>${escape(s.attribution)}`:''}</p>
       ${s.rights?`<p>${escape(s.rights.commercial_use)}</p>`:''}
-      ${button('Inspect','select',s.id)}${s.available?button('Audition','voice-audition',s.id):''}</article>`;
+      <div class="card-actions">${s.available?iconButton('play','Audition','voice-audition',s.id):''}${tool('inspect','Inspect '+s.name,'select',s.id)}</div></article>`;
   }
   const kind=libraryKind(s);
   return `<article class="card ${familyClass(kind.family)} ${s.id===state.selected?.id?'selected':''}" data-sound="${escape(s.id)}">
   <div class="card-kind"><span class="kind-chip">${icon(kind.glyph)}${escape(kind.label)}</span>${s.project_id?`<span class="owner-chip">${escape(s.project_id)}</span>`:'<span class="owner-chip">Shared</span>'}</div>
   <small>${escape(s.morphology||s.category||s.engine||'')}</small>
   <h3>${escape(s.name)}</h3>${s.preview?.profile?.waveform?chart(s.preview)+`<small>${hz(s.preview.profile.centroid)} Hz centroid</small><br>`:''}
-  ${button('Inspect','select',s.id)}${s.entity_type==='sound-object'?button('Audition','play',s.id):''}</article>`;
+  <div class="card-actions">${s.entity_type==='sound-object'?iconButton('play','Audition','play',s.id):''}${tool('inspect','Inspect '+s.name,'select',s.id)}</div></article>`;
 }
+// A compact icon-only tool keeps its accessible name and tooltip (zoom, undo and similar conventions).
+const tool=(glyph,label,action,value='')=>`<button type="button" class="icon-button" data-action="${action}" data-value="${escape(value)}" aria-label="${escape(label)}" title="${escape(label)}">${icon(glyph)}</button>`;
 const dimensions = {centroid:'Centroid · Hz',bandwidth:'Bandwidth · Hz',rolloff:'85% rolloff · Hz',
   attack:'Attack · s',persistence:'Persistence · ratio',duration:'Duration · s',flatness:'Spectral flatness'};
 function atlas(items) {
@@ -221,7 +227,9 @@ function atlas(items) {
   const neighbors=selected?shown.filter(s=>s!==selected).sort((a,b)=>dist(a)-dist(b)).slice(0,4):[];
   function dist(s){return [state.x,state.y].reduce((sum,k)=>sum+(fraction(k,s.preview.profile[k])-fraction(k,selected.preview.profile[k]))**2,0);}
   return `<div class="tools"><label>X <select id="axis-x">${options(Object.entries(dimensions),state.x)}</select></label>
-  <label>Y <select id="axis-y">${options(Object.entries(dimensions),state.y)}</select></label>${button('Zoom +','zoom','1.3')}${button('Zoom −','zoom','0.77')}${button('Reset view','reset')}${button('←','pan','-35')}${button('→','pan','35')}${button('↑','pan-y','-25')}${button('↓','pan-y','25')}</div>
+  <label>Y <select id="axis-y">${options(Object.entries(dimensions),state.y)}</select></label><span class="toolbar-divider"></span>${tool('zoom-in','Zoom in','zoom','1.3')}${tool('zoom-out','Zoom out','zoom','0.77')}${tool('restart','Reset view','reset')}
+  ${['Pan left:←:pan:-35','Pan right:→:pan:35','Pan up:↑:pan-y:-25','Pan down:↓:pan-y:25'].map(entry=>{const [name,arrow,action,value]=entry.split(':');
+    return `<button type="button" class="icon-button" data-action="${action}" data-value="${value}" aria-label="${name}" title="${name}">${arrow}</button>`;}).join('')}</div>
   <div class="surface atlas"><svg id="atlas" viewBox="0 0 640 388" aria-label="Measured sound atlas"><g class="grid-lines" font-size="10" stroke-width=".6">${gridX}${gridY}</g>
   <text class="axis-label" x="60" y="43" font-size="12">${dimensions[state.y]}</text>
   <text class="axis-label" x="337" y="382" text-anchor="middle" font-size="12">${dimensions[state.x]}${log(state.x)?' · log':''}</text>${dots}</svg></div>
@@ -243,7 +251,7 @@ function fillLibrary() {
 }
 function lab() {
   const s=state.selected;
-  if(!s?.preview)return `<p class="empty">Select a sound to edit its synthesis parameters. ${button('Browse sounds','browse-sounds','','primary')}</p>`;
+  if(!s?.preview)return `<p class="empty">Select a sound to edit its synthesis parameters. ${iconButton('library','Browse sounds','browse-sounds','','primary')}</p>`;
   const take=shapePreview(s);
   const rows=Object.entries(s.parameter_schema).map(([key,r])=>{
     const value=take.parameters[key], log=r.scale==='log';
@@ -253,16 +261,16 @@ function lab() {
     <input id="parameter-${key}" name="${key}" type="number" min="${r.min}" max="${r.max}" step="${r.type==='integer'?1:'any'}" value="${value}"></div>`;
   }).join('');
   return `<p class="label">${s.primitive==='graph'?'Sound Graph · '+escape(previewRevision(s).slice(0,12)):escape(s.primitive)+' → low-pass → envelope and gain → audio'}</p><h2>${escape(s.name)}</h2>
-  <div class="grid"><article class="surface"><h3>Source</h3>${chart(s.preview)}${metrics(s.preview.profile)}${button('Play A','audition-selected')}</article>
-  <article class="surface"><h3>Current preview</h3>${chart(take)}${chart(take,'spectrum')}${metrics(take.profile)}${button('Play B','play-lab')}</article></div>
-  <form id="parameters">${rows}<button>Render preview</button></form>
-  ${s.primitive==='graph'?'':`<form id="variant" class="tools"><label>Variant name <input name="name" required maxlength="100"></label><button>Save new variant</button></form>`}
+  <div class="grid"><article class="surface"><h3>Source</h3>${chart(s.preview)}${metrics(s.preview.profile)}${iconButton('play','Play A','audition-selected')}</article>
+  <article class="surface"><h3>Current preview</h3>${chart(take)}${chart(take,'spectrum')}${metrics(take.profile)}${iconButton('play','Play B','play-lab')}</article></div>
+  <form id="parameters">${rows}<button>${icon('render')}<span class="label-text">Render preview</span></button></form>
+  ${s.primitive==='graph'?'':`<form id="variant" class="tools"><label>Variant name <input name="name" required maxlength="100"></label><button>${icon('keep')}<span class="label-text">Save new variant</span></button></form>`}
   <details><summary>Rendered Faust source</summary><pre>${escape(take.source)}</pre></details>`;
 }
 function experimentCards(records) {
   return records.length?records.map(r=>`<section class="surface"><h2>${escape(r.source.name)} · ${escape(r.parameter)}</h2>
     <p class="muted">${escape(r.id)} · source ${escape(r.source.revision.slice(0,12))}</p><div class="grid">
-    ${r.variants.map((v,i)=>`<article class="card"><h3>${escape(v.changes[r.parameter])}</h3>${chart(v.preview)}${chart(v.preview,'spectrogram')}${metrics(v.preview.profile)}${button('Compare audio','experiment-play',r.id+':'+i)}</article>`).join('')}</div></section>`).join(''):'<p>No sweeps recorded yet.</p>';
+    ${r.variants.map((v,i)=>`<article class="card"><h3>${escape(v.changes[r.parameter])}</h3>${chart(v.preview)}${chart(v.preview,'spectrogram')}${metrics(v.preview.profile)}${iconButton('play','Compare audio','experiment-play',r.id+':'+i)}</article>`).join('')}</div></section>`).join(''):'<p>No sweeps recorded yet.</p>';
 }
 const refreshStudio=kind=>{
   if(state.tab==='Studio')return kind==='selection'?renderStudioSelection():renderWorkspace('Studio');
@@ -290,7 +298,7 @@ function studioInspector(detail){
   const resize='<div class="resize-handle" data-resize="inspector" title="Drag to resize inspector"></div>';
   const track=detail.project.tracks.find(item=>item.id===composition.selection.track);
   const manage=detail.project.schema_version===2&&track&&!detail.protected
-    ?button('Manage Instrument','manage-instrument',track.instrument):'';
+    ?iconButton('instrument','Manage Instrument','manage-instrument',track.instrument):'';
   return resize+composition.inspector(detail)+manage;
 }
 function samplerForm(detail){
@@ -383,10 +391,11 @@ function navigate(tab, mode=state.mode, replace=false) {
 }
 const studioModes=['Arrangement','Editor','Keyboard','Mixer','Review'];
 const resourceKinds=[['sound-object','Sounds'],['instrument','Instruments'],['sample','Samples'],['recording','Recorded audio'],['voice','Voices'],['pattern','Patterns'],['primitive','Primitives']];
-function subnav(entries,current,action){
-  return `<div class="workspace-tabs" role="group" aria-label="Workspace views">${entries.map(([value,label])=>
-    `<button type="button" aria-pressed="${value===current}" data-action="${action}" data-value="${escape(value)}">${escape(label)}</button>`).join('')}</div>`;
-}
+// View tabs carry the same glyph wherever the view is named (#41).
+const studioModeGlyphs={Arrangement:'arrangement',Editor:'pattern',Keyboard:'keys',Mixer:'mixer',Review:'observe'};
+const resourceGlyphs={'sound-object':'waves',instrument:'instrument',sample:'sample',recording:'recording',voice:'sung',pattern:'pattern',primitive:'primitive'};
+const labViews=[['Lab','Shape','shape'],['Construct','Construct','graph'],['Sample','Sample','audio'],['Experiments','Experiments','sweep']];
+const soundViews=[['Grid','Grid','grid'],['List','List','list'],['Atlas','Atlas','atlas'],['Matrix','Matrix','matrix']];
 function contextBar(){
   const parent=parentTab(state.tab);
   const title=state.detail?.project.id===state.project?state.detail.project.title:state.projects?.find(p=>p.id===state.project)?.title;
@@ -396,8 +405,8 @@ function contextBar(){
     ${renderBadge(state.detail)}
     ${state.jobs?.some(job=>job.project===state.project&&job.state==='running')?'<span class="badge warning">Rendering</span>':''}
     ${state.detail.renderable?(state.detail.current_candidate
-      ?`<span title="A render of exactly this revision, Performance and Production exists; rendering again produces the same result.">${button('Render again','render-project')}</span>`
-      :button('Render','render-project','','primary')):''}`:'';
+      ?`<span title="A render of exactly this revision, Performance and Production exists; rendering again produces the same result.">${iconButton('render','Render again','render-project')}</span>`
+      :iconButton('render','Render','render-project','','primary')):''}`:'';
 }
 // The header names the newest render of the current source wherever it was written (the project folder or a
 // job run); only when none exists does it name the project folder's earlier render as outdated. Review lists all.
@@ -411,7 +420,7 @@ function jobRows(jobs,projects=[]){
   const names=new Map(projects.map(p=>[p.id,p.title]));
   return jobs.length?jobs.map(job=>`<div class="record job-row"><div><span class="job-dot ${escape(job.state)}"></span><span><strong>${escape(names.get(job.project)||job.project)}</strong>
     <small>r${job.revision} · ${escape(job.state)}${job.charts==='pending'?' · charts being drawn':job.charts==='error'?' · charts not drawn':''}${job.error?' · '+escape(job.error):''}</small></span></div>
-    ${job.candidate?button('Audition','play-job',job.id):''}</div>`).join(''):'<p class="empty">No production jobs yet.</p>';
+    ${job.candidate?iconButton('play','Audition','play-job',job.id):''}</div>`).join(''):'<p class="empty">No production jobs yet.</p>';
 }
 function projectFilter(){
   if($('project-results'))$('project-results').innerHTML=projectDirectory(state.projects,state.projectQuery||'',state.projectSort,state.directoryFormat,state.project);
@@ -435,7 +444,7 @@ function renderStudioSelection(){
 }
 function studioFrame(projects, detail, production){
   const project=detail.project;
-  const tabs=subnav(studioModes.map(value=>[value,value]),state.mode,'studio-mode');
+  const tabs=viewTabs(studioModes.map(value=>[value,value,studioModeGlyphs[value]]),state.mode,'studio-mode','Studio views');
   // Only a render bound to the current source can be played from the toolbar; older candidates stay in Review.
   const current=detail.current_candidate;
   const candidate=current?button(icon('play')+'<span class="label-text">Play current render</span>','render-media',
@@ -455,7 +464,7 @@ function studioFrame(projects, detail, production){
   return heading+`<div class="studio-body"><aside class="resource-panel" id="resource-panel" ${panels.resources?'':'hidden'}>
     <div class="resize-handle" data-resize="resources" title="Drag to resize resources"></div><div class="section-heading"><h2>Resources</h2></div>
     <div id="resource-content">${project.schema_version===2?composition.patterns(detail):'<p class="quiet">Pattern placements require a v2 composition.</p>'}</div>
-    <div class="tools">${button('Open Library','nav','Library')}${button('Open voices','voices')}${button('Vocal authoring','open-vocal-editor')}</div></aside>
+    <div class="tools">${iconButton('library','Open Library','nav','Library')}${iconButton('sung','Open voices','voices')}${iconButton('voice','Vocal authoring','open-vocal-editor')}</div></aside>
     <div class="studio-center">${composition.toolbar(detail)}${composition.progress(detail)}
     ${composition.arrange(detail)}
     <section class="detail-dock" id="detail-dock" ${panels.editor?'':'hidden'}><div class="resize-handle" data-resize="editor" title="Drag to resize editor"></div>
@@ -483,9 +492,10 @@ async function renderWorkspace(tab) {
   const area=$('workspace-content');
   try {
     if(parent==='Library'){
-      area.innerHTML=title('Library')+subnav(resourceKinds,state.kind,'resource-kind')+
-        (state.kind==='sound-object'?subnav([['Grid','Grid'],['List','List'],['Atlas','Atlas'],['Matrix','Matrix']],tab==='Library'?state.libraryView:tab,'sound-view'):'')+
-        (['pattern','recording'].includes(state.kind)?'':libraryControls())+'<div id="library-content"><p class="loading">Loading resources…</p></div>';
+      // One bar names the Library and its resource kinds; one toolbar holds the views and filters of that kind.
+      area.innerHTML=workspaceBar({title:'Library',tabs:viewTabs(resourceKinds.map(([id,label])=>[id,label,resourceGlyphs[id]]),state.kind,'resource-kind','Resource kinds')})+
+        (['pattern','recording'].includes(state.kind)?'':libraryControls(state.kind==='sound-object'?viewTabs(soundViews,tab==='Library'?state.libraryView:tab,'sound-view','Sound views'):''))+
+        '<div id="library-content"><p class="loading">Loading resources…</p></div>';
       if(state.kind==='recording'){
         const projects=await op('projects');if(turn!==state.turn)return;
         state.projects=projects;
@@ -493,9 +503,9 @@ async function renderWorkspace(tab) {
         const rows=state.project?await op('library',{kind:'recording',project_id:state.project}):[];
         if(turn!==state.turn)return;
         $('library-content').innerHTML=projectSelect(projects,state.project)+(rows.length?rows.map(item=>
-          `<div class="record"><div>${icon('library')}<span><strong>${escape(item.name)}</strong>
+          `<div class="record"><div>${icon('recording')}<span><strong>${escape(item.name)}</strong>
             <small>${item.category} · ${(item.frames/item.sample_rate).toFixed(2)} s · ${item.channels===1?'mono':'stereo'} · ${escape(item.rights.review_status)}</small>
-            </span></div>${button('Open in Sample Lab','sample-source',item.id)}</div>`).join('')
+            </span></div>${iconButton('audio','Open in Sample Lab','sample-source',item.id)}</div>`).join('')
             :'<p class="empty">This project has no registered recordings or derived samples.</p>');
       }else if(state.kind==='pattern'){
         const projects=await op('projects');if(turn!==state.turn)return;
@@ -505,11 +515,12 @@ async function renderWorkspace(tab) {
         if(turn!==state.turn)return;
         $('library-content').innerHTML=`<div class="tools">${projectSelect(projects,state.project)}<span class="quiet">Patterns belong to this project.</span></div>`+
           (detail?.project.patterns?.length?detail.project.patterns.filter((a,_,all)=>!all.some(b=>a.id===b.id&&b.revision>a.revision))
-            .map(p=>`<div class="record"><div>${icon('pattern')}<span><strong>${escape(p.name)}</strong><small>r${p.revision} · ${p.duration} beats</small></span></div>${button('Open in Editor','library-pattern',p.id)}</div>`).join('')
+            .map(p=>`<div class="record"><div>${icon('pattern')}<span><strong>${escape(p.name)}</strong><small>r${p.revision} · ${p.duration} beats</small></span></div>${iconButton('pattern','Open in Editor','library-pattern',p.id)}</div>`).join('')
               :'<p class="empty">This project has no reusable Patterns.</p>');
       }else await loadLibrary(turn);
     }else if(parent==='Lab'){
-      const controls=title('Lab')+subnav([['Lab','Shape'],['Construct','Construct'],['Sample','Sample'],['Experiments','Experiments']],tab,'nav');
+      // The requested Lab bar (#41): the title at the upper left with its icon-and-label views on the same row.
+      const controls=workspaceBar({title:'Lab',tabs:viewTabs(labViews,tab,'nav','Lab views')});
       if(tab==='Sample'){
         area.innerHTML=controls+'<div id="sample-lab"></div>';
         const projects=await op('projects');if(turn!==state.turn)return;
@@ -526,7 +537,7 @@ async function renderWorkspace(tab) {
         state.experiments=await op('experiments');if(turn!==state.turn)return;
         area.innerHTML=controls+`<form id="sweep" class="surface tools"><strong>${escape(state.selected?.name||'Select a source sound')}</strong>
           <label>Parameter <select name="parameter">${options(Object.keys(state.selected?.parameter_schema||{}).map(k=>[k,k]),'cutoff')}</select></label>
-          <label>Values <input name="values" value="700,1600,2400" required></label><button ${state.selected?.preview?'':'disabled'}>Run sweep</button></form>`+experimentCards(state.experiments);
+          <label>Values <input name="values" value="700,1600,2400" required></label><button ${state.selected?.preview?'':'disabled'}>${icon('sweep')}<span class="label-text">Run sweep</span></button></form>`+experimentCards(state.experiments);
       }
     }else if(tab==='Projects'){
       const [projects,jobs]=await Promise.all([op('project_catalog'),op('jobs')]);if(turn!==state.turn)return;state.projects=projects;state.jobs=jobs;
@@ -534,12 +545,12 @@ async function renderWorkspace(tab) {
       if(turn!==state.turn)return;
       state.detail=detail;
       const located=await session.then(value=>value.location).catch(()=>null);if(turn!==state.turn)return;
-      area.innerHTML=`<div class="workspace-heading"><h1>Projects</h1>${continueStrip(projects,state.recent)}</div>`+workspaceNote(located)+
-        `<div class="tools directory-tools"><label class="sr-only" for="project-search">Search projects</label><input id="project-search" type="search" value="${escape(state.projectQuery||'')}" placeholder="Search projects">
-        <label>Sort <select id="project-sort">${options([['name','Name'],['recent','Revision']],state.projectSort)}</select></label>
-        ${subnav([['grid','Grid'],['list','List']],state.directoryFormat,'project-format')}</div>`+
-        (projects.length?'<div id="project-results"></div>':located&&!located.workspace?`<section class="empty projects-empty">${icon('folder')}<h2>No workspace yet</h2><p>Create a creative workspace outside the application, for example with <code>mia workspace init ~/Music/Mia</code>, then restart Mia.</p></section>`:`<section class="empty projects-empty">${icon('folder')}<h2>No projects yet</h2><p>Give a project a title and start composing.</p>${button(icon('add')+' New Project','new-project','','primary')}</section>`)+
-        (detail?projectDetails(detail,'selected-project'): '')+
+      // Directory controls share the title's row; Continue sits at its end.
+      area.innerHTML=workspaceBar({title:'Projects',context:projects.length?`<label class="sr-only" for="project-search">Search projects</label><input id="project-search" type="search" value="${escape(state.projectQuery||'')}" placeholder="Search projects">
+        <label class="bar-field">Sort <select id="project-sort">${options([['name','Name'],['recent','Revision']],state.projectSort)}</select></label>
+        ${viewTabs([['grid','Grid','grid'],['list','List','list']],state.directoryFormat,'project-format','Project layout')}`:'',actions:continueStrip(projects,state.recent)})+(located?.workspace?'':workspaceNote(located))+
+        (projects.length?'<div id="project-results"></div>':located&&!located.workspace?`<section class="empty projects-empty">${icon('folder')}<h2>No workspace yet</h2><p>Create a creative workspace outside the application, for example with <code>mia workspace init ~/Music/Mia</code>, then restart Mia.</p></section>`:`<section class="empty projects-empty">${icon('folder')}<h2>No projects yet</h2><p>Give a project a title and start composing.</p>${iconButton('add','New Project','new-project','','primary')}</section>`)+
+        (detail?projectDetails(detail,'selected-project'): '')+(located?.workspace?workspaceNote(located):'')+
         (jobs.length?`<details class="surface production-activity"><summary>Production activity <small class="quiet">${jobs.filter(j=>j.state==='running').length?jobs.filter(j=>j.state==='running').length+' running':jobs.length+' recent'}</small></summary><div id="jobs">${jobRows(jobs.slice(0,5),projects)}</div></details>`:'');
       projectFilter();
       if(detail)inspector.innerHTML='<div class="resize-handle" data-resize="inspector" title="Drag to resize inspector"></div>'+composition.inspector(detail);
@@ -550,7 +561,7 @@ async function renderWorkspace(tab) {
       if(!projects.some(p=>p.id===state.project))state.project=projects[0]?.id||null;
       if(!state.project){
         state.detail=null;
-        area.innerHTML=title('Studio')+`<p class="empty">Create a project to open the Studio. ${button(icon('add')+' New Project','new-project','','primary')}</p>`;return;
+        area.innerHTML=title('Studio')+`<p class="empty">Create a project to open the Studio. ${iconButton('add','New Project','new-project','','primary')}</p>`;return;
       }
       const [detail,production,jobs,presentation]=await Promise.all([
         op('project',{project_id:state.project}),
@@ -570,10 +581,10 @@ async function renderWorkspace(tab) {
       transport.refresh();
     }else if(tab==='Masters'){
       const masters=await op('masters');if(turn!==state.turn)return;state.masters=masters;
-      area.innerHTML=title('Masters')+(masters.length?
+      area.innerHTML=workspaceBar({title:'Masters',context:masters.length?`<span class="quiet">${masters.length} accepted recording${masters.length===1?'':'s'}</span>`:''})+(masters.length?
         masters.map(m=>`<article class="surface"><h2>${escape(m.title)}</h2><p>${escape(m.project)} · r${m.revision} · ${m.intact?'Verified recording':'Integrity check required'}</p>
-          ${m.intact?button('Play accepted master','play-master',m.path.split('/').at(-1)):''}<details><summary>Recording details</summary>${json(m)}</details></article>`).join('')
-          : `<section class="empty masters-empty">${icon('master')}<h2>No accepted recordings</h2><p>Masters contains recordings after explicit artistic acceptance.</p>${button('Open Studio Review','studio-mode','Review','primary')}</section>`);
+          ${m.intact?iconButton('play','Play accepted master','play-master',m.path.split('/').at(-1)):''}<details><summary>Recording details</summary>${json(m)}</details></article>`).join('')
+          : `<section class="empty masters-empty">${icon('master')}<h2>No accepted recordings</h2><p>Masters contains recordings after explicit artistic acceptance.</p>${iconButton('observe','Open Studio Review','studio-mode','Review','primary')}</section>`);
     }
     contextBar();renderPanels();
   } catch(error){if(turn===state.turn){area.innerHTML=title(parent);notice(error.message,true);}}
@@ -939,6 +950,7 @@ document.addEventListener('change',async e=>{
   if(e.target.id==='project-sort'){state.projectSort=e.target.value;projectFilter();return;}
   const keys={definition:'definition',morphology:'morphology',kind:'kind',sort:'sort',band:'band','axis-x':'x','axis-y':'y',project:'project',profile:'profile'};
   const key=keys[e.target.id];if(!key)return;state[key]=e.target.value;
+  const count=document.querySelector('.library-filters .filter-count');if(count)count.textContent=filterCount();
   try{if(['x','y'].includes(key))fillLibrary();else if(key==='project'){chooseProject(e.target.value);await navigate(state.tab);}else await loadLibrary();}
   catch(err){notice(err.message,true);}
 });

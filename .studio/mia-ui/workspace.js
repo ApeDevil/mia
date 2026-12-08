@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {button, escape, icon, json, notesHTML, options, familyClass, tagClass} from '/ui.js';
+import {button, iconButton, escape, icon, json, notesHTML, options, familyClass, tagClass} from '/ui.js';
 
 const labelType=value=>escape((value||'Project').replaceAll('-',' '));
 export const duration = seconds => Number.isFinite(seconds) ? `${Math.floor(seconds/60)}:${String(Math.floor(seconds%60)).padStart(2,'0')}` : '—';
 const stateLabel = render => render.revision == null ? 'No render' : render.current ? 'Current render' : render.source_known ? 'Earlier render' : 'Alignment unverified';
 const revisionLabel = render => render.revision == null ? 'Render revision unknown' : `Rendered r${render.revision}`;
-const playCandidate = project => project.candidate?button(icon('play')+' Audition','catalog-play',project.id):'';
-const projectActions = project => `<div class="record-actions">${button('Open Studio','open-studio',project.id,'primary')}
-  ${button('Details','open-project',project.id)}${playCandidate(project)}</div>`;
+const playCandidate = project => project.candidate?iconButton('play','Audition','catalog-play',project.id):'';
+const projectActions = project => `<div class="record-actions">${iconButton('arrangement','Open Studio','open-studio',project.id,'primary')}
+  ${iconButton('inspect','Details','open-project',project.id)}${playCandidate(project)}</div>`;
 const facts = project => `<div class="project-facts"><span>${project.tempo} BPM</span><span>${escape(project.key)}</span>
   <span>${duration(project.render.duration??project.musical_duration)}</span><span>${project.instrumental} instrumental · ${project.vocal} vocal</span></div>`;
 
@@ -31,7 +31,7 @@ export function continueStrip(projects, recently) {
   const recent=recently.map(id=>byId.get(id)).find(Boolean);
   if(!recent)return '';
   return `<div class="continue-strip"><span class="quiet">Continue</span><strong title="${escape(recent.title)}">${escape(recent.title)}</strong>
-    <small class="quiet">r${recent.revision}</small>${button(icon('arrangement')+' Open Studio','open-studio',recent.id)}</div>`;
+    <small class="quiet">r${recent.revision}</small>${iconButton('arrangement','Open Studio','open-studio',recent.id)}</div>`;
 }
 
 export function projectDetails(detail, className='') {
@@ -40,8 +40,8 @@ export function projectDetails(detail, className='') {
     <span class="badge">${detail.acceptance.length?'Acceptance recorded':'Pending artistic acceptance'}</span></div>
     <div class="project-facts"><span>${p.tempo} BPM</span><span>${escape(p.key)}</span><span>${p.tracks.length} instrumental · ${p.vocal_tracks?.length||0} vocal${p.audio_tracks?.length?' · '+p.audio_tracks.length+' audio':''}</span><span>Creative r${p.revision}</span></div>
     <div class="notes">${notesHTML(detail.description)||'<p class="quiet">No project notes.</p>'}</div>
-    <div class="tools">${button('Open Studio','open-studio',p.id,'primary')}${button('Open Review','studio-mode','Review')}
-    ${detail.candidate?button('Audition candidate','project-play','Masters|'+detail.candidate):''}</div>
+    <div class="tools">${iconButton('arrangement','Open Studio','open-studio',p.id,'primary')}${iconButton('observe','Open Review','studio-mode','Review')}
+    ${detail.candidate?iconButton('play','Audition candidate','project-play','Masters|'+detail.candidate):''}</div>
     <details><summary>Sources, sessions and technical provenance</summary>${json({instruments:p.instruments,assets:detail.assets.filter(a=>p.instruments.some(i=>i.assets.includes(a.id))||(p.audio_clips||[]).some(c=>c.asset===a.id)),sessions:detail.sessions,experiments:detail.experiments})}</details></section>`;
 }
 
@@ -138,7 +138,7 @@ export function reviewMarkup(detail, production, jobs, jobRows, realization='', 
           ${r.stage_reuse?`<div><dt>Realizations</dt><dd>${r.stage_reuse.reused} stages reused · ${r.stage_reuse.computed} computed${r.stage_reuse.corrupt?` · ${r.stage_reuse.corrupt} recomputed after a failed check`:''}</dd></div>`:''}
           ${r.charts&&r.charts!=='available'?`<div><dt>Charts</dt><dd>${r.charts==='pending'?'Being drawn; the audio and measurements are ready'
             :r.charts==='error'?'Could not be drawn; audio and measurements are not affected':'Not drawn for this render'}
-            ${r.charts==='pending'?'':button('Draw charts','draw-charts',r.run||'base')}</dd></div>`:''}
+            ${r.charts==='pending'?'':iconButton('render','Draw charts','draw-charts',r.run||'base')}</dd></div>`:''}
           ${r.measured_headroom?`<div><dt>Mix peak</dt><dd>${num(r.measured_headroom.peak_dbfs)} dBFS${r.measured_headroom.clipping?' (float over 0 dBFS)':''}</dd></div>`:''}</dl>
           ${r.report?`<a href="/review?${reportQuery}" target="_blank" rel="noopener">Production report ${icon('export')}</a>`:''}
           <div class="record-list">${r.audio.map(media).join('')||'<p>No indexed audio files.</p>'}</div>
@@ -146,7 +146,7 @@ export function reviewMarkup(detail, production, jobs, jobRows, realization='', 
       <td>${status}</td><td class="num">${num(m.integrated_lufs)}</td><td class="num">${num(m.true_peak_dbtp)}</td><td class="num">${num(m.loudness_range_lu)}</td>
       <td class="num">${num(m.peak_to_loudness_ratio_db)}</td><td class="num">${num(m.correlation,2)}</td><td>${targets}${m.clipped?' <span class="badge warning">Clipped samples</span>':''}</td>
       <td class="row-actions">${candidate?button(icon('play')+'<span class="sr-only"> Play '+escape(name)+'</span>','render-media',JSON.stringify({run:r.run,file:candidate,revision:r.revision,source:r.source_revision,composition:r.composition})):''}
-        ${pick(0)}${pick(1)}${r.audio.some(file=>file.group==='Stems'&&!file.name.startsWith('bus-'))?button('Stems','run-monitor',r.run||'base'):''}</td></tr>`;
+        ${pick(0)}${pick(1)}${r.audio.some(file=>file.group==='Stems'&&!file.name.startsWith('bus-'))?iconButton('mixer','Stems','run-monitor',r.run||'base'):''}</td></tr>`;
   }).join('');
   const renderCards=rows?`<div class="table-scroll"><table class="review-table"><caption class="sr-only">Render candidates with delivery measurements</caption>
     <thead><tr><th scope="col">Candidate</th><th scope="col">Status</th><th scope="col" class="num">Integrated LUFS</th><th scope="col" class="num">True peak dBTP</th>
@@ -154,7 +154,7 @@ export function reviewMarkup(detail, production, jobs, jobRows, realization='', 
     <tbody>${rows}</tbody></table></div><p class="quiet">Measurements of each delivered master (BS.1770 loudness, 4× oversampled true peak). They describe the signal; they do not rank artistic quality. Play keeps the listening position between renders of one composition.</p>`:'';
   return `<div class="review-layout"><section class="surface review-state"><div><h2>Production review</h2>
     <p class="quiet">Creative r${p.revision} · ${detail.acceptance.length?'Acceptance recorded':'Pending artistic acceptance'}</p></div>
-    ${detail.renderable?(detail.current_candidate?button('Render again','render-project'):button('Render candidate','render-project','','primary')):''}</section>
+    ${detail.renderable?(detail.current_candidate?iconButton('render','Render again','render-project'):iconButton('render','Render candidate','render-project','','primary')):''}</section>
     ${ab?abMarkup(ab):''}
     <section class="surface"><h2>Render candidates</h2>${renderCards||'<p class="empty">There are no recorded render candidates.</p>'}</section>
     ${realization}
@@ -165,7 +165,7 @@ export function reviewMarkup(detail, production, jobs, jobRows, realization='', 
         ${t.take&&!detail.protected?`<div class="record-actions">${button('Stop using the selected take','unchoose-take',JSON.stringify({phrase:t.phrase}))}</div>`:''}
         ${t.choices.map((take,index)=>`<div class="record"><div>${icon('voice')}<span><strong>Take ${index+1}</strong>
           <small>${escape(take.slice(0,12))}${take===t.take?' · selected for production':''}</small></span></div>
-          <div class="record-actions">${button('Audition take','retained-play',JSON.stringify({phrase:t.phrase,take,intent:t.intent}))}
+          <div class="record-actions">${iconButton('play','Audition take','retained-play',JSON.stringify({phrase:t.phrase,take,intent:t.intent}))}
           ${button('Take details','take-details',JSON.stringify({phrase:t.phrase,take}))}
           ${take!==t.take&&!detail.protected?button('Use in production','choose-take',JSON.stringify({phrase:t.phrase,take})):''}</div></div>
           <div data-take-info="${escape(take)}"></div>`).join('')}</details>`).join(''):'<p class="quiet">No compatible retained performances.</p>'}</section>

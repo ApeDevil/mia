@@ -2,6 +2,13 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## UI consistency and spatial efficiency (#41)
+
+- One **workspace bar** on every destination: the title at the upper left with icon-and-label view tabs on the same row, then context controls and actions. Lab shows Lab · Shape · Construct · Sample · Experiments on one line; Library's resource kinds share the title row and its views, search, sort and a Filters menu share one toolbar; Projects puts search, sort, layout and Continue on the title row.
+- **Icons with labels** for primary functions, one glyph per meaning: Import (arrow in) differs from Export (arrow out), Add to Studio and Use in Studio share the placement glyph, Keep and Save share the keep glyph, Transform keeps the branch glyph. Library cards keep Audition labelled and Inspect as a named icon tool.
+- The Sound Graph header uses two rows; zoom, undo and redo are named icon tools. Studio modes show icons; narrow widths keep the current view's label and show the other tabs as named icons.
+- Conventions documented in the visual language (`workspaceBar`, `viewTabs`, `iconButton` in `ui.js`). New check `tests/browser/verify-ui-consistency.cjs`. No Core operation, schema or token value changed.
+
 ## Sample Lab workspace (#39)
 
 - Sample Lab is one track-based workspace: the original, its edited sequence and every transformation are **lanes** under one time ruler with one zoom, scroll and playhead. A compact header holds the project and source and the primary actions (Record, Import, Transform, Keep take or Save, Add to Studio); one toolbar holds playback and editing; the selected lane's details and forms moved into the app inspector; playback stays on the shared transport.

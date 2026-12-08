@@ -55,10 +55,34 @@ const paths = {
   end:'M19 5v14M5 5l10 7-10 7z', 'zoom-in':'M10 4a6 6 0 100 12 6 6 0 000-12zm10 16-5.5-5.5M7 10h6m-3-3v6', 'zoom-out':'M10 4a6 6 0 100 12 6 6 0 000-12zm10 16-5.5-5.5M7 10h6',
   loop:'M17 3l3 3-3 3 M4 11V9a3 3 0 013-3h13 M7 21l-3-3 3-3 M20 13v2a3 3 0 01-3 3H4',
   mixer:'M5 4v16m7-16v16m7-16v16M3 8h4m3 8h4m3-7h4', revision:'M4 12a8 8 0 118 8m-8-8V6m0 6h6m2-4v5l3 2',
+  // Action glyphs (#41): one meaning each, used for the same action in every workspace.
+  // Import brings material in (arrow into the tray); export takes a file out (arrow out of the tray);
+  // send places material in Studio (arrow into the arrangement); keep writes a lasting copy (bookmark).
+  import:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5', export:'M12 15V3M7 8l5-5 5 5M4 16v5h16v-5',
+  send:'M3 12h11m-4-4 4 4-4 4 M17 4h4v16h-4', keep:'M6 3h12v18l-6-4-6 4z',
+  shape:'M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1 M15 4v4M9 10v4M17 16v4',
+  sweep:'M3 8c1.5-3 3 3 4.5 0s3-3 4.5 0 3 3 4.5 0 3-3 4.5 0 M3 17c3-4 6 4 9 0s6-4 9 0',
+  grid:'M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z',
+  list:'M9 6h11M9 12h11M9 18h11 M4 6h1M4 12h1M4 18h1',
+  atlas:'M4 4v16h16 M8 15a1 1 0 1 0 2 0a1 1 0 1 0 -2 0 M12 9a1 1 0 1 0 2 0a1 1 0 1 0 -2 0 M16 13a1 1 0 1 0 2 0a1 1 0 1 0 -2 0',
+  matrix:'M3 4h18v16H3z M3 9h18M3 14h18M9 4v16M15 4v16',
+  primitive:'M12 3l8 4.5v9L12 21l-8-4.5v-9z M12 12l8-4.5M12 12v9M12 12 4 7.5',
+  sample:'M3 6h18v12H3z M6 12h1l1-3 2 6 2-8 2 7 1-2h3',
 };
 export const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name] || paths.clip}"/></svg>`;
 export const button = (label, action, value='', cls='') =>
   `<button type="button" class="${cls}" data-action="${action}" data-value="${escape(value)}">${label}</button>`;
+// A primary or meaningful action: its glyph beside a visible label. The label stays text for assistive technology.
+export const iconButton = (glyph, label, action, value='', cls='') =>
+  button(`${icon(glyph)}<span class="label-text">${escape(label)}</span>`, action, value, cls);
+// View tabs of a workspace: icon and label, the current one pressed. entries are [value, label, glyph].
+export const viewTabs = (entries, current, action, label='Workspace views') =>
+  `<div class="workspace-tabs" role="group" aria-label="${escape(label)}">${entries.map(([value,text,glyph])=>
+    `<button type="button" aria-pressed="${value===current}" data-action="${action}" data-value="${escape(value)}" title="${escape(text)}">${glyph?icon(glyph):''}<span class="label-text">${escape(text)}</span></button>`).join('')}</div>`;
+// The workspace bar (#41): the title at the upper left, its view tabs on the same row, then context controls and
+// the workspace's own actions at the end. It wraps only when the width runs out; the title is never repeated.
+export const workspaceBar = ({title, tabs='', context='', actions=''}) =>
+  `<header class="workspace-bar"><h1>${escape(title)}</h1>${tabs}${context?`<div class="workspace-bar-context">${context}</div>`:''}${actions?`<div class="workspace-bar-actions">${actions}</div>`:''}</header>`;
 export const option = (value,label,selected) =>
   `<option value="${escape(value)}" ${value===selected?'selected':''}>${escape(label)}</option>`;
 export const options = (entries,current) => entries.map(([id,label])=>option(id,label,current)).join('');

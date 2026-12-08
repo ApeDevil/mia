@@ -85,6 +85,39 @@ Personal preferences stay in the browser. These are the theme, zoom, panel sizes
 - **Radius:** 3, 5 and 7 px.
 - **Icons:** original line icons on a 24-unit grid in `ui.js`. Icon-only controls have accessible names and tooltips.
 
+## Workspace layout and actions
+
+Every destination follows one layout so primary functions are found in the same places and the musical content keeps the space ([#41](https://github.com/ApeDevil/mia/issues/41)). The shared primitives live in `ui.js`; do not build parallel ones.
+
+- **Workspace bar** (`workspaceBar`): one row at the top of the workspace. The workspace title sits at the upper left, its view tabs follow on the same row, then context controls (search, sort, a project or layout choice) and, at the end, the workspace's own actions. It wraps only when the width runs out. The title is not repeated below it, and the project named in the application header is not repeated as a heading. Studio is the exception: its title is for assistive technology only, because the application header already names the project, and its mode tabs open the same row as its panel toggles and project choice.
+- **View tabs** (`viewTabs`): a segmented group of icon-and-label buttons; the current view is pressed (`aria-pressed`) and underlined. Lab: Shape, Construct, Sample, Experiments. Studio: Arrangement, Editor, Keyboard, Mixer, Review. Library: the resource kinds in the bar, and Grid, List, Atlas, Matrix in its toolbar.
+- **Toolbar**: one row directly below the bar for the current view's tools and filters (Sample Lab's source and capture actions, Library's views, search and filters). Secondary filters that do not fit share a menu (Library Filters) that names how many are active.
+- **Primary actions** (`iconButton`): an icon beside a visible label. The emphasized `primary` style marks the one action the view is for. Secondary actions are neutral buttons. Destructive removal uses the delete glyph and is never the default.
+- **Compact tools**: icon-only buttons are kept for established conventions where space matters (transport, zoom, undo and redo, panel toggles, Inspect on a Library card). Each has an accessible name and a tooltip.
+- **Information and status**: badges and quiet text, never buttons. Status keeps its word or icon besides colour. Detailed technical information sits in the inspector or a disclosure; actionable warnings, rights, provenance and validation stay visible where they apply.
+- **Inspector**: contextual properties and the forms of the chosen action; the workspace does not repeat them.
+- **Responsive behaviour**: up to 1180 px the Studio modes, and up to 880 px every workspace's view tabs, keep the label of the current view and show the others as icons with their name in the tooltip and accessible name. Toolbars wrap rather than overflow; nothing is cropped or scrolls the shell sideways.
+
+One glyph means one action everywhere:
+
+| Action | Glyph |
+| --- | --- |
+| Record (capture) | `record` |
+| Play, Audition, Play A/B | `play` |
+| Import (bring a file in) | `import` |
+| Export (take a file out) | `export` |
+| Transform, Fork (derive something new) | `branch` |
+| Keep, Save, Save as Sample, Save graph (lasting copy) | `keep` |
+| Add to Studio, Use in Studio (place material) | `send` |
+| Render, Render preview, Draw charts | `render` |
+| New Project, Add (create) | `add` |
+| Open Studio, Open Review, Open in Editor, Open in Sample Lab | the glyph of the destination or view it opens |
+| Inspect, Details | `inspect` |
+| Remove, Delete | `delete` |
+| Run sweep | `sweep` |
+
+Static information, minor form controls and plain links carry no icon.
+
 ## Keyboard
 
 Press `?` for the shortcut sheet.
