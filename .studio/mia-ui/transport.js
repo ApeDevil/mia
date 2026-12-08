@@ -219,5 +219,5 @@ export function createTransport(notice, follow, onMeters, onMediaChange) {
   volume.oninput=()=>{volumeChange();if(decoded)decoded.output.gain.value=player.volume;};
   return {load,loadDeck,release,toggle,jump,refresh:tick,context:()=>context,time,length,active,
     beginScrub,scrubTo,endScrub,cancelScrub,scrubbing:()=>Boolean(scrub),scrubState,scrubLog,
-    decodedBytes:()=>(decoded?.bytes||0)};
+    decodedBytes:()=>(decoded?.bytes||0),deckProbe:()=>deck?.probe?.()??null};
 }

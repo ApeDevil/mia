@@ -10,7 +10,7 @@
 import {escape, icon, token as designToken} from "/ui.js";
 import {createAcousticEvidence} from "/acoustic-evidence.js";
 import {createTakeRecorder, dbfs, hasUnkeptTake} from "/take-recorder.js";
-import {LIMIT_SECONDS, createMelodyHandoff, defaultInclude, listenSamples, melodyModules, summary as melodySummary,
+import {LIMIT_SECONDS, createMelodyHandoff, defaultInclude, included, listenSamples, melodyModules, summary as melodySummary,
   table as melodyTable, transcribe as transcribeMelody} from "/melody-notes.js";
 import {clock, createLabTimeline, dropDraft, hasUnsavedEdits, moveDraft} from "/lab-timeline.js";
 import * as model from "/lab-lanes.js";
@@ -81,6 +81,15 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     return {samples, sampleRate: decoded.sampleRate};
   };
 
+  // Decoded audio with its channels kept apart (a stereo Instrument realization for the monitor deck).
+  const decodeChannels = async (query, rate) => {
+    const response = await fetch('/audio?' + new URLSearchParams(query));
+    if (!response.ok) throw Error('The realized audio could not be read.');
+    const bytes = await response.arrayBuffer();
+    const decoded = await new OfflineAudioContext(2, 1, rate).decodeAudioData(bytes);
+    return {channels: Array.from({length: decoded.numberOfChannels}, (_, c) => decoded.getChannelData(c).slice()), sampleRate: decoded.sampleRate, bytes: bytes.byteLength};
+  };
+
   // ---- State.
   let rows = [], detail = null, active = null, take = null, busy = false, mode = null, file = null;
   let segments = null, measured = null, candidates = [], selectedMarker = null, selectedSegment = null, repeats = 2;
@@ -105,7 +114,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       const lane = findLane(laneId);
       if (lane?.analysis) {
         lane.analysis.include.has(index) ? lane.analysis.include.delete(index) : lane.analysis.include.add(index);
-        lane.plan = null;
+        notesChanged(lane);
         refreshLanes();
         drawInspector();
       }
@@ -151,8 +160,14 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     drawAll();
   }
 
+  // Including or excluding a note changes the shared proposal of every Instrument variation: their prepared plans are
+  // withdrawn and their Instrument previews follow (coalesced).
+  function notesChanged(lane) {
+    for (const item of derived()) if (item.analysis && item.analysis === lane.analysis) { item.plan = null; requestRealization(item); }
+  }
+
   // ---- Lanes for the timeline.
-  const keyOf = lane => lane.id === 'source' ? 'source' : lane.id === 'sequence' ? timeline.state()?.key : lane.id;
+  const keyOf = lane => lane.id === 'source' ? 'source' : lane.id === 'sequence' ? timeline.state()?.key : `${lane.id}:${lane.version || 0}`;
   const isStale = lane => model.stale([{id: 'source'}, {id: 'sequence'}, ...derived()], lane, keyOf);
   const laneName = id => id === 'source' ? (active?.kind === 'take' ? 'Microphone take' : active?.asset?.name || 'Original') : id === 'sequence' ? 'Edited sequence' : findLane(id)?.name || id;
   const sequenceShown = () => {
@@ -180,21 +195,28 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       const stale = isStale(lane), domain = model.timeDomain([{id: 'source'}, {id: 'sequence', kind: 'sequence', parent: 'source'}, ...derived()], lane.id);
       const base = {...lane, stale, relation: `${lane.kind === 'sound' ? model.ROUTES.sound : model.ROUTES.melody} · from ${laneName(lane.parent)}`, title: domain.text};
       if (lane.kind === 'sound') return {...base, glyph: 'waves', family: 'f-audio', badge: lane.busy ? 'Processing' : stale ? 'Earlier version' : lane.saved ? `Saved · ${lane.saved.name}` : lane.route === 'local' ? 'Listening only' : 'Preview',
-        badgeTone: stale ? 'warning' : lane.saved ? 'good' : '', media: () => lane.url ? {url: lane.url, frames: lane.samples.length, rate: lane.sampleRate, label: lane.name} : null,
+        badgeTone: stale ? 'warning' : lane.saved ? 'good' : '', key: `${lane.id}:${lane.version || 0}`,
+        media: () => lane.url ? {url: lane.url, frames: lane.samples.length, rate: lane.sampleRate, label: lane.name, offset: lane.offset || 0} : null,
+        pcm: () => lane.samples ? {channels: [lane.samples], sampleRate: lane.sampleRate, offset: lane.offset || 0} : null,
         unavailable: 'This transformation is still being processed.'};
       if (lane.kind === 'melody') {
         const analysis = lane.analysis, result = analysis?.result;
+        const sound = melodySound(lane);
         return {...base, glyph: 'pattern', family: 'f-intent', offset: lane.offset, seconds: lane.offset + (analysis?.seconds || lane.seconds || 0),
+          // The header leads with what plays the notes, so the Instrument stays visible when the line is truncated.
+          relation: `${sound.label}${sound.state && sound.state !== 'ready' ? ` (${sound.stateText})` : ''} · ${base.relation}`, title: `${sound.title} · ${domain.text}`,
+          key: `${lane.id}:${sound.key}`, pcm: () => melodyPcm(lane), sound,
           notes: result?.notes || [], regions: result?.regions || [], contour: result?.contour || [], include: analysis?.include,
           busy: lane.state === 'analysing' ? `Transcribing on this device… ${Math.round(100 * (lane.progress || 0))}%` : '', progress: lane.progress,
           empty: result && !result.notes.length ? `No notes: ${result.reason || 'nothing held a clear pitch'}` : '',
           badge: lane.state === 'analysing' ? 'Transcribing' : lane.added ? 'Added to Studio' : stale ? 'Earlier version' : 'Proposed · not added',
-          badgeTone: stale ? 'warning' : lane.added ? 'good' : 'proposal', media: () => melodyMedia(lane), unavailable: 'Notes can be heard once the transcription is finished.'};
+          badgeTone: stale ? 'warning' : lane.added ? 'good' : 'proposal', media: () => melodyMedia(lane),
+          unavailable: lane.state === 'analysing' ? 'Notes can be heard once the transcription is finished.' : sound.unavailable || 'This melody has no included notes to play.'};
       }
       if (lane.kind === 'evidence') {
         const items = lane.items, notes = items?.['note-candidates']?.observation?.result?.notes || [];
         return {...base, relation: `Detailed acoustic analysis · from ${laneName(lane.parent)}`, glyph: 'observe', family: 'f-intent', offset: lane.offset,
-          seconds: lane.offset + lane.seconds, listenable: false, busy: lane.state === 'analysing' ? lane.progressText || 'Analysing in Core…' : '',
+          seconds: lane.offset + lane.seconds, listenable: false, monitorReason: 'Core estimates: nothing to hear', busy: lane.state === 'analysing' ? lane.progressText || 'Analysing in Core…' : '',
           notes: notes.map((n, index) => ({index, key: n.pitch_midi, onset: n.onset, offset: n.offset, name: `MIDI ${n.pitch_midi}`, flags: []})),
           contour: items?.['pitch-contour']?.observation?.result?.contour?.points || [], onsets: (items?.onsets?.observation?.result?.onsets || []).map(o => o.seconds),
           badge: lane.state === 'analysing' ? 'Analysing' : 'Estimates', badgeTone: 'proposal'};
@@ -203,31 +225,184 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     };
     timeline.setLanes(all.map(describe).map(lane => ({...lane, peaks: lane.peaks})));
   }
-  function melodyMedia(lane) {
+  // ---- What a melody lane sounds like (#43): the quick reference tone on this device, or an actual Instrument
+  // realized offline by Core (melody_audition). The note proposal is shared and never changed by either.
+  const includedKey = lane => lane.analysis ? [...lane.analysis.include].sort((a, b) => a - b).join(',') : '';
+  const auditionSettings = lane => ({transpose: Number(lane.settings?.transpose || 0), velocity: lane.settings?.velocity ?? null});
+  // The realization the lane's current choices ask for: the notes, the Instrument identity and the audition settings.
+  function wantedKey(lane) {
+    const {transpose, velocity} = auditionSettings(lane);
+    return [lane.analysis?.key || '', includedKey(lane), transpose, velocity ?? 'performed', lane.sound?.kind === 'instrument' ? `${lane.sound.ref.source}:${lane.sound.ref.id}:${lane.sound.digest}` : 'reference'].join('|');
+  }
+  function melodySound(lane) {
+    const chosen = lane.sound?.kind === 'instrument' ? lane.sound : null;
+    const {transpose, velocity} = auditionSettings(lane);
+    const settings = [transpose ? `octave ${transpose > 0 ? '+' : ''}${transpose}` : '', velocity ? `velocity ${velocity}` : ''].filter(Boolean).join(', ');
+    if (!chosen) return {kind: 'reference', label: 'Reference tone', key: `reference|${includedKey(lane)}|${transpose}|${velocity ?? 'p'}`, state: 'ready',
+      title: `Quick reference tone on this device (not an Instrument)${settings ? `, ${settings}` : ''}`};
+    const realization = lane.realization, current = realization?.wanted === wantedKey(lane);
+    // A change waiting for its (coalesced) request counts as pending: the earlier preview stays heard until the new one is ready.
+    const scheduled = !current && realizeTimers.has(lane.id);
+    const state = !realization ? (scheduled ? 'pending' : 'needed') : realization.status === 'pending' || scheduled ? 'pending'
+      : realization.status === 'failed' && current ? 'failed' : current ? 'ready' : 'stale';
+    const earlier = realization?.status === 'ready' ? realization : realization?.previous;
+    const held = state === 'pending' && earlier?.status === 'ready' ? earlier : null;
+    const stateText = {needed: 'preview not rendered', pending: held ? 'rendering… earlier preview heard' : 'rendering…', failed: 'preview failed', stale: 'earlier preview'}[state] || '';
+    if (held) return {kind: 'instrument', label: chosen.name, state, stateText, settings, held,
+      key: `instrument|${held.result.key}`, title: `${chosen.name}: the earlier preview plays until the new one is ready`, unavailable: ''};
+    return {kind: 'instrument', label: chosen.name, state, stateText, settings,
+      key: state === 'ready' ? `instrument|${realization.result.key}` : `instrument|${state}|${wantedKey(lane)}`,
+      title: `${chosen.name} (${chosen.collection}, ${chosen.engine}) realized offline by Core${settings ? `, ${settings}` : ''}`,
+      unavailable: state === 'ready' ? '' : state === 'pending' ? `The ${chosen.name} preview is still rendering.` : state === 'failed' ? `The ${chosen.name} preview failed: ${realization.error}`
+        : state === 'stale' ? `The ${chosen.name} preview is from earlier notes or settings: render it again to hear this version.` : `Render the ${chosen.name} preview first.`};
+  }
+  function referenceSamples(lane) {
     const analysis = lane.analysis;
     if (!analysis || !melodyModules()) return null;
-    const key = [...analysis.include].join(',') + `|${lane.settings?.transpose || 0}`;
+    const {transpose, velocity} = auditionSettings(lane), key = `${includedKey(lane)}|${transpose}|${velocity ?? 'p'}`;
     if (lane.notesAudio?.key !== key) {
-      if (lane.notesAudio) URL.revokeObjectURL(lane.notesAudio.url);
-      const samples = melodyModules().transcriber.renderNotes(analysis.result.notes.filter(n => analysis.include.has(n.index)),
-        {sampleRate: analysis.sampleRate, seconds: analysis.seconds, transpose: lane.settings?.transpose || 0, reference: analysis.result.reference_hz});
-      // Notes are placed at the lane's offset on the ruler: the audio starts where the source region starts.
-      const padded = new Float32Array(Math.round(lane.offset * analysis.sampleRate) + samples.length);
-      padded.set(samples, padded.length - samples.length);
-      lane.notesAudio = {key, url: URL.createObjectURL(encodeWav(describeTake({sampleRate: analysis.sampleRate, samples: padded}))), frames: padded.length};
+      if (lane.notesAudio?.url) URL.revokeObjectURL(lane.notesAudio.url);
+      const notes = analysis.result.notes.filter(n => analysis.include.has(n.index)).map(n => velocity ? {...n, velocity} : n);
+      const samples = melodyModules().transcriber.renderNotes(notes, {sampleRate: analysis.sampleRate, seconds: analysis.seconds, transpose,
+        reference: analysis.result.reference_hz});
+      lane.notesAudio = {key, samples, url: null};
     }
-    return {url: lane.notesAudio.url, frames: lane.notesAudio.frames, rate: analysis.sampleRate, label: `${lane.name} · notes`};
+    return lane.notesAudio;
+  }
+  function melodyPcm(lane) {
+    const sound = melodySound(lane);
+    if (sound.kind === 'instrument') {
+      const realization = sound.held || (sound.state === 'ready' ? lane.realization : null);
+      return realization?.channels ? {channels: realization.channels, sampleRate: realization.sampleRate, offset: lane.offset} : null;
+    }
+    const audio = referenceSamples(lane);
+    return audio && audio.samples.length ? {channels: [audio.samples], sampleRate: lane.analysis.sampleRate, offset: lane.offset} : null;
+  }
+  function melodyMedia(lane) {
+    const sound = melodySound(lane);
+    if (sound.kind === 'instrument') {
+      const realization = sound.held || (sound.state === 'ready' ? lane.realization : null);
+      if (!realization) return null;
+      const result = realization.result;
+      return {url: '/audio?' + new URLSearchParams(result.audio), frames: result.frames, rate: result.sample_rate, label: `${lane.name} · ${sound.label}`, offset: lane.offset};
+    }
+    const audio = referenceSamples(lane);
+    if (!audio) return null;
+    audio.url ||= URL.createObjectURL(encodeWav(describeTake({sampleRate: lane.analysis.sampleRate, samples: audio.samples})));
+    return {url: audio.url, frames: audio.samples.length, rate: lane.analysis.sampleRate, label: `${lane.name} · reference tone`, offset: lane.offset};
+  }
+
+  // ---- Actual Instruments for a melody (#43): listed by Core with exact identities and diagnostics, realized offline
+  // on an explicit choice, coalesced while settings change. A newer request supersedes an older one; a cancelled or
+  // superseded result is discarded, so a stale preview never replaces the current choice.
+  let instrumentList = null, instrumentFilter = '';
+  async function loadInstruments(force = false) {
+    if (!owner.value) { instrumentList = null; return null; }
+    if (!force && instrumentList?.project === owner.value && !instrumentList.error) return instrumentList;
+    try {
+      const result = await op('melody_instruments', {project_id: owner.value});
+      instrumentList = {project: owner.value, revision: result.revision, rows: result.instruments, limits: result.limits};
+    } catch (error) { instrumentList = {project: owner.value, rows: [], error: error.message}; }
+    return instrumentList;
+  }
+  const instrumentRow = ref => instrumentList?.rows.find(row => row.source === ref.source && row.id === ref.id) || null;
+  const realizeTimers = new Map();
+  function chooseSound(lane, value) {
+    if (!value || value === 'reference') {
+      lane.sound = {kind: 'reference'};
+      clearTimeout(realizeTimers.get(lane.id));
+      realizeTimers.delete(lane.id);
+      if (lane.realization?.status === 'pending') lane.realization = lane.realization.previous || null;
+      refreshLanes();
+      return 'The melody plays the quick reference tone. The Instrument preview stays identified as earlier until you choose it again.';
+    }
+    const [source, ...rest] = value.split(':'), ref = {source, id: rest.join(':')};
+    const row = instrumentRow(ref);
+    if (!row) throw new Error('This Instrument is no longer listed. Choose again.');
+    if (!row.available) throw new Error(`${row.name} ${row.reason}.`);
+    lane.sound = {kind: 'instrument', ref, name: row.name, engine: row.engine, collection: row.collection, digest: row.digest, cached: row.cached};
+    // Add to Studio starts from the auditioned Instrument when it belongs to the project (a new Track playing it).
+    if (source === 'project' && !lane.plan && !lane.added) lane.settings = {...(lane.settings || {}), target: `instrument:${row.instrument_id}`};
+    requestRealization(lane, 0);
+    refreshLanes();
+    return `Rendering ${row.name} offline in Core… The notes are not transcribed again.`;
+  }
+  function requestRealization(lane, delay = 400) {
+    clearTimeout(realizeTimers.get(lane.id));
+    if (lane.sound?.kind !== 'instrument' || !lane.analysis) return;
+    realizeTimers.set(lane.id, setTimeout(() => { realizeTimers.delete(lane.id); void realize(lane); }, delay));
+  }
+  async function realize(lane) {
+    const wanted = wantedKey(lane);
+    if (lane.realization?.wanted === wanted && lane.realization.status !== 'failed') return;
+    const notes = included(lane.analysis).map(n => ({key: n.key, onset: n.onset, offset: n.offset, velocity: n.velocity ?? null}));
+    const previous = lane.realization?.status === 'ready' ? lane.realization : lane.realization?.previous || null;
+    const job = {wanted, status: 'pending', started: performance.now(), previous, instrument: lane.sound.name};
+    lane.realization = job;
+    refreshLanes();
+    if (lane.id === timeline.state()?.lane) drawInspector();
+    if (!notes.length) { Object.assign(job, {status: 'failed', error: 'Include at least one note.'}); refreshLanes(); return; }
+    try {
+      const {transpose, velocity} = auditionSettings(lane);
+      performance.mark('mia-melody-audition-start');
+      const result = await op('melody_audition', {project_id: owner.value, instrument: lane.sound.ref, notes, transpose,
+        ...(velocity ? {velocity} : {}), ...(lane.sound.digest ? {expected: lane.sound.digest} : {})});
+      if (lane.realization !== job || !findLane(lane.id)) return;
+      const decoded = await decodeChannels(result.audio, result.sample_rate);
+      if (lane.realization !== job || !findLane(lane.id)) return;
+      performance.mark('mia-melody-audition-ready');
+      Object.assign(job, {status: 'ready', result, channels: decoded.channels, sampleRate: decoded.sampleRate, previous: null,
+        elapsed: Math.round(performance.now() - job.started)});
+      say(`${result.instrument.name} preview ${result.reused ? 'reused (identical realization)' : `rendered in ${result.render_seconds.toFixed(2)} s`}. The notes were not transcribed again.`);
+    } catch (error) {
+      if (lane.realization !== job) return;
+      Object.assign(job, {status: 'failed', error: error.message});
+      // An Instrument that changed since it was chosen is listed again, so the choice shows its current state.
+      if (/changed since it was chosen|no Instrument/.test(error.message)) await loadInstruments(true);
+      say(`The ${job.instrument} preview failed: ${error.message}`);
+    }
+    refreshLanes();
+    drawHeader();
+    if (lane.id === timeline.state()?.lane) drawInspector();
+  }
+  function cancelRealization(lane) {
+    const waiting = realizeTimers.has(lane.id);
+    clearTimeout(realizeTimers.get(lane.id));
+    realizeTimers.delete(lane.id);
+    if (lane.realization?.status !== 'pending') { if (waiting) refreshLanes(); return waiting ? 'Preview request cancelled. Nothing was written.' : ''; }
+    lane.realization = lane.realization.previous || null;
+    refreshLanes();
+    return 'Preview cancelled: its result will be discarded. Nothing was written.';
+  }
+  // A second realization of the same note proposal on another Instrument: no transcription, the same notes.
+  function addVariation(lane) {
+    const id = model.nextId(), family = derived().filter(item => item.analysis === lane.analysis).length + 1;
+    const copy = {id, kind: 'melody', parent: lane.parent, parentKey: lane.parentKey, offset: lane.offset, seconds: lane.seconds, state: 'ready',
+      analysis: lane.analysis, name: `${lane.name.replace(/ · variation \d+$/, '')} · variation ${family}`, provenance: lane.provenance, created: Date.now(),
+      variantOf: lane.variantOf || lane.id, settings: {...(lane.settings || {}), target: lane.settings?.target || ''}, sound: {kind: 'reference'}};
+    session().lanes = model.add(derived(), copy);
+    refreshLanes();
+    timeline.select(id);
+    return `Added ${copy.name}: the same notes as ${lane.name}, ready for another Instrument. Including or excluding a note changes both.`;
   }
 
   // The audio of a lane, for transformations: samples, rate, the Core recipe that reproduces it (or null when it
   // exists only in the page), its position on the ruler, and a provenance sentence.
+  // A time range on the ruler (#43) selects the passage of the chosen lane that lies under it, in that lane's own frames.
+  const spanFrames = (span, offset, rate, length) => {
+    if (!span) return null;
+    const first = Math.max(0, Math.round((span.start - offset) * rate)), last = Math.min(length, Math.round((span.end - offset) * rate));
+    if (last - first < 2) throw new Error(`The time range ${clock(span.start)}–${clock(span.end)} does not cover this lane's audio. Move the range or choose another lane.`);
+    return [first, last];
+  };
   function laneAudio(id) {
     const state = timeline.state();
     if (!state) throw new Error('Open a source first.');
-    const rate = state.source.sampleRate, asset = active?.kind === 'recording' ? active.asset : null;
+    const rate = state.source.sampleRate, asset = active?.kind === 'recording' ? active.asset : null, span = state.span;
     if (id === 'source') {
       const selection = state.selection;
-      const range = selection?.kind === 'range' && (selection.lane === 'source' || !state.edited) ? [selection.first, Math.min(selection.last, state.source.samples.length)] : null;
+      const range = selection?.kind === 'range' && (selection.lane === 'source' || !state.edited) ? [selection.first, Math.min(selection.last, state.source.samples.length)]
+        : spanFrames(span, 0, rate, state.source.samples.length);
       const [first, last] = range || [0, state.source.samples.length];
       return {samples: state.source.samples.subarray(first, last), sampleRate: rate, offset: first / rate, key: 'source',
         spec: asset ? {asset: assetRef(asset), start: first, end: last, steps: []} : null,
@@ -237,16 +412,29 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     }
     if (id === 'sequence') {
       const describe = `${state.slices} ${state.slices === 1 ? 'slice' : 'slices'}, ${state.seconds.toFixed(3)} s, edge fades ${(state.fadeFrames / rate * 1000).toFixed(1)} ms`;
-      return {samples: state.assembled(), sampleRate: rate, offset: 0, key: state.key, label: 'Edited sequence',
-        spec: asset ? {asset: assetRef(asset), start: 0, end: asset.frames, steps: [state.step()]} : null,
-        provenance: asset ? `an Audio Editor sequence of Recording ${asset.name} (${asset.id}, sha256 ${short(asset.sha256)}; ${describe})`
-          : `an Audio Editor sequence of a microphone take that was not kept (${describe})`};
+      const whole = state.assembled(), part = spanFrames(span, 0, rate, whole.length);
+      const [first, last] = part || [0, whole.length];
+      const within = part ? `, sequence time ${clock(first / rate)}–${clock(last / rate)}` : '';
+      // A range of the edited sequence is the sequence step followed by a Core trim of exactly those frames.
+      return {samples: part ? whole.subarray(first, last) : whole, sampleRate: rate, offset: first / rate, key: state.key,
+        label: part ? `Edited sequence ${clock(first / rate)}–${clock(last / rate)}` : 'Edited sequence',
+        spec: asset ? {asset: assetRef(asset), start: 0, end: asset.frames, steps: [state.step(), ...(part ? [{op: 'trim', start: first, end: last}] : [])]} : null,
+        provenance: asset ? `an Audio Editor sequence of Recording ${asset.name} (${asset.id}, sha256 ${short(asset.sha256)}; ${describe}${within})`
+          : `an Audio Editor sequence of a microphone take that was not kept (${describe}${within})`};
     }
     const lane = findLane(id);
     if (!lane || lane.kind !== 'sound') throw new Error('Select a lane with audio: the original, the edited sequence or an Audio to Sound result.');
     if (!lane.samples) throw new Error('This lane is still being processed.');
-    return {samples: lane.samples, sampleRate: lane.sampleRate, offset: lane.offset, key: lane.id, label: lane.name, spec: lane.spec,
+    const part = spanFrames(span, lane.offset || 0, lane.sampleRate, lane.samples.length);
+    if (!part) return {samples: lane.samples, sampleRate: lane.sampleRate, offset: lane.offset, key: `${lane.id}:${lane.version || 0}`, label: lane.name, spec: lane.spec,
       provenance: `${lane.name} (${lane.describe}) of ${lane.provenance}`};
+    const [first, last] = part;
+    if (lane.spec?.steps.some(item => item.op === 'resample')) throw new Error('This lane changes its sample rate, so a time range of it cannot be reproduced exactly in Core. Transform the whole lane, or a range of its source.');
+    const seconds_ = `${clock(first / lane.sampleRate)}–${clock(last / lane.sampleRate)} of the lane`;
+    return {samples: lane.samples.subarray(first, last), sampleRate: lane.sampleRate, offset: (lane.offset || 0) + first / lane.sampleRate,
+      key: `${lane.id}:${lane.version || 0}`, label: `${lane.name} ${clock((lane.offset || 0) + first / lane.sampleRate)}–${clock((lane.offset || 0) + last / lane.sampleRate)}`,
+      spec: lane.spec ? model.chain(lane.spec, [{op: 'trim', start: first, end: last}]) : null,
+      provenance: `${seconds_} ${lane.name} (${lane.describe}) of ${lane.provenance}`};
   }
 
   // ---- Transformations: each result is a new lane below its source; the source never changes.
@@ -261,7 +449,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
         variation.fadeOut ? `fade out ${variation.fadeOut} s` : '', variation.playbackRate !== 1 ? `rate ×${variation.playbackRate}` : ''].filter(Boolean);
       const lane = {...base, route: 'local', variation, describe: `quick variation: ${parts.join(', ') || 'unchanged'}`, name: `Variation · ${parts[0] || 'unchanged'}`,
         samples: varied.samples, sampleRate: parent.sampleRate, peaks: edit.peaks(varied.samples), seconds: varied.samples.length / parent.sampleRate,
-        url: URL.createObjectURL(encodeWav(varied))};
+        url: URL.createObjectURL(encodeWav(varied)), from: {samples: parent.samples, sampleRate: parent.sampleRate}, version: 0};
       session().lanes = model.add(derived(), lane);
       refreshLanes();
       timeline.select(id);
@@ -289,6 +477,21 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       refreshLanes();
       throw error;
     }
+  }
+  // Adjusts a quick variation in place (#43): a deliberate change of the lane's own listening settings, recomputed on the
+  // device from the audio it was made from. A playing combination swaps only this lane's audio.
+  function adjustVariation(lane, variation) {
+    if (lane.route !== 'local' || !lane.from) throw new Error('Only quick variations can be adjusted here; Core recipes make a new preview lane.');
+    if (!(variation.playbackRate >= .25 && variation.playbackRate <= 4)) throw new Error('Playback rate must be between 0.25 and 4.');
+    const varied = lightVariation(describeTake({sampleRate: lane.from.sampleRate, samples: lane.from.samples}), variation);
+    const parts = [variation.gainDb ? `${variation.gainDb > 0 ? '+' : ''}${variation.gainDb} dB` : '', variation.fadeIn ? `fade in ${variation.fadeIn} s` : '',
+      variation.fadeOut ? `fade out ${variation.fadeOut} s` : '', variation.playbackRate !== 1 ? `rate ×${variation.playbackRate}` : ''].filter(Boolean);
+    if (lane.url?.startsWith('blob:')) URL.revokeObjectURL(lane.url);
+    Object.assign(lane, {variation, describe: `quick variation: ${parts.join(', ') || 'unchanged'}`, name: `Variation · ${parts[0] || 'unchanged'}`,
+      samples: varied.samples, peaks: edit.peaks(varied.samples), seconds: varied.samples.length / lane.sampleRate,
+      url: URL.createObjectURL(encodeWav(varied)), version: (lane.version || 0) + 1});
+    refreshLanes();
+    return `Variation updated (version ${lane.version}). ${timeline.audibleLane ? 'The combination keeps playing; only this lane changed.' : ''}`.trim();
   }
   async function addMelody(parentId) {
     const parent = laneAudio(parentId), seconds_ = parent.samples.length / parent.sampleRate;
@@ -353,6 +556,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     const lane = findLane(id);
     session().lanes = model.remove(derived(), id);
     lane?.job?.cancel();
+    clearTimeout(realizeTimers.get(id));
     if (lane?.url?.startsWith('blob:')) URL.revokeObjectURL(lane.url);
     if (lane?.notesAudio) URL.revokeObjectURL(lane.notesAudio.url);
     if (timeline.audibleLane === id && transport.active()) transport.toggle();
@@ -476,7 +680,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     const lane = findLane(state?.lane);
     const transformable = state && (state.lane === 'source' || state.lane === 'sequence' || lane?.kind === 'sound' && !lane.busy);
     transformButton.disabled = busy || !transformable;
-    transformButton.title = transformable ? `Derive a new lane from ${laneName(state.lane)}: Audio to Sound or Audio to Melody` : 'Select a lane with audio to transform it';
+    transformButton.title = transformable ? `Derive a new lane from ${state.span ? `the time range ${clock(state.span.start)}–${clock(state.span.end)} of ` : ''}${laneName(state.lane)}: Audio to Sound or Audio to Melody` : 'Select a lane with audio to transform it';
     importButton.disabled = busy || !owner.value || protectedProject();
     for (const [button, name] of [[transformButton, 'transform'], [saveButton, 'save'], [studioButton, 'studio'], [importButton, 'import']]) button.setAttribute('aria-expanded', String(mode === name));
     root.querySelector('[data-lab-footnote]').hidden = !state;
@@ -531,10 +735,11 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       ${warnings.map(value => `<p class="take-warning" role="alert">${escape(value)}</p>`).join('')}
       ${mode === 'save' || mode === 'keep' ? `<h3>Keep the take</h3>${recorder.keepForm({edited})}`
         : `<div class="tools"><button type="button" class="primary" data-lab="save">${icon('keep')}<span>Keep take…</span></button><button type="button" data-take="discard">Discard take</button></div>`}
-      ${regionNote(state)}`;
+      ${regionNote(state)}${monitorSection('source')}`;
   }
   function regionNote(state) {
     const selection = state.selection, rate = state.source.sampleRate;
+    if (state.span && !(selection?.kind === 'range' && (selection.lane === 'source' || !state.edited))) return `<p class="quiet">Time range ${clock(state.span.start)}–${clock(state.span.end)} selected across lanes: Transform uses the part of the selected lane under it.</p>`;
     if (selection?.kind === 'range') return `<p class="quiet">Range ${clock(selection.first / rate)}–${clock(selection.last / rate)} selected on the ${selection.lane === 'source' ? 'original' : 'edited lane'}${selection.lane === 'source' || !state.edited ? ': Transform and Add to Studio use it.' : '.'}</p>`;
     return '';
   }
@@ -556,6 +761,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       ${form('region', number('start', 'Start frame', region[0], `max="${asset.frames}"`) + number('end', 'End frame', region[1], `max="${asset.frames}"`), 'Select range')}
       ${ready && segments ? disclosure('Markers and slices', segmentMarkup(region)) : ''}
       ${ready && segments ? disclosure('Loop and source tempo', loopMarkup(region)) : ''}
+      ${monitorSection('source')}
       ${ready ? disclosure('Measurements', `${form('analyze', `<input type="hidden" name="start" value="${region[0]}"><input type="hidden" name="end" value="${region[1]}">
          <label>Transient sensitivity <input type="number" name="sensitivity" min=".01" max=".95" step=".01" value=".12"></label>`, 'Measure first 8 seconds of range')}
          ${measured ? `<p>Peak ${measured.peak.map(x => x.toFixed(3)).join(' / ')} · RMS ${measured.rms.map(x => x.toFixed(3)).join(' / ')} · spectral centroid ${measured.centroid?.toFixed(0) ?? 'unavailable'} Hz</p>
@@ -581,6 +787,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
         <label>Position (s) <input name="at" type="number" step="0.001" min="0" value="${seconds(item.at, rate)}" required></label>
         <button>Apply</button></form>` : '<p class="quiet">Select a slice for exact source start, end and position.</p>'}
       ${regionNote(state)}
+      ${monitorSection('sequence')}
       ${disclosure('Edge fades', `${form('fade', `<label>Edge fade (ms) <input name="fade" type="number" min="0" max="50" step="0.5" value="${state.fadeMs}" required></label>`, 'Set fades')}
         <p class="quiet">Each slice edge that is not a seamless continuation fades over this time to avoid clicks. The source regions stay exact; the fade belongs to the edited sequence.</p>`)}
       ${saving}${asset && !savedHere && mode !== 'save' ? `<div class="tools"><button type="button" data-lab="save" ${protectedProject() || !state.edited ? 'disabled' : ''}>${icon('keep')}<span>Save as Sample…</span></button></div>` : ''}
@@ -604,11 +811,70 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       : `<h3>Save as Sample</h3>${form('save-lane', `<input type="hidden" name="lane" value="${escape(lane.id)}"><label>Sample name <input name="name" maxlength="120" required value="${escape(laneName('source'))} · ${escape(lane.name)}"></label>`, 'Save as Sample', protectedProject() ? 'hidden' : '')}
         <p class="quiet">Saving runs the same recipe again in Core and registers an immutable Sample that pins its source and every step.</p>`;
     return `${heading(lane.name, `${model.ROUTES.sound} · ${lane.route === 'local' ? 'quick variation in the page' : 'Core recipe preview'}`, 'waves')}
-      ${facts([['From', ancestry(lane)], ['Steps', escape(lane.describe)], ['Length', lane.samples ? clock(lane.seconds) : 'processing'], ['Time', escape(domain.text)],
+      ${facts([['From', ancestry(lane)], ['Source', escape(lane.provenance || '')], ['Steps', escape(lane.describe)], ['Length', lane.samples ? clock(lane.seconds) : 'processing'], ['Time', escape(domain.text)],
         ['Recipe', lane.spec ? `${escape(lane.spec.asset.name)} frames ${lane.spec.start}–${lane.spec.end}, ${lane.spec.steps.length} ${lane.spec.steps.length === 1 ? 'step' : 'steps'}` : 'page-local, not reproducible in Core']])}
-      ${staleNote(lane)}${actions}
+      ${staleNote(lane)}${lane.route === 'local' && lane.from ? adjustForm(lane) : ''}${actions}
+      ${monitorSection(lane.id)}
       <div class="tools"><button type="button" data-lab="transform" ${lane.busy ? 'disabled' : ''}>${icon('branch')}<span>Transform this result…</span></button>
         <button type="button" data-lab="remove" data-value="${escape(lane.id)}" ${model.children(derived(), lane.id).length || lane.busy ? 'disabled title="Remove the lanes derived from this one first"' : ''}>${icon('delete')}<span>Remove lane</span></button></div>`;
+  }
+  // Temporary listening controls of a lane (#43): never part of the lane, its recipe, Save or Add to Studio.
+  function monitorSection(laneId) {
+    const row = timeline.monitorRows().find(item => item.id === laneId);
+    if (!row || row.silentLane) return '';
+    const db = row.db || 0;
+    return disclosure(`Monitor · ${row.state === 'audible' ? 'in All lanes' : escape(row.reason)}`, `<div class="tools lab-monitor-controls">
+      <label class="stem-knob">Monitor gain (dB) <input type="range" min="-24" max="6" step=".5" value="${db}" data-lab-gain="${escape(laneId)}"><output data-lab-gain-value>${db > 0 ? '+' : ''}${db}</output></label>
+      <label class="choice"><input type="checkbox" data-lab-monitor="mute" data-lane="${escape(laneId)}" ${row.mute ? 'checked' : ''}> Mute</label>
+      <label class="choice"><input type="checkbox" data-lab-monitor="solo" data-lane="${escape(laneId)}" ${row.solo ? 'checked' : ''}> Solo</label></div>
+      <p class="quiet">Heard when the monitor plays All lanes. Temporary listening only: it changes nothing in the lane, Save or Add to Studio.</p>`);
+  }
+  function soundSection(lane) {
+    const list = instrumentList?.project === owner.value ? instrumentList : null;
+    if (!list) { void loadInstruments().then(() => { if (timeline.state()?.lane === lane.id) drawInspector(); }); }
+    const sound = melodySound(lane), {transpose, velocity} = auditionSettings(lane);
+    const chosen = lane.sound?.kind === 'instrument' ? lane.sound : null, row = chosen ? instrumentRow(chosen.ref) : null;
+    const value = chosen ? `${chosen.ref.source}:${chosen.ref.id}` : 'reference';
+    const match = item => !instrumentFilter || `${item.name} ${item.engine} ${item.collection}`.toLowerCase().includes(instrumentFilter.toLowerCase());
+    const options = collection => (list?.rows || []).filter(item => item.collection === collection && (match(item) || `${item.source}:${item.id}` === value))
+      .map(item => `<option value="${escape(`${item.source}:${item.id}`)}" ${`${item.source}:${item.id}` === value ? 'selected' : ''} ${item.available ? '' : 'disabled'}>${escape(item.name)} · ${escape(item.engine)}${item.available ? '' : ` — ${escape(item.reason)}`}</option>`).join('');
+    const project = options('Project'), library = options('Shared library');
+    const realization = lane.realization, result = realization?.status === 'ready' ? realization.result : sound.held?.result;
+    let status = '';
+    if (chosen) {
+      if (sound.state === 'pending') status = `<div class="tools"><span class="badge proposal">Rendering ${escape(chosen.name)} in Core…</span>${sound.held ? '<small>The earlier preview plays until it is ready.</small>' : ''}<button type="button" data-lab="cancel-realize" data-lab-cancel="1" data-value="${escape(lane.id)}">Cancel</button></div>`;
+      else if (sound.state === 'failed') status = `<p class="take-warning" role="alert">${escape(realization.error)}</p><div class="tools"><button type="button" data-lab="realize" data-value="${escape(lane.id)}">${icon('render')}<span>Try again</span></button></div>`;
+      else if (sound.state === 'stale' || sound.state === 'needed') status = `<p class="quiet">${sound.state === 'stale' ? 'The preview below is from earlier notes or settings and is not heard.' : 'Not rendered yet.'}</p><div class="tools"><button type="button" class="primary" data-lab="realize" data-value="${escape(lane.id)}">${icon('render')}<span>Render preview</span></button></div>`;
+      if (result) status += facts([['Preview', `${escape(result.instrument.name)} · ${result.reused ? 'reused identical realization' : `rendered in ${result.render_seconds.toFixed(2)} s`}${realization?.elapsed != null && realization.status === 'ready' ? ` · ready ${realization.elapsed} ms after the request` : ''}`],
+        ['Length', `notes end ${clock(result.notes_end)} · realized ${clock(result.duration)} with ${result.tail_seconds.toFixed(2)} s release tail`],
+        ['Level', result.peak_dbfs == null ? 'silent' : `peak ${result.peak_dbfs} dBFS`], ['Identity', `<code>${short(result.key)}</code> · ${escape(result.realization)}${result.realization === 'deterministic' ? '' : ' (not cached)'}`]]);
+      if (row?.rights && ['unclear', 'unregistered'].includes(row.rights.state)) status += `<p class="take-warning">Rights: ${escape(row.rights.text)}.</p>`;
+      else if (row?.rights && row.rights.state !== 'none') status += `<p class="quiet">Rights: ${escape(row.rights.text)}.</p>`;
+      if (row && !row.available) status += `<p class="take-warning">${escape(row.name)} ${escape(row.reason)}.</p>`;
+      if (row && row.digest !== chosen.digest) status += `<p class="take-warning">${escape(chosen.name)} changed in the project since it was chosen. Choose it again to hear its current version.</p>`;
+      if (result) status += disclosure('Limitations', `<ul class="quiet">${result.limitations.map(item => `<li>${escape(item)}</li>`).join('')}</ul>`);
+    } else status = '<p class="quiet">A plain tone on this device for checking pitch and timing, not an Instrument. Choose an Instrument to hear the melody played by it; Core renders it offline.</p>';
+    return `<h3>Sound</h3>
+      <div class="tools lab-sound">
+        <label>Played by <select name="melody-sound" data-melody-sound><option value="reference" ${value === 'reference' ? 'selected' : ''}>Reference tone · quick, on this device</option>
+          ${project ? `<optgroup label="Project Instruments">${project}</optgroup>` : ''}${library ? `<optgroup label="Shared library">${library}</optgroup>` : ''}</select></label>
+        <label>Find <input type="search" name="instrument-filter" data-instrument-filter placeholder="Filter Instruments" value="${escape(instrumentFilter)}"></label>
+        <label>Octave <select name="audition-transpose">${[-2, -1, 0, 1, 2].map(v => `<option value="${v}" ${v === transpose ? 'selected' : ''}>${v > 0 ? '+' : ''}${v}</option>`).join('')}</select></label>
+        <label>Dynamics <select name="audition-velocity">${[['', 'Performed (estimated)'], ['40', 'Soft · 40'], ['80', 'Medium · 80'], ['112', 'Loud · 112']].map(([v, label]) =>
+          `<option value="${v}" ${String(velocity ?? '') === v ? 'selected' : ''}>${label}</option>`).join('')}</select></label></div>
+      ${list?.error ? `<p class="take-warning">The Instrument list could not be read: ${escape(list.error)}</p>` : !list ? '<p class="quiet">Reading Instruments…</p>' : !(list.rows || []).length ? '<p class="quiet">No Instruments are available. Create one in Studio or Sound Lab, or make a sampled Instrument from a kept Recording.</p>' : ''}
+      ${status}
+      <div class="tools"><button type="button" data-lab="melody-variation" data-value="${escape(lane.id)}">${icon('duplicate')}<span>Add Instrument variation</span></button></div>
+      <p class="quiet">Octave and dynamics apply to this audition and to Add to Studio. The notes, their timing and confidence stay unchanged.</p>`;
+  }
+  function adjustForm(lane) {
+    const v = lane.variation || {};
+    return disclosure('Adjust variation', `${form('adjust-variation', `<input type="hidden" name="lane" value="${escape(lane.id)}">
+      <label>Gain (dB) <input name="gainDb" type="number" step="0.5" min="-24" max="24" value="${v.gainDb ?? 0}" required></label>
+      <label>Fade in (s) <input name="fadeIn" type="number" step="0.01" min="0" max="5" value="${v.fadeIn ?? 0}" required></label>
+      <label>Fade out (s) <input name="fadeOut" type="number" step="0.01" min="0" max="5" value="${v.fadeOut ?? 0}" required></label>
+      <label>Playback rate <input name="playbackRate" type="number" step="0.01" min="0.25" max="4" value="${v.playbackRate ?? 1}" required></label>`, 'Apply to this lane')}
+      <p class="quiet">Recomputed on this device from the audio the variation was made from. While All lanes loops, only this lane changes.</p>`);
   }
   function melodyPanel(lane) {
     const analysis = lane.analysis;
@@ -622,9 +888,12 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       ${facts([['From', ancestry(lane)], ['Source', escape(analysis.provenance.text)], ['Result', `${result.status === 'ok' ? '<span class="badge proposal">Proposed · not added</span> ' : ''}${escape(melodySummary(result))}`],
         ['Time', `${escape(model.timeDomain([{id: 'source'}, {id: 'sequence', kind: 'sequence', parent: 'source'}, ...derived()], lane.id).text)} · note times count from ${clock(lane.offset)} on the ruler`], ['Method', `${escape(result.method.id)} v${result.method.version}`]])}
       ${staleNote(lane)}
+      ${lane.variantOf ? `<p class="quiet">An Instrument variation: it shares the notes of ${escape(laneName(lane.variantOf))}.</p>` : ''}
+      ${soundSection(lane)}
+      ${monitorSection(lane.id)}
       <p class="legend quiet"><span class="key note"></span>Proposed note (dashed: flagged) · <span class="key region"></span>Uncertain: no note offered · <span class="key contour"></span>Measured pitch. Click a note in its lane to include or exclude it.</p>
       <div class="tools"><button type="button" data-melody="listen" data-value="original">Listen to source</button>
-        ${result.notes.length ? `<button type="button" data-melody="listen" data-value="notes">Listen to notes</button><button type="button" data-melody="listen" data-value="both">Listen to both</button>` : ''}</div>
+        ${result.notes.length ? `<button type="button" data-melody="listen" data-value="notes" title="Reference tone">Listen to notes</button><button type="button" data-melody="listen" data-value="both" title="Source with the reference tone">Listen to both</button>` : ''}</div>
       ${melodyTable(analysis)}
       ${result.notes.length ? `<h3>Add to Studio</h3>${mode === 'studio' || lane.plan || lane.added ? melody.handoff(lane, {openStudio}) : `<div class="tools"><button type="button" class="primary" data-lab="studio">${icon('send')}<span>Add notes to Studio…</span></button></div>`}` : ''}
       <div class="tools"><button type="button" data-lab="remove" data-value="${escape(lane.id)}">${icon('delete')}<span>Remove lane</span></button></div>`;
@@ -808,6 +1077,11 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       if (pendingSteps.length > model.LIMITS.steps) { pendingSteps.pop(); throw new Error(`A recipe runs at most ${model.LIMITS.steps} steps.`); }
       return '';
     },
+    'adjust-variation'(values) {
+      const lane = findLane(values.lane);
+      if (!lane) throw new Error('This lane was removed.');
+      return adjustVariation(lane, {gainDb: Number(values.gainDb), fadeIn: Number(values.fadeIn), fadeOut: Number(values.fadeOut), playbackRate: Number(values.playbackRate)});
+    },
     variation(values) {
       return addSound(timeline.state().lane, {variation: {gainDb: Number(values.gainDb), fadeIn: Number(values.fadeIn), fadeOut: Number(values.fadeOut), playbackRate: Number(values.playbackRate)}})
         .then(text => { mode = null; return text; });
@@ -845,6 +1119,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
         ...(values.track_id ? {track_id: values.track_id} : {})});
       detail = await op('composition_inspect', {project_id: owner.value});
       await melody.refresh(owner.value);
+      await loadInstruments(true);
       return values.track_id ? 'Instrument created and assigned.' : 'Instrument created. Assign it to an instrumental track in Studio, or add notes to a new Track playing it.';
     },
     async replaceClip(values) {
@@ -888,6 +1163,8 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     if (!root.isConnected) return;
     recorder.setProject({id: owner.value, editable: !detail.protected, reason: 'This reference project is protected: choose another project to record a take.'});
     void melody.refresh(owner.value).catch(() => {});
+    instrumentList = null;
+    void loadInstruments();
     take = recorder.take;
     const wanted = openId && rows.find(row => row.id === openId);
     if (wanted) await openRecording(wanted);
@@ -931,11 +1208,29 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     if (event.target.name === 'route') { route = event.target.value; drawInspector(); return; }
     if (event.target.name === 'operation' && event.target.closest('[data-sample-form=add-step]')) { recipeOp = event.target.value; drawInspector(); return; }
     const lane = findLane(timeline.state()?.lane);
+    const monitorToggle = event.target.dataset?.labMonitor;
+    if (monitorToggle) { timeline.setMonitor(event.target.dataset.lane, {[monitorToggle]: event.target.checked}); return; }
+    if (lane?.kind === 'melody' && event.target.name === 'melody-sound') {
+      try { say(chooseSound(lane, event.target.value)); } catch (error) { say(error.message); }
+      drawInspector();
+      return;
+    }
+    if (lane?.kind === 'melody' && (event.target.name === 'audition-transpose' || event.target.name === 'audition-velocity')) {
+      const value = event.target.value;
+      lane.settings = {...(lane.settings || {}), ...(event.target.name === 'audition-transpose' ? {transpose: Number(value)} : {velocity: value ? Number(value) : null})};
+      lane.plan = null;
+      requestRealization(lane);
+      refreshLanes();
+      drawInspector();
+      return;
+    }
     const field = event.target.closest('[data-melody-form=prepare]') && event.target.name;
     if (field && lane) {
       const value = event.target.type === 'checkbox' ? event.target.checked : event.target.value;
-      lane.settings = {...lane.settings, [field]: ['anchor', 'transpose'].includes(field) ? Number(value) : value};
+      lane.settings = {...lane.settings, [field]: ['anchor', 'transpose'].includes(field) ? Number(value) : field === 'velocity' ? (value ? Number(value) : null) : value};
       lane.plan = null;
+      // Octave and dynamics are shared with the audition: its preview follows them.
+      if (field === 'transpose' || field === 'velocity') { requestRealization(lane); refreshLanes(); }
       inspector.querySelector('[data-melody-plan]')?.remove();
       return;
     }
@@ -943,9 +1238,24 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     if (include !== undefined && lane?.analysis) {
       const index = Number(include);
       event.target.checked ? lane.analysis.include.add(index) : lane.analysis.include.delete(index);
-      lane.plan = null;
+      notesChanged(lane);
       refreshLanes();
       drawInspector();
+    }
+  }, listening);
+  inspector.addEventListener('input', event => {
+    if (!root.isConnected) return;
+    const gain = event.target.dataset?.labGain;
+    if (gain) {
+      timeline.setMonitor(gain, {db: Number(event.target.value)}, {notify: false});
+      const output = event.target.parentElement.querySelector('[data-lab-gain-value]');
+      if (output) output.textContent = `${Number(event.target.value) > 0 ? '+' : ''}${event.target.value}`;
+      return;
+    }
+    if (event.target.matches?.('[data-instrument-filter]')) {
+      instrumentFilter = event.target.value;
+      drawInspector();
+      inspector.querySelector('[data-instrument-filter]')?.focus({preventScroll: true});
     }
   }, listening);
   inspector.addEventListener('submit', event => {
@@ -968,6 +1278,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     const sample = event.target.closest('[data-sample]');
     const melodyAction = event.target.closest('[data-melody]');
     const takeAction = event.target.closest('[data-take]')?.dataset.take;
+    if (labAction?.dataset.lab === 'cancel-realize') { say(cancelRealization(findLane(labAction.dataset.value))); drawInspector(); return; }
     if (labAction?.dataset.labCancel) { removeLane(labAction.dataset.value); say('Cancelled. Nothing was written.'); drawInspector(); drawHeader(); return; }
     if (busy) return;
     if (takeAction === 'discard') { recorder.discard(timeline.state()?.edited); mode = null; drawAll(); return; }
@@ -975,6 +1286,8 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       const action = labAction.dataset.lab, state = timeline.state();
       if (['save', 'studio', 'transform', 'import'].includes(action)) { headerAction(action); return; }
       if (action === 'close-mode') { mode = null; drawHeader(); drawInspector(); return; }
+      if (action === 'realize') { const lane = findLane(labAction.dataset.value); if (lane) { if (lane.realization?.status === 'failed') lane.realization = lane.realization.previous || null; void realize(lane); } return; }
+      if (action === 'melody-variation') { try { say(addVariation(findLane(labAction.dataset.value))); } catch (error) { say(error.message); } drawInspector(); drawHeader(); return; }
       if (action === 'remove-step') { pendingSteps.splice(Number(labAction.dataset.value), 1); drawInspector(); return; }
       if (action === 'remove') { try { removeLane(labAction.dataset.value); say('Lane removed. Nothing was written.'); } catch (error) { say(error.message); } drawInspector(); drawHeader(); return; }
       if (action === 'open-saved') { send(async () => { rows = await op('audio_list', {project_id: owner.value}); await openRecording(rows.find(row => row.id === labAction.dataset.value)); return 'Opened the saved Sample as the source. The previous source and its lanes stay available under Source.'; }); return; }

@@ -330,11 +330,13 @@ NEW |= {"production_charts"}
 NEW |= {"playback_timing"}
 # Musical keyboard controller (#37).
 NEW |= {"knowledge_scales"}
+# Sample Lab monitoring (#43): actual Instruments for an extracted melody, realized offline.
+NEW |= {"melody_instruments", "melody_audition"}
 
 
 def test_every_new_operation_has_a_complete_contract():
     """Incremental typing: every operation added since 0.6.0-alpha declares arguments and results."""
-    assert len(NEW) == 87 and not (NEW & LEGACY)
+    assert len(NEW) == 89 and not (NEW & LEGACY)
     assert {name for name in NEW if operations.get(name).contract != "complete"} == set()
     assert set(operations.registry()) == LEGACY | NEW
 

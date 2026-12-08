@@ -945,3 +945,34 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
   .studio-switcher { padding-inline:8px }
   .tools .search-field input[type=search] { width:180px }
 }
+
+/* Sample Lab monitoring (#43): monitor mode, per-lane mute/solo and audibility, the time range across lanes. */
+.lab-head { grid-template-areas:"head listen" "monitor monitor"; grid-template-rows:minmax(0,1fr) auto }
+.lab-head .track-head { grid-area:head; min-height:0; overflow:hidden }
+.lab-head .lab-listen { grid-area:listen }
+.lab-monitor { grid-area:monitor; display:flex; align-items:center; gap:3px; padding:0 6px 3px 10px; min-width:0 }
+.lab-toggle { min-width:20px; min-height:18px; height:18px; padding:0 4px; font-size:var(--text-xs); line-height:1; font-weight:600 }
+.lab-toggle[aria-pressed=true] { background:var(--action-bg); color:var(--action-ink); border-color:var(--action-bg) }
+.lab-audible { font-size:var(--text-xs); color:var(--text-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0 }
+.lab-audible.audible { color:var(--state-positive) }
+.lab-audible.unavailable { color:var(--state-warning) }
+.lab-meter { flex:1 1 24px; min-width:16px; max-width:48px; height:6px }
+.lab-head.inaudible .track-head .name { opacity:.62 }
+.lab-timeline .lab-span { fill:var(--select); opacity:.1; pointer-events:none }
+.lab-timeline .lab-span-edge { stroke:var(--select); stroke-width:1.5; stroke-dasharray:4 3; pointer-events:none }
+.lab-span-bar { margin-block:0 6px; gap:6px; align-items:center }
+.lab-span-bar .lab-span-scope { font-weight:600; font-size:var(--text-sm) }
+.lab-span-bar label { display:inline-flex; gap:4px; align-items:center; font-size:var(--text-sm) }
+.lab-span-bar input[type=number] { width:9ch }
+.lab-span-bar small { color:var(--text-3) }
+.lab-toolbar .lab-monitor-mode { font-size:var(--text-sm) }
+.tools.lab-sound label { max-width:100%; min-width:0 }
+#inspector .take-warning { overflow-wrap:anywhere }
+.tools.lab-sound label:has([data-melody-sound]) { flex:1 1 100% }
+.tools.lab-sound label:has([data-melody-sound]) select { flex:1 1 auto; min-width:0; width:100% }
+.tools.lab-sound select, .tools.lab-sound input[type=search] { max-width:100%; min-width:0 }
+.lab-monitor-controls .stem-knob { flex:1 1 160px }
+@media (max-width:880px) {
+  .lab-meter { display:none }
+  .lab-toolbar .lab-monitor-mode label { font-size:var(--text-xs) }
+}
