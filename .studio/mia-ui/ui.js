@@ -54,7 +54,9 @@ const paths = {
   phrase:'M9 18V6l10-2v12 M4 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0 M14 16a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0',
   end:'M19 5v14M5 5l10 7-10 7z', 'zoom-in':'M10 4a6 6 0 100 12 6 6 0 000-12zm10 16-5.5-5.5M7 10h6m-3-3v6', 'zoom-out':'M10 4a6 6 0 100 12 6 6 0 000-12zm10 16-5.5-5.5M7 10h6',
   loop:'M17 3l3 3-3 3 M4 11V9a3 3 0 013-3h13 M7 21l-3-3 3-3 M20 13v2a3 3 0 01-3 3H4',
-  mixer:'M5 4v16m7-16v16m7-16v16M3 8h4m3 8h4m3-7h4', revision:'M4 12a8 8 0 118 8m-8-8V6m0 6h6m2-4v5l3 2',
+  mixer:'M5 4v16m7-16v16m7-16v16M3 8h4m3 8h4m3-7h4',
+  // Play a selected time range once (#43): brackets around the play triangle.
+  'play-range':'M5 5H3v14h2 M19 5h2v14h-2 M9 8l7 4-7 4z', revision:'M4 12a8 8 0 118 8m-8-8V6m0 6h6m2-4v5l3 2',
   // Action glyphs (#41): one meaning each, used for the same action in every workspace.
   // Import brings material in (arrow into the tray); export takes a file out (arrow out of the tray);
   // send places material in Studio (arrow into the arrangement); keep writes a lasting copy (bookmark).

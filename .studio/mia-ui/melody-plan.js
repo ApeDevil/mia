@@ -24,7 +24,7 @@ export function noteRequests(notes, anchorSeconds) {
 // not); minimum: the shortest written duration in beats (the snap division, or a sixty-fourth when not snapping).
 // target: {track} for an existing instrumental Track or {instrument, trackName} for a new Track with an existing
 // Instrument. arrangement: the composition's end beat. extend: append a Section when the melody passes the end.
-export function buildPlan({notes, beats, anchor, minimum = 1 / 16, transpose = 0, target, arrangement, extend = false,
+export function buildPlan({notes, beats, anchor, minimum = 1 / 16, transpose = 0, velocity = null, target, arrangement, extend = false,
   name = 'Melody', description = ''}) {
   if (notes.length !== beats.length) throw new Error('Every note needs its converted position');
   if (!target || (!target.track && !target.instrument)) throw new Error('Choose a Track or an Instrument for a new Track');
@@ -35,7 +35,8 @@ export function buildPlan({notes, beats, anchor, minimum = 1 / 16, transpose = 0
     const start = beats[i][0] - anchor;
     let end = beats[i][1] - anchor;
     if (end - start < minimum) end = start + minimum;
-    rows.push({note: note.index, key, start, end, velocity: note.velocity ?? 96});
+    // velocity: one chosen dynamics for every note (#43), else the estimated performed level.
+    rows.push({note: note.index, key, start, end, velocity: velocity ?? note.velocity ?? 96});
   });
   // One melody line: snapping can give two notes the same start (the earlier is kept) and a note ends where the next begins.
   const kept = [];
