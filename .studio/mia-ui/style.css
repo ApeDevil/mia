@@ -981,9 +981,7 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .kb-play { display:flex; flex-direction:column; gap:6px }
 .kb-play > * { margin-block:0 }
 .kb-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
-.kb-toolbar .kb-profile-form { display:contents }
-.kb-profile { display:inline-flex; align-items:center; gap:4px; min-width:0 }
-.kb-profile select { max-width:min(320px,52vw) }
+.kb-device { display:inline-flex; align-items:center; gap:6px; min-width:0; font-weight:600 }
 .kb-file { position:relative; display:inline-flex; align-items:center; gap:6px; min-height:30px; padding:4px 10px; border:1px solid var(--border);
   border-radius:var(--radius); background:var(--surface-raised); color:var(--text); cursor:pointer; overflow:hidden }
 .kb-file:hover { background:var(--surface-hover); border-color:var(--border-strong) }
@@ -1025,7 +1023,6 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 @media (max-width:880px) {
   .kb-toolbar .label-text { font-size:var(--text-sm) }
   .kb-toolbar button, .kb-file { min-height:28px; padding-inline:8px }
-  .kb-profile select { max-width:210px }
   .kb-mode-note:not(.on) { display:none }
   .kb-group select { max-width:150px }
 }

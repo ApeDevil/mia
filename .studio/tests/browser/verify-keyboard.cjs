@@ -3,8 +3,8 @@
 // mode off by default and never taking keys from text fields or shortcuts; note on/off, chords, auto-repeat, sustain,
 // register and dynamics; the audition's actual signal (analyser peaks at the played fundamentals); bounded voices with
 // stealing; release on Escape, focus loss, leaving the workspace and All notes off; held notes across a mapping change;
-// the LYNXtone profile on the synthetic split layout; a locally imported layout with duplicate, unreadable and
-// reserved codes, and calibration; capture with chords, rests and sustain; preview; performed timing through a Tempo
+// the built-in LYNX v4 with LYNXtone and its LYNXgram keymap as the only keyboard; a synthetic changed Vial keymap
+// with duplicate, unreadable and reserved codes, calibration and reset; capture with chords, rests and sustain; preview; performed timing through a Tempo
 // Map; one exact-revision commit and undo; a stale prepared plan that writes nothing; and a project without an
 // Instrument. Run against a disposable workspace:
 //   MIA_UI_URL=http://127.0.0.1:8791/ MIA_THEME=dark MIA_VIEWPORT=1280x900 node verify-keyboard.cjs
@@ -80,7 +80,6 @@ async function main() {
     if ((await page.locator(`${panel} [data-kb-mode]`).getAttribute('data-kb-mode')) !== 'on') await page.click(`${panel} [data-kb=toggle]`);
     await page.waitForSelector(`${panel} [data-kb-mode=on]`);
   };
-  const selectProfile = async id => { await page.selectOption(`${panel} [name=profile]`, id); await page.waitForFunction(id => globalThis.miaKeyboardProbe.profile() === id, id); };
 
   try {
     await page.goto(appURL);
@@ -93,19 +92,26 @@ async function main() {
     await act('section_append', {name: 'Room', duration: 28});
     await act('tempo_point_set', {beat: 4, bpm: 150});
 
-    // ---- The workspace.
+    // ---- The workspace: the artist's LYNX v4 is the only keyboard.
     await page.goto(`${appURL}#studio?view=Keyboard&project=${project}`);
     await page.waitForSelector(`${panel} [data-kb-diagram]`);
     check('Studio offers a Keyboard workspace', await page.locator('[data-action=studio-mode][data-value=Keyboard][aria-pressed=true]').count() === 1);
     check('musical keys are off by default', (await page.locator(`${panel} [data-kb-mode]`).getAttribute('data-kb-mode')) === 'off');
+    check('the LYNX v4 is the keyboard, with no other profile and no layout import', await probe('profile') === 'lynxtone-lynx-v4'
+      && /LYNX v4/.test(await page.locator(`${panel} [data-kb-device]`).textContent())
+      && await page.locator(`${panel} [name=profile]`).count() === 0 && await page.locator(`${panel} [data-kb-import=layout]`).count() === 0);
+    check('all 64 switches are drawn and the LYNXgram keymap plays without an import', await page.locator(`${panel} [data-kb-key]`).count() === 64
+      && (await page.locator('#inspector [data-kb-kind]').getAttribute('data-kb-kind')) === 'device' && await page.locator(`${panel} [data-kb-warning]`).count() === 0);
     check('the scales come from the knowledge collection', /knowledge collection/.test(await page.locator('#inspector').textContent())
       && requests.some(r => r.operation === 'knowledge_scales'));
     check('the audition is named as not the Instrument', /not the assigned Instrument/.test(await page.locator('#inspector [data-kb-sound]').textContent()));
     const actions = await probe('actions');
-    check('piano rows map Z, C and B to C4, E4 and G4', [actions.KeyZ.key, actions.KeyC.key, actions.KeyB.key].join() === '60,64,67');
-    check('the diagram labels notes and host keys', (await page.locator(`${panel} [data-kb-key=KeyZ] .kb-note`).textContent()) === 'C4'
-      && (await page.locator(`${panel} [data-kb-key=KeyZ] .kb-code`).textContent()).length > 0);
-    await page.keyboard.down('KeyZ'); await page.keyboard.up('KeyZ');
+    check('LYNXtone left home keys (A E I C) map to C3 E3 G3 B3', ['Li2', 'Lm2', 'Lr2', 'Lp2'].map(id => `${actions[id].code}:${actions[id].key}`).join() === 'KeyA:48,KeyE:52,KeyI:55,KeyC:59');
+    check('the diagram labels notes and host keys', (await page.locator(`${panel} [data-kb-key=Li2] .kb-note`).textContent()) === 'C3'
+      && (await page.locator(`${panel} [data-kb-key=Li2] .kb-code`).textContent()).length > 0);
+    check('home keys are marked and thumbs play nothing', await page.locator(`${panel} [data-kb-key].home`).count() === 8
+      && !Object.keys(actions).some(id => /^[LR]t/.test(id)));
+    await page.keyboard.down('KeyA'); await page.keyboard.up('KeyA');
     check('with musical keys off, keys play nothing', (await probe('stats')).started === 0);
     await shot('off');
 
@@ -113,22 +119,22 @@ async function main() {
     await enable();
     check('musical mode is visible on the page', await page.evaluate(() => document.body.classList.contains('musical-keys')));
     const opsBefore = requests.filter(r => r.path === '/api/operation').length;
-    for (const code of ['KeyZ', 'KeyC', 'KeyB']) await page.keyboard.down(code);
+    for (const code of ['KeyA', 'KeyE', 'KeyI']) await page.keyboard.down(code);
     await settle(350);
-    check('a chord holds three notes', (await probe('held')).map(n => n.key).join() === '60,64,67');
+    check('a chord holds three notes', (await probe('held')).map(n => n.key).join() === '48,52,55');
     check('the chord is named', (await page.locator(`${panel} [data-kb-chord]`).textContent()) === 'C');
     check('three voices sound', await probe('voices') === 3);
-    const chordLevels = await levels([hz(60), hz(64), hz(67), hz(57), hz(66)]);
+    const chordLevels = await levels([hz(48), hz(52), hz(55), hz(45), hz(59)]);
     measurements.chord_levels_db = chordLevels.map(v => Math.round(v));
-    check('the audition sounds C4, E4 and G4 (analyser peaks)', chordLevels.slice(0, 3).every(v => v > -70), chordLevels);
-    check('and not A3 or F♯4', chordLevels.slice(3).every(v => v < Math.min(...chordLevels.slice(0, 3)) - 20), chordLevels);
+    check('the audition sounds C3, E3 and G3 (analyser peaks)', chordLevels.slice(0, 3).every(v => v > -70), chordLevels);
+    check('and not A2 or B3', chordLevels.slice(3).every(v => v < Math.min(...chordLevels.slice(0, 3)) - 20), chordLevels);
     check('the held keys are highlighted', await page.locator(`${panel} [data-kb-key].held`).count() === 3);
-    await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyZ', key: 'z', repeat: true, bubbles: true})));
+    await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyA', key: 'a', repeat: true, bubbles: true})));
     check('auto-repeat starts no note', (await probe('stats')).started === 3);
-    for (const code of ['KeyZ', 'KeyC', 'KeyB']) await page.keyboard.up(code);
+    for (const code of ['KeyA', 'KeyE', 'KeyI']) await page.keyboard.up(code);
     await settle(400);
     check('releasing the keys ends every note', (await probe('held')).length === 0 && await probe('sounding') === 0);
-    const silence = await levels([hz(60), hz(64), hz(67)]);
+    const silence = await levels([hz(48), hz(52), hz(55)]);
     check('the release fades to silence', silence.every(v => v < -90), silence);
     check('playing made no Core request', requests.filter(r => r.path === '/api/operation').length === opsBefore);
     const latency = await probe('latency');
@@ -136,183 +142,127 @@ async function main() {
     measurements.audio_buffer_ms = latency.base_ms;
     measurements.output_latency_ms = latency.output_ms;
     check('input to scheduled sound is measured and short', latency.handled_ms !== null && latency.handled_ms < 50, JSON.stringify(latency));
+    for (const code of ['KeyA', 'KeyE', 'KeyI', 'KeyC']) await page.keyboard.down(code);
+    check('and the four home keys are named Cmaj7', (await page.locator(`${panel} [data-kb-chord]`).textContent()) === 'Cmaj7');
+    for (const code of ['KeyA', 'KeyE', 'KeyI', 'KeyC']) await page.keyboard.up(code);
+    for (const code of ['KeyU', 'KeyO', 'KeyZ']) await page.keyboard.down(code);
+    check('the reach keys (U O Z) give D minor', (await page.locator(`${panel} [data-kb-chord]`).textContent()) === 'Dm');
+    for (const code of ['KeyU', 'KeyO', 'KeyZ']) await page.keyboard.up(code);
 
-    // ---- Sustain, register and dynamics.
-    await page.keyboard.down('Space');
-    await page.keyboard.down('KeyZ'); await page.keyboard.up('KeyZ');
+    // ---- Sustain, register and dynamics (the thumbs have no controls yet: the workspace's own controls).
+    await page.click(`${panel} [data-kb=sustain-latch]`);
+    await page.keyboard.down('KeyA'); await page.keyboard.up('KeyA');
     await settle();
-    check('sustain keeps a released note sounding', (await probe('sustained')).join() === '60' && await probe('voices') === 1);
-    check('Space is sustain, not the transport', (await page.locator(`${panel} [data-kb-sustain]`).textContent()) === 'Sustain on');
-    await page.keyboard.up('Space');
+    check('sustain keeps a released note sounding', (await probe('sustained')).join() === '48' && await probe('voices') === 1);
+    await page.click(`${panel} [data-kb=sustain-latch]`);
     await settle();
     check('lifting sustain releases it', (await probe('sustained')).length === 0 && await probe('voices') === 0);
-    await page.keyboard.down('KeyZ');
-    await page.keyboard.down('ArrowRight'); await page.keyboard.up('ArrowRight');
-    check('the octave control moves the mapping', (await probe('actions')).KeyZ.key === 72);
-    check('the held note keeps its pitch', (await probe('held')).map(n => n.key).join() === '60');
-    await page.keyboard.up('KeyZ');
+    await page.keyboard.down('KeyA');
+    await page.click(`${panel} [data-kb=register][data-value="left:1"]`);
+    check('the register control moves the mapping', (await probe('actions')).Li2.key === 60);
+    check('the held note keeps its pitch', (await probe('held')).map(n => n.key).join() === '48');
+    await page.keyboard.up('KeyA');
     check('releasing after the change ends the held note', (await probe('held')).length === 0);
-    await page.keyboard.down('ArrowLeft'); await page.keyboard.up('ArrowLeft');
-    await page.keyboard.down('ArrowUp'); await page.keyboard.up('ArrowUp');
-    await page.keyboard.down('KeyZ'); await page.keyboard.up('KeyZ');
+    await page.click(`${panel} [data-kb=register][data-value="left:-1"]`);
+    await page.selectOption(`${panel} [name=dynamics]`, '4');
+    await enable();
+    await page.keyboard.down('KeyA'); await page.keyboard.up('KeyA');
     check('dynamics are named settings that change velocity', (await probe('stats')).log.at(-1).velocity === 96 && (await probe('settings')).dynamics === 4);
-    await page.keyboard.down('ArrowDown'); await page.keyboard.up('ArrowDown');
+    await page.selectOption(`${panel} [name=dynamics]`, '3');
+    await enable();
 
     // ---- Shortcuts, release paths and voice bounds.
-    await page.keyboard.down('KeyZ');
+    await page.keyboard.down('KeyA');
     await page.keyboard.press('Control+KeyX');
     check('Ctrl shortcuts are not notes', (await probe('held')).length === 1);
     await page.evaluate(() => window.dispatchEvent(new Event('blur')));
     check('focus loss releases every note', (await probe('held')).length === 0 && await probe('voices') === 0 && /Focus left/.test(await message()));
-    await page.keyboard.up('KeyZ');
-    const many = ['KeyZ', 'KeyS', 'KeyX', 'KeyD', 'KeyC', 'KeyV', 'KeyG', 'KeyB', 'KeyH', 'KeyN', 'KeyJ', 'KeyM', 'KeyQ', 'Digit2', 'KeyW', 'Digit3', 'KeyE', 'KeyR', 'Digit5', 'KeyT'];
+    await page.keyboard.up('KeyA');
+    // Twenty switches with twenty different notes (both hands' home, reach and lower keys).
+    const many = ['KeyK', 'KeyA', 'KeyU', 'KeyX', 'KeyE', 'KeyO', 'KeyJ', 'KeyI', 'KeyZ', 'KeyG', 'KeyC', 'KeyL', 'KeyD', 'KeyW', 'KeyV', 'KeyT', 'KeyS', 'KeyN', 'KeyM', 'KeyF'];
     const stolenBefore = (await probe('stats')).stolen;
     for (const code of many) await page.keyboard.down(code);
     await settle();
-    check('20 held keys stay within 16 voices', await probe('voices') === 16 && (await probe('held')).length === 20);
+    check('20 held keys stay within 16 voices', await probe('voices') === 16 && (await probe('held')).length === 20, JSON.stringify(await probe('held')));
     check('the oldest voices are stolen', (await probe('stats')).stolen - stolenBefore === 4);
     check('voice use is shown', /16\/16 voices/.test(await page.locator(`${panel} [data-kb-voices]`).textContent()));
     await page.click(`${panel} [data-kb=panic]`);
     await settle();
     check('All notes off releases everything', (await probe('held')).length === 0 && await probe('sounding') === 0);
     for (const code of many) await page.keyboard.up(code);
-    await page.keyboard.down('KeyZ');
+    await page.keyboard.down('KeyA');
     await page.keyboard.press('Escape');
     check('Escape leaves musical mode and releases notes', (await page.locator(`${panel} [data-kb-mode]`).getAttribute('data-kb-mode')) === 'off'
       && (await probe('held')).length === 0 && !(await page.evaluate(() => document.body.classList.contains('musical-keys'))));
-    await page.keyboard.up('KeyZ');
+    await page.keyboard.up('KeyA');
 
     // ---- Pointer audition.
-    const box = await page.locator(`${panel} [data-kb-key=KeyC] rect`).boundingBox();
+    const box = await page.locator(`${panel} [data-kb-key=Lm2] rect:not(.kb-finger)`).first().boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
-    check('pressing a displayed key plays it', (await probe('held')).map(n => n.key).join() === '64');
+    check('pressing a displayed key plays it', (await probe('held')).map(n => n.key).join() === '52');
     await page.mouse.up();
     check('releasing the pointer ends it', (await probe('held')).length === 0);
+    check('the inspector shows the clicked switch', /Lm2/.test(await page.locator('#inspector [data-kb-selected]').textContent())
+      && /KeyE/.test(await page.locator('#inspector [data-kb-selected]').textContent()));
 
-    // ---- LYNXtone on the synthetic split layout.
-    await selectProfile('lynxtone-split-demo');
+    // ---- Key and scale.
     await enable();
-    for (const code of ['KeyF', 'KeyD', 'KeyS', 'KeyA']) await page.keyboard.down(code);
-    await settle();
-    check('LYNXtone home keys play C3 E3 G3 B3', (await probe('held')).map(n => n.key).join() === '48,52,55,59');
-    check('and are named Cmaj7', (await page.locator(`${panel} [data-kb-chord]`).textContent()) === 'Cmaj7');
-    for (const code of ['KeyF', 'KeyD', 'KeyS', 'KeyA']) await page.keyboard.up(code);
-    for (const code of ['KeyR', 'KeyE', 'KeyW']) await page.keyboard.down(code);
-    check('the reach keys give D minor', (await page.locator(`${panel} [data-kb-chord]`).textContent()) === 'Dm');
-    for (const code of ['KeyR', 'KeyE', 'KeyW']) await page.keyboard.up(code);
-    check('home keys are marked', await page.locator(`${panel} [data-kb-key].home`).count() === 8);
     await page.selectOption(`${panel} [name=root]`, '7');
     await page.selectOption(`${panel} [name=scale]`, 'natural-minor');
-    for (const code of ['KeyJ', 'KeyK', 'KeyL']) await page.keyboard.down(code);
+    await enable();
+    for (const code of ['KeyH', 'KeyT', 'KeyS']) await page.keyboard.down(code);
     check('in G minor the right hand plays G minor at its own register', (await probe('held')).map(n => n.key).join() === '67,70,74'
       && (await page.locator(`${panel} [data-kb-chord]`).textContent()) === 'Gm');
-    for (const code of ['KeyJ', 'KeyK', 'KeyL']) await page.keyboard.up(code);
+    for (const code of ['KeyH', 'KeyT', 'KeyS']) await page.keyboard.up(code);
     check('the controller key is not written to the project', (await inspect()).project.key === (await call('project', {project_id: project})).project.key);
     await page.selectOption(`${panel} [name=root]`, '0');
     await page.selectOption(`${panel} [name=scale]`, 'major');
-    await shot('lynxtone');
-
-    // ---- An imported layout: duplicates, unreadable switches, reserved codes, calibration.
-    const layoutFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mia-keyboard-')), 'board.json');
-    fs.writeFileSync(layoutFile, JSON.stringify({format: 'mia-keyboard-layout/1', id: 'synthetic-board', name: 'Synthetic board', origin: 'test fixture', keys: [
-      {id: 'Li', x: 3, y: 1, hand: 'left', finger: 'index', role: 'home', code: 'KeyU'},
-      {id: 'Lm', x: 2, y: 1, hand: 'left', finger: 'middle', role: 'home', code: 'Digit0'},
-      {id: 'Lr', x: 1, y: 1, hand: 'left', finger: 'ring', role: 'home', code: 'Digit0'},
-      {id: 'Lp', x: 0, y: 1.5, hand: 'left', finger: 'pinky', role: 'home', emits: 'mouse'},
-      {id: 'Lt', x: 3.5, y: 3, hand: 'left', finger: 'thumb', comfort: 1, code: 'Escape'}]}));
-    await page.setInputFiles(`${panel} [data-kb-import=layout]`, layoutFile);
-    await page.waitForFunction(() => globalThis.miaKeyboardProbe.profile() === 'lynxtone-synthetic-board');
-    const diagnosis = await page.locator(`#inspector [data-kb-diagnostics]`).textContent();
-    check('diagnostics name the duplicate, the unreadable and the reserved switch', /Digit0 is sent by Lm, Lr/.test(diagnosis) && /Lp sends no key the browser can read \(it sends a mouse button\)/.test(diagnosis)
-      && /Lt sends Escape/.test(diagnosis), diagnosis);
-    check('the imported layout stays in the browser', !requests.some(r => r.path === '/api/operation' && /layout/.test(r.operation)));
-    await page.click(`${panel} [data-kb=calibrate]`);
-    await page.waitForSelector(`${panel} [data-kb-calibrating]`);
-    const calibrationOrder = [];
-    for (const code of ['KeyJ', 'KeyK', 'KeyL', 'Semicolon', 'Space']) {
-      calibrationOrder.push(await page.locator(`${panel} [data-kb-calibrating]`).getAttribute('data-kb-calibrating').catch(() => null));
-      await page.keyboard.press(code);
-    }
-    check('calibration walks every used switch', calibrationOrder.length === 5 && !(await page.locator(`${panel} [data-kb-calibrating]`).count()), calibrationOrder.join());
-    check('after calibration the layout is usable', /Usable/.test(await page.locator(`#inspector [data-kb-diagnostics] summary`).textContent()));
-    await enable();
-    for (const code of ['KeyJ', 'KeyK', 'KeyL', 'Semicolon']) await page.keyboard.down(code);
-    check('the calibrated switches play the LYNXtone home chord', (await probe('held')).map(n => n.key).join() === '48,52,55,59');
-    for (const code of ['KeyJ', 'KeyK', 'KeyL', 'Semicolon']) await page.keyboard.up(code);
-    await page.click(`#inspector [data-kb=remove-layout]`);
-    await page.waitForFunction(() => globalThis.miaKeyboardProbe.profile() === 'piano');
-
-    // ---- An irregular device layout (#50): Vial keymap import, survey, one event per switch, persistence.
-    const fixtures = await import(path.join(__dirname, 'keyboard-fixtures.mjs'));
-    const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mia-keyboard-device-'));
-    const deviceFile = path.join(fixtureDir, 'irregular.json'), keymapFile = path.join(fixtureDir, 'irregular.vil');
-    fs.writeFileSync(deviceFile, JSON.stringify(fixtures.irregularLayout()));
-    fs.writeFileSync(keymapFile, JSON.stringify(fixtures.irregularKeymap()));
-    // The LYNX v4 layout is built in (published by the owner): it is offered without an import and waits for a keymap.
-    check('the LYNX v4 layout is built in under LYNX devices', (await page.locator(`${panel} [name=profile] optgroup[label="LYNX devices"] option[value=lynxtone-lynx-v4]`).count()) === 1);
-    await selectProfile('lynxtone-lynx-v4');
-    check('the built-in LYNX v4 draws its 64 switches and needs no import', await page.locator(`${panel} [data-kb-key]`).count() === 64
-      && (await page.locator('#inspector [data-kb-kind]').getAttribute('data-kb-kind')) === 'device'
-      && await page.locator(`${panel} [data-kb-warning]`).count() === 0 && await page.locator('#inspector [data-kb=remove-layout]').count() === 0);
-    await enable();
-    for (const code of ['KeyA', 'KeyE', 'KeyI', 'KeyC']) await page.keyboard.down(code);
-    check('the LYNXgram left home keys play the LYNXtone home chord', (await probe('held')).map(n => n.key).join() === '48,52,55,59');
-    for (const code of ['KeyA', 'KeyE', 'KeyI', 'KeyC']) await page.keyboard.up(code);
-    await page.keyboard.press('Escape');
-    await selectProfile('piano');
-    await page.setInputFiles(`${panel} [data-kb-import=layout]`, deviceFile);
-    await page.waitForFunction(() => globalThis.miaKeyboardProbe.profile() === 'lynxtone-irregular-split');
-    check('every switch of the device is drawn, mapped or not', await page.locator(`${panel} [data-kb-key]`).count() === 57
-      && await page.locator(`${panel} [data-kb-key].idle`).count() === 33 && await page.locator(`${panel} .kb-module`).count() === 4);
-    check('the device is named as a device and the demo as a demo', (await page.locator('#inspector [data-kb-kind]').getAttribute('data-kb-kind')) === 'device'
-      && /not a real device/.test(await page.locator(`${panel} [name=profile] option[value=lynxtone-split-demo]`).evaluate(o => o.parentElement.label))
-      && (await page.locator(`${panel} [name=profile] optgroup[label="Devices in this browser"] option`).count()) === 1);
-    check('before binding, the device asks for a keymap or calibration', await page.locator(`${panel} [data-kb-warning]`).count() === 1);
-    await page.setInputFiles('#inspector [data-kb-import=keymap]', keymapFile);
-    await page.waitForFunction(() => /^Bound 39 switches/.test(document.querySelector('#keyboard-panel [data-kb-message]')?.textContent || ''));
-    const surveyText = await page.locator('#inspector [data-kb-survey]').textContent();
-    check('the inspector counts every switch by what it sends', /57 switches · 37 send a readable key/.test(surveyText) && /2 layer/.test(surveyText) && /1 mouse/.test(surveyText)
-      && /2 modified/.test(surveyText) && /2 reserved/.test(surveyText), surveyText);
-    check('the shared code of two used switches is named', /Digit0 is sent by .*R(p|r)3, R(r|p)3/.test(await page.locator('#inspector [data-kb-diagnostics]').textContent()));
-    check('unreadable switches show what they send', (await page.locator(`${panel} [data-kb-key="L-thumb-c"] .kb-code`).textContent()) === 'layer'
-      && (await page.locator(`${panel} [data-kb-key="R-wheel"] .kb-code`).textContent()) === 'custom');
-    await enable();
-    await page.keyboard.down('KeyF');
-    check('one host event plays only its switch: the used switch wins a shared code', JSON.stringify(await probe('held')) === JSON.stringify([{key: 48, velocity: 80}])
-      && await page.locator(`${panel} [data-kb-key].held`).count() === 1 && await page.locator(`${panel} [data-kb-key="L-index-home"].held`).count() === 1
-      && await probe('selected') === 'L-index-home');
-    check('the inspector shows the pressed switch', /Li2/.test(await page.locator('#inspector [data-kb-selected]').textContent())
-      && /KeyF/.test(await page.locator('#inspector [data-kb-selected]').textContent()));
-    for (const code of ['KeyD', 'KeyS', 'KeyU', 'KeyI', 'KeyO']) await page.keyboard.down(code);
-    await settle();
-    check('a two-hand chord holds six notes on six switches', (await probe('held')).map(n => n.key).join() === '48,52,55,62,65,69'
-      && await page.locator(`${panel} [data-kb-key].held`).count() === 6);
-    for (const code of ['KeyD', 'KeyS']) await page.keyboard.up(code);
-    check('releasing two keys keeps the other four', (await probe('held')).length === 4 && await page.locator(`${panel} [data-kb-key].held`).count() === 4);
-    await page.keyboard.down('Space');
-    check('an unranked thumb (Space) is not a control on this device', !(await probe('sustained')).length && !(await page.locator(`${panel} [data-kb-sustain]`).textContent()).includes('on'));
-    await page.keyboard.up('Space');
-    for (const code of ['KeyF', 'KeyU', 'KeyI', 'KeyO']) await page.keyboard.up(code);
-    await settle();
-    check('every note ends with its key', (await probe('held')).length === 0 && await probe('voices') === 0);
     await page.keyboard.press('Escape');
     await page.click(`${panel} [data-kb=zoom][data-value="1"]`);
     check('the diagram can be enlarged inside its own scroller', (await page.locator(`${panel} [data-kb-diagram]`).getAttribute('data-kb-zoom')) === '1.25'
       && await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
     await page.click(`${panel} [data-kb=zoom][data-value="0"]`);
-    await shot('device');
-    // Persistence: after a reload the device, its keymap binding and the profile are still selected.
+    await shot('lynxtone');
+
+    // ---- A different Vial keymap (synthetic): duplicates, unreadable and reserved keys, calibration, reset.
+    const qmk = code => code.startsWith('Key') ? `KC_${code.slice(3)}` : code.startsWith('Digit') ? `KC_${code.slice(5)}` : 'KC_NO';
+    const lynxKeys = await page.evaluate(() => import('/lynx-v4-layout.js').then(m => m.LYNX_V4.keys.map(k => ({id: k.id, cell: k.cell, code: k.code}))));
+    const rows = Math.max(...lynxKeys.map(k => k.cell[0])) + 1, cols = Math.max(...lynxKeys.map(k => k.cell[1])) + 1;
+    const layer = Array.from({length: rows}, () => Array(cols).fill('KC_NO'));
+    for (const k of lynxKeys) layer[k.cell[0]][k.cell[1]] = k.code ? qmk(k.code) : 'KC_NO';
+    const at = id => lynxKeys.find(k => k.id === id).cell;
+    const set = (id, keycode) => { const [r, c] = at(id); layer[r][c] = keycode; };
+    set('Lm2', 'KC_I'); set('Lp2', 'KC_BTN1'); set('Li2', 'KC_ESC');
+    const keymapFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mia-keyboard-')), 'changed.vil');
+    fs.writeFileSync(keymapFile, JSON.stringify({version: 1, layout: [layer]}));
+    await page.setInputFiles('#inspector [data-kb-import=keymap]', keymapFile);
+    await page.waitForFunction(() => /^Bound/.test(document.querySelector('#keyboard-panel [data-kb-message]')?.textContent || ''));
+    const diagnosis = await page.locator('#inspector [data-kb-diagnostics]').textContent();
+    check('diagnostics name the duplicate, the unreadable and the reserved switch', /KeyI is sent by .*L(m|r)2, L(r|m)2/.test(diagnosis)
+      && /Lp2 sends no key the browser can read \(it sends a mouse button\)/.test(diagnosis) && /Li2 sends Escape/.test(diagnosis), diagnosis);
+    check('a problem with a used key shows one warning line', await page.locator(`${panel} [data-kb-warning]`).count() === 1);
+    check('the imported keymap stays in the browser', !requests.some(r => r.path === '/api/operation' && /keymap|layout/.test(r.operation)));
     await page.reload();
     await page.waitForSelector(`${panel} [data-kb-diagram]`);
-    await page.waitForFunction(() => globalThis.miaKeyboardProbe?.profile() === 'lynxtone-irregular-split');
-    check('after a restart the device stays selected with its keymap', (await probe('codes')).KeyF === 'L-index-home' && /keymap from irregular\.vil/.test(await page.locator('#inspector [data-kb-survey]').textContent()));
+    check('after a restart the imported keymap is still bound', (await probe('codes')).KeyU === 'Li1' && /keymap from changed\.vil/.test(await page.locator('#inspector [data-kb-survey]').textContent()));
+    await page.click(`${panel} [data-kb=calibrate]`);
+    await page.waitForSelector(`${panel} [data-kb-calibrating]`);
+    const calibrated = [];
+    for (const code of ['Digit1', 'Digit2']) {
+      const id = await page.locator(`${panel} [data-kb-calibrating]`).getAttribute('data-kb-calibrating');
+      await page.keyboard.press(code);
+      calibrated.push([id, code]);
+    }
+    const codes = await probe('codes');
+    check('calibration binds the pressed key to the switch it asked for', calibrated.every(([id, code]) => codes[code] === id), JSON.stringify(calibrated));
+    await page.click(`${panel} [data-kb=calibrate-end]`);
+    await page.click('#inspector [data-kb=reset-calibration]');
+    check('Reset returns to the LYNXgram keymap', (await probe('codes')).KeyA === 'Li2' && (await probe('codes')).KeyE === 'Lm2'
+      && await page.locator(`${panel} [data-kb-warning]`).count() === 0);
     check('no horizontal shell overflow', await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
-    const toolbarNames = await page.locator(`${panel} .kb-toolbar button, ${panel} .kb-toolbar label.kb-file`).evaluateAll(nodes => nodes.map(n => [n.querySelector('svg.icon') ? 'icon' : '', n.textContent.trim()]));
-    check('primary actions carry an icon and a visible label', toolbarNames.length >= 4 && toolbarNames.every(([glyph, text]) => glyph && text), JSON.stringify(toolbarNames));
-    await page.click('#inspector [data-kb=remove-layout]');
-    await page.waitForFunction(() => globalThis.miaKeyboardProbe.profile() === 'piano');
-    check('removing the device forgets its calibration', !(await page.evaluate(() => localStorage.getItem('mia:keyboard-binding-notes'))).includes('irregular-split'));
+    const toolbarNames = await page.locator(`${panel} .kb-toolbar button`).evaluateAll(nodes => nodes.map(n => [n.querySelector('svg.icon') ? 'icon' : '', n.textContent.trim()]));
+    check('primary actions carry an icon and a visible label', toolbarNames.length >= 3 && toolbarNames.every(([glyph, text]) => glyph && text), JSON.stringify(toolbarNames));
 
     // ---- Capture a performed idea: chord with sustain, rests, a melody.
     await enable();
@@ -321,13 +271,15 @@ async function main() {
     await page.waitForSelector(`${panel} [data-kb=capture-stop]`);
     const tap = async (codes, holdMs, gapMs) => { for (const c of codes) await page.keyboard.down(c); await settle(holdMs); for (const c of codes) await page.keyboard.up(c); await settle(gapMs); };
     await settle(200);
-    await page.keyboard.down('Space');
-    await tap(['KeyZ', 'KeyC', 'KeyB'], 300, 150);
-    await page.keyboard.up('Space');
+    await page.click(`${panel} [data-kb=sustain-latch]`);
+    await enable();
+    await tap(['KeyA', 'KeyE', 'KeyI'], 300, 150);
+    await page.click(`${panel} [data-kb=sustain-latch]`);
+    await enable();
     await settle(200);
-    await tap(['KeyQ'], 150, 100);
-    await tap(['KeyW'], 150, 100);
-    await tap(['KeyE'], 300, 50);
+    await tap(['KeyH'], 150, 100);
+    await tap(['KeyL'], 150, 100);
+    await tap(['KeyT'], 300, 50);
     await page.click(`${panel} [data-kb=capture-stop]`);
     await page.waitForSelector(`${panel} [data-kb-capture]`);
     const captured = await probe('capture');
@@ -383,11 +335,11 @@ async function main() {
 
     // ---- Leaving the workspace releases everything.
     await enable();
-    await page.keyboard.down('KeyZ');
+    await page.keyboard.down('KeyA');
     await page.click('[data-action=studio-mode][data-value=Arrangement]');
     await page.waitForSelector('#arrangement-scroll, .arrangement-scroll');
     check('leaving the workspace releases notes and musical mode', await probe('voices') === 0 && !(await page.evaluate(() => document.body.classList.contains('musical-keys'))));
-    await page.keyboard.up('KeyZ');
+    await page.keyboard.up('KeyA');
 
     // ---- A project without an Instrument: audition works, adding names the path to an Instrument.
     const empty = (await call('create', {title: `Keyboard empty ${stamp}`, kind: 'composition', schema_version: 2})).project;
@@ -396,7 +348,7 @@ async function main() {
     await page.waitForFunction(id => document.querySelector('#keyboard-panel') && globalThis.miaKeyboardProbe.capture() === null, empty);
     await enable();
     await page.click(`${panel} [data-kb=capture-start]`);
-    await tap(['KeyZ'], 120, 50);
+    await tap(['KeyA'], 120, 50);
     await page.click(`${panel} [data-kb=capture-stop]`);
     await page.waitForSelector(`${panel} [data-kb-capture]`);
     check('without an Instrument the capture names how to add one', /no Instrument that can play/.test(await page.locator(panel).textContent())

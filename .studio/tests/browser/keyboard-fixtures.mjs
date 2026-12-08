@@ -4,7 +4,10 @@
 // eleven-switch thumb arc per hand, a wheel push switch on one side, matrix cells) without being the geometry or the
 // keymap of any product. Positions, ids, cells and codes are invented here.
 //   irregularLayout()  a mia-keyboard-layout/1 descriptor with cells (and, with {comfort: true}, thumb comfort ranks)
+//   splitLayout()      a small validated split layout with codes and thumb comfort ranks (LYNXtone mapping checks)
 //   irregularKeymap()  a Vial-style saved keymap (.vil shape: {version, layout: [layer][row][column]}) for it
+
+import {LAYOUT_FORMAT, validateLayout, codeLabel} from '../../mia-ui/keyboard-model.js';
 
 const FINGERS = [['pinky', 0.65], ['ring', 0.15], ['middle', 0], ['index', 0.3]];
 
@@ -73,3 +76,30 @@ export function irregularKeymap() {
   numbers[0][0] = 'KC_1';
   return {version: 1, uid: 1, layout: [base, numbers], encoder_layout: [], macro: [], tap_dance: [], combo: [], key_override: [], settings: {}};
 }
+
+// An original, synthetic split layout for the LYNXtone mapping checks: two hands of finger columns with a home key,
+// an upper reach key and a lower key, a staggered pinky, an inner index column and a thumb arc with comfort ranks.
+// Its codes put the home keys on A S D F and J K L ;. It is not the geometry of any product.
+function splitHand(hand) {
+  const mirror = x => hand === 'left' ? x : 15 - x;
+  const cols = hand === 'left'
+    ? [['pinky', 0, 0.45, ['KeyQ', 'KeyA', 'KeyZ']], ['ring', 1, 0.1, ['KeyW', 'KeyS', 'KeyX']], ['middle', 2, 0, ['KeyE', 'KeyD', 'KeyC']],
+      ['index', 3, 0.15, ['KeyR', 'KeyF', 'KeyV']], ['inner', 4, 0.3, ['KeyT', 'KeyG', 'KeyB']]]
+    : [['pinky', 0, 0.45, ['KeyP', 'Semicolon', 'Slash']], ['ring', 1, 0.1, ['KeyO', 'KeyL', 'Period']], ['middle', 2, 0, ['KeyI', 'KeyK', 'Comma']],
+      ['index', 3, 0.15, ['KeyU', 'KeyJ', 'KeyM']], ['inner', 4, 0.3, ['KeyY', 'KeyH', 'KeyN']]];
+  const side = hand === 'left' ? 'L' : 'R';
+  const keys = cols.flatMap(([finger, col, stagger, codes]) => ['reach', 'home', 'lower'].map((role, row) => ({
+    id: `${side}-${finger}-${role}`, label: codeLabel(codes[row]), x: mirror(col), y: row + stagger, hand,
+    finger: finger === 'inner' ? 'index' : finger, role: finger === 'inner' ? null : role, code: codes[row]})));
+  const thumbs = hand === 'left'
+    ? [['Digit1', 2], ['Digit2', 3], ['Space', 1]] : [['ArrowLeft', 1], ['ArrowRight', 2], ['ArrowDown', 3], ['ArrowUp', 4]];
+  thumbs.forEach(([code, comfort], i) => {
+    keys.push({id: `${side}-thumb-${i + 1}`, label: codeLabel(code), x: mirror(3.3 + i * 1.05), y: 3.6 + i * 0.28, r: hand === 'left' ? 12 : -12,
+      hand, finger: 'thumb', comfort, code});
+  });
+  return keys;
+}
+export const splitLayout = () => validateLayout({format: LAYOUT_FORMAT, id: 'split-fixture', name: 'Synthetic split (test fixture)',
+  origin: 'test fixture', kind: 'demo',
+  keys: [...splitHand('left'), ...splitHand('right')]});
+
