@@ -110,7 +110,8 @@ def test_a_stale_capture_writes_nothing(draft):
 
 
 def test_the_controller_modules_are_served_and_stay_local():
-    names = ("keyboard-model.js", "keyboard-audition.js", "keyboard-capture.js", "keyboard-panel.js", "lynx-v4-layout.js")
+    names = ("keyboard-model.js", "keyboard-audition.js", "keyboard-capture.js", "keyboard-take.js", "keyboard-take-view.js", "keyboard-panel.js",
+             "lynx-v4-layout.js")
     for name in names:
         assert mia_http.STATIC[f"/{name}"] == name
         assert (studio.STUDIO / "mia-ui" / name).is_file()
@@ -122,10 +123,10 @@ def test_the_controller_modules_are_served_and_stay_local():
         source = code(name)
         # Playing never makes a request: no network API, and only the panel reaches the Core through the app's op().
         assert not re.search(r"\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|EventSource)\b", source), name
-    for name in ("keyboard-model.js", "keyboard-capture.js", "keyboard-audition.js"):
+    for name in ("keyboard-model.js", "keyboard-capture.js", "keyboard-audition.js", "keyboard-take.js", "keyboard-take-view.js"):
         assert not re.search(r"\bop\(|composition_apply|localStorage", code(name)), name
-    # The model and the capture planner are pure modules without imports.
-    for name in ("keyboard-model.js", "keyboard-capture.js"):
+    # The model, the capture planner and the take's edit model are pure modules without imports.
+    for name in ("keyboard-model.js", "keyboard-capture.js", "keyboard-take.js"):
         assert not re.search(r"^\s*import\b", code(name), re.M), name
     panel = (ui / "keyboard-panel.js").read_text()
     assert re.findall(r"op\('([a-z_]+)'", panel) and set(re.findall(r"op\('([a-z_]+)'", panel)) <= {

@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Qualification of the keyboard capture editor's pure edit model (#52), on original synthetic material.
+//   node .studio/tests/browser/verify-keyboard-take.mjs [--json]
+// A capture with a sustained chord, a rest, a melody, an equal-key re-strike and a key held at Stop: performed notes
+// from the recorded events; moving, resizing (the sustained tail kept), precise values, velocity, removal, duplication
+// with and without making room, cutting a passage with and without closing the gap (notes sounding into it shortened),
+// trimming silence, limits, change counts, overlap reporting, the bounded voice plan, and the plan's input from edited
+// notes. The recorded events are never changed.
+import {performedNotes, placedNotes, captureNotes, buildCapturePlan, MAX_CAPTURE_NOTES, MAX_CAPTURE_SECONDS} from '../../mia-ui/keyboard-capture.js';
+import * as take from '../../mia-ui/keyboard-take.js';
+
+const json = process.argv.includes('--json');
+const results = [];
+const check = (name, ok, detail = '') => results.push({name, ok: Boolean(ok), detail: ok ? '' : String(detail)});
+const throws = (fn, pattern) => { try { fn(); return false; } catch (error) { return pattern.test(error.message); } };
+const near = (a, b, e = 1e-6) => Math.abs(a - b) < e;
+
+// Recorded events in seconds (as the recorder stores them: t after the capture start).
+const ev = (type, id, t, extra = {}) => ({type, id, t, ...extra});
+const events = Object.freeze([
+  ev('sustain', null, 0.05, {down: true}),
+  ev('on', 'a', 0.10, {key: 60, velocity: 80}), ev('on', 'b', 0.102, {key: 64, velocity: 80}), ev('on', 'c', 0.104, {key: 67, velocity: 80}),
+  ev('release', 'a', 0.40), ev('release', 'b', 0.40), ev('release', 'c', 0.41),
+  ev('off', 'a', 0.90), ev('off', 'b', 0.90), ev('off', 'c', 0.90),            // the pedal lifted at 0.9: sound ends there
+  ev('on', 'd', 1.20, {key: 72, velocity: 96}), ev('release', 'd', 1.40), ev('off', 'd', 1.40),
+  ev('on', 'e', 1.50, {key: 74, velocity: 64}), ev('release', 'e', 1.70), ev('off', 'e', 1.70),
+  ev('on', 'f', 1.65, {key: 74, velocity: 64}), ev('release', 'f', 1.80), ev('off', 'f', 1.80),   // re-struck while e still sounds
+  ev('on', 'g', 2.10, {key: 76, velocity: 112}),                                                  // held at Stop
+]);
+const frozenCopy = JSON.stringify(events);
+const length = 2.5;
+
+// ---- Performed notes from the events -------------------------------------------------------------------------
+const performed = performedNotes(events, length);
+check('limits agree with the capture', take.TAKE.notes === MAX_CAPTURE_NOTES && take.TAKE.seconds === MAX_CAPTURE_SECONDS);
+check('seven performed notes in onset order', performed.notes.map(n => n.id).join() === 'a,b,c,d,e,f,g', performed.notes.map(n => n.id));
+check('sustain is explicit: key release 0.4, sound end 0.9', near(performed.notes[0].release, 0.4) && near(performed.notes[0].end, 0.9));
+check('a key held at Stop ends there and is counted', near(performed.notes[6].end, length) && performed.heldAtStop === 1 && performed.pedal === 1);
+check('placed notes: sounding lengths or key lengths', near(placedNotes(performed.notes)[0].offset, 0.9) && near(placedNotes(performed.notes, 'keys')[0].offset, 0.4));
+const legacy = captureNotes(events, length);
+check('captureNotes keeps its report', legacy.report.extended === 3 && legacy.report.pedal === 1 && legacy.notes.length === 7);
+
+// ---- The draft and its edits ---------------------------------------------------------------------------------
+const original = take.initial(performed.notes, length);
+check('the first draft is the performance', take.unchanged(original, original) && original.rev === 0 && original.notes.length === 7 && near(original.length, 2.5));
+check('a draft is immutable', Object.isFrozen(original) && Object.isFrozen(original.notes) && Object.isFrozen(original.notes[0]));
+
+let d = take.move(original, ['a', 'b', 'c'], {dt: 0.2, dk: 2});
+check('moving a chord shifts onset, release and end together and transposes it', near(d.notes[0].onset, 0.3) && near(d.notes[0].release, 0.6) && near(d.notes[0].end, 1.1)
+  && d.notes.filter(n => ['a', 'b', 'c'].includes(n.id)).map(n => n.key).join() === '62,66,69', JSON.stringify(d.notes.slice(0, 3)));
+check('an edit is a new revision; the original is untouched', d.rev === 1 && !take.unchanged(d, original) && near(original.notes[0].onset, 0.1));
+check('moving before the start stops at 0 s', near(take.move(original, ['a'], {dt: -5}).notes.find(n => n.id === 'a').onset, 0));
+check('moving beyond the MIDI range is bounded', take.move(original, ['g'], {dk: 100}).notes.find(n => n.id === 'g').key === 127);
+check('a no-op move returns the same draft', take.move(original, ['a'], {dt: 0}) === original);
+
+d = take.resize(original, 'a', 0.25);
+const a = d.notes.find(n => n.id === 'a');
+check('resizing changes the key length and keeps the sustained tail', near(a.release, 0.25) && near(a.end, 0.75));
+check('a note keeps a minimum length', near(take.resize(original, 'a', 0).notes.find(n => n.id === 'a').release, 0.1 + take.TAKE.minimum));
+
+d = take.setNote(original, 'd', {onset: 1.0, duration: 0.5, key: 71, velocity: 50});
+const dn = d.notes.find(n => n.id === 'd');
+check('precise values set onset, key length, key and velocity', near(dn.onset, 1.0) && near(dn.release, 1.5) && near(dn.end, 1.5) && dn.key === 71 && dn.velocity === 50);
+check('precise values are validated', throws(() => take.setNote(original, 'd', {key: 130}), /0 to 127/) && throws(() => take.setNote(original, 'd', {duration: 0.001}), /at least/)
+  && throws(() => take.setNote(original, 'd', {onset: -1}), /0 s or later/));
+check('velocity for several notes', take.setVelocity(original, ['a', 'b'], 30).notes.filter(n => n.velocity === 30).length === 2);
+
+d = take.remove(original, ['d']);
+check('removing notes', d.notes.length === 6 && !d.notes.some(n => n.id === 'd') && throws(() => take.remove(original, []), /Select notes/));
+
+let dup = take.duplicate(original, ['d', 'e']);
+check('duplicating copies to just after the passage, with new ids naming their source', dup.ids.length === 2 && dup.draft.notes.length === 9
+  && near(dup.draft.notes.find(n => n.id === dup.ids[0]).onset, 1.7) && dup.draft.notes.find(n => n.id === dup.ids[0]).from === 'd');
+check('duplicating over material keeps what follows in place', near(dup.draft.notes.find(n => n.id === 'g').onset, 2.1));
+dup = take.duplicate(original, ['d', 'e'], {room: true});
+check('duplicating with room moves later notes by the passage length', near(dup.draft.notes.find(n => n.id === 'g').onset, 2.6) && near(dup.draft.length, 3.0));
+
+let cut = take.cut(original, 0.5, 1.3);
+check('cutting a passage removes notes starting in it and shortens notes sounding into it', cut.removed === 1 && cut.shortened === 3
+  && near(cut.draft.notes.find(n => n.id === 'a').end, 0.5) && near(cut.draft.notes.find(n => n.id === 'a').release, 0.4) && !cut.draft.notes.some(n => n.id === 'd'));
+check('without closing, a silent gap remains', near(cut.draft.notes.find(n => n.id === 'e').onset, 1.5) && near(cut.draft.length, 2.5));
+cut = take.cut(original, 0.5, 1.3, {close: true});
+check('closing the gap moves later notes left and shortens the take', near(cut.draft.notes.find(n => n.id === 'e').onset, 0.7) && cut.moved === 3 && near(cut.draft.length, 1.7));
+check('a passage of under 20 ms is refused', throws(() => take.cut(original, 1, 1.01), /at least 20 ms/));
+
+const trimmed = take.trimSilence(original);
+check('trimming silence starts the take at its first press', near(trimmed.lead, 0.1) && near(trimmed.draft.notes[0].onset, 0) && near(trimmed.draft.length, 2.4));
+
+const overlaps = take.issues(original).overlaps;
+check('an equal-key re-strike while sounding is reported', overlaps.length === 1 && overlaps[0].join() === 'e,f');
+const counted = take.changes(take.move(take.remove(original, ['d']), ['e'], {dt: 0.1}), original);
+check('changes are counted', counted.removed === 1 && counted.moved === 1 && counted.added === 0);
+check('ranges select notes by their start', take.inRange(original, 1.0, 1.6).join() === 'd,e');
+
+// ---- Limits ---------------------------------------------------------------------------------------------------
+const many = take.initial(Array.from({length: 399}, (_, i) => ({id: `m${i}`, key: 60, velocity: 80, onset: i * 0.01, release: i * 0.01 + 0.005, end: i * 0.01 + 0.005})), 5);
+check('a take holds at most 400 notes', throws(() => take.duplicate(many, ['m0', 'm1']), /at most 400/));
+check('a take lasts at most 600 s', throws(() => take.move(original, ['g'], {dt: 700}), /at most 600/));
+
+// ---- The live audition's bounded voices, reconstructed ---------------------------------------------------------
+const cluster = Array.from({length: 18}, (_, i) => ({key: 48 + i, velocity: 90, onset: i * 0.01, end: 2}));
+const plan = take.voicePlan(cluster, {voices: 16});
+check('a 17th and 18th voice steal the oldest held voices', plan.filter(p => p.cut != null).length === 2 && plan[0].cut != null && plan[1].cut != null && plan[2].cut == null);
+const releasing = [{key: 60, velocity: 90, onset: 0, end: 0.05}, ...Array.from({length: 16}, (_, i) => ({key: 61 + i, velocity: 90, onset: 0.06 + i * 0.001, end: 1}))];
+const relPlan = take.voicePlan(releasing, {voices: 16});
+check('a releasing voice is stolen before a held one', relPlan[0].cut != null && relPlan.slice(1).every(p => p.cut == null));
+
+// ---- The plan takes the edited notes ---------------------------------------------------------------------------
+const editedDraft = take.move(take.remove(original, ['f']), ['d'], {dt: -0.1});
+const chosen = placedNotes(editedDraft.notes);
+const beats = chosen.map(n => [n.onset * 2, n.offset * 2]);         // 120 BPM: two beats a second
+const built = buildCapturePlan({notes: chosen, beats, anchor: 0, target: {track: 'track-1'}, arrangement: 16});
+check('the plan holds exactly the edited notes', built.events.length === 6 && built.events.some(e => e.key === 72 && near(e.beat, 2.2)) && !built.events.some((e, i, all) => all.filter(x => x.key === 74).length > 1));
+check('the recorded events were never changed', JSON.stringify(events) === frozenCopy);
+
+const failed = results.filter(r => !r.ok);
+if (json) console.log(JSON.stringify({passed: results.length - failed.length, failed: failed.length, results}, null, 2));
+else { for (const r of failed) console.log(`FAIL ${r.name} ${r.detail}`); console.log(`${results.length - failed.length}/${results.length} checks passed`); }
+process.exit(failed.length ? 1 : 0);
