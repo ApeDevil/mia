@@ -249,7 +249,18 @@ async function main() {
     const deviceFile = path.join(fixtureDir, 'irregular.json'), keymapFile = path.join(fixtureDir, 'irregular.vil');
     fs.writeFileSync(deviceFile, JSON.stringify(fixtures.irregularLayout()));
     fs.writeFileSync(keymapFile, JSON.stringify(fixtures.irregularKeymap()));
-    check('without a device the toolbar offers to import the LYNX layout', /Import LYNX layout/.test(await page.locator(`${panel} .kb-toolbar`).textContent()));
+    // The LYNX v4 layout is built in (published by the owner): it is offered without an import and waits for a keymap.
+    check('the LYNX v4 layout is built in under LYNX devices', (await page.locator(`${panel} [name=profile] optgroup[label="LYNX devices"] option[value=lynxtone-lynx-v4]`).count()) === 1);
+    await selectProfile('lynxtone-lynx-v4');
+    check('the built-in LYNX v4 draws its 64 switches and needs no import', await page.locator(`${panel} [data-kb-key]`).count() === 64
+      && (await page.locator('#inspector [data-kb-kind]').getAttribute('data-kb-kind')) === 'device'
+      && await page.locator(`${panel} [data-kb-warning]`).count() === 0 && await page.locator('#inspector [data-kb=remove-layout]').count() === 0);
+    await enable();
+    for (const code of ['KeyA', 'KeyE', 'KeyI', 'KeyC']) await page.keyboard.down(code);
+    check('the LYNXgram left home keys play the LYNXtone home chord', (await probe('held')).map(n => n.key).join() === '48,52,55,59');
+    for (const code of ['KeyA', 'KeyE', 'KeyI', 'KeyC']) await page.keyboard.up(code);
+    await page.keyboard.press('Escape');
+    await selectProfile('piano');
     await page.setInputFiles(`${panel} [data-kb-import=layout]`, deviceFile);
     await page.waitForFunction(() => globalThis.miaKeyboardProbe.profile() === 'lynxtone-irregular-split');
     check('every switch of the device is drawn, mapped or not', await page.locator(`${panel} [data-kb-key]`).count() === 57

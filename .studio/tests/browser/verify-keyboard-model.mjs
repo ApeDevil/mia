@@ -5,6 +5,7 @@
 // conflicts, note lifecycles with sustain, missed key-ups and mapping changes, diagnostics, and polyphonic capture.
 import {CONVENTIONAL, SPLIT_DEMO, DEFAULT_SETTINGS, FALLBACK_SCALES, CHROMATIC, LAYOUT_FORMAT, RESERVED_CODES, validateLayout, binding, diagnose, mapLayout,
   applyControl, createNoteState, degreeKey, noteName, chordName, usesFlats, codeIndex, survey, vialKeycode, vilBinding} from '../../mia-ui/keyboard-model.js';
+import {LYNX_V4} from '../../mia-ui/lynx-v4-layout.js';
 import {irregularLayout, irregularKeymap, KEYMAP_CODES} from './keyboard-fixtures.mjs';
 import {createRecorder, captureNotes, noteRequests, buildCapturePlan} from '../../mia-ui/keyboard-capture.js';
 
@@ -169,6 +170,18 @@ check('descriptors are validated', throws(() => validateLayout({format: 'x'}), /
     && throws(() => validateLayout({format: LAYOUT_FORMAT, id: 'c', keys: [{id: 'a', x: 0, y: 0, cell: [1]}]}), /cell/)
     && throws(() => validateLayout({format: LAYOUT_FORMAT, id: 'c', keys: [{id: 'a', x: 0, y: 0, emits: 'telepathy'}]}), /emits/));
   check('the demo layout says it is a demo, not a device', SPLIT_DEMO.kind === 'demo' && /not a real device/.test(SPLIT_DEMO.name) && CONVENTIONAL.kind === 'computer');
+  {
+    const lynx = mapLayout(LYNX_V4, {...DEFAULT_SETTINGS, mapping: 'lynxtone'}, SCALES), by = role => LYNX_V4.keys.filter(k => k.role === role);
+    check('the built-in LYNX v4 is a public device layout of 64 switches with unique matrix cells', LYNX_V4.kind === 'device' && !LYNX_V4.private
+      && LYNX_V4.keys.length === 64 && new Set(LYNX_V4.keys.map(k => k.cell.join())).size === 64);
+    const bound = binding(LYNX_V4);
+    check('the LYNXgram default codes make every LYNXtone switch playable and distinct', diagnose(LYNX_V4, bound, new Set(lynx.actions.keys())).ok
+      && new Set([...lynx.actions.keys()].map(id => bound.get(id))).size === 24 && LYNX_V4.keys.every(k => k.code ? k.emits === 'key' : k.emits !== 'none'));
+    check('LYNX v4 home, reach and lower keys sit on both hands\' four fingers', ['home', 'reach', 'lower'].every(role => by(role).length === 8)
+      && ['Li2', 'Lm2', 'Lr2', 'Lp2', 'Ri2', 'Rm2', 'Rr2', 'Rp2'].every(id => LYNX_V4.keys.find(k => k.id === id).role === 'home'));
+    check('LYNX v4 thumbs stay unassigned (no verified comfort rank)', LYNX_V4.keys.filter(k => k.finger === 'thumb').length === 22
+      && LYNX_V4.keys.filter(k => k.finger === 'thumb').every(k => k.comfort == null && !lynx.actions.has(k.id)) && lynx.actions.size === 24);
+  }
   check('a private flag is kept', validateLayout({...irregularLayout(), private: true}).private && !layout.private);
 
   // Vial keycodes: plain keys are HID positions; everything else is classified, never guessed.
