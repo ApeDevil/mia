@@ -106,7 +106,7 @@ playhead=createPlayhead({transport,op,notice,cue:cueRender,cueable:()=>Boolean(s
 // Read-only transport diagnostics for the browser checks (tests/browser/verify-playhead.cjs); nothing writes here.
 globalThis.miaPlaybackProbe=Object.freeze({time:()=>transport.time(),active:()=>transport.active(),scrub:()=>transport.scrubState(),
   grains:()=>transport.scrubLog.length,log:()=>transport.scrubLog.slice(),decodedBytes:()=>transport.decodedBytes(),
-  alignment:()=>playhead.alignment(),following:()=>playhead.following(),context:()=>transport.context()&&{...transport.context()}});
+  alignment:()=>playhead.alignment(),following:()=>playhead.following(),context:()=>transport.context()&&{...transport.context()},deck:()=>transport.deckProbe()});
 const audition=(name,url,take=null)=>transport.load(name,url,take);
 const graphLab=createSoundLab(op,notice,(name,take)=>audition(name,audioURL(take.audio),take.profile?take:null),chart,
   project=>{chooseProject(project);libraryCache.clear();}, async(project,id)=>{

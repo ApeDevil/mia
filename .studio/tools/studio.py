@@ -316,6 +316,15 @@ def _raw_track(p,t,duration, *, vocal_evidence=None, use_vocal_cache=True, lane_
     engine.load_graph([(proc,[])])
     return render_frames(engine, duration, p.sample_rate)
 
+def realization_code():
+    """Implementation digest of a Track realization: the engine adapters and every helper module they execute, so a
+    change to an adapter, the time map, take replay or clip rendering invalidates reuse (render_project and the
+    Sample Lab melody audition share it)."""
+    from . import stages as stage_ids, vocal as vocal_module, audio_tracks as audio_module
+    from . import sfizz as sfizz_module, timemap as timemap_module, vocal_takes as takes_module
+    return stage_ids.code(_raw_track,raw_track,check_raw_output,render_frames,_lanes,faust_voice_budget,faust_guard,
+                          vocal_module.render_track,vocal_module.synthesize,audio_module,sfizz_module,timemap_module,takes_module)
+
 def realize_track(p,t,duration, **kwargs):
     """A Track's realization: native Graph Instruments through their voice renderer (0.13), every other source
     through the unchanged engine adapters of raw_track."""
@@ -478,8 +487,7 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
     # Implementation identity: the realization and channel code and every helper module they execute, so a change
     # to an engine adapter, the time map, take replay, clip rendering or a processor invalidates reuse.
     recorder=stage_ids.Recorder(p,{
-        'realize':stage_ids.code(_raw_track,raw_track,check_raw_output,render_frames,_lanes,faust_voice_budget,faust_guard,
-                                 vocal_module.render_track,vocal_module.synthesize,audio_module,sfizz_module,timemap_module,takes_module),
+        'realize':realization_code(),
         'channel':stage_ids.code(processed_track,apply_gain_curve,productions.channel_signal,productions.run_inserts,processor_module),
         **{kind:stage_ids.code(render_project,productions.run_inserts) for kind in ('send','bus','mix','master','loudness','delivery')}},
         stage_ids.runtime(ffmpeg()),store=stage_store.Store(enabled=reuse))

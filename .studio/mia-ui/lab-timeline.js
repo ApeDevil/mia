@@ -2,12 +2,14 @@
 // Sample Lab's track timeline (#39): the original audio, its edited sequence and every transformation lane under one
 // elapsed-time ruler, with one zoom, one horizontal scroll and one playhead. It grew out of the Audio Editor (#33) and
 // keeps its editing: the edited sequence is a page-local list of source regions (audio-edit.js) and the source PCM is
-// never rewritten. Playback goes through the shared transport, one lane at a time, so ordinary editing, selection and
-// listening make no Core request and write nothing. Switching the audible lane keeps the listening position, which is
-// how lanes are compared; Lab does not mix lanes.
+// never rewritten. Playback goes through the shared transport, so ordinary editing, selection and listening make no
+// Core request and write nothing. Monitoring (#43) has two modes: the selected lane alone (switching lanes keeps the
+// listening position, which is how lanes are compared) or all lanes together on one clock (lab-monitor.js), with
+// temporary mute, solo and gain. A time range on the ruler selects a passage across lanes to play once or loop.
 import {escape, icon} from "/ui.js";
 import {describeTake, encodeWav} from "/mic-capture.js";
 import * as edit from "/audio-edit.js";
+import {MONITOR, audibility, createLabDeck} from "/lab-monitor.js";
 
 const RULER = 22;
 export const HEIGHTS = Object.freeze({source: 88, sequence: 88, sound: 72, melody: 112, evidence: 96});
@@ -53,7 +55,9 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
       draft = drafts.get(source.key);
       if (!draft || draft.history.present.frames !== source.samples.length) {
         draft = {history: edit.history(edit.initial(source.samples.length)), selection: null, lane: 'source', cursor: 0,
-          fadeMs: edit.DEFAULT_FADE_SECONDS * 1000, scale: 0, scroll: 0, follow: true, saved: false, tool: 'move'};
+          fadeMs: edit.DEFAULT_FADE_SECONDS * 1000, scale: 0, scroll: 0, follow: true, saved: false, tool: 'move',
+          // Listening state (#43): page-local, never part of a lane's recipe or the project.
+          monitor: {mode: 'lane', controls: {}}, span: null};
         drafts.set(source.key, draft);
       }
       pyramid = edit.peaks(source.samples);
@@ -77,7 +81,8 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
     return {source, sequence: current, fadeFrames: fadeFrames(), fadeMs: draft.fadeMs, edited: edited(), key: editKey(),
       seconds: edit.length(current) / rate(), slices: current.placements.length, assembled, step: () => edit.recipeStep(current, fadeFrames()),
       region: sourceRegion(), lane: draft.lane, selection: draft.selection, slice: selectedSlice(), editLane: editLane(),
-      canUndo: draft.history.canUndo, canRedo: draft.history.canRedo, cursor: draft.cursor / rate(), saved: draft.saved};
+      canUndo: draft.history.canUndo, canRedo: draft.history.canRedo, cursor: draft.cursor / rate(), saved: draft.saved,
+      span: draft.span ? {...draft.span} : null, monitor: {mode: draft.monitor.mode, controls: structuredClone(draft.monitor.controls)}};
   }
   const changed = () => onChange(state());
   const selected = () => onSelect(state());
@@ -114,7 +119,8 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
     if (edited()) draft.lane = draft.lane === 'source' ? 'sequence' : draft.lane;
     // The audible edited sequence follows the edit at the same position, so what is heard is what is shown.
     const context = transport.context();
-    if (isOurs() && before !== editKey() && (context.lane === 'sequence' || context.lane === 'source' && context.mode === 'loop')) {
+    if (isOurs() && before !== editKey() && deckMode(context)) refreshDeck(text);
+    else if (isOurs() && before !== editKey() && (context.lane === 'sequence' || context.lane === 'source' && context.mode === 'loop')) {
       if (context.mode === 'loop') { pause(); message = (text ? text + ' ' : '') + 'The loop stopped because the sequence changed.'; }
       else { const playing = transport.active(); listen('sequence', {at: transport.time(), autoplay: playing}); }
     }
@@ -165,9 +171,139 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
   const audible = () => {
     if (!source || !isOurs()) return null;
     const context = transport.context();
+    if (deckMode(context)) return context.key === deckKey(context.only) ? context : null;
     if (context.mode === 'loop' || context.mode === 'variation') return context.key === editKey() || context.lane !== 'sequence' ? context : null;
     return context.key === laneKey(context.lane) ? context : null;
   };
+  const deckMode = context => context?.mode === 'mix' || context?.mode === 'span';
+
+  // ---- Combined and range playback (#43): a deck of lane audio on the shared transport.
+  // Audio of a lane for the deck: {channels, sampleRate, offset} or null with a reason.
+  function laneAudio(laneId) {
+    if (laneId === 'source') return {channels: [source.samples], sampleRate: rate(), offset: 0};
+    if (laneId === 'sequence') return {channels: [assembled()], sampleRate: rate(), offset: 0};
+    const lane = laneById(laneId);
+    return lane?.pcm?.() || null;
+  }
+  // Every lane with what it does in combined playback: audible, muted, silenced by a solo, or unavailable and why.
+  function monitorRows() {
+    const rows = lanes.map(lane => {
+      if (lane.listenable === false) return {id: lane.id, name: lane.name, playable: false, reason: lane.monitorReason || 'analysis only: nothing to hear', silentLane: true};
+      let audio = null, reason = '';
+      try { audio = laneAudio(lane.id); } catch (error) { reason = error.message; }
+      if (!audio && !reason) reason = lane.unavailable || 'nothing to play yet';
+      return {id: lane.id, name: lane.name, playable: Boolean(audio), reason, audio};
+    });
+    const states = audibility(rows, draft.monitor.controls);
+    return rows.map(row => ({...row, ...states.get(row.id)}));
+  }
+  // The content a deck was built from: a later edit, a new lane or a new realization makes it an earlier version.
+  function deckKey(only = null) {
+    const ids = only ? [only] : lanes.filter(lane => lane.listenable !== false).map(lane => lane.id);
+    return ids.map(laneId => `${laneId}=${laneId === 'sequence' ? editKey() : laneId === 'source' ? 'source' : laneById(laneId)?.key ?? ''}`).join('|');
+  }
+  let deck = null;
+  const ourDeck = () => deck && isOurs() && deckMode(transport.context()) ? deck : null;
+  // Loads all lanes (mode 'mix') or one lane (mode 'span', `only`) as a deck, paused or playing, at ruler seconds `at`.
+  function listenDeck({at = null, autoplay = true, range = null, loop = false, once = false, only = null} = {}) {
+    if (!source) return false;
+    const rows = monitorRows().filter(row => row.playable && (!only || row.id === only));
+    if (!rows.length) { say(only ? `${laneName(only)} has nothing to play yet.` : 'No lane has audio to play yet.'); return false; }
+    let next;
+    try {
+      next = createLabDeck(rows.map(row => ({id: row.id, name: row.name, channels: row.audio.channels, sampleRate: row.audio.sampleRate, offset: row.audio.offset || 0})),
+        {controls: only ? {} : draft.monitor.controls, range, loop, once});
+    } catch (error) { say(error.message); return false; }
+    deck = next;
+    const heard = only ? laneName(only) : `All lanes (${rows.filter(row => row.audible).length} audible)`;
+    const identities = {lanes: rows.map(row => row.id), keys: Object.fromEntries(rows.map(row => [row.id, laneKey(row.id)])),
+      offsets: Object.fromEntries(rows.map(row => [row.id, row.audio.offset || 0]))};
+    const scope = range ? ` · ${loop ? 'loop' : 'selection'} ${clock(range.start)}–${clock(range.end)}` : '';
+    transport.loadDeck(next, {name: `${source.label} · ${heard}${scope}`, kind: 'Sample Lab', identity: only ? 'range' : 'all lanes',
+      lab: id, editor: id, sourceKey: source.key, lane: only || 'mix', only, mode: only ? 'span' : 'mix', key: deckKey(only), offset: 0,
+      range, loop, once, ...identities});
+    const start = at ?? (range ? range.start : 0);
+    if (start) transport.jump(Math.max(0, Math.min(start, next.duration)));
+    if (autoplay) transport.toggle();
+    paintPlayhead();
+    return true;
+  }
+  // After an edit or a new lane result, a playing deck is rebuilt at the same position: what is heard is what is shown.
+  function refreshDeck(text = '') {
+    const context = transport.context();
+    if (!isOurs() || !deckMode(context) || context.key === deckKey(context.only)) return;
+    // Only some lanes changed (a new realization, an adjusted variation): swap their audio in the running deck, so the
+    // other lanes keep playing untouched. A lane that appeared, disappeared or moved rebuilds the deck.
+    const running = ourDeck(), ids = context.lanes || [];
+    const now = monitorRows().filter(row => row.playable && (!context.only || row.id === context.only));
+    if (running && now.length === ids.length && now.every(row => ids.includes(row.id) && Math.abs((row.audio.offset || 0) - (context.offsets?.[row.id] || 0)) < 1e-9)) {
+      try {
+        for (const row of now) if (context.keys?.[row.id] !== laneKey(row.id)) running.replace(row.id, row.audio.channels, row.audio.sampleRate);
+        context.key = deckKey(context.only);
+        context.keys = Object.fromEntries(now.map(row => [row.id, laneKey(row.id)]));
+        return;
+      } catch (error) { message = error.message; }
+    }
+    const playing = transport.active(), at = transport.time();
+    if (!listenDeck({at, autoplay: playing, range: context.range, loop: context.loop, once: context.once, only: context.only}))
+      { pause(); message = (text ? text + ' ' : '') + 'Playback stopped: the lanes changed.'; }
+  }
+  // Temporary monitor controls of one lane: they reach the running deck without restarting any lane.
+  function setMonitor(laneId, changes, {notify = true} = {}) {
+    const current = draft.monitor.controls[laneId] || {};
+    const next = {...current, ...changes};
+    if ('db' in changes) next.db = Math.max(MONITOR.minDb, Math.min(MONITOR.maxDb, Number(changes.db) || 0));
+    draft.monitor.controls = {...draft.monitor.controls, [laneId]: next};
+    const running = ourDeck();
+    if (running && transport.context().mode === 'mix') running.controls(draft.monitor.controls);
+    updateHeads();
+    paintPlayhead();
+    if (notify) selected();
+  }
+  function clearMonitor() {
+    draft.monitor.controls = Object.fromEntries(Object.entries(draft.monitor.controls).map(([key, value]) => [key, {db: value.db || 0}]));
+    const running = ourDeck();
+    if (running && transport.context().mode === 'mix') running.controls(draft.monitor.controls);
+    updateHeads();
+    paintPlayhead();
+    selected();
+    say('Solo and mute cleared: every available lane is heard in All lanes.');
+  }
+  function setMode(mode) {
+    if (mode !== 'lane' && mode !== 'mix') return;
+    if (draft.monitor.mode === mode) return;
+    draft.monitor.mode = mode;
+    // Switching mode keeps the position; whatever played continues in the other mode.
+    const context = audible(), playing = Boolean(context) && transport.active(), at = playheadSeconds();
+    if (context) {
+      if (mode === 'mix') listenDeck({at, autoplay: playing, ...(draft.span && context.range ? {range: context.range, loop: context.loop, once: context.once} : {})});
+      else if (context.range && draft.span) listenDeck({at, autoplay: playing, range: context.range, loop: context.loop, once: context.once, only: draft.lane});
+      else listen(draft.lane, {at, autoplay: playing});
+    }
+    draw();
+    selected();
+    say(mode === 'mix' ? 'Monitor: all lanes together on one clock. Mute or solo lanes in their headers.' : `Monitor: ${laneName(draft.lane)} alone.`);
+  }
+  // Plays the selected time range once, or loops it: every audible lane (All lanes) or the selected lane alone.
+  function playSpan({loop = false} = {}) {
+    const span = draft.span;
+    if (!span) { say('Drag on the ruler with Shift (or the Range tool) to select a time range first.'); return false; }
+    const only = draft.monitor.mode === 'mix' ? null : draft.lane;
+    return listenDeck({range: {start: span.start, end: span.end}, loop, once: !loop, only, at: span.start});
+  }
+  function setSpan(start, end, text = '') {
+    const total = extent() / rate();
+    start = Math.max(0, Math.min(total, Number(start))); end = Math.max(0, Math.min(total, Number(end)));
+    if (!(Number.isFinite(start) && Number.isFinite(end))) { say('A range needs a start and an end in seconds.'); return; }
+    if (end < start) [start, end] = [end, start];
+    draft.span = end - start >= MONITOR.minRange ? {start: Math.round(start * 1e6) / 1e6, end: Math.round(end * 1e6) / 1e6} : null;
+    const context = audible();
+    // A playing range follows its new bounds without restarting any lane source it does not have to.
+    if (context?.range && draft.span && ourDeck()) { ourDeck().setRange(draft.span, context.loop); context.range = {...draft.span}; }
+    message = text || (draft.span ? `Time range ${clock(draft.span.start)}–${clock(draft.span.end)} selected across lanes.` : 'The range is shorter than 20 ms: nothing selected.');
+    draw();
+    selected();
+  }
   function url(blob) {
     const next = URL.createObjectURL(blob);
     urls.push(next);
@@ -198,6 +334,8 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
         const lane = laneById(laneId);
         media = lane?.media?.();
         if (!media) { say(lane?.unavailable || 'This lane has nothing to play yet.'); return false; }
+        // A lane that starts later on the ruler (a range result, notes of a region) plays at its position.
+        offset = Math.round((media.offset || 0) * rate());
       }
     } catch (error) { say(error.message); return false; }
     if (media.frames < 2) { say('There is nothing to hear in this selection.'); return false; }
@@ -213,25 +351,52 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
   }
   // Plays or pauses a lane; switching lanes keeps the elapsed position, so two lanes compare at the same moment.
   function toggle(laneId = draft.lane) {
+    if (draft.monitor.mode === 'mix' && laneId === draft.lane) return toggleMix();
     const context = audible();
     if (context?.lane === laneId && context.mode === 'lane') { transport.toggle(); paintPlayhead(); return; }
     const head = playheadSeconds(), end = laneSeconds(laneId);
     listen(laneId, {at: head >= end - 1e-3 ? 0 : head});
   }
-  // Switches between the selected lane and the lane it came from at the same position.
+  function toggleMix() {
+    const context = audible();
+    if (context?.mode === 'mix' && !context.range) { transport.toggle(); paintPlayhead(); return; }
+    const head = playheadSeconds(), end = (extent() - 1) / rate();
+    listenDeck({at: head >= end - 1e-3 ? 0 : head});
+  }
+  // Switches between the selected lane and the lane it came from at the same position. In All lanes the two are
+  // soloed in turn on the running deck, so the comparison never restarts playback.
   function compare() {
+    if (draft.monitor.mode === 'mix') {
+      const laneId = draft.lane, parent = laneId === 'sequence' ? 'source' : laneById(laneId)?.parent;
+      if (!parent) { say('Select an edited or transformed lane to compare it with its source.'); return; }
+      const controls = draft.monitor.controls, onLane = controls[laneId]?.solo && !controls[parent]?.solo;
+      const target = onLane ? parent : laneId, other = onLane ? laneId : parent;
+      draft.monitor.controls = {...Object.fromEntries(Object.entries(controls).map(([key, value]) => [key, {...value, solo: false}])),
+        [target]: {...controls[target], solo: true, mute: false}, [other]: {...controls[other], solo: false}};
+      if (!ourDeck()) listenDeck({at: playheadSeconds()});
+      else ourDeck().controls(draft.monitor.controls);
+      updateHeads();
+      const at = playheadSeconds(), length = laneSeconds(target);
+      say(`Comparing at ${clock(at)} by solo: now ${laneName(target)}${at > length ? ` (it ends at ${clock(length)}: silence here)` : ''}.`);
+      selected();
+      return;
+    }
     const laneId = draft.lane, parent = laneId === 'sequence' ? 'source' : laneById(laneId)?.parent;
     if (!parent) { say('Select an edited or transformed lane to compare it with its source.'); return; }
     const context = audible(), target = context?.lane === laneId ? parent : laneId;
     listen(target, {at: playheadSeconds(), autoplay: context ? transport.active() : true});
     say(`Comparing at the same position: now ${target === laneId ? laneName(laneId) : laneName(parent)}.`);
   }
+  // Whether a lane's audio lies (partly) inside a time range on the ruler.
+  const overlaps = (row, span) => Boolean(row.audio) && row.audio.offset < span.end
+    && (row.audio.offset || 0) + row.audio.channels[0].length / row.audio.sampleRate > span.start;
   function laneSeconds(laneId) {
     if (laneId === 'source') return source.samples.length / rate();
     if (laneId === 'sequence') return edit.length(sequence()) / rate();
     return laneById(laneId)?.seconds || 0;
   }
   function loopSelection() {
+    if (draft.span) { playSpan({loop: true}); return; }
     const selection = draft.selection, item = selectedSlice();
     if (editLane() && (onEditLane(selection) && selection.kind === 'range' || item)) {
       listen(editLane(), {range: selection?.kind === 'range' ? [selection.first, selection.last] : span(item)});
@@ -245,7 +410,7 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
       sourceKey: source.key, lane: draft.lane, mode: 'loop', key: laneKey(draft.lane), offset: 0, frames: media.frames, rate: media.rate}, false, {autoplay: true, loop: true});
   }
   function stop() {
-    if (isOurs()) { pause(); transport.jump(0); }
+    if (isOurs()) { pause(); transport.jump(audible()?.range?.start ?? 0); }
     draft.cursor = 0;
     paintPlayhead();
   }
@@ -436,6 +601,12 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
       else body += audioMarkup(view, top + 4, bottom - 4, lane);
       body += `<path class="lab-lane-rule" d="M0 ${bottom - .5}H${view}"/></g>`;
     }
+    const span = gesture?.type === 'span' && gesture.preview ? gesture.preview : draft.span;
+    if (span) {
+      const x1 = toX(span.start * rate()), x2 = toX(span.end * rate());
+      if (x2 >= 0 && x1 <= view) body += `<rect class="lab-span" data-lab-span x="${x1.toFixed(1)}" y="0" width="${Math.max(1, x2 - x1).toFixed(1)}" height="${height}"><title>Time range ${clock(span.start)}–${clock(span.end)} across lanes</title></rect>
+        <path class="lab-span-edge" d="M${x1.toFixed(1)} 0V${height}M${x2.toFixed(1)} 0V${height}"/>`;
+    }
     body += `<path class="lab-source-position" data-source-position d="M0 0V0" style="display:none"><title>Source position of the audible edited sequence</title></path>`;
     body += `<g data-edit-playhead class="editor-playhead"><path d="M0 0V${height}"/><path class="editor-playhead-handle" d="M-6 0H6L0 9Z"/></g>`;
     if (body !== painted) { svg.innerHTML = body; painted = body; }
@@ -458,28 +629,39 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
       if (frame == null) marker.style.display = 'none';
       else { marker.style.display = ''; marker.setAttribute('d', `M${toX(frame).toFixed(1)} ${row.top}V${row.bottom}`); }
     }
-    const total = laneSeconds(context?.lane || draft.lane);
+    const total = deckMode(context) ? (context.only ? laneSeconds(context.only) : extent() / rate() - 1) : draft.monitor.mode === 'mix' ? extent() / rate() - 1 : laneSeconds(context?.lane || draft.lane);
     const time = container.querySelector('[data-edit-time]');
     const text = `${clock(seconds)} / ${clock(total)}`;
     if (time && time.textContent !== text) time.textContent = text;
     const badge = container.querySelector('[data-edit-audible]');
+    const heard = () => context.mode === 'mix' ? `All lanes · ${monitorRows().filter(row => row.audible).length} audible` : laneName(context.only || context.lane);
     const label = !isOurs() ? 'Not loaded' : !context ? 'Earlier version loaded' :
-      `${playing ? 'Playing' : 'Paused'} · ${context.mode === 'loop' ? 'loop' : context.mode === 'variation' ? 'variation' : laneName(context.lane)}`;
+      `${playing ? 'Playing' : 'Paused'} · ${context.mode === 'loop' ? 'loop' : context.mode === 'variation' ? 'variation' : heard()}${context.range ? ` · ${context.loop ? 'loop' : 'once'} ${clock(context.range.start)}–${clock(context.range.end)}` : ''}`;
     if (badge && badge.textContent !== label) badge.textContent = label;
     const play = container.querySelector('[data-edit=play]');
     if (play) {
-      const pausing = playing && context.lane === draft.lane && context.mode === 'lane';
+      const mix = draft.monitor.mode === 'mix';
+      const pausing = playing && (mix ? context.mode === 'mix' && !context.range : context.lane === draft.lane && context.mode === 'lane');
       const next = pausing ? 'Pause' : 'Play';
-      const title = `${pausing ? 'Pause' : 'Play'} ${laneName(draft.lane)} from the playhead (Space)`;
+      const title = `${pausing ? 'Pause' : 'Play'} ${mix ? 'all audible lanes' : laneName(draft.lane)} from the playhead (Space)`;
       if (play.dataset.label !== next) { play.dataset.label = next; play.innerHTML = `${icon(pausing ? 'pause' : 'play')}<span>${escape(next)}</span>`; }
       if (play.title !== title) play.title = title;
     }
     for (const button of container.querySelectorAll('[data-lab-listen]')) {
-      const on = playing && context.lane === button.dataset.labListen && context.mode === 'lane';
+      const on = playing && context.lane === button.dataset.labListen && (context.mode === 'lane' || context.mode === 'span');
       if (button.dataset.on !== String(on)) {
         button.dataset.on = String(on);
         button.innerHTML = icon(on ? 'pause' : 'play');
         button.setAttribute('aria-pressed', String(on));
+      }
+    }
+    const running = ourDeck();
+    if (running && performance.now() - meterAt > 60) {
+      meterAt = performance.now();
+      const levels = new Map(playing ? running.meters().tracks : []);
+      for (const meter of container.querySelectorAll('[data-lab-meter]')) {
+        const value = levels.get(meter.dataset.labMeter) || 0;
+        if (Math.abs(meter.value - value) > .002) meter.value = value;
       }
     }
     // Follow: page-turn when the audible playhead leaves the visible part.
@@ -488,7 +670,7 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
       if (x < 0 || x > view * .92) { draft.scroll = Math.max(0, position / draft.scale - view * .08); layout(); }
     }
   }
-  let frameRequest = 0;
+  let frameRequest = 0, meterAt = 0;
   function animate() {
     cancelAnimationFrame(frameRequest);
     if (!container.isConnected || !source) return;
@@ -502,13 +684,24 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
     const box = container.querySelector('[data-edit-message]');
     if (box) box.textContent = text;
   }
-  function header(lane, height) {
+  // Mute, solo and what the lane does in combined playback, in its header.
+  function monitorMarkup(row) {
+    if (row.silentLane) return `<span class="lab-monitor" data-lab-state="${escape(row.id)}"><small class="lab-audible none" title="${escape(row.reason)}">Not audio</small></span>`;
+    const text = {audible: 'In mix', muted: 'Muted', silenced: 'Silenced by solo', unavailable: 'Not in mix'}[row.state];
+    return `<span class="lab-monitor" data-lab-state="${escape(row.id)}">
+      <button type="button" class="lab-toggle" data-lab-mute="${escape(row.id)}" aria-pressed="${row.mute}" title="Mute ${escape(row.name)} in All lanes" aria-label="Mute ${escape(row.name)}">M</button>
+      <button type="button" class="lab-toggle" data-lab-solo="${escape(row.id)}" aria-pressed="${row.solo}" title="Solo ${escape(row.name)} in All lanes (several solos are all heard)" aria-label="Solo ${escape(row.name)}">S</button>
+      <small class="lab-audible ${row.state}" title="${escape(row.state === 'audible' ? `Heard in All lanes${row.db ? `, monitor gain ${row.db > 0 ? '+' : ''}${row.db} dB` : ''}` : row.reason)}">${text}${row.db && row.state === 'audible' ? ` ${row.db > 0 ? '+' : ''}${row.db} dB` : ''}</small>
+      <meter class="lab-meter" data-lab-meter="${escape(row.id)}" min="0" max="1" value="0" aria-label="${escape(row.name)} level"></meter></span>`;
+  }
+  function header(lane, height, row) {
     const chosen = lane.id === draft.lane;
-    return `<div class="lab-head ${lane.family || 'f-audio'}${chosen ? ' selected' : ''}${lane.stale ? ' stale' : ''}" style="height:${height}px" data-lane-head="${escape(lane.id)}">
+    return `<div class="lab-head ${lane.family || 'f-audio'}${chosen ? ' selected' : ''}${lane.stale ? ' stale' : ''}${row && !row.silentLane && !row.audible ? ' inaudible' : ''}" style="height:${height}px" data-lane-head="${escape(lane.id)}">
       <button type="button" class="track-head" data-lab-lane="${escape(lane.id)}" aria-pressed="${chosen}" title="${escape(lane.title || lane.name)}">
         <span class="stripe"></span>${icon(lane.glyph || 'audio')}<span class="name"><strong>${escape(lane.name)}</strong><small>${escape(lane.relation || '')}</small>
         ${lane.badge ? `<small class="lab-badge ${escape(lane.badgeTone || '')}">${escape(lane.badge)}</small>` : ''}</span></button>
-      ${lane.listenable === false ? '' : `<button type="button" class="lab-listen" data-lab-listen="${escape(lane.id)}" aria-pressed="false" aria-label="Listen to ${escape(lane.name)}" title="Listen to ${escape(lane.name)} from the playhead (switching lanes keeps the position)">${icon('play')}</button>`}</div>`;
+      ${lane.listenable === false ? '' : `<button type="button" class="lab-listen" data-lab-listen="${escape(lane.id)}" aria-pressed="false" aria-label="Listen to ${escape(lane.name)} alone" title="Listen to ${escape(lane.name)} alone from the playhead (switching lanes keeps the position)">${icon('play')}</button>`}
+      ${row ? monitorMarkup(row) : ''}</div>`;
   }
   function draw() {
     if (!source) { container.hidden = true; container.innerHTML = ''; painted = ''; cancelAnimationFrame(frameRequest); return; }
@@ -522,14 +715,21 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
     const active = container.contains(document.activeElement) ? document.activeElement : null;
     const refocus = !active ? null : active.dataset?.edit ? `[data-edit="${active.dataset.edit}"]` : active.dataset?.labLane ? `[data-lab-lane="${active.dataset.labLane}"]`
       : active.dataset?.labListen ? `[data-lab-listen="${active.dataset.labListen}"]` : '[data-edit-scroll]';
-    const heights = rows();
+    const heights = rows(), monitorState = new Map(monitorRows().map(row => [row.id, row]));
+    const mix = draft.monitor.mode === 'mix', span = draft.span;
+    const anyControl = Object.values(draft.monitor.controls).some(value => value.mute || value.solo);
     container.innerHTML = `<div class="tools lab-toolbar" role="toolbar" aria-label="Playback and editing">
         <span class="lab-group" role="group" aria-label="Playback">
-          <button type="button" data-edit="play" class="primary" title="Play or pause the selected lane from the playhead (Space)"></button>
+          <span class="editor-mode lab-monitor-mode" role="radiogroup" aria-label="Monitor">
+            <label title="Play the selected lane alone (switching lanes keeps the position)"><input type="radio" name="lab-monitor" value="lane" ${mix ? '' : 'checked'}> Selected lane</label>
+            <label title="Play every audible lane together on one clock; mute and solo in the lane headers (A)"><input type="radio" name="lab-monitor" value="mix" ${mix ? 'checked' : ''}> All lanes</label></span>
+          <button type="button" data-edit="play" class="primary" title="Play or pause from the playhead (Space)"></button>
           ${tool('stop', '', 'stop', 'Stop and return to the start')}
-          ${tool('original', 'Original', '', 'Play the original from the playhead')}
-          ${tool('compare', 'Compare', 'compare', 'Switch between the selected lane and the lane it came from at the same position (C)', draft.lane === 'source')}
-          ${tool('loop', '', 'loop', 'Loop the selected range or slice, or the selected lane (L)')}
+          ${tool('original', 'Original', '', 'Play the original alone from the playhead')}
+          ${tool('compare', 'Compare', 'compare', mix ? 'Solo the selected lane and the lane it came from in turn, at the same position (C)' : 'Switch between the selected lane and the lane it came from at the same position (C)', draft.lane === 'source')}
+          ${tool('play-span', '', 'play-range', `Play the time range once (P): ${mix ? 'every audible lane' : 'the selected lane'}`, !span)}
+          ${tool('loop', '', 'loop', 'Loop the time range, the selected range or slice, or the selected lane (L)')}
+          ${anyControl ? tool('clear-monitor', 'Clear solo/mute', '', 'Clear every solo and mute so all available lanes are heard') : ''}
           <output data-edit-time class="editor-time"></output><span class="badge" data-edit-audible></span>
           <label class="choice" title="Keep the playhead in view while playing"><input type="checkbox" data-edit-follow ${draft.follow ? 'checked' : ''}> Follow</label></span>
         <span class="toolbar-divider"></span>
@@ -547,12 +747,19 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
           ${tool('restore', 'Restore', '', 'Start again from the unedited source (one undoable edit)', !canEdit || !edited())}</span>
         <span class="toolbar-divider"></span>
         <span class="editor-zoom" role="group" aria-label="Zoom">${tool('zoom-out', '', 'zoom-out', 'Zoom out (−)')}${tool('zoom-in', '', 'zoom-in', 'Zoom in (+)')}${tool('fit', 'Fit', '', 'Show everything (0)')}</span></div>
+      ${span ? `<form class="tools lab-span-bar" data-lab-span-form aria-label="Time range">
+        <span class="lab-span-scope">Time range</span>
+        <label>Start (s) <input name="span-start" type="number" step="0.001" min="0" value="${span.start.toFixed(3)}" required></label>
+        <label>End (s) <input name="span-end" type="number" step="0.001" min="0" value="${span.end.toFixed(3)}" required></label>
+        <button type="submit">Set</button>
+        <small data-lab-span-info>${(span.end - span.start).toFixed(3)} s · ${mix ? `${[...monitorState.values()].filter(row => row.audible && overlaps(row, span)).length} audible lanes in range` : `${escape(laneName(draft.lane))} alone`}</small>
+        <button type="button" data-edit="clear-span" title="Clear the time range (Esc)">Clear</button></form>` : ''}
       <div class="lab-timeline-grid">
-        <div class="lab-heads" role="group" aria-label="Lanes"><div class="lab-ruler-head" style="height:${RULER}px">Time</div>${heights.map(({lane, top, bottom}) => header(lane, bottom - top)).join('')}</div>
+        <div class="lab-heads" role="group" aria-label="Lanes"><div class="lab-ruler-head" style="height:${RULER}px">Time</div>${heights.map(({lane, top, bottom}) => header(lane, bottom - top, monitorState.get(lane.id))).join('')}</div>
         <div class="editor-view lab-view" data-edit-scroll tabindex="0" role="application"
-          aria-label="Lanes on one time ruler. Click to place the playhead, drag the ruler to scrub, drag a slice of the edited lane to move it, drag its edge to trim, drag empty space to select a range. Up and Down select another lane.">
+          aria-label="Lanes on one time ruler. Click to place the playhead, drag the ruler to scrub, Shift-drag the ruler to select a time range across lanes, drag a slice of the edited lane to move it, drag its edge to trim, drag empty space to select a range. Up and Down select another lane.">
           <div data-edit-spacer class="editor-spacer"><svg data-edit-svg class="editor-svg" role="presentation"></svg></div></div></div>
-      <p class="muted lab-summary" data-edit-summary>${current.placements.length} ${current.placements.length === 1 ? 'slice' : 'slices'} · ${clock(total / rate())} edited${gaps > 0 ? ` · ${(gaps / rate()).toFixed(3)} s of silence in gaps` : ''} · edge fades ${draft.fadeMs} ms${edit.unchanged(current) ? ' · unedited' : ''}${selection?.kind === 'range' ? ` · range ${clock(selection.first / rate())}–${clock(selection.last / rate())} selected on the ${selection.lane === 'source' ? 'original' : 'edited lane'}` : ''}${canEdit ? '' : ' · this source opens for listening and transformation only'}</p>
+      <p class="muted lab-summary" data-edit-summary>${current.placements.length} ${current.placements.length === 1 ? 'slice' : 'slices'} · ${clock(total / rate())} edited${gaps > 0 ? ` · ${(gaps / rate()).toFixed(3)} s of silence in gaps` : ''} · edge fades ${draft.fadeMs} ms${edit.unchanged(current) ? ' · unedited' : ''}${selection?.kind === 'range' ? ` · range ${clock(selection.first / rate())}–${clock(selection.last / rate())} selected on the ${selection.lane === 'source' ? 'original' : 'edited lane'}` : ''}${span ? ` · selection: time range ${clock(span.start)}–${clock(span.end)} across lanes (displayed positions, not necessarily the same source events)` : item ? ' · selection: one slice' : selection?.kind === 'range' ? '' : ` · selection: the whole ${escape(laneName(draft.lane))} lane`}${canEdit ? '' : ' · this source opens for listening and transformation only'}</p>
       <p role="status" class="muted" data-edit-message>${escape(message)}</p>`;
     painted = '';
     if (refocus) { const target = container.querySelector(refocus); (target && !target.disabled ? target : viewport())?.focus({preventScroll: true}); }
@@ -566,7 +773,14 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
   const pointerX = event => event.clientX - container.querySelector('[data-edit-svg]').getBoundingClientRect().left;
   const rowAt = y => layoutRows.find(row => y >= row.top && y < row.bottom) || null;
   function hit(x, y, shift = false) {
-    if (y < RULER) return {type: 'ruler'};
+    if (y < RULER) {
+      const span = draft.span;
+      if (span) {
+        if (Math.abs(x - toX(span.start * rate())) <= EDGE) return {type: 'span', edge: 'start'};
+        if (Math.abs(x - toX(span.end * rate())) <= EDGE) return {type: 'span', edge: 'end'};
+      }
+      return shift || draft.tool === 'range' ? {type: 'span'} : {type: 'ruler'};
+    }
     const row = rowAt(y);
     if (!row) return {type: 'none'};
     const lane = row.lane.id;
@@ -613,18 +827,28 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
     updateHeads();
   });
   function updateHeads() {
+    const states = new Map(monitorRows().map(row => [row.id, row]));
     for (const head of container.querySelectorAll('[data-lane-head]')) {
-      const chosen = head.dataset.laneHead === draft.lane;
+      const chosen = head.dataset.laneHead === draft.lane, row = states.get(head.dataset.laneHead);
       head.classList.toggle('selected', chosen);
       head.querySelector('[data-lab-lane]')?.setAttribute('aria-pressed', String(chosen));
+      const slot = head.querySelector('[data-lab-state]');
+      if (row && slot) {
+        head.classList.toggle('inaudible', !row.silentLane && !row.audible);
+        const focused = slot.contains(document.activeElement) ? document.activeElement.dataset.labMute !== undefined ? 'mute' : 'solo' : null;
+        slot.outerHTML = monitorMarkup(row);
+        if (focused) head.querySelector(`[data-lab-${focused}]`)?.focus({preventScroll: true});
+      }
     }
+    const clearButton = container.querySelector('[data-edit=clear-monitor]'), any = Object.values(draft.monitor.controls).some(value => value.mute || value.solo);
+    if (Boolean(clearButton) !== any) draw();
   }
   container.addEventListener('pointermove', event => {
     if (gesture?.pointer !== event.pointerId) {
       const svg = event.target.closest?.('[data-edit-svg]');
       if (svg && source && !gesture) {
         const box = svg.getBoundingClientRect(), found = hit(event.clientX - box.left, event.clientY - box.top, event.shiftKey);
-        svg.style.cursor = found.type.startsWith('trim') ? 'ew-resize' : found.type === 'move' ? 'grab' : found.type === 'ruler' ? 'col-resize'
+        svg.style.cursor = found.type.startsWith('trim') || found.edge ? 'ew-resize' : found.type === 'move' ? 'grab' : found.type === 'ruler' ? 'col-resize' : found.type === 'span' ? 'text'
           : found.type === 'range' ? 'text' : event.target.closest('[data-melody-note]') ? 'pointer' : 'default';
       }
       return;
@@ -634,6 +858,14 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
     gesture.moved = true;
     const target = Math.max(0, toFrame(x)), reach = SNAP * draft.scale, delta = target - gesture.frame0;
     if (gesture.type === 'ruler') return scrub(target);
+    if (gesture.type === 'span') {
+      const seconds = target / rate(), span = draft.span;
+      if (gesture.edge === 'start') gesture.preview = {start: Math.min(seconds, span.end), end: Math.max(seconds, span.end)};
+      else if (gesture.edge === 'end') gesture.preview = {start: Math.min(span.start, seconds), end: Math.max(span.start, seconds)};
+      else gesture.preview = {start: Math.min(gesture.frame0, target) / rate(), end: Math.max(gesture.frame0, target) / rate()};
+      paint();
+      return;
+    }
     if (gesture.type === 'lane') return;
     if (gesture.type === 'range') {
       const limit = gesture.readOnly ? source.samples.length : Infinity;
@@ -669,7 +901,10 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
     const seconds = target / rate();
     if (!gesture.scrubbing) {
       const context = audible();
-      if (!context || context.mode === 'loop') listen(context?.lane || draft.lane, {at: seconds, autoplay: false});
+      if (!context || context.mode === 'loop') {
+        if (draft.monitor.mode === 'mix') listenDeck({at: seconds, autoplay: false});
+        else listen(context?.lane || draft.lane, {at: seconds, autoplay: false});
+      }
       gesture.scrubbing = transport.beginScrub();
     }
     const context = audible();
@@ -684,6 +919,11 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
     const x = pointerX(event), target = Math.max(0, toFrame(x));
     let changedSelection = true;
     if (current.scrubbing) { transport.endScrub(true); draft.cursor = target; changedSelection = false; }
+    else if (current.type === 'span') {
+      if (current.moved && current.preview) { setSpan(current.preview.start, current.preview.end); return; }
+      seek(Math.min(target, extent()));
+      changedSelection = false;
+    }
     else if (!current.moved) {
       if (current.note !== null && current.lane) { onNote(current.lane, current.note); draw(); return; }
       if (current.type === 'range' && !current.readOnly) {
@@ -727,13 +967,26 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
     undo, redo,
     restore: () => { if (commit(current => edit.initial(current.frames), 'Restored the original. Undo returns to the edits.')) draft.selection = null; draw(); },
     'zoom-in': () => zoom(2), 'zoom-out': () => zoom(.5), fit: () => { fit(); layout(); },
+    'play-span': () => playSpan(), 'clear-span': () => { draft.span = null; draw(); selected(); say('Time range cleared.'); },
+    'clear-monitor': clearMonitor,
   };
   container.addEventListener('click', event => {
     if (!source) return;
     const action = event.target.closest('[data-edit]')?.dataset.edit;
     if (action) { actions[action]?.(); return; }
+    const mute = event.target.closest('[data-lab-mute]')?.dataset.labMute, solo = event.target.closest('[data-lab-solo]')?.dataset.labSolo;
+    if (mute) { const on = !draft.monitor.controls[mute]?.mute; setMonitor(mute, {mute: on}); say(`${laneName(mute)} ${on ? 'muted' : 'unmuted'} in All lanes.`); return; }
+    if (solo) { const on = !draft.monitor.controls[solo]?.solo; setMonitor(solo, {solo: on}); say(`${laneName(solo)} ${on ? 'soloed' : 'no longer soloed'} in All lanes.`); return; }
     const listenTo = event.target.closest('[data-lab-listen]')?.dataset.labListen;
-    if (listenTo) { chooseLane(listenTo, true); updateHeads(); selected(); toggle(listenTo); return; }
+    if (listenTo) {
+      chooseLane(listenTo, true); updateHeads(); selected();
+      // The lane's own play button always plays that lane alone, whatever the monitor mode.
+      const context = audible();
+      if (context?.lane === listenTo && context.mode === 'lane') { transport.toggle(); paintPlayhead(); return; }
+      const head = playheadSeconds(), end = laneSeconds(listenTo);
+      listen(listenTo, {at: head >= end - 1e-3 ? 0 : head});
+      return;
+    }
     const laneId = event.target.closest('[data-lab-lane]')?.dataset.labLane;
     if (laneId) chooseLane(laneId);
   });
@@ -741,6 +994,13 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
     if (!source) return;
     if (event.target.matches('[data-edit-follow]')) draft.follow = event.target.checked;
     if (event.target.name === 'edit-tool') { draft.tool = event.target.value; viewport()?.focus({preventScroll: true}); }
+    if (event.target.name === 'lab-monitor') setMode(event.target.value);
+  });
+  container.addEventListener('submit', event => {
+    if (!source || !event.target.matches('[data-lab-span-form]')) return;
+    event.preventDefault();
+    const values = new FormData(event.target);
+    setSpan(values.get('span-start'), values.get('span-end'));
   });
   container.addEventListener('keydown', event => {
     if (!source || event.target.closest('input, select, textarea')) return;
@@ -748,7 +1008,7 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
     const run = name => { event.preventDefault(); actions[name](); };
     if (key === 'Escape') {
       if (gesture) { event.preventDefault(); cancelGesture(); return; }
-      if (draft.selection) { event.preventDefault(); draft.selection = null; draw(); selected(); }
+      if (draft.selection || draft.span) { event.preventDefault(); draft.selection = null; draft.span = null; draw(); selected(); }
       return;
     }
     if (command && (key === 'z' || key === 'Z')) return run(event.shiftKey ? 'redo' : 'undo');
@@ -760,6 +1020,8 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
     if (key === 's' || key === 'S') return run('split');
     if (key === 'l' || key === 'L') return run('loop');
     if (key === 'c' || key === 'C') return run('compare');
+    if (key === 'p' || key === 'P') return run('play-span');
+    if (key === 'a' || key === 'A') { event.preventDefault(); setMode(draft.monitor.mode === 'mix' ? 'lane' : 'mix'); return; }
     if (key === 'Delete' || key === 'Backspace') return run(event.shiftKey ? 'remove-close' : 'remove');
     if (key === '+' || key === '=') return run('zoom-in');
     if (key === '-') return run('zoom-out');
@@ -797,8 +1059,9 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
       const same = signature(next) === signature(lanes);
       lanes = next;
       if (draft && !lanes.some(lane => lane.id === draft.lane)) draft.lane = lanes.some(lane => lane.id === 'sequence') && edited() ? 'sequence' : 'source';
-      if (same && container.querySelector('[data-edit-svg]')) { painted = ''; layout(); }
+      if (same && container.querySelector('[data-edit-svg]')) { painted = ''; layout(); updateHeads(); }
       else draw();
+      refreshDeck();
     },
     // Repaints lane content (progress, included notes) without rebuilding the controls.
     repaint() { if (source) { painted = ''; paint(); } },
@@ -812,6 +1075,9 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
       selected();
     },
     listen,
+    // Monitoring (#43): mode, temporary lane controls, the time range and combined or range playback.
+    setMode, setMonitor, clearMonitor, setSpan, playSpan, listenDeck, monitorRows: () => source ? monitorRows() : [],
+    deckProbe: () => ourDeck()?.probe() || null,
     state,
     say,
     // Exact numeric edits of the selected slice (seconds), and the edge fade (milliseconds).
