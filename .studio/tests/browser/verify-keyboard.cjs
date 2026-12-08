@@ -98,9 +98,9 @@ async function main() {
     await page.waitForSelector(`${panel} [data-kb-diagram]`);
     check('Studio offers a Keyboard workspace', await page.locator('[data-action=studio-mode][data-value=Keyboard][aria-pressed=true]').count() === 1);
     check('musical keys are off by default', (await page.locator(`${panel} [data-kb-mode]`).getAttribute('data-kb-mode')) === 'off');
-    check('the scales come from the knowledge collection', /knowledge collection/.test(await page.locator(panel).textContent())
+    check('the scales come from the knowledge collection', /knowledge collection/.test(await page.locator('#inspector').textContent())
       && requests.some(r => r.operation === 'knowledge_scales'));
-    check('the audition is named as not the Instrument', /not the assigned Instrument/.test(await page.locator(panel).textContent()));
+    check('the audition is named as not the Instrument', /not the assigned Instrument/.test(await page.locator('#inspector [data-kb-sound]').textContent()));
     const actions = await probe('actions');
     check('piano rows map Z, C and B to C4, E4 and G4', [actions.KeyZ.key, actions.KeyC.key, actions.KeyB.key].join() === '60,64,67');
     check('the diagram labels notes and host keys', (await page.locator(`${panel} [data-kb-key=KeyZ] .kb-note`).textContent()) === 'C4'
@@ -221,10 +221,10 @@ async function main() {
       {id: 'Lr', x: 1, y: 1, hand: 'left', finger: 'ring', role: 'home', code: 'Digit0'},
       {id: 'Lp', x: 0, y: 1.5, hand: 'left', finger: 'pinky', role: 'home', emits: 'mouse'},
       {id: 'Lt', x: 3.5, y: 3, hand: 'left', finger: 'thumb', comfort: 1, code: 'Escape'}]}));
-    await page.setInputFiles(`${panel} [data-kb-import]`, layoutFile);
+    await page.setInputFiles(`${panel} [data-kb-import=layout]`, layoutFile);
     await page.waitForFunction(() => globalThis.miaKeyboardProbe.profile() === 'lynxtone-synthetic-board');
-    const diagnosis = await page.locator(`${panel} [data-kb-diagnostics]`).textContent();
-    check('diagnostics name the duplicate, the unreadable and the reserved switch', /Digit0 is sent by Lm, Lr/.test(diagnosis) && /Lp sends no key the browser can read \(it sends a mouse\)/.test(diagnosis)
+    const diagnosis = await page.locator(`#inspector [data-kb-diagnostics]`).textContent();
+    check('diagnostics name the duplicate, the unreadable and the reserved switch', /Digit0 is sent by Lm, Lr/.test(diagnosis) && /Lp sends no key the browser can read \(it sends a mouse button\)/.test(diagnosis)
       && /Lt sends Escape/.test(diagnosis), diagnosis);
     check('the imported layout stays in the browser', !requests.some(r => r.path === '/api/operation' && /layout/.test(r.operation)));
     await page.click(`${panel} [data-kb=calibrate]`);
@@ -235,14 +235,73 @@ async function main() {
       await page.keyboard.press(code);
     }
     check('calibration walks every used switch', calibrationOrder.length === 5 && !(await page.locator(`${panel} [data-kb-calibrating]`).count()), calibrationOrder.join());
-    check('after calibration the layout is usable', /Usable/.test(await page.locator(`${panel} [data-kb-diagnostics] summary`).textContent()));
+    check('after calibration the layout is usable', /Usable/.test(await page.locator(`#inspector [data-kb-diagnostics] summary`).textContent()));
     await enable();
     for (const code of ['KeyJ', 'KeyK', 'KeyL', 'Semicolon']) await page.keyboard.down(code);
     check('the calibrated switches play the LYNXtone home chord', (await probe('held')).map(n => n.key).join() === '48,52,55,59');
     for (const code of ['KeyJ', 'KeyK', 'KeyL', 'Semicolon']) await page.keyboard.up(code);
-    await page.evaluate(() => { document.querySelector('#keyboard-panel [data-kb-diagnostics]').open = true; });
-    await page.click(`${panel} [data-kb=remove-layout]`);
-    await selectProfile('piano');
+    await page.click(`#inspector [data-kb=remove-layout]`);
+    await page.waitForFunction(() => globalThis.miaKeyboardProbe.profile() === 'piano');
+
+    // ---- An irregular device layout (#50): Vial keymap import, survey, one event per switch, persistence.
+    const fixtures = await import(path.join(__dirname, 'keyboard-fixtures.mjs'));
+    const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mia-keyboard-device-'));
+    const deviceFile = path.join(fixtureDir, 'irregular.json'), keymapFile = path.join(fixtureDir, 'irregular.vil');
+    fs.writeFileSync(deviceFile, JSON.stringify(fixtures.irregularLayout()));
+    fs.writeFileSync(keymapFile, JSON.stringify(fixtures.irregularKeymap()));
+    check('without a device the toolbar offers to import the LYNX layout', /Import LYNX layout/.test(await page.locator(`${panel} .kb-toolbar`).textContent()));
+    await page.setInputFiles(`${panel} [data-kb-import=layout]`, deviceFile);
+    await page.waitForFunction(() => globalThis.miaKeyboardProbe.profile() === 'lynxtone-irregular-split');
+    check('every switch of the device is drawn, mapped or not', await page.locator(`${panel} [data-kb-key]`).count() === 57
+      && await page.locator(`${panel} [data-kb-key].idle`).count() === 33 && await page.locator(`${panel} .kb-module`).count() === 4);
+    check('the device is named as a device and the demo as a demo', (await page.locator('#inspector [data-kb-kind]').getAttribute('data-kb-kind')) === 'device'
+      && /not a real device/.test(await page.locator(`${panel} [name=profile] option[value=lynxtone-split-demo]`).evaluate(o => o.parentElement.label))
+      && (await page.locator(`${panel} [name=profile] optgroup[label="Devices in this browser"] option`).count()) === 1);
+    check('before binding, the device asks for a keymap or calibration', await page.locator(`${panel} [data-kb-warning]`).count() === 1);
+    await page.setInputFiles('#inspector [data-kb-import=keymap]', keymapFile);
+    await page.waitForFunction(() => /^Bound 39 switches/.test(document.querySelector('#keyboard-panel [data-kb-message]')?.textContent || ''));
+    const surveyText = await page.locator('#inspector [data-kb-survey]').textContent();
+    check('the inspector counts every switch by what it sends', /57 switches · 37 send a readable key/.test(surveyText) && /2 layer/.test(surveyText) && /1 mouse/.test(surveyText)
+      && /2 modified/.test(surveyText) && /2 reserved/.test(surveyText), surveyText);
+    check('the shared code of two used switches is named', /Digit0 is sent by .*R(p|r)3, R(r|p)3/.test(await page.locator('#inspector [data-kb-diagnostics]').textContent()));
+    check('unreadable switches show what they send', (await page.locator(`${panel} [data-kb-key="L-thumb-c"] .kb-code`).textContent()) === 'layer'
+      && (await page.locator(`${panel} [data-kb-key="R-wheel"] .kb-code`).textContent()) === 'custom');
+    await enable();
+    await page.keyboard.down('KeyF');
+    check('one host event plays only its switch: the used switch wins a shared code', JSON.stringify(await probe('held')) === JSON.stringify([{key: 48, velocity: 80}])
+      && await page.locator(`${panel} [data-kb-key].held`).count() === 1 && await page.locator(`${panel} [data-kb-key="L-index-home"].held`).count() === 1
+      && await probe('selected') === 'L-index-home');
+    check('the inspector shows the pressed switch', /Li2/.test(await page.locator('#inspector [data-kb-selected]').textContent())
+      && /KeyF/.test(await page.locator('#inspector [data-kb-selected]').textContent()));
+    for (const code of ['KeyD', 'KeyS', 'KeyU', 'KeyI', 'KeyO']) await page.keyboard.down(code);
+    await settle();
+    check('a two-hand chord holds six notes on six switches', (await probe('held')).map(n => n.key).join() === '48,52,55,62,65,69'
+      && await page.locator(`${panel} [data-kb-key].held`).count() === 6);
+    for (const code of ['KeyD', 'KeyS']) await page.keyboard.up(code);
+    check('releasing two keys keeps the other four', (await probe('held')).length === 4 && await page.locator(`${panel} [data-kb-key].held`).count() === 4);
+    await page.keyboard.down('Space');
+    check('an unranked thumb (Space) is not a control on this device', !(await probe('sustained')).length && !(await page.locator(`${panel} [data-kb-sustain]`).textContent()).includes('on'));
+    await page.keyboard.up('Space');
+    for (const code of ['KeyF', 'KeyU', 'KeyI', 'KeyO']) await page.keyboard.up(code);
+    await settle();
+    check('every note ends with its key', (await probe('held')).length === 0 && await probe('voices') === 0);
+    await page.keyboard.press('Escape');
+    await page.click(`${panel} [data-kb=zoom][data-value="1"]`);
+    check('the diagram can be enlarged inside its own scroller', (await page.locator(`${panel} [data-kb-diagram]`).getAttribute('data-kb-zoom')) === '1.25'
+      && await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+    await page.click(`${panel} [data-kb=zoom][data-value="0"]`);
+    await shot('device');
+    // Persistence: after a reload the device, its keymap binding and the profile are still selected.
+    await page.reload();
+    await page.waitForSelector(`${panel} [data-kb-diagram]`);
+    await page.waitForFunction(() => globalThis.miaKeyboardProbe?.profile() === 'lynxtone-irregular-split');
+    check('after a restart the device stays selected with its keymap', (await probe('codes')).KeyF === 'L-index-home' && /keymap from irregular\.vil/.test(await page.locator('#inspector [data-kb-survey]').textContent()));
+    check('no horizontal shell overflow', await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
+    const toolbarNames = await page.locator(`${panel} .kb-toolbar button, ${panel} .kb-toolbar label.kb-file`).evaluateAll(nodes => nodes.map(n => [n.querySelector('svg.icon') ? 'icon' : '', n.textContent.trim()]));
+    check('primary actions carry an icon and a visible label', toolbarNames.length >= 4 && toolbarNames.every(([glyph, text]) => glyph && text), JSON.stringify(toolbarNames));
+    await page.click('#inspector [data-kb=remove-layout]');
+    await page.waitForFunction(() => globalThis.miaKeyboardProbe.profile() === 'piano');
+    check('removing the device forgets its calibration', !(await page.evaluate(() => localStorage.getItem('mia:keyboard-binding-notes'))).includes('irregular-split'));
 
     // ---- Capture a performed idea: chord with sustain, rests, a melody.
     await enable();

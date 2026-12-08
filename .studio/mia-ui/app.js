@@ -427,7 +427,8 @@ function projectFilter(){
 }
 function renderStudioSelection(){
   if(state.tab!=='Studio'||!state.detail)return;
-  inspector.innerHTML=studioInspector(state.detail);
+  // Studio Keyboard (#50) shows the keyboard's own context in the inspector instead of the score's.
+  if(state.mode==='Keyboard'&&$('keyboard-panel'))keyboardPanel.paintInspector();else inspector.innerHTML=studioInspector(state.detail);
   const editor=$('detail-content');
   if(editor){
     const roll=editor.querySelector('.piano-scroll'), offset=roll&&[roll.scrollLeft,roll.scrollTop];
@@ -573,7 +574,7 @@ async function renderWorkspace(tab) {
       detail.presentation=presentation;
       state.detail=detail;state.production=production;state.jobs=jobs;
       area.innerHTML=studioFrame(projects,detail,production);
-      if(state.mode==='Keyboard')void keyboardPanel.mount($('keyboard-panel'),detail);
+      if(state.mode==='Keyboard')void keyboardPanel.mount($('keyboard-panel'),detail,{inspector,revealInspector:()=>{if(panels.inspector)togglePanel('inspector');}});
       renderStudioSelection();renderPanels();contextBar();
       const timeline=$('arrangement-scroll');if(timeline&&scroll) [timeline.scrollLeft,timeline.scrollTop]=scroll;
       const roll=view.querySelector('.piano-scroll');if(roll&&rollScroll)[roll.scrollLeft,roll.scrollTop]=rollScroll;

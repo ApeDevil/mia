@@ -3,8 +3,9 @@
 //   node .studio/tests/browser/verify-keyboard-model.mjs [--json]
 // Original synthetic fixtures only: scale arithmetic, octave boundaries, LYNXtone degree topology and finger
 // conflicts, note lifecycles with sustain, missed key-ups and mapping changes, diagnostics, and polyphonic capture.
-import {CONVENTIONAL, SPLIT_DEMO, DEFAULT_SETTINGS, FALLBACK_SCALES, CHROMATIC, LAYOUT_FORMAT, validateLayout, binding, diagnose, mapLayout,
-  applyControl, createNoteState, degreeKey, noteName, chordName, usesFlats} from '../../mia-ui/keyboard-model.js';
+import {CONVENTIONAL, SPLIT_DEMO, DEFAULT_SETTINGS, FALLBACK_SCALES, CHROMATIC, LAYOUT_FORMAT, RESERVED_CODES, validateLayout, binding, diagnose, mapLayout,
+  applyControl, createNoteState, degreeKey, noteName, chordName, usesFlats, codeIndex, survey, vialKeycode, vilBinding} from '../../mia-ui/keyboard-model.js';
+import {irregularLayout, irregularKeymap, KEYMAP_CODES} from './keyboard-fixtures.mjs';
 import {createRecorder, captureNotes, noteRequests, buildCapturePlan} from '../../mia-ui/keyboard-capture.js';
 
 const json = process.argv.includes('--json');
@@ -155,6 +156,65 @@ check('calibration overrides defaults and resolves the problems', diagnose(custo
 check('calibration can mark a switch as sending nothing', !binding(custom, {a: null}).has('a'));
 check('descriptors are validated', throws(() => validateLayout({format: 'x'}), /format/) && throws(() => validateLayout({format: LAYOUT_FORMAT, id: 'ok', keys: [{id: 'a', x: 0, y: 0}, {id: 'a', x: 1, y: 0}]}), /twice/)
   && throws(() => validateLayout({format: LAYOUT_FORMAT, id: 'ok', keys: [{id: 'a', x: 0, y: 0, role: 'palm'}]}), /role/));
+
+// ---- Irregular device layouts and Vial keymaps (#50) ---------------------------------------------------------------------
+{
+  const layout = validateLayout(irregularLayout());
+  const thumbs = side => layout.keys.filter(k => k.hand === side && k.finger === 'thumb');
+  check('an irregular device layout keeps every switch, both 11-switch thumb groups and the wheel push', layout.keys.length === 57
+    && thumbs('left').length === 11 && thumbs('right').length === 11 && layout.keys.some(k => k.id === 'R-wheel' && !k.finger) && layout.kind === 'device');
+  check('staggered columns keep their own positions (no rectangular grid)', new Set(layout.keys.filter(k => k.role === 'home').map(k => k.y)).size > 2
+    && layout.keys.some(k => k.r !== 0));
+  check('cells are validated and unique', throws(() => validateLayout({...irregularLayout(), keys: [{id: 'a', x: 0, y: 0, cell: [1, 2]}, {id: 'b', x: 1, y: 0, cell: [1, 2]}]}), /appears twice/)
+    && throws(() => validateLayout({format: LAYOUT_FORMAT, id: 'c', keys: [{id: 'a', x: 0, y: 0, cell: [1]}]}), /cell/)
+    && throws(() => validateLayout({format: LAYOUT_FORMAT, id: 'c', keys: [{id: 'a', x: 0, y: 0, emits: 'telepathy'}]}), /emits/));
+  check('the demo layout says it is a demo, not a device', SPLIT_DEMO.kind === 'demo' && /not a real device/.test(SPLIT_DEMO.name) && CONVENTIONAL.kind === 'computer');
+  check('a private flag is kept', validateLayout({...irregularLayout(), private: true}).private && !layout.private);
+
+  // Vial keycodes: plain keys are HID positions; everything else is classified, never guessed.
+  const kc = k => { const r = vialKeycode(k); return `${r.code || ''}/${r.emits}`; };
+  check('Vial letters, digits and punctuation become KeyboardEvent codes', [kc('KC_Z'), kc('KC_0'), kc('KC_SCOLON'), kc('KC_DOT'), kc('KC_NONUS_HASH'), kc('KC_NUBS'), kc('KC_F13')].join()
+    === 'KeyZ/key,Digit0/key,Semicolon/key,Period/key,Backslash/key,IntlBackslash/key,F13/key');
+  check('layer, mouse, modified, custom and empty keycodes send nothing readable', [kc('MO(1)'), kc('TG(2)'), kc('LT2(KC_A)'), kc('KC_BTN3'), kc('LSFT(KC_4)'), kc('RALT(KC_Q)'),
+    kc('USER14'), kc(-1), kc('KC_NO'), kc('KC_TRNS'), kc('KC_WHATEVER')].join() === '/layer,/layer,/layer,/mouse,/modified,/modified,/custom,/none,/none,/none,/unknown');
+  check('modifier keycodes are readable but reserved', kc('KC_LGUI') === 'MetaLeft/modifier' && RESERVED_CODES.has(vialKeycode('KC_LCTRL').code));
+
+  const vil = irregularKeymap();
+  const {calibration, emits, report} = vilBinding(layout, vil);
+  const bound = binding(layout, calibration);
+  check('a saved Vial keymap binds every switch by its matrix cell', report.bound + report.unreadable.length === layout.keys.length && bound.get('L-index-home') === 'KeyF'
+    && bound.get('R-pinky-home') === 'Semicolon' && emits['L-thumb-c'] === 'layer' && emits['R-wheel'] === 'custom');
+  check('another layer binds from the same cells', vilBinding(layout, vil, 1).calibration[layout.keys.find(k => k.cell.join() === '0,0').id] === 'Digit1');
+  check('a keymap without layers is refused', throws(() => vilBinding(layout, {layout: 'x'}), /layers/));
+  const all = survey(layout, bound, emits);
+  check('the survey counts every switch by what it sends', all.total === 57 && Object.values(all.counts).reduce((a, b) => a + b, 0) === 57
+    && all.counts.layer === 2 && all.counts.mouse === 1 && all.counts.modified === 2 && all.counts.custom === 1 && all.counts.reserved === 2, JSON.stringify(all.counts));
+
+  // LYNXtone on the irregular layout: roles from the descriptor, unassigned extras, thumbs only where ranked.
+  const plain = mapLayout(layout, {...DEFAULT_SETTINGS, mapping: 'lynxtone'}, SCALES);
+  check('home keys of both hands play degrees 1 3 5 7 in their own register', ['index', 'middle', 'ring', 'pinky'].map(f => noteOf(plain, `L-${f}-home`)).join() === '48,52,55,59'
+    && ['index', 'middle', 'ring', 'pinky'].map(f => noteOf(plain, `R-${f}-home`)).join() === '60,64,67,71');
+  check('extra columns, the wheel push and unranked thumbs stay unassigned', plain.actions.size === 24 && !plain.actions.has('R-wheel') && !plain.actions.has('L-index-out1')
+    && !layout.keys.filter(k => k.finger === 'thumb').some(k => plain.actions.has(k.id)));
+  const ranked = validateLayout(irregularLayout({comfort: true}));
+  const rm = mapLayout(ranked, {...DEFAULT_SETTINGS, mapping: 'lynxtone'}, SCALES);
+  check('ranked thumbs take sustain, registers and dynamics by rank; the others stay free', rm.actions.get('L-thumb-i2')?.control === 'sustain'
+    && rm.actions.get('R-thumb-o4')?.control === 'dynamics-up' && ranked.keys.filter(k => k.finger === 'thumb' && !rm.actions.has(k.id)).length === 15);
+
+  // One host event, one switch: shared codes resolve to the used switch, and diagnostics name the conflicts.
+  const used = new Set(plain.actions.keys());
+  const codes = codeIndex(bound, used);
+  check('an unused switch sharing a used switch\'s code never takes its note', codes.get('KeyF') === 'L-index-home' && bound.get('L-pinky-out1') === 'KeyF');
+  check('each readable code plays exactly one switch', [...codes.values()].length === new Set(codes.values()).size && !codes.has('Escape') && !codes.has('ControlLeft'));
+  const d = diagnose(layout, bound, used);
+  check('two used switches sharing a code are named', d.duplicates.some(x => x.code === 'Digit0' && [...x.keys].sort().join() === 'R-pinky-lower,R-ring-lower') && !d.ok);
+  const fixed = diagnose(layout, binding(layout, {...calibration, 'R-pinky-lower': 'Slash'}), used);
+  check('calibrating one of them resolves the conflict', fixed.ok, JSON.stringify(fixed));
+  // Simultaneous chords: the left home row and the right reach row, every key its own note.
+  const chord = ['KeyF', 'KeyD', 'KeyS', 'KeyU', 'KeyI', 'KeyO'].map(code => plain.actions.get(codes.get(code)).key);
+  check('a two-hand chord resolves each code to its own switch', chord.join() === '48,52,55,62,65,69' && chordName(chord.slice(0, 3)) === 'C' && chordName(chord.slice(3)) === 'Dm');
+  check('the fixture binds the codes it declares', Object.keys(KEYMAP_CODES).every(id => layout.keys.some(k => k.id === id)));
+}
 
 // ---- Capture ---------------------------------------------------------------------------------------------------------
 {

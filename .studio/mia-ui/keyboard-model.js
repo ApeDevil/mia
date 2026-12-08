@@ -59,15 +59,23 @@ export function degreeKey(tonicKey, steps, degree) {
 export const LAYOUT_FORMAT = 'mia-keyboard-layout/1';
 const ROLES = new Set(['home', 'reach', 'lower']);
 const FINGERS = new Set(['index', 'middle', 'ring', 'pinky', 'thumb']);
+// What a switch sends when it has no readable code: nothing, a mouse button, a layer change, a modifier, a key with
+// a modifier held (a shortcut combination in a browser), a keyboard-specific custom keycode, or an unrecognised one.
+export const EMITS = ['key', 'none', 'mouse', 'layer', 'modifier', 'modified', 'custom', 'unknown'];
+const KINDS = new Set(['device', 'demo', 'computer']);
 
 // Validates a descriptor (built in, or imported locally by the artist) and returns a normalised copy.
 // Throws a RangeError naming the first problem. An imported descriptor never leaves the browser.
+// Optional fields (#50): a key's `cell` is its [row, column] in the keyboard's own matrix (Vial's virtual cell), so a
+// saved Vial keymap can bind it; the layout's `geometry` says what its positions are (for example the Vial layout
+// view rather than measured positions), `kind` whether it is a real `device` or a `demo`, and `private` marks a
+// descriptor derived from private sources that must stay local.
 export function validateLayout(value) {
   if (!value || typeof value !== 'object') throw new RangeError('A layout descriptor is a JSON object');
   if (value.format !== LAYOUT_FORMAT) throw new RangeError(`Expected format "${LAYOUT_FORMAT}"`);
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(value.id || '')) throw new RangeError('The layout needs an id of lower-case letters, digits and hyphens');
   if (!Array.isArray(value.keys) || !value.keys.length || value.keys.length > 256) throw new RangeError('The layout needs 1 to 256 keys');
-  const ids = new Set();
+  const ids = new Set(), cells = new Set();
   const keys = value.keys.map((key, i) => {
     const where = `key ${i + 1}`;
     if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/.test(key.id || '')) throw new RangeError(`${where} needs an id`);
@@ -79,12 +87,21 @@ export function validateLayout(value) {
     if (key.role != null && !ROLES.has(key.role)) throw new RangeError(`${key.id}: unknown role ${key.role}`);
     if (key.code != null && !/^[A-Za-z0-9]{1,32}$/.test(key.code)) throw new RangeError(`${key.id}: a code is a KeyboardEvent.code such as KeyA`);
     if (key.comfort != null && !(Number.isInteger(key.comfort) && key.comfort >= 1 && key.comfort <= 32)) throw new RangeError(`${key.id}: comfort is a rank from 1`);
+    if (key.emits != null && !EMITS.includes(key.emits)) throw new RangeError(`${key.id}: emits is one of ${EMITS.join(', ')}`);
+    let cell = null;
+    if (key.cell != null) {
+      if (!Array.isArray(key.cell) || key.cell.length !== 2 || !key.cell.every(n => Number.isInteger(n) && n >= 0 && n < 64)) throw new RangeError(`${key.id}: cell is [row, column]`);
+      cell = [key.cell[0], key.cell[1]];
+      if (cells.has(cell.join())) throw new RangeError(`${key.id}: cell ${cell.join(',')} appears twice`);
+      cells.add(cell.join());
+    }
     return {id: key.id, label: String(key.label ?? key.id).slice(0, 12), x: key.x, y: key.y, w: Number.isFinite(key.w) ? key.w : 1,
       h: Number.isFinite(key.h) ? key.h : 1, r: Number.isFinite(key.r) ? key.r : 0, hand: key.hand ?? null, finger: key.finger ?? null,
-      role: key.role ?? null, comfort: key.comfort ?? null, code: key.code ?? null, emits: key.emits ?? (key.code ? 'key' : 'none')};
+      role: key.role ?? null, comfort: key.comfort ?? null, code: key.code ?? null, emits: key.code ? 'key' : key.emits && key.emits !== 'key' ? key.emits : 'none', cell};
   });
   return {format: LAYOUT_FORMAT, id: value.id, name: String(value.name || value.id).slice(0, 80),
-    origin: String(value.origin || 'imported').slice(0, 200), keys};
+    origin: String(value.origin || 'imported').slice(0, 200), geometry: String(value.geometry || '').slice(0, 160),
+    kind: KINDS.has(value.kind) ? value.kind : 'device', private: value.private === true, keys};
 }
 
 // The conventional computer keyboard, by physical position (KeyboardEvent.code), so QWERTY, QWERTZ and AZERTY
@@ -101,7 +118,7 @@ const US_LABELS = {Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', 
   ControlLeft: 'Ctrl', ControlRight: 'Ctrl', AltLeft: 'Alt', AltRight: 'AltGr', MetaLeft: 'Meta', MetaRight: 'Meta'};
 export const codeLabel = code => US_LABELS[code] ?? code.replace(/^Key|^Digit/, '');
 
-export const CONVENTIONAL = validateLayout({format: LAYOUT_FORMAT, id: 'conventional', name: 'Computer keyboard', origin: 'built in',
+export const CONVENTIONAL = validateLayout({format: LAYOUT_FORMAT, id: 'conventional', name: 'Computer keyboard', origin: 'built in', kind: 'computer',
   keys: [...ROWS.flatMap(([row, codes, offset]) => codes.split(' ').map((code, i) => ({id: code, label: codeLabel(code), x: offset + i, y: row, code}))),
     {id: 'ArrowLeft', label: '←', x: 13, y: 3.2, code: 'ArrowLeft'}, {id: 'ArrowDown', label: '↓', x: 14, y: 3.2, code: 'ArrowDown'},
     {id: 'ArrowRight', label: '→', x: 15, y: 3.2, code: 'ArrowRight'}, {id: 'ArrowUp', label: '↑', x: 14, y: 2.2, code: 'ArrowUp'},
@@ -130,7 +147,8 @@ function splitHand(hand) {
   });
   return keys;
 }
-export const SPLIT_DEMO = validateLayout({format: LAYOUT_FORMAT, id: 'split-demo', name: 'Split ergonomic (synthetic)', origin: 'built in, original synthetic geometry',
+export const SPLIT_DEMO = validateLayout({format: LAYOUT_FORMAT, id: 'split-demo', name: 'Demo split layout (synthetic, not a real device)',
+  origin: 'built in, original synthetic geometry for trying LYNXtone on any keyboard', kind: 'demo',
   keys: [...splitHand('left'), ...splitHand('right')]});
 
 // ---- Bindings: switch → host code ---------------------------------------------------------------------------
@@ -153,7 +171,96 @@ export function diagnose(layout, bound, used = new Set(layout.keys.map(k => k.id
   const duplicates = [...byCode].filter(([, ids]) => ids.length > 1).map(([code, ids]) => ({code, keys: ids}));
   const missing = layout.keys.filter(k => used.has(k.id) && !bound.has(k.id)).map(k => ({key: k.id, emits: k.emits}));
   const reserved = [...bound].filter(([id, code]) => used.has(id) && RESERVED_CODES.has(code)).map(([key, code]) => ({key, code}));
-  return {duplicates, missing, reserved, ok: !duplicates.some(d => d.keys.some(id => used.has(id))) && !missing.length && !reserved.length};
+  // A shared code is a problem only when two switches the mapping uses send it: one used switch wins over unused ones.
+  return {duplicates, missing, reserved, ok: !duplicates.some(d => d.keys.filter(id => used.has(id)).length > 1) && !missing.length && !reserved.length};
+}
+
+// The host code each code is read from when several switches share it: a switch the mapping uses wins over one it does
+// not, so an unused switch that happens to send the same code never takes a used switch's note.
+export function codeIndex(bound, used = new Set()) {
+  const index = new Map();
+  for (const preferUsed of [true, false]) for (const [id, code] of bound) {
+    if (RESERVED_CODES.has(code) || index.has(code) || used.has(id) !== preferUsed) continue;
+    index.set(code, id);
+  }
+  return index;
+}
+
+// Every switch of a layout by what it sends, for the layout summary: readable keys, and the switches that cannot play
+// (nothing, mouse, layer, modifier, modified, custom or unknown), plus every shared and reserved code.
+export function survey(layout, bound, emits = {}) {
+  const counts = Object.fromEntries([...EMITS, 'reserved'].map(kind => [kind, 0]));
+  for (const key of layout.keys) {
+    const code = bound.get(key.id);
+    counts[code ? (RESERVED_CODES.has(code) ? 'reserved' : 'key') : emits[key.id] && emits[key.id] !== 'key' && emits[key.id] !== 'modifier' ? emits[key.id] : key.emits === 'key' ? 'none' : key.emits]++;
+  }
+  const all = diagnose(layout, bound);
+  return {total: layout.keys.length, counts, duplicates: all.duplicates, reserved: all.reserved};
+}
+
+// ---- Vial keymaps ----------------------------------------------------------------------------------------------------
+// A keymap saved by Vial (a .vil file) binds each matrix cell to a QMK keycode. Translating a keycode to the
+// KeyboardEvent.code the host receives is public keycode knowledge: a basic keycode names a HID usage, which is a
+// position, whatever character the host layout prints for it. Anything else (layer keys, mouse buttons, keys with a
+// modifier held, custom keycodes) is classified, never guessed.
+const QMK = {ENTER: 'Enter', ENT: 'Enter', ESCAPE: 'Escape', ESC: 'Escape', BSPACE: 'Backspace', BSPC: 'Backspace', BACKSPACE: 'Backspace',
+  TAB: 'Tab', SPACE: 'Space', SPC: 'Space', MINUS: 'Minus', MINS: 'Minus', EQUAL: 'Equal', EQL: 'Equal', LBRACKET: 'BracketLeft',
+  LBRC: 'BracketLeft', LEFT_BRACKET: 'BracketLeft', RBRACKET: 'BracketRight', RBRC: 'BracketRight', RIGHT_BRACKET: 'BracketRight',
+  BSLASH: 'Backslash', BSLS: 'Backslash', BACKSLASH: 'Backslash', NONUS_HASH: 'Backslash', NUHS: 'Backslash', SCOLON: 'Semicolon',
+  SCLN: 'Semicolon', SEMICOLON: 'Semicolon', QUOTE: 'Quote', QUOT: 'Quote', GRAVE: 'Backquote', GRV: 'Backquote', COMMA: 'Comma',
+  COMM: 'Comma', DOT: 'Period', SLASH: 'Slash', SLSH: 'Slash', NONUS_BSLASH: 'IntlBackslash', NUBS: 'IntlBackslash',
+  NONUS_BACKSLASH: 'IntlBackslash', CAPSLOCK: 'CapsLock', CAPS: 'CapsLock', CAPS_LOCK: 'CapsLock', PSCREEN: 'PrintScreen',
+  PSCR: 'PrintScreen', SCROLLLOCK: 'ScrollLock', SLCK: 'ScrollLock', SCRL: 'ScrollLock', PAUSE: 'Pause', PAUS: 'Pause',
+  INSERT: 'Insert', INS: 'Insert', HOME: 'Home', PGUP: 'PageUp', PAGE_UP: 'PageUp', DELETE: 'Delete', DEL: 'Delete', END: 'End',
+  PGDOWN: 'PageDown', PGDN: 'PageDown', PAGE_DOWN: 'PageDown', RIGHT: 'ArrowRight', RGHT: 'ArrowRight', LEFT: 'ArrowLeft',
+  DOWN: 'ArrowDown', UP: 'ArrowUp', APPLICATION: 'ContextMenu', APP: 'ContextMenu', NUMLOCK: 'NumLock', NLCK: 'NumLock', NUM: 'NumLock',
+  KP_SLASH: 'NumpadDivide', PSLS: 'NumpadDivide', KP_ASTERISK: 'NumpadMultiply', PAST: 'NumpadMultiply', KP_MINUS: 'NumpadSubtract',
+  PMNS: 'NumpadSubtract', KP_PLUS: 'NumpadAdd', PPLS: 'NumpadAdd', KP_ENTER: 'NumpadEnter', PENT: 'NumpadEnter', KP_DOT: 'NumpadDecimal',
+  PDOT: 'NumpadDecimal', KP_EQUAL: 'NumpadEqual', PEQL: 'NumpadEqual', KP_COMMA: 'NumpadComma', PCMM: 'NumpadComma'};
+const QMK_MODIFIERS = {LCTRL: 'ControlLeft', LCTL: 'ControlLeft', LSHIFT: 'ShiftLeft', LSFT: 'ShiftLeft', LALT: 'AltLeft', LOPT: 'AltLeft',
+  LGUI: 'MetaLeft', LCMD: 'MetaLeft', LWIN: 'MetaLeft', RCTRL: 'ControlRight', RCTL: 'ControlRight', RSHIFT: 'ShiftRight', RSFT: 'ShiftRight',
+  RALT: 'AltRight', ROPT: 'AltRight', ALGR: 'AltRight', RGUI: 'MetaRight', RCMD: 'MetaRight', RWIN: 'MetaRight'};
+
+// {code, emits} for one Vial/QMK keycode. `code` is set only for a plain key the browser can read.
+export function vialKeycode(keycode) {
+  if (keycode == null || keycode === -1 || keycode === 0) return {code: null, emits: 'none'};
+  const text = String(keycode).trim();
+  if (/^(KC_NO|XXXXXXX|KC_TRNS|KC_TRANSPARENT|_______|0x0+|-1)$/.test(text)) return {code: null, emits: 'none'};
+  if (/^(MO|TG|TO|TT|OSL|DF|PDF|LT\d*|LM)\(/.test(text) || /^(FN_MO|FN_TT)/.test(text)) return {code: null, emits: 'layer'};
+  if (/^(KC_)?(BTN\d|MS_BTN\d|MS_|WH_|ACL\d|MS_U|MS_D|MS_L|MS_R)/.test(text)) return {code: null, emits: 'mouse'};
+  if (/^(LSFT|RSFT|LCTL|RCTL|LALT|RALT|LGUI|RGUI|LCMD|RCMD|LOPT|ROPT|LCAG|MEH|HYPR|LCA|LSA|RSA|LCS|LAG|RAG|SGUI|S|C|A|G|ALGR)\(/.test(text)) return {code: null, emits: 'modified'};
+  if (/^(MT|[LR](CTL|SFT|ALT|GUI|OPT|CMD)_T|[LR]?(SFT|CTL|ALT|GUI)_T|OSM|MEH_T|HYPR_T|ALL_T)\(/.test(text)) return {code: null, emits: 'modifier'};
+  if (/^(USER\d+|QK_USER|CUSTOM|MACRO\d+|M\d+|TD\(|QK_|RESET|BOOTLOADER|RGB_|BL_|DYN_|KC_MS_ACCEL)/.test(text)) return {code: null, emits: 'custom'};
+  const name = text.replace(/^KC_/, '');
+  if (/^[A-Z]$/.test(name)) return {code: `Key${name}`, emits: 'key'};
+  if (/^[0-9]$/.test(name)) return {code: `Digit${name}`, emits: 'key'};
+  if (/^F([1-9]|1[0-9]|2[0-4])$/.test(name)) return {code: name, emits: 'key'};
+  if (/^(KP_|P)[0-9]$/.test(name)) return {code: `Numpad${name.at(-1)}`, emits: 'key'};
+  if (QMK_MODIFIERS[name]) return {code: QMK_MODIFIERS[name], emits: 'modifier'};
+  if (QMK[name]) return {code: QMK[name], emits: 'key'};
+  return {code: null, emits: 'unknown'};
+}
+
+// Binds a layout from a saved Vial keymap: each switch with a `cell` takes the keycode of that cell on `layer`.
+// Returns {calibration: {keyId: code|null}, emits: {keyId: kind}, report}. Switches without a cell keep their
+// binding. A modifier counts as readable but is reserved by musical mode; the others cannot play.
+export function vilBinding(layout, vil, layer = 0) {
+  const layers = vil?.layout;
+  if (!Array.isArray(layers) || !Array.isArray(layers[layer])) throw new RangeError('A Vial keymap (.vil) has a "layout" list of layers');
+  const rows = layers[layer];
+  const calibration = {}, emits = {}, report = {layer, bound: 0, unreadable: [], outside: [], unmatched: 0};
+  for (const key of layout.keys) {
+    if (!key.cell) continue;
+    const [row, column] = key.cell;
+    if (!Array.isArray(rows[row]) || column >= rows[row].length) { report.outside.push(key.id); continue; }
+    const {code, emits: kind} = vialKeycode(rows[row][column]);
+    calibration[key.id] = code;
+    emits[key.id] = kind;
+    if (code) report.bound++; else report.unreadable.push({key: key.id, emits: kind, keycode: String(rows[row][column])});
+  }
+  report.unmatched = layout.keys.filter(k => !k.cell).length;
+  if (!report.bound && !report.unreadable.length) throw new RangeError('No switch of this layout has a matrix cell the keymap could bind');
+  return {calibration, emits, report};
 }
 
 // ---- Musical mappings ----------------------------------------------------------------------------------------

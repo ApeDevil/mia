@@ -976,3 +976,59 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
   .lab-meter { display:none }
   .lab-toolbar .lab-monitor-mode label { font-size:var(--text-xs) }
 }
+
+/* Studio Keyboard (#50): one toolbar for playing and capturing, grouped settings, the diagram as the main surface. */
+.kb-play { display:flex; flex-direction:column; gap:6px }
+.kb-play > * { margin-block:0 }
+.kb-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
+.kb-toolbar .kb-profile-form { display:contents }
+.kb-profile { display:inline-flex; align-items:center; gap:4px; min-width:0 }
+.kb-profile select { max-width:min(320px,52vw) }
+.kb-file { position:relative; display:inline-flex; align-items:center; gap:6px; min-height:30px; padding:4px 10px; border:1px solid var(--border);
+  border-radius:var(--radius); background:var(--surface-raised); color:var(--text); cursor:pointer; overflow:hidden }
+.kb-file:hover { background:var(--surface-hover); border-color:var(--border-strong) }
+.kb-file:focus-within { outline:2px solid var(--focus); outline-offset:2px }
+.kb-file input[type=file][data-kb-import]:not(.kb-x) { position:absolute; inset:0; opacity:0; cursor:pointer; width:100%; min-height:0; padding:0; border:0 }
+.kb-mode-note { font-size:var(--text-sm) }
+.kb-settings { display:flex; flex-wrap:wrap; gap:6px; align-items:stretch }
+.kb-group { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0; padding:3px 8px 3px 6px; border:1px solid var(--border-subtle); border-radius:var(--radius); min-width:0 }
+.kb-group legend { float:left; display:inline-flex; align-items:center; padding:0; margin:0; color:var(--text-3) }
+.kb-group label { display:inline-flex; align-items:center; gap:4px; font-size:var(--text-sm) }
+.kb-group select { max-width:200px }
+.kb-group input[type=range] { width:96px }
+.kb-group button { min-height:27px; font-size:var(--text-sm) }
+.kb-warning { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 }
+.kb-warning button { min-height:26px }
+.kb-foot { display:flex; align-items:center; gap:6px }
+.kb-foot .kb-status { flex:1 1 auto; margin:0; min-width:0 }
+.kb-zoom { display:inline-flex; gap:2px; flex:none }
+.kb-zoom button { width:28px; min-height:26px; padding:0 }
+.kb-play .kb-surface { padding:var(--space-2) var(--space-2) var(--space-1) }
+.kb-play .kb-diagram { max-height:none; margin-inline:auto }
+.kb-module { fill:var(--surface-panel); stroke:var(--border-subtle); stroke-width:1 }
+.kb-module.thumb { fill:var(--surface-header) }
+.kb-key.selected rect:not(.kb-finger) { stroke:var(--text-2); stroke-width:2 }
+.kb-key.held rect:not(.kb-finger) { fill:var(--composition-fill-hi); stroke:var(--composition-mark); stroke-width:2.2 }
+.kb-key.idle .kb-code { fill:var(--text-3); opacity:.8 }
+.kb-capture h2 { font-size:var(--text-md); margin:0 0 4px }
+.kb-capture [data-kb-capture] { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
+.kb-inspector h2 { margin:0 0 4px; overflow-wrap:anywhere }
+.kb-inspector h3 { font-size:var(--text-sm); margin:10px 0 2px }
+.kb-facts { display:grid; grid-template-columns:auto 1fr; gap:2px 10px; margin:0; font-size:var(--text-sm) }
+.kb-facts dt { color:var(--text-3) }
+.kb-facts dd { margin:0; overflow-wrap:anywhere }
+.kb-inspector .kb-diagnostics { margin-top:10px }
+.kb-inspector .kb-diagnostics li { overflow-wrap:anywhere }
+.kb-inspector .kb-layer input { width:6ch }
+.kb-help ol { margin:4px 0; padding-inline-start:var(--space-4); font-size:var(--text-sm) }
+.kb-legend-box { margin-block:8px }
+@media (max-width:880px) {
+  .kb-toolbar .label-text { font-size:var(--text-sm) }
+  .kb-toolbar button, .kb-file { min-height:28px; padding-inline:8px }
+  .kb-profile select { max-width:210px }
+  .kb-mode-note:not(.on) { display:none }
+  .kb-group select { max-width:150px }
+}
+@media (max-width:600px) {
+  .kb-toolbar button:not(.primary) .label-text, .kb-file .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
+}
