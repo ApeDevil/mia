@@ -33,6 +33,36 @@ REUSABLE = {"deterministic", "recorded", "retained"}
 DEFAULT_BUDGET_MIB = 4096
 
 
+# Every area of the Mia cache (`studio:.cache/mia/<area>`), with its owner and the bound that holds it. The
+# storage inventory reports each one, so no cache grows unseen; `tests/test_resource_contracts.py` fails when code
+# writes to an area that is not declared here. `prune` names the operation that may remove it, or None when
+# nothing in Mia removes it (it is reported, and the owner decides).
+CACHE_AREAS = {
+    "stages": {"owner": "stage_store", "prune": "production_storage_prune",
+               "meaning": "content-addressed production stages and analysis evidence (budget MIA_STAGE_BUDGET_MIB)"},
+    "passages": {"owner": "stage_store", "prune": "production_storage_prune",
+                 "meaning": "passage auditions and audition jobs"},
+    "proposal-previews": {"owner": "preview_storage", "prune": "proposal_preview_prune",
+                          "meaning": "Proposal previews (budget MIA_PREVIEW_BUDGET_MIB; new previews are refused past it)"},
+    "jobs": {"owner": "mia_core", "prune": None,
+             "meaning": "render job records and worker logs (at most MIA_RENDER_JOBS workers run at once)"},
+    "previews": {"owner": "mia_sound", "prune": None, "meaning": "legacy Sound Object previews, one per exact request"},
+    "graph-previews": {"owner": "sound_graph_render", "prune": None,
+                       "meaning": "Sound Graph previews, one per exact graph and parameters"},
+    "audio-previews": {"owner": "audio_recipes", "prune": None, "meaning": "recorded-audio recipe previews, one per exact recipe"},
+    "vocals": {"owner": "vocal_takes", "prune": None,
+               "meaning": "synthesized vocal phrases; a take not yet retained may exist only here"},
+    "voice-previews": {"owner": "voice_library", "prune": None, "meaning": "voice auditions, one per voice model checksum"},
+    "observations": {"owner": "analysis", "prune": None, "meaning": "analysis Observations, one per exact input and method"},
+    "melody-auditions": {"owner": "melody_audition", "prune": None,
+                         "meaning": "Sample Lab melody Instrument auditions, one per exact realization request"},
+}
+
+
+def cache_root():
+    return paths.resolve("studio:.cache/mia")
+
+
 def root():
     return paths.resolve("studio:.cache/mia/stages")
 
@@ -173,6 +203,22 @@ def inventory(project_id=None):
         "disposable": {"bytes": disposable, "files": passages, "removable": True,
                        "meaning": "passage auditions and interrupted writes"}},
         "budget_bytes": budget_bytes()}
+    # The other cache areas, reported so that none grows unseen. They are not removed by production_storage_prune.
+    base = cache_root()
+    for area, declared in CACHE_AREAS.items():
+        if area in {"stages", "passages"}:
+            continue
+        size, count = _size(base / area)
+        if count:
+            how = f"; removed only by {declared['prune']}" if declared["prune"] else "; nothing in Mia removes it"
+            result["classes"][f"cache:{area}"] = {"bytes": size, "files": count, "removable": False,
+                                                  "meaning": declared["meaning"] + how}
+    for folder in sorted(base.iterdir()) if base.exists() else []:
+        if folder.name not in CACHE_AREAS and not folder.name.startswith("."):
+            size, count = _size(folder) if folder.is_dir() else (folder.stat().st_size, 1)
+            result["classes"][f"undeclared:{folder.name}"] = {
+                "bytes": size, "files": count, "removable": False,
+                "meaning": "a cache area no Mia module declares (stage_store.CACHE_AREAS); unknown is not zero"}
     if project_id is not None:
         spec = paths.locate(project_id)
         folder = paths.project_dir(spec)
