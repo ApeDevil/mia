@@ -104,7 +104,7 @@ def settings():
     environment."""
     values = {"MIA_PORT": "8765", "MIA_CONTAINER_NETWORK": "auto", "MIA_PODMAN": "podman"}
     values.update(PATHS.read_settings(SETTINGS))
-    for key in list(values) + ["MIA_DIFFSINGER_BANK", "MIA_PIPER_MODELS", "MIA_BUILD_CA_BUNDLE", "MIA_MEMORY",
+    for key in list(values) + ["MIA_DIFFSINGER_BANK", "MIA_PIPER_MODELS", "MIA_BUILD_CA_BUNDLE", "MIA_BUILD_JOBS", "MIA_MEMORY",
                                "MIA_CPUS", "MIA_BROWSER_OPEN"]:
         if os.environ.get(key):
             values[key] = os.environ[key]
@@ -436,6 +436,16 @@ def status(config):
     return 1
 
 
+def build_jobs(config):
+    """How many Containerfile stages Podman builds at once. The Python environment, the native engines and the
+    DiffSinger runner are independent stages; building them side by side shortens a cold build without changing
+    any layer. MIA_BUILD_JOBS=1 restores one stage at a time (for hosts short of memory)."""
+    value = int(config.get("MIA_BUILD_JOBS") or 3)
+    if not 1 <= value <= 16:
+        raise LauncherError("MIA_BUILD_JOBS must be between 1 and 16")
+    return value
+
+
 def build(config, *, quiet=False):
     podman_binary(config)
     digest = environment_digest()
@@ -445,7 +455,8 @@ def build(config, *, quiet=False):
             print(f"{image} is current for this workspace's dependency definition.")
         return image, False
     command = ["build", "--file", CONTAINERFILE, "--target", "runtime", "--tag", image,
-               "--label", f"{DIGEST_LABEL}={digest}", "--label", "org.opencontainers.image.title=Mia"]
+               "--label", f"{DIGEST_LABEL}={digest}", "--label", "org.opencontainers.image.title=Mia",
+               f"--jobs={build_jobs(config)}"]
     if network_mode(config) == "host":
         command.append("--network=host")
     if config.get("MIA_BUILD_CA_BUNDLE"):
