@@ -890,10 +890,6 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 /* Studio Keyboard (#37): musical keys, the physical diagram and capture. */
 .keyboard-page { display:grid; gap:var(--space-3); align-content:start }
 .kb-play.enabled { box-shadow:inset 0 0 0 2px var(--focus) }
-.kb-settings label, .kb-place label { display:inline-flex; align-items:center; gap:var(--space-1) }
-.kb-stepper { display:inline-flex; align-items:center; gap:2px }
-.kb-stepper button { min-width:28px; padding-inline:6px }
-.kb-stepper output { min-width:2.4em; text-align:center; font-variant-numeric:tabular-nums }
 .kb-surface { border:1px solid var(--border-subtle); border-radius:var(--radius); background:var(--surface-sunken); padding:var(--space-2); overflow-x:auto }
 .kb-surface:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
 .kb-diagram { display:block; width:100%; max-width:780px; max-height:360px; margin-inline:auto; user-select:none; touch-action:none }
@@ -988,13 +984,6 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .kb-file:focus-within { outline:2px solid var(--focus); outline-offset:2px }
 .kb-file input[type=file][data-kb-import]:not(.kb-x) { position:absolute; inset:0; opacity:0; cursor:pointer; width:100%; min-height:0; padding:0; border:0 }
 .kb-mode-note { font-size:var(--text-sm) }
-.kb-settings { display:flex; flex-wrap:wrap; gap:6px; align-items:stretch }
-.kb-group { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0; padding:3px 8px 3px 6px; border:1px solid var(--border-subtle); border-radius:var(--radius); min-width:0 }
-.kb-group legend { float:left; display:inline-flex; align-items:center; padding:0; margin:0; color:var(--text-3) }
-.kb-group label { display:inline-flex; align-items:center; gap:4px; font-size:var(--text-sm) }
-.kb-group select { max-width:200px }
-.kb-group input[type=range] { width:96px }
-.kb-group button { min-height:27px; font-size:var(--text-sm) }
 .kb-warning { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 }
 .kb-warning button { min-height:26px }
 .kb-foot { display:flex; align-items:center; gap:6px }
@@ -1024,7 +1013,6 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
   .kb-toolbar .label-text { font-size:var(--text-sm) }
   .kb-toolbar button, .kb-file { min-height:28px; padding-inline:8px }
   .kb-mode-note:not(.on) { display:none }
-  .kb-group select { max-width:150px }
 }
 @media (max-width:600px) {
   .kb-toolbar button:not(.primary) .label-text, .kb-file .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
@@ -1093,4 +1081,60 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 }
 @media (max-width:600px) {
   .kb-take-tools button:not(.primary) .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
+}
+
+/* LYNXtone tonal controls (#54): a register ladder beside each hand, the shared root and scale below the keyboard, the
+   performance settings in the toolbar. Choices are native radios styled as steps: one tab stop, arrows move them. */
+.kb-place label { display:inline-flex; align-items:center; gap:var(--space-1) }
+.kb-play { container-type:inline-size }
+.kb-perform { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; margin-inline-start:auto }
+.kb-perform label { display:inline-flex; align-items:center; gap:4px; font-size:var(--text-sm); color:var(--text-2) }
+.kb-perform select { max-width:9.5em }
+.kb-perform input[type=range] { width:84px }
+.kb-perform button { min-height:28px; font-size:var(--text-sm) }
+.kb-instrument { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; align-items:stretch }
+.kb-instrument.two-hands { grid-template-columns:auto minmax(0,1fr) auto }
+.kb-instrument > .kb-surface { min-width:0; display:flex; align-items:center }
+.kb-register { display:flex; flex-direction:column; align-items:stretch; gap:1px; margin:0; padding:2px 3px; min-width:44px;
+  border:1px solid var(--border-subtle); border-radius:var(--radius); background:var(--surface-panel) }
+.kb-register-hand { font-size:var(--text-xs); color:var(--text-3); text-align:center }
+.kb-register > button { min-height:20px; padding:0; font-size:var(--text-sm); line-height:1 }
+.kb-steps { display:flex; flex-direction:column; gap:1px }
+.kb-step, .kb-seg { position:relative; display:flex; align-items:center; justify-content:center; cursor:pointer; border-radius:calc(var(--radius) - 2px);
+  font-size:var(--text-sm); font-variant-numeric:tabular-nums; color:var(--text-2); border:1px solid transparent }
+.kb-step { min-height:16px; padding:0 4px; line-height:1 }
+.kb-step input, .kb-seg input { position:absolute; inset:0; opacity:0; margin:0; width:100%; height:100%; cursor:pointer; min-height:0; padding:0; border:0 }
+.kb-step:hover, .kb-seg:hover { background:var(--surface-hover); color:var(--text) }
+.kb-step.current, .kb-seg.current { background:var(--composition-fill); color:var(--composition-ink); border-color:var(--composition-mark); font-weight:600 }
+.kb-step:has(input:focus-visible), .kb-seg:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px; z-index:1 }
+.kb-register-now { display:none; min-width:2.6em; text-align:center; font-weight:600; font-variant-numeric:tabular-nums; color:var(--composition-ink) }
+.kb-tonal { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin:0 }
+.kb-tonal > .kb-scales { flex:1 0 100% }
+.kb-roots, .kb-modes { display:inline-flex; flex-wrap:wrap; align-items:center; gap:2px; padding:2px; border:1px solid var(--border-subtle); border-radius:var(--radius) }
+.kb-roots > .icon { margin-inline:4px 2px; color:var(--text-3) }
+.kb-roots .kb-seg { min-width:2.3em; min-height:26px; padding:0 4px }
+.kb-modes .kb-seg { min-height:26px; padding:0 8px }
+.kb-scales { display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px 8px; min-width:0 }
+.kb-scales select { max-width:14em; font-size:var(--text-sm) }
+.kb-scales select.current { border-color:var(--composition-mark); background:var(--composition-fill); color:var(--composition-ink); font-weight:600 }
+.kb-scales button { min-height:28px; font-size:var(--text-sm) }
+.kb-scale-now { font-size:var(--text-sm); color:var(--text-2); overflow-wrap:anywhere }
+.kb-scale-now strong { color:var(--text) }
+/* Narrow: each hand's register becomes a compact − C4 + stepper above its own half of the keyboard; the keyboard keeps
+   the full width instead of shrinking between two ladders. */
+@container (max-width:700px) {
+  .kb-instrument.two-hands { grid-template-columns:1fr 1fr; grid-template-areas:"left right" "board board" }
+  .kb-instrument.two-hands > .kb-surface { grid-area:board }
+  .kb-instrument.two-hands > [data-kb-register-control=left] { grid-area:left; justify-self:start }
+  .kb-instrument.two-hands > [data-kb-register-control=right] { grid-area:right; justify-self:end }
+  .kb-register { flex-direction:row; align-items:center; gap:4px; padding:2px 4px }
+  .kb-register .kb-steps { display:none }
+  .kb-register-now { display:inline-block }
+  .kb-register > button { min-width:28px; min-height:26px }
+  .kb-register .kb-step-down { order:-1 }
+  .kb-register .kb-step-up { order:1 }
+  .kb-modes .kb-seg { padding:0 5px }
+  .kb-roots .kb-seg { min-width:1.9em; padding:0 2px }
+  .kb-roots > .icon { display:none }
+  .kb-register-hand { order:-2; margin-inline-end:2px }
 }

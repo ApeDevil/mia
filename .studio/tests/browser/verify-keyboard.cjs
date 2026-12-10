@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Musical keyboard (#37) browser check on original synthetic material. Covers: the Studio Keyboard workspace; musical
 // mode off by default and never taking keys from text fields or shortcuts; note on/off, chords, auto-repeat, sustain,
-// register and dynamics; the audition's actual signal (analyser peaks at the played fundamentals); bounded voices with
+// register and dynamics; the tonal controls on the instrument (#54: register ladders, roots, modes, More scales); the audition's actual signal (analyser peaks at the played fundamentals); bounded voices with
 // stealing; release on Escape, focus loss, leaving the workspace and All notes off; held notes across a mapping change;
 // the built-in LYNX v4 with LYNXtone and its LYNXgram keymap as the only keyboard; a synthetic changed Vial keymap
 // with duplicate, unreadable and reserved codes, calibration and reset; capture with chords, rests and sustain; the capture editor (#52: waveform, notes, playback, editing, comparison, transfer of
@@ -211,16 +211,118 @@ async function main() {
 
     // ---- Key and scale.
     await enable();
-    await page.selectOption(`${panel} [name=root]`, '7');
-    await page.selectOption(`${panel} [name=scale]`, 'natural-minor');
+    await page.check(`${panel} input[name=root][value="7"]`);
+    await page.check(`${panel} input[name=scale][value=natural-minor]`);
     await enable();
     for (const code of ['KeyH', 'KeyT', 'KeyS']) await page.keyboard.down(code);
     check('in G minor the right hand plays G minor at its own register', (await probe('held')).map(n => n.key).join() === '67,70,74'
       && (await page.locator(`${panel} [data-kb-chord]`).textContent()) === 'Gm');
     for (const code of ['KeyH', 'KeyT', 'KeyS']) await page.keyboard.up(code);
     check('the controller key is not written to the project', (await inspect()).project.key === (await call('project', {project_id: project})).project.key);
-    await page.selectOption(`${panel} [name=root]`, '0');
-    await page.selectOption(`${panel} [name=scale]`, 'major');
+    await page.check(`${panel} input[name=root][value="0"]`);
+    await page.check(`${panel} input[name=scale][value=major]`);
+
+    // ---- Tonal controls on the instrument (#54): a register ladder beside each hand, root and scale below.
+    const geometry = await page.evaluate(() => {
+      const box = s => document.querySelector(`#keyboard-panel ${s}`)?.getBoundingClientRect();
+      const diagram = box('[data-kb-diagram]'), left = box('[data-kb-register-control=left]'), right = box('[data-kb-register-control=right]'), tonal = box('.kb-tonal');
+      return {diagram: diagram && {x: diagram.x, r: diagram.right, y: diagram.y, b: diagram.bottom, w: diagram.width}, left: left && {x: left.x, r: left.right, y: left.y, b: left.bottom},
+        right: right && {x: right.x, r: right.right, y: right.y, b: right.bottom}, tonal: tonal && {y: tonal.y}, panel: box('.kb-play').width};
+    });
+    measurements.keyboard_geometry = geometry;
+    // The compact layout applies where the keyboard section is 700 px wide or less (a container query).
+    const narrow = await page.locator(`${panel} [data-kb-register-control=left]`).evaluate(n => getComputedStyle(n).flexDirection === 'row');
+    check('each hand has its own register control', geometry.left && geometry.right);
+    if (!narrow) check('the register ladders sit at the left and right outer edges of the keyboard', geometry.left.r <= geometry.diagram.x + 2 && geometry.right.x >= geometry.diagram.r - 2
+      && geometry.left.b > geometry.diagram.y && geometry.right.b > geometry.diagram.y, JSON.stringify(geometry));
+    else check('at a narrow width each register sits above its own half and the keyboard keeps the width', geometry.left.b <= geometry.diagram.y + 2 && geometry.right.b <= geometry.diagram.y + 2
+      && geometry.left.x < geometry.right.x && geometry.diagram.w >= geometry.panel * 0.85, JSON.stringify(geometry));
+    check('root and scale sit below the whole keyboard', geometry.tonal.y >= geometry.diagram.b - 1, JSON.stringify(geometry));
+    check('the register range 0–8 is offered as direct steps', await page.locator(`${panel} input[name=register-left]`).count() === 9
+      && (await page.locator(`${panel} input[name=register-left]:checked`).getAttribute('value')) === '3' && (await page.locator(`${panel} input[name=register-right]:checked`).getAttribute('value')) === '4');
+    check('twelve roots and the seven common modes are one click away', await page.locator(`${panel} input[name=root]`).count() === 12
+      && (await page.locator(`${panel} input[name=scale]`).evaluateAll(n => n.map(x => x.value).join())) === 'major,dorian,phrygian,lydian,mixolydian,natural-minor,locrian');
+    const moreScales = await page.locator(`${panel} [name=scale-more] option`).evaluateAll(n => n.map(x => x.value).filter(Boolean).join());
+    check('More scales offers every other catalog scale and Chromatic', moreScales === 'harmonic-minor,melodic-minor-ascending,chromatic', moreScales);
+    check('the old settings row is gone; performance settings live in the toolbar', await page.locator(`${panel} .kb-settings`).count() === 0
+      && await page.locator(`${panel} .kb-toolbar [name=dynamics]`).count() === 1 && await page.locator(`${panel} .kb-toolbar [data-kb=sustain-latch]`).count() === 1
+      && await page.locator(`${panel} .kb-toolbar [name=gain]`).count() === 1 && await page.locator(`${panel} .kb-toolbar [name=lowerRow]`).count() === 1
+      && await page.locator(`${panel} select[name=root], ${panel} select[name=scale]`).count() === 0);
+    const opsBeforeTonal = requests.filter(r => r.path === '/api/operation').length;
+    const label = id => page.locator(`${panel} [data-kb-key=${id}] .kb-note`).textContent();
+    // Every root: labels and the played pitch agree on both hands; the spelling follows the key.
+    const spelled = [];
+    for (let root = 0; root < 12; root++) {
+      if (narrow && root % 3) continue;
+      await page.check(`${panel} input[name=root][value="${root}"]`);
+      const a = await probe('actions');
+      const li = a.Li2.key, ri = a.Ri2.key;
+      spelled.push(await label('Li2'));
+      check(`root ${root}: both tonics move and the labels name the played pitch`, li === 48 + root && ri === 60 + root && (await label('Ri2')).endsWith(String(Math.floor(ri / 12) - 1)), `${li} ${ri}`);
+    }
+    measurements.root_labels = spelled;
+    if (!narrow) check('roots are spelled as the key names them', spelled.join(' ') === 'C3 D♭3 D3 E♭3 E3 F3 G♭3 G3 A♭3 A3 B♭3 B3', spelled.join(' '));
+    await page.check(`${panel} input[name=root][value="2"]`);
+    for (const [mode, third] of [['dorian', 3], ['phrygian', 3], ['lydian', 4], ['mixolydian', 4], ['natural-minor', 3], ['locrian', 3], ['major', 4]]) {
+      await page.check(`${panel} input[name=scale][value=${mode}]`);
+      const a = await probe('actions');
+      check(`D ${mode}: the middle home key plays the mode's third`, a.Lm2.key - a.Li2.key === third && (await probe('settings')).scale === mode);
+    }
+    await page.selectOption(`${panel} [name=scale-more]`, 'harmonic-minor');
+    check('a scale from More scales is active and named', (await probe('settings')).scale === 'harmonic-minor' && await page.locator(`${panel} input[name=scale]:checked`).count() === 0
+      && (await page.locator(`${panel} [name=scale-more]`).inputValue()) === 'harmonic-minor' && /D Harmonic minor/.test(await page.locator(`${panel} [data-kb-scale-now]`).textContent())
+      && (await probe('actions')).Lp2.key - (await probe('actions')).Li2.key === 11);
+    await page.selectOption(`${panel} [name=scale-more]`, 'chromatic');
+    check('Chromatic is available and every home key is a semitone step', (await probe('actions')).Lm2.key - (await probe('actions')).Li2.key === 2 && /every semitone/.test(await page.locator(`${panel} [data-kb-scale-now]`).textContent()));
+    await page.check(`${panel} input[name=scale][value=major]`);
+    check('choosing a mode again clears More scales', (await page.locator(`${panel} [name=scale-more]`).inputValue()) === '');
+    // Registers: direct choice, steps, bounds and independence; the arrows move a focused ladder.
+    await page.click(`${panel} [data-kb-register-control=left] .kb-step-up`);
+    check('a register step moves only its own hand', (await probe('settings')).left === 4 && (await probe('settings')).right === 4 && (await probe('actions')).Li2.key === 62);
+    if (!narrow) {
+      await page.check(`${panel} input[name=register-right][value="7"]`);
+      check('a register is chosen directly', (await probe('settings')).right === 7 && (await probe('actions')).Ri2.key === 98 && (await probe('settings')).left === 4);
+      await page.locator(`${panel} input[name=register-right]:checked`).focus();
+      await page.keyboard.press('ArrowUp');
+      check('arrow up raises the focused register', (await probe('settings')).right === 8 && await page.evaluate(() => document.activeElement?.name === 'register-right' && document.activeElement.value === '8'));
+      check('the top step disables octave up', await page.locator(`${panel} [data-kb-register-control=right] .kb-step-up`).isDisabled());
+      await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
+      check('arrow down lowers it step by step', (await probe('settings')).right === 4);
+    }
+    for (let i = 0; i < 6; i++) await page.click(`${panel} [data-kb-register-control=left] .kb-step-down`).catch(() => {});
+    check('the bottom register is 0 and octave down stops there', (await probe('settings')).left === 0 && await page.locator(`${panel} [data-kb-register-control=left] .kb-step-down`).isDisabled()
+      && (await probe('actions')).Li2.key === 14);
+    await page.check(`${panel} input[name=root][value="0"]`);
+    if (!narrow) await page.check(`${panel} input[name=register-left][value="3"]`);
+    else for (let i = 0; i < 3; i++) await page.click(`${panel} [data-kb-register-control=left] .kb-step-up`);
+    check('the tonal controls made no request', requests.filter(r => r.path === '/api/operation').length === opsBeforeTonal);
+    // A held note through every kind of tonal change; focused choices never sound a note; mapped keys still play.
+    await enable();
+    await page.keyboard.down('KeyA');
+    await page.check(`${panel} input[name=root][value="5"]`);
+    await page.check(`${panel} input[name=scale][value=dorian]`);
+    await page.click(`${panel} [data-kb-register-control=left] .kb-step-up`);
+    check('the held note keeps its pitch through root, mode and register changes', (await probe('held')).map(n => n.key).join() === '48' && (await probe('actions')).Li2.key === 65);
+    await page.keyboard.up('KeyA');
+    await settle(400);
+    check('and its release ends it', (await probe('held')).length === 0 && await probe('sounding') === 0);
+    const startedTonal = (await probe('stats')).started;
+    await page.locator(`${panel} input[name=root]:checked`).focus();
+    await page.keyboard.press('ArrowRight');
+    check('arrows move a focused root without playing', (await probe('settings')).root === 6 && (await probe('stats')).started === startedTonal);
+    await page.keyboard.down('KeyA');
+    check('with a root focused, a mapped key plays at once in the new root', (await probe('held')).map(n => n.key).join() === String(60 + 6));
+    await page.keyboard.up('KeyA');
+    await page.reload();
+    await page.waitForSelector(`${panel} [data-kb-diagram]`);
+    check('root, scale and registers persist after a restart', JSON.stringify(await probe('settings')).includes('"root":6') && (await probe('settings')).scale === 'dorian'
+      && (await probe('settings')).left === 4 && (await page.locator(`${panel} input[name=root][value="6"]`).isChecked()));
+    await page.check(`${panel} input[name=root][value="0"]`);
+    await page.check(`${panel} input[name=scale][value=major]`);
+    await page.click(`${panel} [data-kb-register-control=left] .kb-step-down`);
+    check('settings are back to C major, left C3, right C4', (await probe('actions')).Li2.key === 48 && (await probe('actions')).Ri2.key === 60);
+    check('no horizontal page overflow with the tonal controls', await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+    await shot('tonal');
     await page.keyboard.press('Escape');
     await page.click(`${panel} [data-kb=zoom][data-value="1"]`);
     check('the diagram can be enlarged inside its own scroller', (await page.locator(`${panel} [data-kb-diagram]`).getAttribute('data-kb-zoom')) === '1.25'
@@ -406,6 +508,19 @@ async function main() {
     await page.waitForSelector(`${takeBox} [data-take-confirm=replace]`);
     await page.click(`${takeBox} [data-take=confirm-no]`);
     check('capture again asks before replacing edited notes', !(await probe('recording')) && (await take()).edited);
+    // Tonal changes (#54) affect only future input: the capture, its edited draft and its rendered previews stay.
+    const kept = await take(), editorNode = await page.locator(takeBox).elementHandle();
+    await page.check(`${panel} input[name=root][value="9"]`);
+    await page.check(`${panel} input[name=scale][value=natural-minor]`);
+    await page.click(`${panel} [data-kb-register-control=right] .kb-step-up`);
+    await settle(200);
+    const tonalAfter = await take();
+    check('root, scale and register changes leave the capture, its draft and previews untouched', tonalAfter.rev === kept.rev && tonalAfter.edited && JSON.stringify(tonalAfter.notes) === JSON.stringify(kept.notes)
+      && JSON.stringify(tonalAfter.original) === JSON.stringify(kept.original) && tonalAfter.preview === 'current' && tonalAfter.stats.renders === kept.stats.renders
+      && await editorNode.evaluate(n => n.isConnected), JSON.stringify({rev: [kept.rev, tonalAfter.rev], renders: [kept.stats.renders, tonalAfter.stats.renders], preview: tonalAfter.preview}));
+    await page.check(`${panel} input[name=root][value="0"]`);
+    await page.check(`${panel} input[name=scale][value=major]`);
+    await page.click(`${panel} [data-kb-register-control=right] .kb-step-down`);
     await shot('take');
 
     // ---- Typing into the placement form while musical keys are on types text.

@@ -235,7 +235,7 @@ export const DEFAULT_SETTINGS = Object.freeze({mapping: 'lynxtone', root: 0, sca
 // Returns {actions: Map keyId → action, label}. A note action is {type: 'note', key, degree?, hand?}; a control is
 // {type: 'control', control, hand?}. Keys without an action are shown but do nothing.
 export function mapLayout(layout, settings, scales = FALLBACK_SCALES) {
-  const scale = settings.scale === 'chromatic' ? CHROMATIC : scales.find(s => s.id === settings.scale) || scales[0];
+  const scale = scaleOf(settings.scale, scales);
   const actions = new Map();
   const tonic = octave => 12 * (octave + 1) + settings.root;
   if (settings.mapping === 'lynxtone') {
@@ -265,16 +265,52 @@ export function mapLayout(layout, settings, scales = FALLBACK_SCALES) {
   return {actions, scale, flats: usesFlats(settings.root, scale.steps)};
 }
 
+// The supported registers: the octave of a hand's tonic, C0 (MIDI 12) to C8 (MIDI 108) plus the root. Notes above
+// MIDI 127 are clamped by the mapping as before.
+export const REGISTERS = Object.freeze({low: 0, high: 8});
+const clampRegister = value => Math.max(REGISTERS.low, Math.min(REGISTERS.high, Math.round(value)));
+
 // Applies a control to settings; returns the new settings (registers stay within a playable range).
 export function applyControl(settings, action) {
   const next = {...settings};
   const bound = (value, low, high) => Math.max(low, Math.min(high, value));
-  if (action.control === 'register-down') next[action.hand] = bound(settings[action.hand] - 1, 0, 8);
-  if (action.control === 'register-up') next[action.hand] = bound(settings[action.hand] + 1, 0, 8);
+  if (action.control === 'register-down') next[action.hand] = clampRegister(settings[action.hand] - 1);
+  if (action.control === 'register-up') next[action.hand] = clampRegister(settings[action.hand] + 1);
+  // A direct choice of one hand's register (the stepped register control); the other hand is unchanged.
+  if (action.control === 'register' && Number.isFinite(action.value)) next[action.hand] = clampRegister(action.value);
   if (action.control === 'dynamics-down') next.dynamics = bound(settings.dynamics - 1, 0, DYNAMICS.length - 1);
   if (action.control === 'dynamics-up') next.dynamics = bound(settings.dynamics + 1, 0, DYNAMICS.length - 1);
   return next;
 }
+
+// ---- Tonal choices (#54) -----------------------------------------------------------------------------------------
+// The seven diatonic modes offered directly, in their usual order, by their ids in the knowledge collection. Only those
+// the collection (or the fallback) actually provides are offered; nothing is defined here.
+export const COMMON_MODES = Object.freeze([['major', 'Major'], ['dorian', 'Dorian'], ['phrygian', 'Phrygian'], ['lydian', 'Lydian'],
+  ['mixolydian', 'Mixolydian'], ['natural-minor', 'Minor'], ['locrian', 'Locrian']]);
+
+// The scale choices for a collection: the common modes it has (with a short label and the collection's own name), and
+// every other entry of the collection plus Chromatic, for the compact "more scales" choice.
+export function tonalChoices(scales) {
+  const byId = new Map(scales.map(s => [s.id, s]));
+  const modes = COMMON_MODES.filter(([id]) => byId.has(id)).map(([id, short]) => ({id, short, name: byId.get(id).name}));
+  const direct = new Set(modes.map(m => m.id));
+  const more = [...scales.filter(s => !direct.has(s.id) && s.id !== CHROMATIC.id), CHROMATIC].map(s => ({id: s.id, name: s.name}));
+  return {modes, more};
+}
+
+// The scale a setting selects, as mapLayout resolves it.
+export const scaleOf = (id, scales) => id === CHROMATIC.id ? CHROMATIC : scales.find(s => s.id === id) || scales[0];
+
+// The name of each of the twelve roots as it would be spelled in `steps` (sharps or flats by usesFlats), for a root
+// choice that shows every candidate the way the controller would name it.
+export const rootNames = steps => Array.from({length: 12}, (_, root) => (usesFlats(root, steps) ? NOTE_NAMES_FLAT : NOTE_NAMES_SHARP)[root]);
+
+// The pitch classes of a scale from `root`, spelled like the mapping's note labels (without octave).
+export const scaleNotes = (root, steps) => {
+  const names = usesFlats(root, steps) ? NOTE_NAMES_FLAT : NOTE_NAMES_SHARP;
+  return steps.map(step => names[(root + step) % 12]);
+};
 
 // ---- Held-key state --------------------------------------------------------------------------------------------
 
