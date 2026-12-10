@@ -122,6 +122,11 @@ def test_the_controller_modules_are_served_and_stay_local():
     for name in names:
         source = code(name)
         # Playing never makes a request: no network API, and only the panel reaches the Core through the app's op().
+        # The one exception is the panel reading an offline Instrument variation's realized audio (#60), after an
+        # explicit Render, from the audition cache Core named.
+        if name == "keyboard-panel.js":
+            assert len(re.findall(r"\bfetch\(", source)) == 1 and "fetch('/audio?' + new URLSearchParams(result.audio))" in source
+            source = source.replace("fetch(", "")
         assert not re.search(r"\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|EventSource)\b", source), name
     for name in ("keyboard-model.js", "keyboard-capture.js", "keyboard-audition.js", "keyboard-take.js", "keyboard-take-view.js"):
         assert not re.search(r"\bop\(|composition_apply|localStorage", code(name)), name
@@ -131,7 +136,11 @@ def test_the_controller_modules_are_served_and_stay_local():
     panel = (ui / "keyboard-panel.js").read_text()
     assert re.findall(r"op\('([a-z_]+)'", panel) and set(re.findall(r"op\('([a-z_]+)'", panel)) <= {
         "knowledge_scales", "composition_inspect", "time_convert", "time_snap", "composition_apply", "composition_undo",
-        "live_instruments"}
+        "live_instruments", "melody_audition"}
+    # Instrument variations (#60): the offline bounds the editor states are Core's melody audition bounds.
+    from tools import melody_audition
+    variations = re.search(r"offline: Object\.freeze\(\{notes: (\d+), seconds: (\d+)\}\)", code("keyboard-take.js"))
+    assert variations and (int(variations[1]), float(variations[2])) == (melody_audition.LIMITS["notes"], melody_audition.LIMITS["seconds"])
     # Live Instruments (#58): the only network use is preparing a chosen Instrument (its program and its checksummed
     # samples), never a key press; the audition host plays whatever prepared sound it is given.
     live = code("live-instrument.js")

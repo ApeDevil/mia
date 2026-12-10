@@ -113,6 +113,24 @@ const built = buildCapturePlan({notes: chosen, beats, anchor: 0, target: {track:
 check('the plan holds exactly the edited notes', built.events.length === 6 && built.events.some(e => e.key === 72 && near(e.beat, 2.2)) && !built.events.some((e, i, all) => all.filter(x => x.key === 74).length > 1));
 check('the recorded events were never changed', JSON.stringify(events) === frozenCopy);
 
+// ---- Instrument variations (#60): the same notes, realized with preview settings ----------------------------------
+const notesBefore = JSON.stringify(editedDraft.notes);
+const up = take.realized(editedDraft.notes, {octave: 1, velocity: 90});
+check('a realization shifts whole octaves and fixes the velocity', up.notes.length === editedDraft.notes.length && up.notes.every((n, i) => n.key === editedDraft.notes[i].key + 12 && n.velocity === 90));
+check('a realization keeps timing and ids', up.notes.every((n, i) => n.id === editedDraft.notes[i].id && n.onset === editedDraft.notes[i].onset && n.end === editedDraft.notes[i].end));
+const performedVelocity = take.realized(editedDraft.notes, {octave: 0});
+check('performed dynamics keep each velocity', performedVelocity.notes.every((n, i) => n.velocity === editedDraft.notes[i].velocity));
+const high = take.realized([{id: 'x', key: 120, velocity: 64, onset: 0, release: 1, end: 1}, {id: 'y', key: 60, velocity: 64, onset: 0, release: 1, end: 1}], {octave: 1});
+check('a note shifted outside the MIDI keys is left out and named, never folded', high.notes.length === 1 && high.outside[0] === 'x');
+check('settings are bounded', throws(() => take.realized([], {octave: 3}), /octave/) && throws(() => take.realized([], {velocity: 0}), /velocity/i) && throws(() => take.realized([], {octave: 0.5}), /octave/));
+check('a realization never changes the draft', JSON.stringify(editedDraft.notes) === notesBefore);
+const key = rev => take.realizationKey({rev, mode: 'live', identity: 'abc', octave: 0, velocity: null});
+check('the realization identity covers revision, mode, Instrument and settings', key(1) !== key(2)
+  && key(1) !== take.realizationKey({rev: 1, mode: 'offline', identity: 'abc'}) && key(1) !== take.realizationKey({rev: 1, mode: 'live', identity: 'abd'})
+  && key(1) !== take.realizationKey({rev: 1, mode: 'live', identity: 'abc', octave: 1}) && key(1) !== take.realizationKey({rev: 1, mode: 'live', identity: 'abc', velocity: 80}));
+check('offline realization bounds are named', take.offlineFits([]) !== '' && take.offlineFits(editedDraft.notes) === ''
+  && /75 s/.test(take.offlineFits([{key: 60, onset: 70, end: 80}])) && /400 notes/.test(take.offlineFits(Array.from({length: 401}, () => ({key: 60, onset: 0, end: 1})))));
+
 const failed = results.filter(r => !r.ok);
 if (json) console.log(JSON.stringify({passed: results.length - failed.length, failed: failed.length, results}, null, 2));
 else { for (const r of failed) console.log(`FAIL ${r.name} ${r.detail}`); console.log(`${results.length - failed.length}/${results.length} checks passed`); }

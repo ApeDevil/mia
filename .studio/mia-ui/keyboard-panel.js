@@ -88,7 +88,41 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
   let capture = null, captureId = 0, plan = null, added = null, placement = {target: '', anchor: 0, snap: '', sustain: 'sounding', extend: true, name: '', source: 'edited'};
   const projectTakes = new Map();
   let capturedNotes = 0;
-  const editor = createTakeEditor({transport, notice, soundFor: soundOf, onEdit: () => { if (plan) { plan = null; message = 'The notes changed: prepare them again to add them.'; drawStatus(); } drawTransfer(); }});
+  // Instrument variations of a capture (#60): live reconstructions use the same sound library (prepared once on a
+  // deliberate choice); offline realizations are Core's melody audition, the production engines on a detached copy.
+  let lastUse = '';
+  const realizer = {
+    listing: async () => { await loadInstruments(); if (picker.error) throw new Error(picker.error.replace(/^The Instruments could not be read: /, '')); return picker.listing; },
+    busy: () => picker.preparing ? `wait until ${picker.preparing.row.name} is prepared for the keys, then choose Prepare` : recorder.recording ? 'stop the capture first' : '',
+    live: async row => {
+      const result = await sounds.prepare(detail.project.id, row, {context: audition.open()});
+      prepared.set(row.digest, result.sound.identity.key);
+      return result.sound;
+    },
+    offline: async (row, notes) => {
+      const result = await op('melody_audition', {project_id: detail.project.id, instrument: {source: row.source, id: row.id}, expected: row.digest,
+        notes: notes.map(n => ({key: n.key, onset: n.onset, offset: Math.max(n.end, n.onset + 0.001), velocity: n.velocity}))});
+      const response = await fetch('/audio?' + new URLSearchParams(result.audio));
+      if (!response.ok) throw new Error('the realized audio could not be read');
+      const bytes = await response.arrayBuffer();
+      const decoded = await new OfflineAudioContext(result.channels, 1, result.sample_rate).decodeAudioData(bytes);
+      return {result, sampleRate: decoded.sampleRate, channels: Array.from({length: decoded.numberOfChannels}, (_, c) => decoded.getChannelData(c).slice())};
+    },
+    pinned: () => pinSounds(),
+  };
+  const editor = createTakeEditor({transport, notice, soundFor: soundOf, realizer,
+    onEdit: () => { if (plan) { plan = null; message = 'The notes changed: prepare them again to add them.'; drawStatus(); } drawTransfer(); },
+    onRealization: () => {
+      if (plan) { plan = null; message = 'The chosen realization changed: prepare the notes again to add them.'; drawStatus(); }
+      const use = editor.realization(), chosen = `${capture?.id}:${use.id || 'capture'}`;
+      // Choosing a project Instrument's variation for Studio makes a new Track playing it the default target (an
+      // existing route); a later change of its state never overrides the target the artist chose.
+      if (chosen !== lastUse) {
+        lastUse = chosen;
+        if (use.kind === 'variation' && use.row.source === 'project') placement.target = `instrument:${use.row.instrument_id}`;
+      }
+      drawTransfer();
+    }});
   window.addEventListener('beforeunload', event => {
     if ([capture, ...[...projectTakes.values()].map(item => item.capture)].some(item => edited(item))) { event.preventDefault(); event.returnValue = ''; }
   });
@@ -298,8 +332,17 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     if (!capture?.original.notes.length) throw new Error('Capture an idea first.');
     placement = {target: values.target, anchor: Number(values.anchor), snap: values.snap, sustain: values.sustain, extend: values.extend === 'on',
       name: (values.name || '').trim() || `Keyboard idea ${stamp()}`, source: values.source === 'original' ? 'original' : 'edited'};
-    const chosen = sourceNotes(), rev = capture.present.rev;
+    const use = editor.realization(capture), rev = capture.present.rev;
+    let chosen = sourceNotes();
     if (!chosen.length) throw new Error('The chosen notes are empty: restore or undo an edit, or choose the original capture.');
+    // A variation's octave and dynamics are written into the notes (the effective performance that was auditioned).
+    let shifted = 0;
+    if (use.kind === 'variation' && (use.octave || use.velocity)) {
+      const before = chosen.length;
+      chosen = chosen.map(n => ({...n, key: n.key + 12 * use.octave, velocity: use.velocity ?? n.velocity})).filter(n => n.key >= 0 && n.key <= 127).map((n, index) => ({...n, index}));
+      shifted = before - chosen.length;
+      if (!chosen.length) throw new Error(`Every note lies outside the MIDI keys after ${use.name}'s octave shift.`);
+    }
     detail = await op('composition_inspect', {project_id: detail.project.id});
     const revision = detail.revision;
     if (detail.protected || detail.project.schema_version !== 2) throw new Error('Use an editable v2 project to add notes.');
@@ -317,12 +360,37 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       + (placement.source === 'edited' && edited(capture) ? 'edited in the capture editor; ' : '')
       + (placement.snap ? `snapped to ${placement.snap}` : 'performed timing kept')
       + (report.pedal ? (placement.sustain === 'keys' ? '; sustain pedal not written (key lengths)' : '; sustain written as longer notes') : '')
+      + (use.kind === 'variation' ? `; realized as ${use.name} on ${use.row.name}${use.octave ? `, octave ${use.octave > 0 ? '+' : ''}${use.octave}` : ''}${use.velocity ? `, velocity ${use.velocity}` : ''}` : '')
       + '; velocities from named dynamics, not touch.';
     const built = buildCapturePlan({notes: chosen, beats: pairs, anchor: placement.anchor, minimum: DIVISION_BEATS[placement.snap] || 1 / 16,
       arrangement: detail.project.beats, extend: placement.extend, name: placement.name, description,
       target: kind === 'track' ? {track: id} : {instrument: id, trackName: placement.name}});
     if (capture.present.rev !== rev) throw new Error('The notes changed while preparing. Prepare them again.');
-    plan = {...built, revision, capture: capture.id, rev, source: placement.source, count: chosen.length, targetLabel: kind === 'track' ? `Track ${track?.name || id}` : `a new Track playing ${instrument?.name || id}`,
+    // What was auditioned and what will play, stated before Add; nothing is substituted or registered implicitly.
+    const plays = kind === 'track' ? track?.instrument : id, playsName = detail.project.instruments.find(i => i.id === plays)?.name || plays;
+    const warnings = [];
+    let heard;
+    if (use.kind === 'variation') {
+      const row = use.row;
+      heard = `${use.name}: ${row.name}, ${use.mode === 'offline' ? `realized offline with ${row.engine}` : 'reconstructed live in this page'}`;
+      if (row.source === 'library') warnings.push(`${row.name} is in the Shared library, not in this project, and the Keyboard does not add Instruments: the notes will play on ${playsName}. Add ${row.name} to the project first (Studio → Instruments) to hear them as auditioned.`);
+      else if (row.instrument_id !== plays) warnings.push(`You chose ${row.name}, but the notes will play on ${playsName}.`);
+      else {
+        // The Instrument must still be the exact one auditioned.
+        const listing = await op('live_instruments', {project_id});
+        const now = listing.instruments.find(r => r.source === row.source && r.id === row.id);
+        if (!now || now.digest !== row.digest) warnings.push(`${row.name} changed since ${use.name} was realized; render the variation again to hear the current Instrument.`);
+      }
+      if (use.state !== 'current') warnings.push(`${use.name}'s preview is not current for these notes and settings (${use.state}).`);
+      if (placement.source === 'original' && edited(capture)) warnings.push(`${use.name} was realized from the edited notes; you are adding the original capture.`);
+      if (shifted) warnings.push(`${shifted} notes leave the MIDI keys after the octave shift and are left out.`);
+    } else {
+      const sound = capture.sound;
+      heard = sound.kind === 'reference' ? 'the reference tone (not an Instrument)' : `${sound.name}, played live${sound.parameters ? ' with transient values' : ''}`;
+      if (sound.parameters) warnings.push('The transient parameter values you played with are not saved: the render uses the Instrument’s own values.');
+      if (sound.kind !== 'reference' && (sound.source === 'library' || sound.id !== plays)) warnings.push(`You played ${sound.name}, but the notes will play on ${playsName}.`);
+    }
+    plan = {...built, heard, warnings, realization: use.kind === 'variation' ? use.id : 'capture', plays: playsName, revision, capture: capture.id, rev, source: placement.source, count: chosen.length, targetLabel: kind === 'track' ? `Track ${track?.name || id}` : `a new Track playing ${instrument?.name || id}`,
       instrument: kind === 'track' ? detail.project.instruments.find(i => i.id === track?.instrument)?.name || track?.instrument : instrument?.name || id,
       timing: placement.snap ? `snapped to ${placement.snap}` : 'performed timing'};
     return '';
@@ -330,6 +398,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
   async function commit() {
     if (!plan || plan.capture !== capture?.id) { plan = null; throw new Error('The prepared notes belong to an earlier capture. Prepare them again.'); }
     if (plan.rev !== capture.present.rev || plan.source !== placement.source) { plan = null; throw new Error('The notes changed after they were prepared. Prepare them again.'); }
+    if (plan.realization !== (editor.realization(capture).id || 'capture')) { plan = null; throw new Error('The chosen realization changed after the notes were prepared. Prepare them again.'); }
     const prepared = plan;
     let result;
     try {
@@ -340,7 +409,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       throw new Error(`Nothing was added: ${error.message}. If the project changed, prepare the notes again.`);
     }
     plan = null;
-    added = {revision: result.revision, events: prepared.events.length, target: prepared.targetLabel, instrument: prepared.instrument};
+    added = {revision: result.revision, events: prepared.events.length, target: prepared.targetLabel, instrument: prepared.instrument, heard: prepared.heard};
     detail = result;
     await refresh?.();
     return `Added ${added.events} notes to ${added.target} as one revision (${short(result.revision)}).`;
@@ -365,7 +434,8 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
   const prepared = new Map();               // listing digest → program key of a prepared sound
   const MiB = bytes => `${(bytes / 2 ** 20).toFixed(bytes < 10 * 2 ** 20 ? 1 : 0)} MiB`;
   function pinSounds() {
-    const keys = [audition.sound.identity.key, capture?.sound?.key, recorder.sound?.key, ...[...projectTakes.values()].map(t => t.capture?.sound?.key)];
+    const keys = [audition.sound.identity.key, capture?.sound?.key, recorder.sound?.key, ...[...projectTakes.values()].map(t => t.capture?.sound?.key),
+      ...editor.soundKeys(capture), ...[...projectTakes.values()].flatMap(t => editor.soundKeys(t.capture))];
     sounds.pin(keys.filter(k => k && k !== 'reference'));
   }
   function soundFacts() {
@@ -689,6 +759,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       <div class="tools"><button type="button" data-action="studio-mode" data-value="Editor">${icon('pattern')}<span class="label-text">Open Studio Editor</span></button></div>`;
     return `<form class="tools kb-place" data-kb-form="prepare">
       <label title="Which notes to add: the edited draft or the notes exactly as played">Notes <select name="source"><option value="edited" ${placement.source !== 'original' ? 'selected' : ''}>${edited(capture) ? 'Edited notes' : 'Notes as played'} (${capture.present.notes.length})</option>${edited(capture) ? `<option value="original" ${placement.source === 'original' ? 'selected' : ''}>Original capture (${capture.original.notes.length})</option>` : ''}</select></label>
+      <span class="quiet" data-kb-use="${escape(editor.realization(capture).id || 'capture')}" title="Choose the realization under Realizations in the capture editor">With ${escape((() => { const u = editor.realization(capture); return u.kind === 'variation' ? `${u.name} (${u.row.name}${u.octave ? `, octave ${u.octave > 0 ? '+' : ''}${u.octave}` : ''}${u.velocity ? `, velocity ${u.velocity}` : ''})` : 'the captured sound'; })())}</span>
       <label>Play on <select name="target" required>${choices.map(([value, label, reason]) =>
         `<option value="${escape(value)}" ${value === placement.target ? 'selected' : ''} ${reason ? 'disabled' : ''}>${escape(label)}${reason ? ' — ' + escape(reason) : ''}</option>`).join('')}</select></label>
       <label>At beat <input name="anchor" type="number" min="0" step="any" value="${placement.anchor}" required></label>
@@ -703,6 +774,8 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     return `<div class="melody-plan" data-kb-plan><p><strong>${plan.events.length} ${plan.source === 'original' ? 'original' : edited(capture) ? 'edited' : ''} notes</strong> on ${escape(plan.targetLabel)} from beat ${plan.first.toFixed(3)} to ${plan.last.toFixed(3)}, ${escape(plan.timing)}, at project revision <code>${short(plan.revision)}</code>.${plan.extendBy ? ` The arrangement grows by a Section of ${plan.extendBy} beats.` : ''}</p>
       ${plan.trimmed.length ? `<p class="quiet">${plan.trimmed.length} repeated notes of the same key were shortened where the next one starts.</p>` : ''}
       ${plan.outside.length ? `<p class="take-warning">${plan.outside.length} notes are left out: ${escape(plan.outside[0].reason)}.</p>` : ''}
+      <p class="quiet" data-kb-plan-heard>Auditioned: ${escape(plan.heard)}. Plays on: <strong>${escape(plan.plays)}</strong> through its production engine when the project is rendered.</p>
+      ${plan.warnings.map(w => `<p class="take-warning" data-kb-plan-warning>${escape(w)}</p>`).join('')}
       <div class="tools">${kbButton('add', `Add ${plan.events.length} notes`, 'commit', {cls: 'primary'})}<button type="button" data-kb="discard-plan">Discard</button></div>
       <p class="quiet">One Pattern and one Clip as a single revision; Undo restores the previous revision.</p></div>`;
   }
@@ -716,7 +789,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       body += `<p class="quiet">Written: each note's key, start, length and velocity. Not representable: ${escape(r.unsupported.join('; '))}${r.pedal ? '; the sustain pedal itself (choose how it shapes the notes under Sustain)' : ''}.</p>`;
       body += placementForm() + planView();
     }
-    if (added) body += `<div class="kb-added surface" data-kb-added><p>Added ${added.events} notes to ${escape(added.target)}. You heard ${escape(capture?.sound && capture.sound.kind !== 'reference' ? `${capture.sound.name} played live in this page${capture.sound.parameters ? ' with transient values' : ''}` : 'the reference tone')}; to hear them on <strong>${escape(added.instrument || 'the Instrument')}</strong> through its production engine, render the project.</p>
+    if (added) body += `<div class="kb-added surface" data-kb-added><p>Added ${added.events} notes to ${escape(added.target)}. You auditioned ${escape(added.heard)}; to hear them on <strong>${escape(added.instrument || 'the Instrument')}</strong> through its production engine, render the project.</p>
       <div class="tools"><button type="button" data-action="render-project">${icon('render')}<span class="label-text">Render the project</span></button><button type="button" data-action="studio-mode" data-value="Arrangement">${icon('arrangement')}<span class="label-text">Open Arrangement</span></button>${kbButton('undo', 'Undo adding the notes', 'undo')}</div></div>`;
     if (!body) return '';
     return `<section class="surface kb-transfer" aria-label="Add to the project"><h2>Add to the project</h2>${body}</section>`;
@@ -1048,7 +1121,12 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
         if (recorder.recording) stopCapture();
         editor.pause();
         // Its rendered preview audio is released and rendered again on return: only the open project holds PCM.
-        if (capture) { capture.audio = {original: null, edited: null}; capture.pending = {original: false, edited: false}; }
+        if (capture) {
+          capture.audio = {original: null, edited: null}; capture.pending = {original: false, edited: false};
+          // Variations keep their choices; their audio is released and realized again on return (Render).
+          for (const v of capture.variations) { v.audio = null; v.job = null; v.want = v.mode === 'live' && Boolean(v.soundKey); }
+        }
+        editor.forgetListing();
         projectTakes.set(detail.project.id, {capture, plan: null, added, placement: {...placement}});
         const kept = projectTakes.get(next.project.id);
         projectTakes.delete(next.project.id);
