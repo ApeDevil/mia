@@ -50,8 +50,9 @@ Each finger owns two adjacent degrees, and chords are stacked thirds, which skip
 
 Studio → Keyboard puts playing first ([#50](https://github.com/ApeDevil/mia/issues/50), following the [workspace conventions](visual-language.md#workspace-layout-and-actions)):
 
-* **Toolbar**: Musical keys (on/off, emphasized while on), All notes off, the keyboard's name (LYNXtone · LYNX v4), and Capture/Stop. Each is an icon beside a visible label.
-* **Settings**, grouped by purpose with a marking icon and labelled values: key and scale (with "Project key"), registers (both hands for LYNXtone, the octave otherwise, and the lower keys), dynamics and the sustain latch, and the audition volume.
+* **Toolbar**: Musical keys (on/off, emphasized while on), All notes off, the keyboard's name (LYNXtone · LYNX v4), and Capture/Stop, each an icon beside a visible label; then the performance settings with their names and current values: dynamics, the sustain latch, what the lower keys play and the audition volume.
+* **Registers on the instrument** ([#54](https://github.com/ApeDevil/mia/issues/54)): a compact stepped ladder at each hand's outer edge of the diagram, one per hand. Every supported register (0–8, shown by its tonic, C0 to C8 with the root) is a direct choice, with an octave up and down step; the ladder is one tab stop and the arrow keys move it. Changing one hand never moves the other. Where the keyboard is 700 px wide or less, each ladder becomes a − C4 + stepper above its own half, so the diagram keeps its width instead of shrinking between them. A layout whose mapping gives no hand a register shows none.
+* **Root and scale below the keyboard** (#54), shared by both hands: the twelve roots as one segmented choice, each spelled as the selected scale would name it (D♭ in major, C♯ in minor), and the seven common modes (Major, Dorian, Phrygian, Lydian, Mixolydian, Minor, Locrian) offered directly when the knowledge collection has them. **More scales…** holds every other scale the collection actually provides and Chromatic (today harmonic minor, ascending melodic minor and Chromatic; there is no pentatonic in the collection, and none is invented). The active scale is always named with its notes from the root (for example *D Dorian · D E F G A B C*), also when it came from More scales. **Use project key** sets root and scale from the project's authored key without writing it. A change redraws only the keyboard and its controls, never the capture editor, and makes no request.
 * A one-line **warning** with Calibrate when keys the mapping uses cannot be read or told apart; the calibration prompt appears in place.
 * The **diagram** is the main surface: a panel behind each hand's finger and thumb switches, note or control on top, the host key (or what the switch sends instead: mouse, layer, mod+, custom, —) below, finger stripes, home bars, the tonic outlined and held keys filled. Fit, smaller and larger sizes scroll inside the diagram, never the page.
 * The **status** row (held notes and chord, sustain, voices, dynamics, the running capture, measured latency) and the message line. While capturing, a pulsing record mark and the elapsed seconds show that the capture is running; it is a live state, not an error ([#52](https://github.com/ApeDevil/mia/issues/52)).
@@ -63,7 +64,7 @@ The Studio inspector shows the keyboard's own context while the workspace is ope
 
 Musical keys are captured only while **musical mode** is on (an explicit toggle; the panel is outlined and the page says so). Even then:
 
-* a focused text field, select or editable element keeps its keys;
+* a focused text field, select, slider or editable element keeps its keys; a focused choice (a register, root or mode step) does not, so the next mapped key plays at once in the new key, while the unmapped arrow keys still move the choice;
 * any key with Ctrl, Alt or Meta is a shortcut and never a note; pressing Meta while notes are held releases them, because a system shortcut can swallow key releases;
 * only keys the mapping uses are taken; others keep their behaviour;
 * Escape leaves musical mode and releases every note.

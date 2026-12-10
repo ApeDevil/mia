@@ -4,7 +4,9 @@
 // Original synthetic fixtures only: scale arithmetic, octave boundaries, LYNXtone degree topology and finger
 // conflicts, note lifecycles with sustain, missed key-ups and mapping changes, diagnostics, and polyphonic capture.
 import {DEFAULT_SETTINGS, FALLBACK_SCALES, CHROMATIC, LAYOUT_FORMAT, RESERVED_CODES, validateLayout, binding, diagnose, mapLayout,
-  applyControl, createNoteState, degreeKey, noteName, chordName, usesFlats, codeIndex, survey, vialKeycode, vilBinding} from '../../mia-ui/keyboard-model.js';
+  applyControl, createNoteState, degreeKey, noteName, chordName, usesFlats, codeIndex, survey, vialKeycode, vilBinding,
+  REGISTERS, COMMON_MODES, tonalChoices, rootNames, scaleNotes, scaleOf} from '../../mia-ui/keyboard-model.js';
+import {readFileSync} from 'node:fs';
 import {LYNX_V4} from '../../mia-ui/lynx-v4-layout.js';
 import {irregularLayout, irregularKeymap, KEYMAP_CODES, splitLayout} from './keyboard-fixtures.mjs';
 const SPLIT = splitLayout();
@@ -259,6 +261,63 @@ check('descriptors are validated', throws(() => validateLayout({format: 'x'}), /
   const cut = buildCapturePlan({notes: sounding.notes, beats, anchor: 4, target: {track: 't1'}, arrangement: 6});
   check('without extension, notes past the end are left out and reported', cut.outside.length === 1 && cut.events.every(e => e.beat + e.duration <= 2 + 1e-9));
   check('an empty capture plans nothing', throws(() => noteRequests([], 0), /no notes/));
+}
+
+// ---- Tonal controls (#54): every root, every catalog scale, register bounds and independent hands --------------
+{
+  // The catalog exactly as knowledge_scales serves it (steps from the collection's entries).
+  const collection = JSON.parse(readFileSync(new URL('../../../Shared/Knowledge/collections/western-tonal-scales.json', import.meta.url)));
+  const catalog = collection.entries.map(e => ({id: e.id, name: e.name, steps: e.steps ?? e.semitones ?? e.intervals}));
+  check('the catalog entries all have semitone steps', catalog.length >= 7 && catalog.every(s => Array.isArray(s.steps) && s.steps[0] === 0), JSON.stringify(catalog.map(s => s.id)));
+  const {modes, more} = tonalChoices(catalog);
+  check('the seven common modes come from the catalog in order', modes.map(m => m.id).join() === COMMON_MODES.map(([id]) => id).join(), modes.map(m => m.id));
+  check('every other catalog entry and Chromatic are in More scales, nothing invented',
+    more.map(s => s.id).join() === [...catalog.filter(s => !COMMON_MODES.some(([id]) => id === s.id)).map(s => s.id), 'chromatic'].join()
+    && modes.length + more.length === catalog.length + 1, more.map(s => s.id));
+  const sparse = tonalChoices(FALLBACK_SCALES);
+  check('only modes the collection has are offered (fallback: Major and Minor)', sparse.modes.map(m => m.short).join() === 'Major,Minor' && sparse.more.map(s => s.id).join() === 'chromatic');
+  check('root names follow the scale spelling', rootNames(major).join(' ') === 'C D♭ D E♭ E F G♭ G A♭ A B♭ B'
+    && rootNames(SCALES[1].steps)[1] === 'C♯' && rootNames(SCALES[1].steps)[10] === 'B♭');
+  check('scale notes are spelled from the root', scaleNotes(5, major).join(' ') === 'F G A B♭ C D E' && scaleNotes(9, SCALES[1].steps).join(' ') === 'A B C D E F G');
+  check('scaleOf resolves Chromatic and unknown ids like the mapping', scaleOf('chromatic', catalog) === CHROMATIC && scaleOf('nope', catalog) === catalog[0]);
+
+  // Every root with every catalog scale and Chromatic on the real LYNX v4: home index keys are each hand's tonic, every
+  // note label equals the MIDI pitch it plays, and the right hand stays where it was.
+  const all = [...catalog, CHROMATIC];
+  let parity = true, tonics = true, bad = '';
+  for (const scale of all) for (let root = 0; root < 12; root++) {
+    const settings = {...DEFAULT_SETTINGS, root, scale: scale.id};
+    const m = mapLayout(LYNX_V4, settings, catalog);
+    for (const [hand, id] of [['left', 'Li2'], ['right', 'Ri2']]) {
+      if (m.actions.get(id)?.key !== 12 * (settings[hand] + 1) + root) { tonics = false; bad = `${scale.id} ${root} ${hand}`; }
+    }
+    for (const action of m.actions.values()) if (action.type === 'note' && !(action.key >= 0 && action.key <= 127 && noteName(action.key, m.flats).length >= 2)) { parity = false; bad = `${scale.id} ${root}`; }
+    if (m.scale.id !== scale.id) { parity = false; bad = `scale ${scale.id}`; }
+  }
+  check('all 12 roots with every catalog scale put both tonics on the home index keys', tonics, bad);
+  check('every mapped note is a valid MIDI pitch with a label, in every root and scale', parity, bad);
+  check('Ri2 and Li2 are the LYNX v4 home index keys', LYNX_V4.keys.find(k => k.id === 'Li2')?.role === 'home' && LYNX_V4.keys.find(k => k.id === 'Ri2')?.role === 'home');
+
+  // Registers: the supported range is 0–8, a direct choice is clamped and leaves the other hand alone.
+  check('the register range is 0 to 8', REGISTERS.low === 0 && REGISTERS.high === 8);
+  const base = {...DEFAULT_SETTINGS};
+  const picked = applyControl(base, {control: 'register', hand: 'left', value: 6});
+  check('choosing a left register leaves the right hand unchanged', picked.left === 6 && picked.right === base.right && picked.root === base.root && picked.scale === base.scale);
+  check('a direct choice is clamped to the range', applyControl(base, {control: 'register', hand: 'right', value: 12}).right === 8
+    && applyControl(base, {control: 'register', hand: 'right', value: -3}).right === 0);
+  check('steps stop at the bounds', applyControl({...base, left: 8}, {control: 'register-up', hand: 'left'}).left === 8
+    && applyControl({...base, right: 0}, {control: 'register-down', hand: 'right'}).right === 0);
+  const top = mapLayout(LYNX_V4, {...base, root: 11, left: 8, right: 8}, catalog), bottom = mapLayout(LYNX_V4, {...base, root: 0, left: 0, right: 0}, catalog);
+  const keys = m => [...m.actions.values()].filter(a => a.type === 'note').map(a => a.key);
+  check('at the top register notes stay within MIDI 127 (B8 tonic)', top.actions.get('Li2').key === 119 && Math.max(...keys(top)) === 127);
+  check('at the bottom register the tonic is C0 (MIDI 12) and the lower key B-1', bottom.actions.get('Li2').key === 12 && Math.min(...keys(bottom)) === 11);
+  // A held note is untouched by a tonal change: its release ends the same note.
+  const log = [];
+  const state = createNoteState({on: n => log.push(['on', n.key]), off: n => log.push(['off', n.key])});
+  state.press('k:KeyA', mapLayout(LYNX_V4, base, catalog).actions.get('Li2').key, 80, 0);
+  const moved = mapLayout(LYNX_V4, {...base, root: 7, scale: 'dorian', left: 5}, catalog);
+  state.release('k:KeyA', 1);
+  check('a root, scale or register change keeps the held note identity', log.join(';') === 'on,48;off,48' && moved.actions.get('Li2').key === 79);
 }
 
 const failed = results.filter(r => !r.ok);

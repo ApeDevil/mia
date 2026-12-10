@@ -2,6 +2,11 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## LYNXtone tonal controls (#54)
+
+- Studio → Keyboard: a stepped register ladder beside each LYNX v4 hand (0–8, direct choice, octave steps, arrow keys; compact − C4 + steppers above each half at narrow widths), and one shared Root and Scale/Mode choice below the keyboard with the twelve roots, the seven common modes, More scales (the rest of the knowledge collection and Chromatic), the active scale with its notes, and Use project key.
+- Dynamics, sustain latch, lower keys and audition volume moved into the toolbar; the settings row is gone. Tonal changes redraw only the keyboard: held notes and the capture editor are untouched. No new mapping, scale, Core operation or dependency.
+
 ## UI consistency and spatial efficiency (#41)
 
 - One **workspace bar** on every destination: the title at the upper left with icon-and-label view tabs on the same row, then context controls and actions. Lab shows Lab · Shape · Construct · Sample · Experiments on one line; Library's resource kinds share the title row and its views, search, sort and a Filters menu share one toolbar; Projects puts search, sort, layout and Continue on the title row.
