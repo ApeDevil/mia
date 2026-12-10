@@ -107,7 +107,7 @@ async function main() {
       && (await page.locator('#inspector [data-kb-kind]').getAttribute('data-kb-kind')) === 'device' && await page.locator(`${panel} [data-kb-warning]`).count() === 0);
     check('the scales come from the knowledge collection', /knowledge collection/.test(await page.locator('#inspector').textContent())
       && requests.some(r => r.operation === 'knowledge_scales'));
-    check('the audition is named as not the Instrument', /not the assigned Instrument/.test(await page.locator('#inspector [data-kb-sound]').textContent()));
+    check('the reference tone is named as not an Instrument of the project', /not an Instrument of the project/.test(await page.locator('#inspector [data-kb-sound]').textContent()));
     const actions = await probe('actions');
     check('LYNXtone left home keys (A E I C) map to C3 E3 G3 B3', ['Li2', 'Lm2', 'Lr2', 'Lp2'].map(id => `${actions[id].code}:${actions[id].key}`).join() === 'KeyA:48,KeyE:52,KeyI:55,KeyC:59');
     check('the diagram labels notes and host keys', (await page.locator(`${panel} [data-kb-key=Li2] .kb-note`).textContent()) === 'C3'
@@ -366,7 +366,7 @@ async function main() {
     check('Reset returns to the LYNXgram keymap', (await probe('codes')).KeyA === 'Li2' && (await probe('codes')).KeyE === 'Lm2'
       && await page.locator(`${panel} [data-kb-warning]`).count() === 0);
     check('no horizontal shell overflow', await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
-    const toolbarNames = await page.locator(`${panel} .kb-toolbar button`).evaluateAll(nodes => nodes.map(n => [n.querySelector('svg.icon') ? 'icon' : '', n.textContent.trim()]));
+    const toolbarNames = await page.locator(`${panel} .kb-toolbar button`).evaluateAll(nodes => nodes.filter(n => !n.closest('.toolbar-popover')).map(n => [n.querySelector('svg.icon') ? 'icon' : '', n.textContent.trim()]));   // the Instrument menu's rows are choices, not actions
     check('primary actions carry an icon and a visible label', toolbarNames.length >= 3 && toolbarNames.every(([glyph, text]) => glyph && text), JSON.stringify(toolbarNames));
 
     // ---- Capture a performed idea: chord with sustain, rests, a melody, varied dynamics.

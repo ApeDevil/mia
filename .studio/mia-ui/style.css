@@ -978,6 +978,29 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .kb-play > * { margin-block:0 }
 .kb-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
 .kb-device { display:inline-flex; align-items:center; gap:6px; min-width:0; font-weight:600 }
+.kb-sound-host { display:inline-flex; min-width:0 }
+/* The Instrument selector (#58): an icon and the current sound's name; the menu lists real Instruments with readiness. */
+.kb-sound > summary { display:inline-flex; gap:6px; align-items:center; height:30px; padding:0 10px; border:1px solid var(--border); background:var(--surface-raised);
+  max-width:min(320px, 60vw); min-width:0 }
+.kb-sound > summary .label-text { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; font-weight:600 }
+.kb-sound-now { color:var(--text-3); font-size:var(--text-xs); white-space:nowrap }
+.kb-sound-now.warning { color:var(--text-2) }
+.kb-sound-pop { inset-inline-start:0; inset-inline-end:auto; width:min(420px, calc(100vw - 32px)); display:grid; gap:var(--space-2) }
+.kb-sound-pop input[type=search] { width:100% }
+.kb-sound-pop p { margin:0 }
+.kb-sound-list { list-style:none; margin:0; padding:0; max-height:min(360px, 55vh); overflow:auto; display:grid; gap:2px }
+.kb-sound-group { font-size:var(--text-xs); color:var(--text-3); text-transform:uppercase; letter-spacing:.04em; padding:6px 4px 2px }
+.kb-sound-row { width:100%; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 8px; align-items:center; text-align:start; min-height:0;
+  padding:6px 8px; border:1px solid transparent; border-radius:var(--radius); background:transparent; color:var(--text) }
+.kb-sound-row:hover { background:var(--surface-hover) }
+.kb-sound-row.current { border-color:var(--focus); background:var(--surface-raised) }
+.kb-sound-row[aria-disabled=true] .kb-sound-name { color:var(--text-2) }
+.kb-sound-name { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.kb-sound-detail, .kb-sound-reason { grid-column:1 / -1; color:var(--text-3); font-size:var(--text-xs); overflow-wrap:anywhere }
+.kb-sound-reason { color:var(--text-2) }
+.kb-sound-progress { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:var(--text-sm) }
+.kb-sound-progress progress { flex:1 1 120px }
+.kb-sound-make { font-size:var(--text-xs) }
 .kb-file { position:relative; display:inline-flex; align-items:center; gap:6px; min-height:30px; padding:4px 10px; border:1px solid var(--border);
   border-radius:var(--radius); background:var(--surface-raised); color:var(--text); cursor:pointer; overflow:hidden }
 .kb-file:hover { background:var(--surface-hover); border-color:var(--border-strong) }

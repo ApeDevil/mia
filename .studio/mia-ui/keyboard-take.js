@@ -189,10 +189,13 @@ export function changes(draft, original) {
 // fade. A released voice keeps its slot until its release fade ends. Returns, per note (in the given order), when its
 // release begins (`stop`, seconds) and how long it fades (`fade`); a stolen voice also has `cut`, when the steal fade
 // begins (a held voice is cut at once, a releasing one part-way through its release).
-export function voicePlan(notes, {voices = 16, release = 0.18, steal = 0.012} = {}) {
+// `release` is one fade for every note, or a function of the note's index (a sampled sound's own release); `natural`
+// (optional) gives a note's natural end in seconds (a sample that ends by itself), after which its voice is free.
+export function voicePlan(notes, {voices = 16, release = 0.18, steal = 0.012, natural = null} = {}) {
   const order = notes.map((n, i) => i).sort((a, b) => notes[a].onset - notes[b].onset || a - b);
-  const plan = notes.map(n => ({stop: n.end, fade: release, cut: null}));
-  const ends = j => plan[j].cut != null ? plan[j].cut + steal : plan[j].stop + plan[j].fade;
+  const fadeOf = typeof release === 'function' ? release : () => release;
+  const plan = notes.map((n, i) => ({stop: n.end, fade: fadeOf(i), cut: null}));
+  const ends = j => Math.min(plan[j].cut != null ? plan[j].cut + steal : plan[j].stop + plan[j].fade, natural ? natural(j) : Infinity);
   const active = [];      // indices of notes whose voice still occupies a slot
   for (const i of order) {
     const at = notes[i].onset;

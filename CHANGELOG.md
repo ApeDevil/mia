@@ -2,6 +2,11 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Live Instruments in the Keyboard (#58)
+
+- Studio → Keyboard: an Instrument menu in the toolbar plays actual sampled Instruments live (recorded and graph-derived samples, qualified multi-region SFZ maps), alongside the named reference tone; unavailable Instruments say why. Prepared once on choice with progress, Cancel, bounded memory and reuse; no request on key events.
+- New read operations `live_instruments` and `live_instrument_prepare`, a checksum-checked `/audio?live_sample=` route, a shared sound provider contract (`live-instrument.js`), and capture previews rendered with the sound the capture was played on.
+
 ## LYNXtone tonal controls (#54)
 
 - Studio → Keyboard: a stepped register ladder beside each LYNX v4 hand (0–8, direct choice, octave steps, arrow keys; compact − C4 + steppers above each half at narrow widths), and one shared Root and Scale/Mode choice below the keyboard with the twelve roots, the seven common modes, More scales (the rest of the knowledge collection and Chromatic), the active scale with its notes, and Use project key.
