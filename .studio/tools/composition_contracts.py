@@ -879,6 +879,33 @@ class MelodyAudition(BaseModel):
     instrument: dict[str, Any]
 
 
+class LiveInstruments(MelodyInstruments):
+    """Pitched Instruments with their live capability (#58): `live.mode` is sampled or unavailable, with the reason."""
+    live_limits: dict[str, Number]
+    reference: dict[str, Any]
+
+
+class LiveInstrumentPrepareArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project_id: Identifier
+    instrument: MelodyInstrumentReference
+    expected: Sha256 | None = None
+
+
+class LiveInstrumentProgram(BaseModel):
+    """The bounded live program of a sampled Instrument at its exact identity. Read only; the offline engine stays
+    the reference."""
+    model_config = ConfigDict(extra="allow")
+    key: Sha256
+    instrument: dict[str, Any]
+    mode: Literal["sampled"]
+    realtime: Literal[True]
+    regions: list[dict[str, Any]] = Field(min_length=1)
+    samples: list[dict[str, Any]] = Field(min_length=1)
+    decoded_bytes: StrictInt
+    limitations: list[StrictStr]
+
+
 class NativeAudition(BaseModel):
     """An offline audition: preview key, per-channel measurements and voice evidence. Never real-time."""
     model_config = ConfigDict(extra="allow")

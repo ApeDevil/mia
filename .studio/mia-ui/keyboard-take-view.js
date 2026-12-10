@@ -11,7 +11,7 @@
 // request and write nothing; only the Keyboard panel's Prepare/Add path reaches the Composition.
 import {escape, icon} from '/ui.js';
 import * as take from '/keyboard-take.js';
-import {renderPreview} from '/keyboard-audition.js';
+import {renderPreview, referenceSound} from '/keyboard-audition.js';
 import {createLabDeck, MONITOR} from '/lab-monitor.js';
 import {peaks, range as peakRange} from '/audio-edit.js';
 import {noteName} from '/keyboard-model.js';
@@ -24,9 +24,11 @@ const tool = (glyph, label, action, {title = '', disabled = false, pressed = nul
   `<button type="button" data-take="${action}" title="${escape(title || label)}" aria-label="${escape(label)}"${pressed == null ? '' : ` aria-pressed="${pressed}"`}${disabled ? ' disabled' : ''}${text ? '' : ' class="icon-only"'}>${icon(glyph)}${text ? `<span class="label-text">${escape(label)}</span>` : ''}</button>`;
 
 // A take: the capture's recorded events (frozen), its performed notes, the draft history and page-local view state.
-export function createTake({id, events, length, performed, report}) {
+// `sound` is the identity of the sound the capture was played on ({kind, key, name, family}); its previews are
+// rebuilt with that same sound, never silently with another.
+export function createTake({id, events, length, performed, report, sound = {...referenceSound.identity, family: referenceSound.family}}) {
   const original = take.initial(performed, length);
-  return {id, events: Object.freeze(events.map(e => Object.freeze({...e}))), length, report, original, past: [], future: [], present: original,
+  return {id, sound: Object.freeze({...sound}), events: Object.freeze(events.map(e => Object.freeze({...e}))), length, report, original, past: [], future: [], present: original,
     selection: [], range: null, hear: 'edited', zoom: 0, scroll: 0, follow: true, close: true,
     audio: {original: null, edited: null}, pending: {original: false, edited: false}, error: '', message: ''};
 }
@@ -34,7 +36,8 @@ export const edited = t => Boolean(t) && !take.unchanged(t.present, t.original);
 
 // host: the element the editor draws into. transport: the shared transport. onEdit(t) runs after every committed edit
 // (the Keyboard panel invalidates prepared notes there). notice(text, error) reports failures.
-export function createTakeEditor({transport, onEdit = () => {}, notice = () => {}}) {
+// soundFor(identity) returns the prepared sound a capture was played on, or null when it is no longer prepared.
+export function createTakeEditor({transport, onEdit = () => {}, notice = () => {}, soundFor = identity => identity?.kind === 'sampled' ? null : referenceSound}) {
   let host = null, t = null, frame = 0, gesture = null, deck = null, rendering = null, timer = 0;
   const stats = {renders: 0, renderMs: [], edits: 0, decks: 0};
 
@@ -66,9 +69,11 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
 
   // ---- Preview audio: the original once, the edited notes after edits settle (coalesced, one render at a time).
   const sounding = notes => notes.map(n => ({key: n.key, velocity: n.velocity, onset: n.onset, end: n.end}));
-  async function renderInto(which, notes, rev, length) {
+  async function renderInto(target, notes, rev, length) {
     const started = performance.now();
-    const result = await renderPreview(sounding(notes), {length});
+    const sound = soundFor(target.sound);
+    if (!sound) throw new Error(`${target.sound.name} is not prepared in this page any more: choose it again in the Instrument menu to rebuild the preview`);
+    const result = await renderPreview(sounding(notes), {length, sound});
     stats.renders++;
     stats.renderMs.push(performance.now() - started);
     if (stats.renderMs.length > 50) stats.renderMs.shift();
@@ -77,8 +82,8 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
   function ensureOriginal(target) {
     if (target.audio.original || target.pending.original || !target.original.notes.length) return;
     target.pending.original = true;
-    renderInto('original', target.original.notes, 0, target.original.length).then(audio => {
-      target.audio.original = audio;
+    renderInto(target, target.original.notes, 0, target.original.length).then(audio => {
+      target.audio.original = audio; target.error = '';
     }).catch(error => { target.error = `The audition preview could not be rendered: ${error.message}`; })
       .finally(() => { target.pending.original = false; if (target === t) { draw(); refreshDeck('original'); } });
   }
@@ -95,7 +100,7 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     if (!edited(target) || target.audio.edited?.rev === draft.rev) { target.pending.edited = false; return; }
     rendering = draft.rev;
     try {
-      const audio = await renderInto('edited', draft.notes, draft.rev, draft.length);
+      const audio = await renderInto(target, draft.notes, draft.rev, draft.length);
       if (target.present === draft) { target.audio.edited = audio; target.pending.edited = false; }
     } catch (error) { target.error = `The edited preview could not be rendered: ${error.message}`; target.pending.edited = false; }
     rendering = null;
@@ -234,6 +239,7 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     const r = t.report;
     return `<div class="kb-take-head">
       <h2>Capture</h2>
+      <span class="badge" data-kb-take-sound="${escape(t.sound.key)}" title="The sound this capture was played on; its previews use the same sound">${icon('instrument')} ${escape(t.sound.kind === 'reference' ? 'Reference tone' : t.sound.name)}</span>
       <span class="badge proposal" data-kb-take-status="${diff ? 'edited' : 'captured'}">${diff ? 'Edited draft · not added' : 'Captured · not added'}</span>
       <span data-kb-capture="${draft.notes.length}">${draft.notes.length} notes · ${fixed(draft.length, 2)} s${diff ? ` <span class="quiet">(original ${t.original.notes.length} notes · ${fixed(t.original.length, 2)} s${parts.length ? '; ' + parts.join(', ') : ''})</span>` : ''}</span>
       ${r.pedal ? `<span class="quiet">sustain pressed ${r.pedal}×</span>` : ''}${r.heldAtStop ? `<span class="quiet">${r.heldAtStop} still held at Stop (ended there)</span>` : ''}
@@ -266,11 +272,12 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
       <span class="editor-zoom" role="group" aria-label="Zoom">${tool('zoom-out', 'Zoom out', 'zoom', {text: false, disabled: t.zoom <= 0})}${tool('zoom-in', 'Zoom in', 'zoom-in', {text: false, disabled: scale() * 1.5 > VIEW.width / extent()})}${tool('fit', 'Fit', 'fit', {disabled: !t.zoom, title: 'Show the whole capture'})}</span>
       <label class="choice" title="Keep the playhead in view while playing"><input type="checkbox" name="take-follow" ${t.follow ? 'checked' : ''}> Follow</label></div>`;
   }
+  const soundName = () => t.sound.kind === 'reference' ? 'the reference tone' : t.sound.name;
   function laneStatus(which) {
-    if (which === 'original') return t.audio.original ? '<small class="lab-badge" title="Rendered from the recorded events with the audition sound">Audition preview</small>' : t.original.notes.length ? '<small class="lab-badge warning">Rendering…</small>' : '';
+    if (which === 'original') return t.audio.original ? `<small class="lab-badge" data-take-sound="${escape(t.sound.key)}" title="Rendered from the recorded events with ${escape(soundName())}">${escape(t.sound.kind === 'reference' ? 'Reference tone' : t.sound.name)} preview</small>` : t.original.notes.length ? '<small class="lab-badge warning">Rendering…</small>' : '';
     const state = previewState();
     return {pending: '<small class="lab-badge warning">Rendering…</small>', stale: '<small class="lab-badge warning">Earlier edit · updating</small>',
-      current: '<small class="lab-badge good" title="Rendered from the current edit with the audition sound">Current edit</small>', same: ''}[state];
+      current: '<small class="lab-badge good" title="Rendered from the current edit with ${escape(soundName())}">Current edit</small>', same: ''}[state];
   }
   function lanes() {
     const pps = scale(), width = Math.max(viewport(), Math.ceil(toX(extent(), pps))), geometry = pitchRange();
@@ -285,11 +292,11 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     const scroll = `<div class="kb-take-scroll" data-take-scroll data-kb-timeline tabindex="0" aria-label="Capture timeline: arrows move the selected notes, Delete removes them">
       <div class="kb-take-canvas" style="width:${width}px">
         <svg class="kb-take-ruler" data-take-ruler width="${width}" height="${VIEW.ruler}" aria-label="Elapsed time: click to seek, drag to scrub, Shift-drag to select a passage"><rect class="take-ruler-bg" x="0" y="0" width="${width}" height="${VIEW.ruler}"/>${rulerMarks(width, pps)}${t.range ? `<rect class="take-span" x="${toX(t.range.start, pps).toFixed(1)}" y="0" width="${Math.max(1, toX(t.range.end - t.range.start, pps)).toFixed(1)}" height="${VIEW.ruler}"/>` : ''}</svg>
-        ${audioRow('original', t.audio.original, 'Original audio', 'The original performance rendered with the audition sound')}
+        ${audioRow('original', t.audio.original, 'Original audio', `The original performance rendered with ${soundName()}`)}
         <div class="kb-take-lane notes" data-take-lane="notes" style="height:${geometry.height}px">
           <svg width="${width}" height="${geometry.height}" data-take-notes>${pitchRows(geometry, width)}${span}
             ${diff ? noteRects(t.original, geometry, pps, {editable: false, cls: 'ghost'}) : ''}${noteRects(t.present, geometry, pps, {editable: true, cls: ''})}</svg></div>
-        ${editedLane ? audioRow('edited', editedAudio() || t.audio.edited, 'Edited audio', 'The edited notes rendered with the audition sound') : ''}
+        ${editedLane ? audioRow('edited', editedAudio() || t.audio.edited, 'Edited audio', `The edited notes rendered with ${soundName()}`) : ''}
         <div class="kb-take-playhead" data-take-playhead aria-hidden="true"></div>
       </div></div>`;
     return `<div class="kb-take-lanes">${heads}${scroll}</div>`;
@@ -325,11 +332,13 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
       return;
     }
     const issues = take.issues(t.present);
-    const fidelity = `Waveforms are the notes rendered offline with the audition sound (the same voices, ${16}-voice stealing and limiter as you heard; live timing jitter is not reproduced). It is a monitor, not the Instrument and not a recording of your device.`;
+    const fidelity = t.sound.kind === 'reference'
+      ? `Waveforms are the notes rendered offline with the reference tone, Mia's audition synthesizer (the same voices, ${16}-voice stealing and limiter as you heard; live timing jitter is not reproduced). It is a monitor, not an Instrument and not a recording of your device.`
+      : `Waveforms are the notes rendered offline in this page with ${t.sound.name}, the sampled Instrument you played (its samples, key and velocity regions, envelopes, ${16}-voice stealing and limiter, as live; timing jitter is not reproduced). It is a monitor: the project's offline render through its engine stays the reference.`;
     host.innerHTML = `<section class="surface kb-capture kb-take" aria-label="Capture" data-kb-take="${t.id}">
       ${header()}${toolbar()}${lanes()}${selectionBar()}
       <p class="quiet kb-take-note">${issues.overlaps.length ? `${issues.overlaps.length === 1 ? 'A re-struck note overlaps' : `${issues.overlaps.length} re-struck notes overlap`} an earlier note of the same key; adding shortens the earlier one where the next starts. ` : ''}${escape(t.error || '')}
-        <span title="${escape(fidelity)}">Monitor: reconstructed audition preview.</span> The draft lives in this page only: reloading or closing the page loses it.</p>
+        <span title="${escape(fidelity)}" data-take-fidelity>Monitor: reconstructed preview on ${escape(t.sound.kind === 'reference' ? 'the reference tone' : t.sound.name)}.</span> The draft lives in this page only: reloading or closing the page loses it.</p>
       <p role="status" class="muted" data-take-message>${escape(t.message)}</p>
       ${t.confirm ? confirmView() : ''}</section>`;
     const next = host.querySelector('[data-take-scroll]');
@@ -587,8 +596,14 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     get take() { return t; },
     probe: () => t && {id: t.id, rev: t.present.rev, edited: edited(t), length: t.present.length, notes: t.present.notes.map(n => ({...n})),
       original: t.original.notes.map(n => ({...n})), events: t.events.length, selection: t.selection.slice(), range: t.range && {...t.range}, hear: t.hear,
-      history: {undo: t.past.length, redo: t.future.length}, preview: previewState(),
-      audio: Object.fromEntries(['original', 'edited'].map(k => [k, t.audio[k] && {rev: t.audio[k].rev, duration: t.audio[k].duration, peak: t.audio[k].peak, stolen: t.audio[k].stolen, frames: t.audio[k].channels[0].length, sampleRate: t.audio[k].sampleRate, ms: t.audio[k].ms}])),
+      history: {undo: t.past.length, redo: t.future.length}, preview: previewState(), sound: {...t.sound}, error: t.error,
+      // Goertzel level (linear) of each frequency in a rendered lane between two times: pitch evidence of the PCM.
+      tones: (which, start, end, freqs) => { const audio = which === 'edited' ? editedAudio() : t.audio.original; if (!audio) return null;
+        const data = audio.channels[0], rate = audio.sampleRate, a = Math.max(0, Math.floor(start * rate)), b = Math.min(data.length, Math.ceil(end * rate)), n = b - a;
+        return freqs.map(f => { const w = 2 * Math.PI * f / rate, c = 2 * Math.cos(w); let s1 = 0, s2 = 0;
+          for (let i = 0; i < n; i++) { const win = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n); const s0 = data[a + i] * win + c * s1 - s2; s2 = s1; s1 = s0; }
+          return Math.sqrt(Math.max(0, s1 * s1 + s2 * s2 - c * s1 * s2)) / (n / 4); }); },
+      audio: Object.fromEntries(['original', 'edited'].map(k => [k, t.audio[k] && {rev: t.audio[k].rev, sound: t.audio[k].sound?.key, silent: t.audio[k].silent, duration: t.audio[k].duration, peak: t.audio[k].peak, stolen: t.audio[k].stolen, frames: t.audio[k].channels[0].length, sampleRate: t.audio[k].sampleRate, ms: t.audio[k].ms}])),
       ours: ours(), scale: host ? scale() : null,
       // RMS of a rendered lane between two times (s): evidence that the audio follows the notes.
       rms: (which, start, end) => { const audio = which === 'edited' ? editedAudio() : t.audio.original; if (!audio) return null;

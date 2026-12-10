@@ -13,7 +13,8 @@ import {DEFAULT_SETTINGS, DYNAMICS, FALLBACK_SCALES, CHROMATIC, RESERVED_CODES, 
   binding, diagnose, survey, codeIndex, vilBinding, mapLayout, applyControl, createNoteState, noteName, chordName,
   tonalChoices, rootNames, scaleNotes} from '/keyboard-model.js';
 import {LYNX_V4} from '/lynx-v4-layout.js';
-import {createAudition} from '/keyboard-audition.js';
+import {createAudition, referenceSound} from '/keyboard-audition.js';
+import {createSoundLibrary} from '/live-instrument.js';
 import {MAX_CAPTURE_NOTES, MAX_CAPTURE_SECONDS, createRecorder, performedNotes, placedNotes, noteRequests, buildCapturePlan} from '/keyboard-capture.js';
 import {createTake, createTakeEditor, edited} from '/keyboard-take-view.js';
 // The Track and Instrument choice is shared with Melody to notes; it loads with the first capture, so opening the
@@ -75,6 +76,10 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
   const pressedKeys = new Map();          // source → layout key id (for highlighting)
   const controlSources = new Map();       // source → control held (sustain)
   const audition = createAudition({gain: preference('keyboard-gain', 0.5)});
+  // The sound the keys play (#58): the reference tone, or an actual sampled Instrument prepared on a deliberate choice.
+  const sounds = createSoundLibrary({op});
+  const soundOf = identity => identity?.kind === 'sampled' ? sounds.get(identity.key) : referenceSound;
+  let picker = {listing: null, loading: null, error: '', open: false, query: '', preparing: null, note: '', project: null};
   const recorder = createRecorder();
   let targets = null;
   // The capture is a take (keyboard-take-view.js): recorded events, performed notes and a page-local edit draft. Each
@@ -82,7 +87,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
   let capture = null, captureId = 0, plan = null, added = null, placement = {target: '', anchor: 0, snap: '', sustain: 'sounding', extend: true, name: '', source: 'edited'};
   const projectTakes = new Map();
   let capturedNotes = 0;
-  const editor = createTakeEditor({transport, notice, onEdit: () => { if (plan) { plan = null; message = 'The notes changed: prepare them again to add them.'; drawStatus(); } drawTransfer(); }});
+  const editor = createTakeEditor({transport, notice, soundFor: soundOf, onEdit: () => { if (plan) { plan = null; message = 'The notes changed: prepare them again to add them.'; drawStatus(); } drawTransfer(); }});
   window.addEventListener('beforeunload', event => {
     if ([capture, ...[...projectTakes.values()].map(item => item.capture)].some(item => edited(item))) { event.preventDefault(); event.returnValue = ''; }
   });
@@ -241,8 +246,12 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       return;
     }
     editor.pause();
+    // The capture is played on one sound: a preparation still running is cancelled, and the choice is locked until Stop.
+    if (sounds.cancel()) { picker.preparing = null; picker.note = `Preparation cancelled: the capture plays on ${soundName()}.`; }
     const at = now();
     recorder.start(at);
+    recorder.sound = {...audition.sound.identity, family: audition.sound.family};
+    pinSounds();
     capturedNotes = 0;
     capture = null; plan = null; added = null;
     // Notes already sounding when the capture starts begin at its start.
@@ -257,7 +266,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     recorder.stop(now());
     const length = recorder.length, events = recorder.events, performed = performedNotes(events, length);
     const extended = performed.notes.filter(n => n.end - n.release > 1e-6).length;
-    capture = createTake({id: ++captureId, events, length, performed: performed.notes,
+    capture = createTake({id: ++captureId, events, length, performed: performed.notes, sound: recorder.sound,
       report: {pedal: performed.pedal, heldAtStop: performed.heldAtStop, extended, unsupported: ['key pressure and release velocity (computer keys are binary)']}});
     placement.source = 'edited';
     message = capture.original.notes.length ? `Captured ${capture.original.notes.length} notes in ${length.toFixed(2)} s. Listen, edit them below, then prepare them for the project.`
@@ -343,6 +352,153 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     added = null;
     await refresh?.();
     return 'Undone: the previous revision was restored as a new revision.';
+  }
+
+  // ---- Sound: the Instrument the keys play (#58) ------------------------------------------------------------
+  // The reference tone, or an actual pitched Instrument of the project or the Shared library that can be played live
+  // (a qualified sampled one, prepared once on a deliberate choice). Choosing never writes and never registers
+  // anything; an Instrument that cannot be played live says why, and nothing else is played in its place.
+  const soundName = (sound = audition.sound) => sound.identity.kind === 'reference' ? 'the reference tone' : sound.identity.name;
+  const rowKey = row => `${row.source}:${row.id}`;
+  const prepared = new Map();               // listing digest → program key of a prepared sound
+  const MiB = bytes => `${(bytes / 2 ** 20).toFixed(bytes < 10 * 2 ** 20 ? 1 : 0)} MiB`;
+  function pinSounds() {
+    const keys = [audition.sound.identity.key, capture?.sound?.key, recorder.sound?.key, ...[...projectTakes.values()].map(t => t.capture?.sound?.key)];
+    sounds.pin(keys.filter(k => k && k !== 'reference'));
+  }
+  function soundFacts() {
+    const sound = audition.sound;
+    if (sound.identity.kind === 'reference') return 'The keys play the reference tone, Mia’s light audition synthesizer on this device. It is not an Instrument of the project: choose an Instrument in the toolbar to play its actual samples, or render the project to hear any Instrument through its engine.';
+    const c = sound.capabilities;
+    return `The keys play ${escape(sound.identity.name)} (${escape(sound.family)}) live from its samples: ${c.regions} region${c.regions === 1 ? '' : 's'}, keys ${escape(noteName(c.keys[0]))}–${escape(noteName(c.keys[1]))}, ${c.sustain === 'held' ? 'looped while held' : 'each note sounds until its sample ends'}, release up to ${(c.release * 1000).toFixed(0)} ms, ${MiB(sound.bytes)} decoded. ${escape((sound.program.limitations || []).slice(1).join('. '))}${sound.program.limitations?.length > 1 ? '.' : ''} The project’s offline render through sfizz stays the reference.`;
+  }
+  function liveBadge(row) {
+    const live = row.live || {};
+    if (live.mode === 'sampled') {
+      const ready = prepared.has(row.digest) && sounds.get(prepared.get(row.digest));
+      return `<span class="badge ${ready ? 'good' : ''}" data-kb-sound-state="${ready ? 'ready' : 'live'}">${ready ? 'Ready' : `Live · ${live.regions} region${live.regions === 1 ? '' : 's'}`}</span>`;
+    }
+    return `<span class="badge" data-kb-sound-state="unavailable">${row.engine === 'graph' || row.engine === 'faust' || row.engine === 'surge' ? 'Offline only' : 'Unavailable'}</span>`;
+  }
+  function soundRow(value, name, detailText, badge, {current = false, reason = '', disabled = false} = {}) {
+    return `<li><button type="button" class="kb-sound-row${current ? ' current' : ''}" data-kb="sound" data-value="${escape(value)}" aria-pressed="${current}"${disabled ? ' aria-disabled="true"' : ''}>
+      <span class="kb-sound-name">${escape(name)}</span>${badge}<small class="kb-sound-detail">${escape(detailText)}</small>${reason ? `<small class="kb-sound-reason">${escape(reason)}</small>` : ''}</button></li>`;
+  }
+  function soundPicker() {
+    const sound = audition.sound, preparing = picker.preparing;
+    const name = preparing ? preparing.row.name : sound.identity.kind === 'reference' ? 'Reference tone' : sound.identity.name;
+    const state = preparing ? `Preparing ${preparing.total ? Math.round(100 * preparing.done / preparing.total) : 0}%` : sound.identity.kind === 'reference' ? 'Audition synth' : 'Live';
+    const query = picker.query.trim().toLowerCase();
+    const listing = picker.listing;
+    const match = row => !query || `${row.name} ${row.live?.family || ''} ${row.collection}`.toLowerCase().includes(query);
+    const rows = listing ? listing.instruments.filter(match) : [];
+    const groups = [['project', 'This project'], ['library', 'Shared library']].map(([source, title]) => {
+      const items = rows.filter(r => r.source === source);
+      const body = items.map(r => soundRow(rowKey(r), r.name, `${r.live?.family || r.engine} · ${r.collection}${r.rights?.state && r.rights.state !== 'none' ? ` · ${r.rights.text}` : ''}`,
+        liveBadge(r), {current: sound.identity.kind === 'sampled' && sound.identity.digest === r.digest, reason: r.live?.mode === 'sampled' ? '' : r.live?.reason || r.reason || '',
+          disabled: r.live?.mode !== 'sampled'})).join('');
+      const empty = source === 'project' ? '<li class="quiet kb-sound-empty">This project has no pitched Instrument yet.</li>' : '<li class="quiet kb-sound-empty">No Shared Instrument matches.</li>';
+      return `<li class="kb-sound-group" role="presentation">${title}</li>${body || (query ? '' : empty)}`;
+    }).join('');
+    const reference = !query || 'reference tone audition synthesizer'.includes(query)
+      ? soundRow('reference', 'Reference tone', 'Audition synthesizer · not an Instrument of the project', '<span class="badge">Always ready</span>', {current: sound.identity.kind === 'reference'}) : '';
+    const locked = recorder.recording;
+    return `<details class="toolbar-menu kb-sound" data-kb-sound-menu ${picker.open ? 'open' : ''}>
+      <summary title="The Instrument the keys play" aria-label="Instrument: ${escape(name)}, ${escape(state)}">${icon('instrument')}<span class="label-text" data-kb-sound-name>${escape(name)}</span><small class="kb-sound-now ${preparing ? 'warning' : ''}" data-kb-sound-now>${escape(state)}</small></summary>
+      <div class="toolbar-popover kb-sound-pop" role="group" aria-label="Choose the Instrument the keys play">
+        <input type="search" name="sound-search" value="${escape(picker.query)}" placeholder="Search Instruments" aria-label="Search Instruments" autocomplete="off">
+        ${locked ? '<p class="take-warning" data-kb-sound-locked>The capture plays on one sound: choose another after Stop.</p>' : ''}
+        ${preparing ? `<div class="kb-sound-progress" data-kb-sound-progress role="status"><progress max="${preparing.total || 1}" value="${preparing.done}"></progress>
+          <span>${escape(preparing.row.name)}: ${preparing.done}/${preparing.total} samples · ${MiB(preparing.bytes)} of ${MiB(preparing.of)}</span>${kbButton('stop', 'Cancel', 'sound-cancel')}</div>` : ''}
+        <ul class="kb-sound-list" data-kb-sound-list>${reference ? `<li class="kb-sound-group" role="presentation">Reference</li>${reference}` : ''}
+          ${picker.loading && !listing ? '<li class="quiet">Reading the Instruments…</li>' : picker.error ? `<li class="take-warning">${escape(picker.error)}</li>` : groups}</ul>
+        ${picker.note ? `<p class="quiet" data-kb-sound-note>${escape(picker.note)}</p>` : ''}
+        <p class="quiet kb-sound-make">Make your own: record or import audio in Sample Lab and turn it into a sample Instrument, or render a graph from Sound Lab into one; then choose it here. Nothing is registered from this menu.</p>
+        <div class="tools">${['Sample', 'Construct'].map(v => `<button type="button" data-action="nav" data-value="${v}">${icon(v === 'Sample' ? 'audio' : 'graph')}<span class="label-text">${v === 'Sample' ? 'Open Sample Lab' : 'Open Sound Lab'}</span></button>`).join('')}</div>
+      </div></details>`;
+  }
+  function paintSound() {
+    const host = container?.querySelector('[data-kb-sound-host]');
+    if (!host) return;
+    const focus = host.contains(document.activeElement) ? {name: document.activeElement.name, value: document.activeElement.dataset?.value, kb: document.activeElement.dataset?.kb,
+      caret: document.activeElement.selectionStart} : null;
+    const scroll = host.querySelector('[data-kb-sound-list]')?.scrollTop || 0;
+    host.innerHTML = soundPicker();
+    const list = host.querySelector('[data-kb-sound-list]');
+    if (list) list.scrollTop = scroll;
+    if (focus) {
+      const node = (focus.name && host.querySelector(`[name="${CSS.escape(focus.name)}"]`)) || (focus.value && host.querySelector(`[data-kb="sound"][data-value="${CSS.escape(focus.value)}"]`))
+        || (focus.kb && host.querySelector(`[data-kb="${CSS.escape(focus.kb)}"]`)) || host.querySelector('summary');
+      node?.focus({preventScroll: true});
+      if (focus.name === 'sound-search' && focus.caret != null) node.setSelectionRange?.(focus.caret, focus.caret);
+    }
+    const facts = inspectorEl?.querySelector('[data-kb-sound]');
+    if (facts) facts.innerHTML = soundFacts();
+  }
+  // The listing is read when the menu opens (one request), never on a key press.
+  async function loadInstruments() {
+    if (!detail || picker.loading) return picker.loading;
+    const project = detail.project.id;
+    picker.loading = op('live_instruments', {project_id: project}).then(result => {
+      if (detail?.project.id !== project) return;
+      picker.listing = result; picker.error = ''; picker.project = project;
+    }).catch(error => { picker.error = `The Instruments could not be read: ${error.message}`; })
+      .finally(() => { picker.loading = null; paintSound(); });
+    paintSound();
+    return picker.loading;
+  }
+  function useSound(sound, text) {
+    const ended = audition.setSound(sound);
+    notes.panic(now());
+    pressedKeys.clear(); controlSources.clear();
+    picker.note = text + (ended ? ` ${ended} sounding note${ended === 1 ? '' : 's'} ended first.` : '');
+    message = picker.note;
+    pinSounds();
+    paintHeld(); paintSound();
+    // A capture whose preview waited for its sound to be prepared again is rendered now.
+    if (capture && !capture.audio.original && capture.sound.key === sound.identity.key) drawCapture();
+  }
+  async function chooseSound(value) {
+    if (recorder.recording) { picker.note = 'The capture plays on one sound: choose another after Stop.'; paintSound(); return; }
+    if (value === 'reference') {
+      if (sounds.cancel()) picker.preparing = null;
+      useSound(referenceSound, 'The keys play the reference tone, Mia’s audition synthesizer.');
+      return;
+    }
+    const row = picker.listing?.instruments.find(r => rowKey(r) === value);
+    if (!row) return;
+    if (row.live?.mode !== 'sampled') { picker.note = `${row.name} cannot be played live: it ${row.live?.reason || row.reason}. Nothing else is played in its place; render the project to hear it.`; paintSound(); return; }
+    if (audition.sound.identity.digest === row.digest) { picker.note = `${row.name} is already playing.`; paintSound(); return; }
+    const project = detail.project.id;
+    picker.preparing = {row, done: 0, total: row.live.samples, bytes: 0, of: 0};
+    picker.note = '';
+    paintSound();
+    try {
+      const result = await sounds.prepare(project, row, {context: audition.open(), onProgress: progress => {
+        if (picker.preparing?.row !== row) return;
+        picker.preparing = {row, ...progress};
+        const box = container?.querySelector('[data-kb-sound-progress]');
+        if (box) paintSound();
+      }});
+      if (picker.preparing?.row !== row || detail?.project.id !== project) return;      // superseded: never becomes current
+      picker.preparing = null;
+      prepared.set(row.digest, result.sound.identity.key);
+      useSound(result.sound, `${row.name} is ready and plays live${result.reused ? ' (already prepared in this page)' : ` · prepared in ${(result.ms / 1000).toFixed(2)} s, ${MiB(result.sound.bytes)} decoded`}.`);
+    } catch (error) {
+      if (picker.preparing?.row === row) picker.preparing = null;
+      picker.note = error.name === 'AbortError' ? `Preparing ${row.name} was cancelled; the keys still play ${soundName()}.`
+        : `${row.name} was not prepared: ${error.message}. The keys still play ${soundName()}.`;
+      paintSound();
+    }
+  }
+  // A project Instrument belongs to its project: another project starts from the reference tone again.
+  function resetSoundFor(projectId) {
+    if (picker.owner === projectId) return;
+    picker.owner = projectId;
+    if (sounds.cancel()) picker.preparing = null;
+    picker.listing = null; picker.error = ''; picker.project = null; picker.note = '';
+    if (audition.sound.identity.kind !== 'reference') audition.setSound(referenceSound);
+    pinSounds();
   }
 
   // ---- Drawing -----------------------------------------------------------------------------------------------
@@ -513,7 +669,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       body += `<p class="quiet">Written: each note's key, start, length and velocity. Not representable: ${escape(r.unsupported.join('; '))}${r.pedal ? '; the sustain pedal itself (choose how it shapes the notes under Sustain)' : ''}.</p>`;
       body += placementForm() + planView();
     }
-    if (added) body += `<div class="kb-added surface" data-kb-added><p>Added ${added.events} notes to ${escape(added.target)}. You heard the audition sound; to hear them on <strong>${escape(added.instrument || 'the Instrument')}</strong>, render the project.</p>
+    if (added) body += `<div class="kb-added surface" data-kb-added><p>Added ${added.events} notes to ${escape(added.target)}. You heard ${escape(capture?.sound?.kind === 'sampled' ? `${capture.sound.name} played live in this page` : 'the reference tone')}; to hear them on <strong>${escape(added.instrument || 'the Instrument')}</strong> through its production engine, render the project.</p>
       <div class="tools"><button type="button" data-action="render-project">${icon('render')}<span class="label-text">Render the project</span></button><button type="button" data-action="studio-mode" data-value="Arrangement">${icon('arrangement')}<span class="label-text">Open Arrangement</span></button>${kbButton('undo', 'Undo adding the notes', 'undo')}</div></div>`;
     if (!body) return '';
     return `<section class="surface kb-transfer" aria-label="Add to the project"><h2>Add to the project</h2>${body}</section>`;
@@ -589,6 +745,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       ${kbButton('silence', 'All notes off', 'panic', {title: 'Release every held and sustained note'})}
       <span class="toolbar-divider"></span>
       <span class="kb-device" data-kb-device title="${escape(LYNX_V4.origin)}">${icon('keys')}<span class="label-text">${escape(PROFILE.name)}</span></span>
+      <span class="kb-sound-host" data-kb-sound-host>${soundPicker()}</span>
       <span class="toolbar-divider"></span>
       ${recording ? kbButton('stop', 'Stop capture', 'capture-stop', {cls: 'primary'}) : kbButton('record', capture ? 'Capture again' : 'Capture', 'capture-start', {title: 'Record what you play; nothing is written until you add it'})}
       <span class="toolbar-divider"></span>
@@ -675,7 +832,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       <h3>Selected key</h3><div data-kb-selected>${selectedView()}</div>
       ${diagnostics()}
       <details class="kb-legend-box"><summary>Legend</summary><p class="quiet kb-legend">Top line: note or control; bottom line: the key that plays it, or what the switch sends instead (mouse, layer, mod+, custom, — nothing).${layout.keys.some(k => k.finger) ? ' Stripe: finger (index, middle, ring, pinky, thumb). Bar: home key.' : ''} Outline: the tonic. Dashed: no readable key. Orange: a shared code.</p></details>
-      <p class="quiet" data-kb-sound>The sound is a light audition synthesizer on this device, not the assigned Instrument: render the project to hear the Instrument.</p>
+      <h3>Sound</h3><p class="quiet" data-kb-sound>${soundFacts()}</p>
       <p class="quiet">${scaleSource === 'knowledge' ? 'Scales from the knowledge collection.' : 'Scales: built-in fallback (the knowledge collection was not read).'} Settings, layouts and calibration stay in this browser.</p>
 </div>`;
   }
@@ -718,6 +875,8 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       reveal?.();
       return;
     }
+    if (action === 'sound') { void chooseSound(target.dataset.value); return; }
+    if (action === 'sound-cancel') { if (sounds.cancel()) { const name = picker.preparing?.row.name; picker.preparing = null; picker.note = `Preparing ${name} was cancelled; the keys still play ${soundName()}.`; } paintSound(); return; }
     if (action === 'capture-start') { startCapture(); return; }
     if (action === 'capture-stop') { stopCapture(); return; }
     if (action === 'capture-discard') { discardCapture(); return; }
@@ -768,6 +927,18 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     delete nextCalibrations[layoutId]; delete nextNotes[layoutId];
     calibrations = nextCalibrations; bindingNotes = nextNotes;
     remember('keyboard-calibration', calibrations); remember('keyboard-binding-notes', bindingNotes);
+  }
+  function onToggle(event) {
+    if (!event.target.matches?.('[data-kb-sound-menu]')) return;
+    // A repaint inserts the menu already open, which fires toggle again: only a change of state counts.
+    if (event.target.open === picker.open) return;
+    picker.open = event.target.open;
+    if (picker.open) { void loadInstruments(); event.target.querySelector('[name="sound-search"]')?.focus({preventScroll: true}); }
+  }
+  function onInput(event) {
+    if (event.target.name !== 'sound-search') return;
+    picker.query = event.target.value;
+    paintSound();
   }
   function onSubmit(event) {
     const form = event.target.closest('[data-kb-form]');
@@ -827,6 +998,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
         placement = kept?.placement || {...placement, anchor: 0, target: '', source: 'edited'};
       }
       container = element; detail = next;
+      resetSoundFor(next.project.id);
       if (inspectorEl !== inspector) {
         inspectorEl?.removeEventListener('click', onClick); inspectorEl?.removeEventListener('change', onChange);
         inspectorEl = inspector;
@@ -836,6 +1008,8 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       container.addEventListener('click', onClick);
       container.addEventListener('change', onChange);
       container.addEventListener('submit', onSubmit);
+      container.addEventListener('toggle', onToggle, true);
+      container.addEventListener('input', onInput);
       container.addEventListener('pointerdown', onPointerDown);
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) container.addEventListener(type, onPointerUp);
       draw();
@@ -872,6 +1046,9 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       actions: () => Object.fromEntries([...mapped.actions].map(([id, a]) => [id, {...a, code: bound.get(id) || null}])),
       settings: () => ({...settings}), profile: () => profileId, selected: () => selected, codes: () => Object.fromEntries(codeToKey), capture: () => capture && {notes: sourceNotes(), report: capture.report}, take: () => editor.probe(),
       recording: () => recorder.recording, plan: () => plan && {events: plan.events, steps: plan.steps},
+      sound: () => ({...audition.sound.identity, family: audition.sound.family, capabilities: audition.sound.capabilities, bytes: audition.sound.bytes || 0}),
+      sounds: () => ({size: sounds.size, bytes: sounds.bytes, keys: sounds.keys(), preparing: sounds.preparing, stats: {...sounds.stats}}),
+      picker: () => ({open: picker.open, note: picker.note, preparing: picker.preparing && {...picker.preparing, row: picker.preparing.row.id}, listing: picker.listing}),
     }),
   };
 }

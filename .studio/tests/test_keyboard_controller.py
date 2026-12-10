@@ -130,7 +130,15 @@ def test_the_controller_modules_are_served_and_stay_local():
         assert not re.search(r"^\s*import\b", code(name), re.M), name
     panel = (ui / "keyboard-panel.js").read_text()
     assert re.findall(r"op\('([a-z_]+)'", panel) and set(re.findall(r"op\('([a-z_]+)'", panel)) <= {
-        "knowledge_scales", "composition_inspect", "time_convert", "time_snap", "composition_apply", "composition_undo"}
+        "knowledge_scales", "composition_inspect", "time_convert", "time_snap", "composition_apply", "composition_undo",
+        "live_instruments"}
+    # Live Instruments (#58): the only network use is preparing a chosen Instrument (its program and its checksummed
+    # samples), never a key press; the audition host plays whatever prepared sound it is given.
+    live = code("live-instrument.js")
+    assert mia_http.STATIC["/live-instrument.js"] == "live-instrument.js"
+    assert set(re.findall(r"op\('([a-z_]+)'", live)) == {"live_instrument_prepare"}
+    assert len(re.findall(r"\bfetch\(", live)) == 1 and "async function prepare" in live
+    assert not re.search(r"XMLHttpRequest|WebSocket|sendBeacon|EventSource|localStorage|composition_apply", live)
     # The shared Track chooser loads lazily, so opening the app does not fetch Sample Lab's melody modules.
     assert not re.search(r"^import .*melody-", panel, re.M)
     app = (ui / "app.js").read_text()

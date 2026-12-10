@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Live audition for the musical keyboard (#37): a small, bounded polyphonic Web Audio synthesizer on this device.
+// Live audition for the musical keyboard (#37, #58): one bounded polyphonic Web Audio host on this device that plays
+// the chosen *sound*.
 //
-// It is an audition sound, not the assigned Instrument: Mia's Instruments (native graphs, sfizz, Surge XT, voices)
-// render offline through the production pipeline and are not claimed to run in real time. Each note is two
-// oscillators through an attack/release envelope; at most `voices` sound at once and the oldest is stolen (with a
-// short fade) when another is needed. A master gain with headroom feeds a limiter so chords cannot clip. Nothing
+// A sound is a provider (live-instrument.js describes the contract): an identity, its capabilities and `voice(ctx,
+// destination, note, when)`, which starts one note and returns a voice with `release(when)` (the key is up),
+// `cut(when, fade)` (stolen or all notes off), `ends` (its natural end, Infinity while it can sustain) and `onEnded`.
+// The default sound is the reference tone below, Mia's light audition synthesizer, which is not an Instrument of the
+// project; a sampled Instrument prepared by live-instrument.js is another sound with the same contract. Production
+// Instruments (native graphs, sfizz, Surge XT, voices) still render offline and stay the reference.
+//
+// The host bounds voices (the voice that has been releasing longest, else the oldest held one, is stolen with a short
+// fade), feeds a master gain with headroom into a limiter so chords cannot clip, and measures scheduling. Nothing
 // here makes a request, renders a file or touches the Composition.
 import {frequency} from '/keyboard-model.js';
 import {voicePlan} from '/keyboard-take.js';
@@ -22,53 +28,93 @@ function outputStage(ctx, gain) {
   master.connect(limiter);
   return {master, limiter};
 }
-// One audition voice starting at `when`: a triangle and a sine an octave up through an attack/decay envelope.
-function startVoice(ctx, destination, note, when) {
-  const level = (note.velocity / 127) ** 1.6;
-  const envelope = ctx.createGain();
-  envelope.gain.setValueAtTime(0.0001, when);
-  envelope.gain.exponentialRampToValueAtTime(level, when + AUDITION_LIMITS.attack);
-  envelope.gain.setTargetAtTime(level * 0.55, when + AUDITION_LIMITS.attack, 0.35);
-  const hz = frequency(note.key);
-  const body = ctx.createOscillator(); body.type = 'triangle'; body.frequency.value = hz;
-  const air = ctx.createOscillator(); air.type = 'sine'; air.frequency.value = hz * 2;
-  const airGain = ctx.createGain(); airGain.gain.value = 0.18;
-  body.connect(envelope); air.connect(airGain).connect(envelope); envelope.connect(destination);
-  body.start(when); air.start(when);
-  return {hz, envelope, oscillators: [body, air]};
+
+// Hold an envelope where it is at `when` and fade it out over `fade` seconds; returns when it is silent.
+export function fadeOut(param, when, fade) {
+  if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(when);
+  else { param.cancelScheduledValues(when); param.setValueAtTime(Math.max(param.value, 0.0001), when); }
+  param.exponentialRampToValueAtTime(0.0001, when + fade);
+  return when + fade;
 }
 
-// Renders notes ({key, velocity, onset, end} in seconds) with the audition sound into PCM, offline: the same voices,
-// envelope, bounded voice stealing (keyboard-take.js voicePlan) and output stage as the live audition, scheduled at the
-// recorded times. It is a reconstruction: live scheduling jitter is not reproduced. Returns
-// {channels: [Float32Array], sampleRate, duration, peak, stolen}.
-export async function renderPreview(notes, {sampleRate = PREVIEW.sampleRate, gain = PREVIEW.gain, length = 0, Context = globalThis.OfflineAudioContext} = {}) {
-  const extent = Math.max(length, ...notes.map(n => n.end + AUDITION_LIMITS.release)) + PREVIEW.tail;
+// A voice around one envelope gain and its source nodes, in the contract every sound returns.
+export function envelopeVoice(envelope, sources, {release, ends = Infinity, hz = null, oneShot = false, extra = []} = {}) {
+  const voice = {
+    envelope, sources, fade: release, ends, hz, oneShot, ending: null, onEnded: null,
+    // The key is up: the sound's own release (a one-shot sample plays on to its end).
+    release(when) { if (oneShot) return voice.ends; return voice.stopAt(fadeOut(envelope.gain, when, release)); },
+    // Stolen or all notes off: a short fade now.
+    cut(when, fade) { return voice.stopAt(fadeOut(envelope.gain, when, fade)); },
+    stopAt(at) {
+      voice.ending = Math.min(at, voice.ends);
+      for (const node of sources) try { node.stop(voice.ending + 0.02); } catch { /* already stopped */ }
+      return voice.ending;
+    },
+    disconnect() { envelope.disconnect(); for (const node of extra) node.disconnect(); },
+  };
+  let left = sources.length;
+  for (const node of sources) node.onended = () => { if (--left === 0) voice.onEnded?.(); };
+  return voice;
+}
+
+// The reference tone: a triangle and a sine an octave up through an attack/decay envelope. It is Mia's audition
+// synthesizer, named as such, never presented as an Instrument.
+export const referenceSound = Object.freeze({
+  identity: Object.freeze({kind: 'reference', key: 'reference', id: 'reference', name: 'Reference tone'}),
+  family: 'Audition synthesizer',
+  capabilities: Object.freeze({pitched: true, velocity: true, sustain: 'held', release: AUDITION_LIMITS.release, keys: [0, 127]}),
+  release: AUDITION_LIMITS.release,
+  ready: true,
+  natural: () => Infinity,
+  voice(ctx, destination, note, when) {
+    const level = (note.velocity / 127) ** 1.6;
+    const envelope = ctx.createGain();
+    envelope.gain.setValueAtTime(0.0001, when);
+    envelope.gain.exponentialRampToValueAtTime(level, when + AUDITION_LIMITS.attack);
+    envelope.gain.setTargetAtTime(level * 0.55, when + AUDITION_LIMITS.attack, 0.35);
+    const hz = frequency(note.key);
+    const body = ctx.createOscillator(); body.type = 'triangle'; body.frequency.value = hz;
+    const air = ctx.createOscillator(); air.type = 'sine'; air.frequency.value = hz * 2;
+    const airGain = ctx.createGain(); airGain.gain.value = 0.18;
+    body.connect(envelope); air.connect(airGain).connect(envelope); envelope.connect(destination);
+    body.start(when); air.start(when);
+    return envelopeVoice(envelope, [body, air], {release: AUDITION_LIMITS.release, hz});
+  },
+});
+
+// Renders notes ({key, velocity, onset, end} in seconds) with a sound into PCM, offline: the same voices, envelope,
+// bounded voice stealing (keyboard-take.js voicePlan) and output stage as the live audition, scheduled at the
+// recorded times. It is a reconstruction: live scheduling jitter is not reproduced. A note the sound has no region
+// for stays silent and is counted. Returns {channels: [Float32Array], sampleRate, duration, peak, stolen, silent, sound}.
+export async function renderPreview(notes, {sound = referenceSound, sampleRate = PREVIEW.sampleRate, gain = PREVIEW.gain, length = 0, Context = globalThis.OfflineAudioContext} = {}) {
+  if (!sound.ready) throw new Error(`${sound.identity.name} is not prepared`);
+  const extent = Math.max(length, ...notes.map(n => Math.min(n.end + sound.release, sound.natural(n)))) + PREVIEW.tail;
   const frames = Math.max(1, Math.ceil(extent * sampleRate));
   const ctx = new Context({numberOfChannels: 1, length: frames, sampleRate});
   const {master, limiter} = outputStage(ctx, gain);
   limiter.connect(ctx.destination);
-  const plan = voicePlan(notes, {voices: AUDITION_LIMITS.voices, release: AUDITION_LIMITS.release, steal: AUDITION_LIMITS.steal});
+  const plan = voicePlan(notes, {voices: AUDITION_LIMITS.voices, release: i => sound.releaseOf?.(notes[i]) ?? sound.release,
+    steal: AUDITION_LIMITS.steal, natural: i => sound.natural(notes[i])});
   // Voices are created block by block while rendering (suspend/resume), so the graph holds only the voices near the
   // render position: creating every voice up front makes a long take render many times slower.
   const order = notes.map((_, i) => i).sort((a, b) => notes[a].onset - notes[b].onset);
-  let next = 0;
+  let next = 0, silent = 0;
   const live = [];
   const schedule = (until, now = 0) => {
     // Voices that have finished leave the graph.
-    for (let j = live.length - 1; j >= 0; j--) if (live[j].ends + 0.05 < now) { live[j].envelope.disconnect(); live.splice(j, 1); }
+    for (let j = live.length - 1; j >= 0; j--) if (live[j].ending + 0.05 < now) { live[j].disconnect(); live.splice(j, 1); }
     for (; next < order.length && notes[order[next]].onset < until; next++) {
       const i = order[next], note = notes[i];
-      const {envelope, oscillators} = startVoice(ctx, master, note, note.onset);
-      const {stop, fade, cut} = plan[i];
-      let ends;
-      if (cut != null && cut <= stop + 1e-9) ends = fadeOut(envelope, cut, AUDITION_LIMITS.steal);
+      const voice = sound.voice(ctx, master, note, note.onset);
+      if (!voice) { silent++; continue; }
+      const {stop, cut} = plan[i];
+      if (cut != null && cut <= stop + 1e-9) voice.cut(cut, AUDITION_LIMITS.steal);
       else {
-        ends = fadeOut(envelope, stop, fade);
-        if (cut != null) ends = fadeOut(envelope, cut, AUDITION_LIMITS.steal);
+        voice.release(stop);
+        if (cut != null) voice.cut(cut, AUDITION_LIMITS.steal);
       }
-      for (const osc of oscillators) osc.stop(ends + 0.02);
-      live.push({envelope, ends});
+      if (voice.ending == null) voice.stopAt(voice.ends);
+      live.push(voice);
     }
   };
   const block = Math.max(128, Math.round(PREVIEW.block * sampleRate / 128) * 128) / sampleRate;   // whole render quanta
@@ -81,20 +127,14 @@ export async function renderPreview(notes, {sampleRate = PREVIEW.sampleRate, gai
   const data = buffer.getChannelData(0);
   let peak = 0;
   for (let i = 0; i < data.length; i++) { const v = Math.abs(data[i]); if (v > peak) peak = v; }
-  return {channels: [data], sampleRate, duration: buffer.duration, peak, stolen: plan.filter(p => p.cut != null).length};
-}
-// The live stop() below, at a scheduled time: hold the envelope where it is and fade it out.
-function fadeOut(envelope, when, fade) {
-  if (envelope.gain.cancelAndHoldAtTime) envelope.gain.cancelAndHoldAtTime(when);
-  else envelope.gain.cancelScheduledValues(when);
-  envelope.gain.exponentialRampToValueAtTime(0.0001, when + fade);
-  return when + fade;
+  return {channels: [data], sampleRate, duration: buffer.duration, peak, stolen: plan.filter(p => p.cut != null).length, silent,
+    sound: {...sound.identity}};
 }
 
-export function createAudition({voices = AUDITION_LIMITS.voices, gain = 0.5, Context = globalThis.AudioContext} = {}) {
+export function createAudition({voices = AUDITION_LIMITS.voices, gain = 0.5, Context = globalThis.AudioContext, sound = referenceSound} = {}) {
   let context = null, master = null, limiter = null, analyser = null;
-  const active = new Map();      // note id → voice
-  const stats = {started: 0, stolen: 0, peakVoices: 0, scheduling: [], log: []};
+  const active = new Map();      // note id → {id, key, start, released, voice}
+  const stats = {started: 0, stolen: 0, silent: 0, peakVoices: 0, scheduling: [], log: []};
 
   function ensure() {
     if (context) return context;
@@ -107,15 +147,6 @@ export function createAudition({voices = AUDITION_LIMITS.voices, gain = 0.5, Con
     return context;
   }
 
-  function stop(voice, when, fade) {
-    const {envelope, oscillators} = voice;
-    envelope.gain.cancelScheduledValues(when);
-    envelope.gain.setValueAtTime(Math.max(envelope.gain.value, 0.0001), when);
-    envelope.gain.exponentialRampToValueAtTime(0.0001, when + fade);
-    for (const osc of oscillators) osc.stop(when + fade + 0.02);
-    voice.ending = when + fade;
-  }
-
   function on(note, eventTime = performance.now()) {
     const ctx = ensure();
     if (ctx.state === 'suspended') void ctx.resume();
@@ -124,37 +155,43 @@ export function createAudition({voices = AUDITION_LIMITS.voices, gain = 0.5, Con
     const sounding = [...active.values()];
     if (sounding.length >= voices) {
       const victim = sounding.filter(v => v.released).sort((a, b) => a.start - b.start)[0] || sounding.sort((a, b) => a.start - b.start)[0];
-      stop(victim, now, AUDITION_LIMITS.steal);
+      victim.voice.cut(now, AUDITION_LIMITS.steal);
       active.delete(victim.id);
       stats.stolen++;
     }
-    const {hz, envelope, oscillators} = startVoice(ctx, master, note, now);
-    const [body] = oscillators;
-    const voice = {id: note.id, key: note.key, start: now, envelope, oscillators, released: false};
-    body.onended = () => { if (active.get(note.id) === voice) active.delete(note.id); };
-    active.set(note.id, voice);
+    const voice = sound.voice(ctx, master, note, now);
+    const handled = performance.now();
+    if (!voice) {
+      // The sound has no region for this key or velocity: silence, said in the log, never another timbre.
+      stats.silent++;
+      stats.log.push({id: note.id, key: note.key, hz: null, velocity: note.velocity, at: now, sound: sound.identity.key, silent: true});
+      if (stats.log.length > 200) stats.log.shift();
+      return null;
+    }
+    const entry = {id: note.id, key: note.key, start: now, released: false, voice};
+    voice.onEnded = () => { if (active.get(note.id) === entry) active.delete(note.id); };
+    active.set(note.id, entry);
     stats.started++;
     stats.peakVoices = Math.max(stats.peakVoices, active.size);
     // Input to scheduled sound: the event's timestamp to this call, plus the audio clock's own buffering when known.
-    const handled = performance.now();
     stats.scheduling.push(handled - eventTime);
     if (stats.scheduling.length > 200) stats.scheduling.shift();
-    stats.log.push({id: note.id, key: note.key, hz, velocity: note.velocity, at: now});
+    stats.log.push({id: note.id, key: note.key, hz: voice.hz, velocity: note.velocity, at: now, sound: sound.identity.key});
     if (stats.log.length > 200) stats.log.shift();
     return voice;
   }
 
   function off(note) {
-    const voice = active.get(note.id);
-    if (!voice || voice.released || !context) return;
-    voice.released = true;
-    stop(voice, context.currentTime, AUDITION_LIMITS.release);
+    const entry = active.get(note.id);
+    if (!entry || entry.released || !context) return;
+    entry.released = true;
+    entry.voice.release(context.currentTime);
   }
 
   function allOff() {
     if (!context) return 0;
     const count = active.size;
-    for (const voice of active.values()) stop(voice, context.currentTime, AUDITION_LIMITS.steal);
+    for (const entry of active.values()) entry.voice.cut(context.currentTime, AUDITION_LIMITS.steal);
     active.clear();
     return count;
   }
@@ -162,6 +199,17 @@ export function createAudition({voices = AUDITION_LIMITS.voices, gain = 0.5, Con
   return {
     on, off, allOff,
     setGain(value) { gain = value; if (master) master.gain.value = value * 0.35; },
+    // Plays the next notes with another sound. Every sounding note of the previous one ends first (short fade), so
+    // two sounds never overlap unintentionally. Returns the number of notes ended.
+    setSound(next) {
+      if (!next?.ready) throw new Error('Only a prepared sound can play');
+      const ended = allOff();
+      sound = next;
+      return ended;
+    },
+    get sound() { return sound; },
+    // The audio context the sounds decode into (opened on first use; a gesture resumes it).
+    open: ensure,
     // Releases the audio context; the next note opens a new one.
     async dispose() { allOff(); const ctx = context; context = null; master = limiter = analyser = null; if (ctx) await ctx.close().catch(() => {}); },
     get voices() { return [...active.values()].filter(v => !v.released).length; },
