@@ -1102,6 +1102,21 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .kb-take-selection .lab-span-scope { font-weight:600 }
 .kb-take-note { margin:6px 0 0 }
 .kb-take-confirm { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
+/* Instrument variations of a capture (#60): extra audio lanes and the realizations list beneath the editor. */
+.take-wave.variation { fill:var(--audio-mark); opacity:.85 }
+.kb-take-lane.stale .take-wave { opacity:.35 }
+.kb-take-lane-head.variation .icon { color:var(--audio-mark) }
+.kb-take-lane-head.variation strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.kb-variations { margin-top:var(--space-2); border-top:1px solid var(--border-subtle); padding-top:var(--space-2) }
+.kb-variations h3 { margin:0 0 4px; font-size:var(--text-md) }
+.kb-variation-list { list-style:none; margin:0 0 6px; padding:0; display:grid; gap:4px }
+.kb-variation { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:4px 6px; border:1px solid var(--border-subtle); border-radius:var(--radius); font-size:var(--text-sm) }
+.kb-variation select { max-width:14em }
+.kb-variation button { min-height:28px; padding-inline:8px }
+.kb-variation button.icon-only { width:30px; padding:0 }
+.kb-variation [data-take-variation-evidence], .kb-variation .take-warning { flex-basis:100% }
+.kb-variation-add label { display:inline-flex; align-items:center; gap:4px; font-size:var(--text-sm) }
+.kb-variation-add select { max-width:22em }
 @media (max-width:880px) {
   .kb-take-lanes { grid-template-columns:92px minmax(0,1fr) }
   .kb-take-tools .label-text { font-size:var(--text-sm) }

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The capture editor of the Keyboard workspace (#52): what was just played, shown under one elapsed-time ruler as the
 // audition audio of the original performance, the editable notes and, once they differ, the audition audio of the edited
-// notes, with one playhead on the shared transport.
+// notes, with one playhead on the shared transport. Instrument variations (#60) add lanes: the same notes realized with
+// other Instruments, live in this page or offline by Core, compared on the same clock.
 //
 // The recorded events stay the immutable original; the notes are a page-local draft (keyboard-take.js) edited one
 // undoable step per gesture. The waveforms are real PCM: the notes rendered offline with the audition sound
@@ -12,12 +13,16 @@
 import {escape, icon} from '/ui.js';
 import * as take from '/keyboard-take.js';
 import {renderPreview, referenceSound} from '/keyboard-audition.js';
-import {createLabDeck, MONITOR} from '/lab-monitor.js';
+import {createLabDeck, MONITOR, bytesOf} from '/lab-monitor.js';
 import {peaks, range as peakRange} from '/audio-edit.js';
-import {noteName} from '/keyboard-model.js';
+import {noteName, DYNAMICS} from '/keyboard-model.js';
 
 export const VIEW = Object.freeze({ruler: 22, audio: 56, row: 9, minNotes: 108, maxNotes: 260, width: 24000, edge: 7, move: 4, debounce: 220});
-const HEAR = [['original', 'Original'], ['edited', 'Edited'], ['both', 'Both']];
+const HEAR = [['original', 'Original'], ['edited', 'Edited']];
+const MODES = {live: 'Live reconstruction', offline: 'Offline engine'};
+const STATE_TEXT = {preparing: 'preparing the Instrument', pending: 'rendering', superseded: 'rendering an earlier setting', current: 'current', failed: 'failed',
+  unprepared: 'not prepared in this page', queued: 'waiting to render', stale: 'earlier notes or settings', needed: 'not rendered yet'};
+const STATE_TONE = {current: 'good', failed: 'warning', stale: 'warning', unprepared: 'warning', needed: 'warning'};
 const clock = seconds => `${Math.floor(Math.max(0, seconds) / 60)}:${(Math.max(0, seconds) % 60).toFixed(2).padStart(5, '0')}`;
 const fixed = (value, digits = 3) => Number(value).toFixed(digits);
 const tool = (glyph, label, action, {title = '', disabled = false, pressed = null, text = true} = {}) =>
@@ -30,16 +35,23 @@ export function createTake({id, events, length, performed, report, sound = {...r
   const original = take.initial(performed, length);
   return {id, sound: Object.freeze({...sound}), events: Object.freeze(events.map(e => Object.freeze({...e}))), length, report, original, past: [], future: [], present: original,
     selection: [], range: null, hear: 'edited', zoom: 0, scroll: 0, follow: true, close: true,
-    audio: {original: null, edited: null}, pending: {original: false, edited: false}, error: '', message: ''};
+    audio: {original: null, edited: null}, pending: {original: false, edited: false}, error: '', message: '',
+    // Instrument variations (#60) of these notes, and which realization an Add to Studio uses ('capture' or a variation id).
+    variations: [], variationSerial: 0, use: 'capture'};
 }
 export const edited = t => Boolean(t) && !take.unchanged(t.present, t.original);
 
 // host: the element the editor draws into. transport: the shared transport. onEdit(t) runs after every committed edit
 // (the Keyboard panel invalidates prepared notes there). notice(text, error) reports failures.
 // soundFor(identity) returns the prepared sound a capture was played on, or null when it is no longer prepared.
-export function createTakeEditor({transport, onEdit = () => {}, notice = () => {}, soundFor = identity => identity?.kind === 'sampled' ? null : referenceSound}) {
+// realizer (#60) realizes Instrument variations: listing() → the live_instruments listing; live(row) → a prepared live
+// sound (a deliberate choice); offline(row, notes) → {channels, sampleRate, result} from Core's offline realization;
+// busy() → why the shared sound library cannot prepare now ('' when it can). onRealization(t) runs when the
+// realization chosen for Add to Studio, or its state, changes.
+export function createTakeEditor({transport, onEdit = () => {}, notice = () => {}, soundFor = identity => identity?.kind === 'sampled' ? null : referenceSound,
+  realizer = null, onRealization = () => {}}) {
   let host = null, t = null, frame = 0, gesture = null, deck = null, rendering = null, timer = 0;
-  const stats = {renders: 0, renderMs: [], edits: 0, decks: 0};
+  const stats = {renders: 0, renderMs: [], edits: 0, decks: 0, variations: {live: 0, offline: 0, reused: 0, discarded: 0, refused: 0, ms: []}};
 
   // ---- History: one entry per gesture or action.
   function commit(next, text, selection = null) {
@@ -58,6 +70,9 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     say(text);
     onEdit(t);
     schedulePreview();
+    // Live variations follow the notes in this page; an offline one waits for an explicit Render (no request per edit).
+    for (const v of t.variations) if (v.mode === 'live' && v.soundKey) v.want = true;
+    if (t.variations.some(v => v.want)) schedulePump();
     draw();
   }
   function undo() { if (!t.past.length) return; t.future.push(t.present); t.present = t.past.pop(); changed('Undone (local edit).'); }
@@ -116,25 +131,209 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
   }
   const previewState = () => !edited(t) ? 'same' : t.pending.edited || t.audio.edited?.rev !== t.present.rev ? (t.audio.edited ? 'stale' : 'pending') : 'current';
 
+  // ---- Instrument variations (#60): the current notes realized with another Instrument, never changing the notes.
+  // Each variation's audio is current only for the exact draft revision, Instrument identity, mode and settings it was
+  // rendered from; otherwise it is labelled earlier (stale), pending or failed. One realization runs at a time; a result
+  // that no longer matches what is wanted, or whose variation or take is gone, is discarded.
+  const wantedOf = (target, v) => take.realizationKey({rev: target.present.rev, mode: v.mode, identity: v.row.digest, octave: v.octave, velocity: v.velocity});
+  let realizing = null, pumpTimer = 0;
+  function variationState(v, target = t) {
+    const wanted = wantedOf(target, v);
+    if (v.preparing) return 'preparing';
+    if (v.job) return v.job.wanted === wanted ? 'pending' : 'superseded';
+    if (v.audio?.wanted === wanted) return 'current';
+    if (v.error && v.errorFor === wanted) return 'failed';
+    if (v.mode === 'live' && !v.soundKey) return 'unprepared';
+    if (v.want) return 'queued';
+    return v.audio ? 'stale' : 'needed';
+  }
+  // The audio a variation lane plays: current, or its earlier audio while a newer one is on its way (labelled so).
+  function variationAudio(v) {
+    const state = variationState(v);
+    return state === 'current' || (v.audio && ['pending', 'queued', 'superseded'].includes(state)) ? v.audio : null;
+  }
+  const takeBytes = (target, except = null) => bytesOf([target.audio.original, target.audio.edited, ...target.variations.filter(v => v !== except).map(v => v.audio)].filter(Boolean));
+  function schedulePump(delay = VIEW.debounce) { clearTimeout(pumpTimer); pumpTimer = setTimeout(pump, delay); }
+  function pump() {
+    if (realizing || !t) return;
+    const v = t.variations.find(item => item.want && !item.preparing && variationState(item) !== 'current');
+    if (v) void realizeVariation(t, v);
+  }
+  async function realizeVariation(target, v) {
+    v.want = false;
+    const draft = target.present, wanted = wantedOf(target, v), mode = v.mode, started = performance.now();
+    const job = {wanted, started};
+    v.job = job; v.error = ''; realizing = job;
+    draw();
+    let failure = '';
+    try {
+      const {notes, outside} = take.realized(draft.notes, {octave: v.octave, velocity: v.velocity});
+      if (!notes.length) throw new RangeError(outside.length ? 'every note lies outside the MIDI keys after the octave shift' : 'there are no notes to realize');
+      let audio;
+      if (mode === 'live') {
+        const sound = soundFor({kind: v.row.live?.mode, key: v.soundKey});
+        if (!sound) { v.soundKey = null; throw new Error(`${v.row.name} is no longer prepared in this page: choose Prepare to load it again`); }
+        const result = await renderPreview(sounding(notes), {length: draft.length, sound});
+        audio = {...result, mode, engine: sound.identity.kind === 'graph' ? 'live graph interpreter' : 'live sampler', reused: false};
+      } else {
+        const why = take.offlineFits(notes);
+        if (why) throw new RangeError(why);
+        const result = await realizer.offline(v.row, notes);
+        let peak = 0;
+        for (const data of result.channels) for (let i = 0; i < data.length; i++) { const x = Math.abs(data[i]); if (x > peak) peak = x; }
+        audio = {channels: result.channels, sampleRate: result.sampleRate, duration: result.channels[0].length / result.sampleRate, peak, stolen: 0, silent: 0,
+          mode, engine: result.result.instrument.engine, reused: Boolean(result.result.reused), key: result.result.key, sha256: result.result.sha256,
+          tail: result.result.tail_seconds, renderSeconds: result.result.render_seconds, limitations: result.result.limitations || []};
+      }
+      const ms = performance.now() - started;
+      // Discarded unless it is still exactly what this variation wants.
+      if (v.job !== job || !target.variations.includes(v) || wantedOf(target, v) !== wanted) stats.variations.discarded++;
+      else {
+      const bytes = bytesOf([audio]);
+      if (takeBytes(target, v) + bytes > MONITOR.bytes) { stats.variations.refused++; throw new RangeError(`its audio would take the capture over ${MONITOR.bytes / 1048576} MiB of decoded audio; remove a variation first`); }
+      v.audio = {...audio, wanted, rev: draft.rev, octave: v.octave, velocity: v.velocity, outside: outside.length, pyramid: peaks(audio.channels[0], 64), ms, bytes};
+      stats.variations[mode]++;
+      if (audio.reused) stats.variations.reused++;
+      stats.variations.ms.push(ms);
+      if (stats.variations.ms.length > 50) stats.variations.ms.shift();
+      }
+    } catch (error) {
+      failure = error.message;
+    } finally {
+      if (v.job === job) {
+        v.job = null;
+        if (failure) { v.error = failure; v.errorFor = wanted; }
+      }
+      if (realizing === job) realizing = null;
+    }
+    if (target !== t) return;
+    if (failure && v.job === null && target.variations.includes(v)) say(`${v.name}: not realized: ${failure}.`);
+    draw();
+    refreshDeck(v.id);
+    onRealization(target);
+    pump();
+  }
+  // Adds a variation of the same notes on the Instrument a listing row names. `mode` defaults to live where the
+  // Instrument qualifies, else offline. A live variation prepares its sound once (a deliberate choice).
+  function addVariation(row, mode = null) {
+    if (!t) return;
+    if (t.variations.length >= take.VARIATIONS.count) throw new RangeError(`A capture keeps at most ${take.VARIATIONS.count} Instrument variations; remove one first`);
+    const live = ['sampled', 'graph'].includes(row.live?.mode), offline = Boolean(row.available);
+    mode ||= live ? 'live' : 'offline';
+    if (mode === 'live' && !live) throw new RangeError(`${row.name} cannot be played live: it ${row.live?.reason || row.reason || 'is not live-capable'}`);
+    if (mode === 'offline' && !offline) throw new RangeError(`${row.name} cannot be realized: it ${row.reason || 'is unavailable'}`);
+    const id = `v${++t.variationSerial}`;
+    const v = {id, name: `Variation ${t.variationSerial}`, row: Object.freeze({...row, live: row.live && {...row.live}}), mode, octave: 0, velocity: null,
+      soundKey: null, preparing: false, want: true, job: null, audio: null, error: '', errorFor: ''};
+    t.variations.push(v);
+    t.hear = id;
+    if (mode === 'live') void prepareLive(t, v); else schedulePump(0);
+    say(`${v.name} realizes the same ${t.present.notes.length} notes with ${row.name} (${MODES[mode].toLowerCase()}). The notes and the capture are unchanged.`);
+    draw();
+    onRealization(t);
+    return v;
+  }
+  async function prepareLive(target, v) {
+    const busy = realizer?.busy?.();
+    if (busy) { v.error = busy; v.errorFor = wantedOf(target, v); draw(); return; }
+    v.preparing = true; v.error = '';
+    draw();
+    try {
+      const sound = await realizer.live(v.row);
+      if (!target.variations.includes(v)) return;
+      v.soundKey = sound.identity.key;
+      v.want = true;
+    } catch (error) {
+      if (target.variations.includes(v)) { v.error = error.name === 'AbortError' ? 'preparing was cancelled; choose Prepare again' : error.message; v.errorFor = wantedOf(target, v); }
+    } finally { v.preparing = false; }
+    if (target !== t) return;
+    realizer.pinned?.();
+    draw();
+    pump();
+  }
+  function setVariation(v, field, value) {
+    if (field === 'mode') {
+      if (value === v.mode) return;
+      if (value === 'live' && !['sampled', 'graph'].includes(v.row.live?.mode)) throw new RangeError(`${v.row.name} cannot be played live: it ${v.row.live?.reason || 'is not live-capable'}`);
+      if (value === 'offline' && !v.row.available) throw new RangeError(`${v.row.name} cannot be realized offline: it ${v.row.reason}`);
+      v.mode = value;
+      say(`${v.name} uses ${MODES[value].toLowerCase()}${value === 'offline' ? ': Core renders it through the production engine' : ': reconstructed in this page'}.`);
+      if (value === 'live' && !v.soundKey) { void prepareLive(t, v); return; }
+    } else if (field === 'octave' || field === 'velocity') {
+      const next = {octave: v.octave, velocity: v.velocity, [field]: value === '' || value == null ? null : Number(value)};
+      if (field === 'octave') next.octave ??= 0;
+      take.checkSettings(next);
+      v.octave = next.octave; v.velocity = next.velocity;
+      say(`${v.name}: octave ${v.octave > 0 ? '+' : ''}${v.octave}, ${v.velocity ? `velocity ${v.velocity} for every note` : 'performed dynamics'} (a preview setting; the notes are unchanged).`);
+    }
+    v.want = true;
+    schedulePump();
+    draw();
+    onRealization(t);
+  }
+  function removeVariation(v) {
+    t.variations = t.variations.filter(item => item !== v);
+    if (v.job) stats.variations.discarded++;
+    v.job = null; v.audio = null;
+    if (t.hear === v.id) t.hear = edited(t) ? 'edited' : 'original';
+    if (t.use === v.id) t.use = 'capture';
+    say(`${v.name} removed; its preview audio was released. The notes are unchanged.`);
+    realizer?.pinned?.();
+    refreshDeck('remove');
+    draw();
+    onRealization(t);
+  }
+  // Cancel: a waiting or running realization is abandoned and its result discarded (Core may still finish an offline
+  // render; it is not shown).
+  function cancelVariation(v) {
+    const wasRunning = Boolean(v.job);
+    if (v.job) { stats.variations.discarded++; v.job = null; }      // the running one still holds its slot until it ends
+    v.want = false;
+    say(wasRunning ? `${v.name}: cancelled; its result will be discarded.` : `${v.name}: nothing was waiting.`);
+    draw();
+    pump();
+  }
+
   // ---- Playback on the shared transport.
   const ours = () => Boolean(deck) && transport.context()?.capture === t?.id && transport.context()?.deck === deck.serial;
+  // What is heard: one lane soloed (original, edited or a variation), or every playable lane together ('both').
+  function heardLane() {
+    if (t.hear === 'both') return null;
+    if (t.hear === 'edited') return edited(t) ? 'edited' : 'original';
+    return t.variations.some(v => v.id === t.hear) ? t.hear : 'original';
+  }
   function controls() {
-    const solo = t.hear === 'both' ? null : t.hear === 'edited' && edited(t) ? 'edited' : 'original';
-    return {original: {solo: solo === 'original'}, edited: {solo: solo === 'edited'}};
+    const solo = heardLane();
+    return Object.fromEntries(['original', 'edited', ...t.variations.map(v => v.id)].map(id => [id, {solo: solo === id}]));
+  }
+  function deckLanes() {
+    const lanes = [{id: 'original', name: 'Original', channels: t.audio.original.channels, sampleRate: t.audio.original.sampleRate, offset: 0}];
+    const current = edited(t) ? editedAudio() : null;
+    if (current) lanes.push({id: 'edited', name: 'Edited', channels: current.channels, sampleRate: current.sampleRate, offset: 0});
+    for (const v of t.variations) {
+      const audio = variationAudio(v);
+      if (audio) lanes.push({id: v.id, name: `${v.name} · ${v.row.name}`, channels: audio.channels, sampleRate: audio.sampleRate, offset: 0});
+    }
+    return lanes;
   }
   // Loads the original and (when it differs and is current) the edited audio as one deck; range/loop/once as asked.
   function listen({at = null, autoplay = true, passage = false, loop = false} = {}) {
     if (!t.audio.original) { say(t.original.notes.length ? 'The preview audio is still being prepared…' : 'This capture has no notes to play.'); draw(); return false; }
-    const lanes = [{id: 'original', name: 'Original', channels: t.audio.original.channels, sampleRate: t.audio.original.sampleRate, offset: 0}];
-    const current = edited(t) ? editedAudio() : null;
-    if (current) lanes.push({id: 'edited', name: 'Edited', channels: current.channels, sampleRate: current.sampleRate, offset: 0});
+    const lanes = deckLanes(), current = edited(t) ? editedAudio() : null, solo = heardLane();
+    if (solo && !lanes.some(lane => lane.id === solo)) {
+      const v = t.variations.find(item => item.id === solo);
+      say(v ? `${v.name} has no current preview to play yet (${STATE_TEXT[variationState(v)] || variationState(v)}).` : 'The edited preview is still being prepared…');
+      draw();
+      return false;
+    }
     const region = passage && t.range ? {...t.range} : null;
     let next;
     try { next = createLabDeck(lanes, {controls: controls(), range: region, loop: Boolean(region) && loop, once: Boolean(region) && !loop}); }
     catch (error) { say(error.message); draw(); return false; }
     next.serial = ++stats.decks;
     deck = next;
-    const heard = t.hear === 'both' ? 'original and edited' : t.hear === 'edited' && current ? 'edited' : 'original';
+    const heard = !solo ? (lanes.length > 2 ? 'all realizations' : 'original and edited') : solo === 'edited' && current ? 'edited'
+      : solo === 'original' ? 'original' : (() => { const v = t.variations.find(item => item.id === solo); return `${v.name} · ${v.row.name}`; })();
     transport.loadDeck(next, {name: `Keyboard capture · ${heard}${region ? (loop ? ' · loop' : ' · passage') : ''}`, kind: 'Keyboard capture',
       identity: heard, capture: t.id, deck: next.serial, rev: t.present.rev, range: region, loop: Boolean(region) && loop});
     const start = at ?? (region ? region.start : 0);
@@ -150,7 +349,14 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     if (which === 'edited' && edited(t) && editedAudio() && deck.stems.some(s => s.id === 'edited')) {
       try { deck.replace('edited', editedAudio().channels, editedAudio().sampleRate); deck.controls(controls()); return; } catch { /* rebuild below */ }
     }
-    if (which === 'hear' && (deck.stems.some(s => s.id === 'edited') || t.hear !== 'edited' || !edited(t))) { deck.controls(controls()); return; }
+    const v = t.variations.find(item => item.id === which);
+    if (v && variationAudio(v) && deck.stems.some(s => s.id === v.id)) {
+      try { deck.replace(v.id, variationAudio(v).channels, variationAudio(v).sampleRate); deck.controls(controls()); return; } catch { /* rebuild below */ }
+    }
+    // A lane that is not in the deck and not heard needs no rebuild; a soloed one that is present only needs controls.
+    const present = new Set(deck.stems.map(s => s.id)), wanted = new Set(deckLanes().map(lane => lane.id));
+    const same = present.size === wanted.size && [...wanted].every(id => present.has(id));
+    if ((which === 'hear' || v) && same) { deck.controls(controls()); return; }
     listen({at, autoplay: playing, passage: Boolean(context.range), loop: context.loop});
   }
   function playPause() {
@@ -185,7 +391,7 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     if (!audio) return '';
     const samples = audio.channels[0], columns = Math.max(1, Math.min(4000, Math.round(width / 2))), per = samples.length / columns, mid = height / 2;
     // One scale for both lanes, so original and edited levels compare honestly.
-    const gain = 0.92 / Math.max(0.05, audio.peak, t.audio.original?.peak || 0, t.audio.edited?.peak || 0);
+    const gain = 0.92 / Math.max(0.05, audio.peak, t.audio.original?.peak || 0, t.audio.edited?.peak || 0, ...t.variations.map(v => v.audio?.peak || 0));
     let top = '', bottom = '';
     for (let c = 0; c < columns; c++) {
       const [low, high] = peakRange(audio.pyramid, samples, Math.floor(c * per), Math.floor((c + 1) * per));
@@ -253,8 +459,8 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
       <span class="lab-group" role="group" aria-label="Playback">
         ${tool(playing ? 'pause' : 'play', playing ? 'Pause' : 'Play', 'play', {title: 'Play or pause the capture (Space when the timeline has focus)'})}
         ${tool('stop', 'Stop', 'stop', {text: false, title: 'Stop and return to the start'})}
-        <span class="editor-mode" role="radiogroup" aria-label="Hear">${HEAR.map(([value, label]) =>
-          `<label title="${value === 'both' ? 'Original and edited together, on one clock' : `Hear the ${label.toLowerCase()} performance`}"><input type="radio" name="take-hear" value="${value}" ${(diff ? t.hear : 'original') === value ? 'checked' : ''} ${value !== 'original' && !diff ? 'disabled' : ''}> ${label}</label>`).join('')}</span>
+        <span class="editor-mode" role="radiogroup" aria-label="Hear">${hearChoices().map(([value, label, title, disabled]) =>
+          `<label title="${escape(title)}"><input type="radio" name="take-hear" value="${escape(value)}" ${hearValue() === value ? 'checked' : ''} ${disabled ? 'disabled' : ''}> ${escape(label)}</label>`).join('')}</span>
         ${tool('play-range', 'Passage', 'passage', {disabled: !t.range, title: 'Play the selected passage once'})}
         ${tool('loop', 'Loop', 'loop', {disabled: !t.range, pressed: Boolean(context?.loop), title: 'Loop the selected passage while you edit'})}
         <output class="editor-time" data-take-time>${clock(position())}</output></span>
@@ -272,6 +478,15 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
       <span class="editor-zoom" role="group" aria-label="Zoom">${tool('zoom-out', 'Zoom out', 'zoom', {text: false, disabled: t.zoom <= 0})}${tool('zoom-in', 'Zoom in', 'zoom-in', {text: false, disabled: scale() * 1.5 > VIEW.width / extent()})}${tool('fit', 'Fit', 'fit', {disabled: !t.zoom, title: 'Show the whole capture'})}</span>
       <label class="choice" title="Keep the playhead in view while playing"><input type="checkbox" name="take-follow" ${t.follow ? 'checked' : ''}> Follow</label></div>`;
   }
+  // The Hear choices: the original, the edited notes, each variation, and every realization together on one clock.
+  function hearChoices() {
+    const diff = edited(t);
+    const rows = HEAR.map(([value, label]) => [value, label, `Hear the ${label.toLowerCase()} performance on ${soundName()}`, value === 'edited' && !diff]);
+    for (const v of t.variations) rows.push([v.id, v.name.replace('Variation ', 'V'), `Hear ${v.name}: ${v.row.name} (${MODES[v.mode].toLowerCase()})`, false]);
+    rows.push(['both', t.variations.length ? 'All' : 'Both', 'Every realization together, on one clock', !diff && !t.variations.length]);
+    return rows;
+  }
+  const hearValue = () => t.hear === 'both' ? (edited(t) || t.variations.length ? 'both' : 'original') : heardLane() || 'original';
   const soundName = () => t.sound.kind === 'reference' ? 'the reference tone' : t.sound.name;
   function laneStatus(which) {
     if (which === 'original') return t.audio.original ? `<small class="lab-badge" data-take-sound="${escape(t.sound.key)}" title="Rendered from the recorded events with ${escape(soundName())}">${escape(t.sound.kind === 'reference' ? 'Reference tone' : t.sound.name)} preview</small>` : t.original.notes.length ? '<small class="lab-badge warning">Rendering…</small>' : '';
@@ -287,7 +502,8 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     const heads = `<div class="kb-take-heads"><div class="kb-take-head-ruler" style="height:${VIEW.ruler}px"></div>
       <div class="kb-take-lane-head" style="height:${VIEW.audio}px">${icon('waves')}<span><strong>Original audio</strong>${laneStatus('original')}</span></div>
       <div class="kb-take-lane-head notes" style="height:${geometry.height}px">${icon('keys')}<span><strong>Notes</strong><small>${diff ? 'edited · original outlined' : 'as played'}</small></span><div class="kb-take-keys">${laneLabels(geometry)}</div></div>
-      ${editedLane ? `<div class="kb-take-lane-head" style="height:${VIEW.audio}px">${icon('waves')}<span><strong>Edited audio</strong>${laneStatus('edited')}</span></div>` : ''}</div>`;
+      ${editedLane ? `<div class="kb-take-lane-head" style="height:${VIEW.audio}px">${icon('waves')}<span><strong>Edited audio</strong>${laneStatus('edited')}</span></div>` : ''}
+      ${t.variations.map(v => `<div class="kb-take-lane-head variation" data-take-variation-head="${escape(v.id)}" style="height:${VIEW.audio}px">${icon('instrument')}<span><strong title="${escape(`${v.name}: ${v.row.name}`)}">${escape(v.row.name)}</strong>${variationBadge(v)}</span></div>`).join('')}</div>`;
     const span = t.range ? `<rect class="take-span" data-take-span x="${toX(t.range.start, pps).toFixed(1)}" y="0" width="${Math.max(1, toX(t.range.end - t.range.start, pps)).toFixed(1)}" height="100%"/>` : '';
     const scroll = `<div class="kb-take-scroll" data-take-scroll data-kb-timeline tabindex="0" aria-label="Capture timeline: arrows move the selected notes, Delete removes them">
       <div class="kb-take-canvas" style="width:${width}px">
@@ -297,9 +513,68 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
           <svg width="${width}" height="${geometry.height}" data-take-notes>${pitchRows(geometry, width)}${span}
             ${diff ? noteRects(t.original, geometry, pps, {editable: false, cls: 'ghost'}) : ''}${noteRects(t.present, geometry, pps, {editable: true, cls: ''})}</svg></div>
         ${editedLane ? audioRow('edited', editedAudio() || t.audio.edited, 'Edited audio', `The edited notes rendered with ${soundName()}`) : ''}
+        ${t.variations.map(v => variationRow(v, width, pps)).join('')}
         <div class="kb-take-playhead" data-take-playhead aria-hidden="true"></div>
       </div></div>`;
     return `<div class="kb-take-lanes">${heads}${scroll}</div>`;
+  }
+  function variationBadge(v) {
+    const state = variationState(v);
+    const text = state === 'current' ? (v.mode === 'offline' ? `Offline · ${v.audio.engine}` : 'Live preview') : STATE_TEXT[state];
+    return `<small class="lab-badge ${STATE_TONE[state] || ''}" data-take-variation-state="${state}" title="${escape(`${MODES[v.mode]}: ${STATE_TEXT[state]}`)}">${escape(text)}</small>`;
+  }
+  function variationRow(v, width, pps) {
+    const audio = v.audio, state = variationState(v), dim = audio && state !== 'current';
+    return `<div class="kb-take-lane audio variation${dim ? ' stale' : ''}" data-take-lane="${escape(v.id)}" style="height:${VIEW.audio}px">
+      <svg width="${width}" height="${VIEW.audio}" role="img" aria-label="${escape(`${v.name}: the notes realized with ${v.row.name}, ${MODES[v.mode].toLowerCase()}${dim ? ', earlier audio' : ''}`)}"><path class="take-mid" d="M0 ${VIEW.audio / 2}H${width}"/>${wave(audio, toX(audio ? audio.duration : 0, pps), VIEW.audio, 'take-wave variation')}</svg></div>`;
+  }
+  // The realizations of these notes: the capture's own sound and each Instrument variation, with its mode, preview
+  // settings, state and evidence; one of them is chosen for Add to Studio.
+  function variationsView() {
+    const count = t.variations.length, room = count < take.VARIATIONS.count;
+    const rows = listing?.instruments || [];
+    const usable = rows.filter(r => ['sampled', 'graph'].includes(r.live?.mode) || r.available);
+    const option = r => `<option value="${escape(`${r.source}:${r.id}`)}">${escape(r.name)} · ${escape(r.source === 'project' ? 'project' : 'Shared')} · ${escape(['sampled', 'graph'].includes(r.live?.mode) ? 'live or offline' : 'offline only')}</option>`;
+    const dynamics = v => `<select name="variation-velocity" data-variation="${escape(v.id)}" aria-label="Dynamics of ${escape(v.name)}"><option value="" ${v.velocity == null ? 'selected' : ''}>Performed dynamics</option>${DYNAMICS.map(([name, value]) => `<option value="${value}" ${v.velocity === value ? 'selected' : ''}>${name} (${value})</option>`).join('')}</select>`;
+    const octave = v => `<select name="variation-octave" data-variation="${escape(v.id)}" aria-label="Octave of ${escape(v.name)}">${[-2, -1, 0, 1, 2].map(o => `<option value="${o}" ${v.octave === o ? 'selected' : ''}>Octave ${o > 0 ? '+' : ''}${o}</option>`).join('')}</select>`;
+    const modes = v => `<select name="variation-mode" data-variation="${escape(v.id)}" aria-label="Realization of ${escape(v.name)}">${Object.entries(MODES).map(([value, label]) => {
+      const ok = value === 'live' ? ['sampled', 'graph'].includes(v.row.live?.mode) : Boolean(v.row.available);
+      return `<option value="${value}" ${v.mode === value ? 'selected' : ''} ${ok ? '' : 'disabled'}>${label}${ok ? '' : ' (unavailable)'}</option>`; }).join('')}</select>`;
+    const evidence = v => {
+      const state = variationState(v), a = v.audio;
+      if (state === 'failed') return `<span class="take-warning">${escape(v.error)}</span>`;
+      if (!a) return `<span class="quiet">${escape(STATE_TEXT[state])}</span>`;
+      const facts = [a.mode === 'offline' ? `${a.engine} offline${a.reused ? ', identical realization reused' : `, ${a.renderSeconds?.toFixed(2) ?? '?'} s in Core`}` : `${a.engine}, ${Math.round(a.ms)} ms in this page`,
+        `${a.sampleRate / 1000} kHz ${a.channels.length === 2 ? 'stereo' : 'mono'}`, `${(a.bytes / 1048576).toFixed(1)} MiB`, a.outside ? `${a.outside} notes outside the keys left out` : '', a.silent ? `${a.silent} notes without a region (silent)` : '', a.stolen ? `${a.stolen} voices stolen` : ''].filter(Boolean);
+      return `<span class="quiet" data-take-variation-evidence>${state === 'current' ? '' : `${escape(STATE_TEXT[state])}: heard as earlier audio · `}${escape(facts.join(' · '))}</span>`;
+    };
+    const capture = `<li class="kb-variation" data-take-realization="capture"><label class="choice" title="Add to Studio with the Instrument the capture was played on"><input type="radio" name="take-use" value="capture" ${t.use === 'capture' ? 'checked' : ''}> <strong>As captured</strong></label>
+      <span>${escape(t.sound.kind === 'reference' ? 'Reference tone (audition synthesizer, not an Instrument)' : t.sound.name)}${t.sound.parameters ? ' · with transient values' : ''}</span><span class="quiet">the original and edited lanes above</span></li>`;
+    const items = t.variations.map(v => {
+      const state = variationState(v);
+      const render = v.mode === 'offline' ? ['needed', 'stale', 'failed'].includes(state) : ['failed', 'stale', 'needed', 'unprepared'].includes(state);
+      return `<li class="kb-variation" data-take-realization="${escape(v.id)}" data-variation-mode="${v.mode}" data-variation-source="${escape(v.row.source)}">
+        <label class="choice" title="Add to Studio with this realization's Instrument and settings"><input type="radio" name="take-use" value="${escape(v.id)}" ${t.use === v.id ? 'checked' : ''}> <strong>${escape(v.name)}</strong></label>
+        <span title="${escape(`${v.row.collection} · ${v.row.engine} · digest ${String(v.row.digest).slice(0, 12)}`)}">${escape(v.row.name)} <small class="quiet">${escape(v.row.source === 'project' ? 'this project' : 'Shared library')} · ${escape(v.row.engine)}</small></span>
+        ${modes(v)}${octave(v)}${dynamics(v)}${variationBadge(v)}
+        ${render ? tool(state === 'unprepared' || (v.mode === 'live' && !v.soundKey) ? 'import' : 'render', state === 'unprepared' || (v.mode === 'live' && !v.soundKey) ? 'Prepare' : 'Render', 'variation-render', {title: v.mode === 'offline' ? 'Realize these notes offline in Core with the production engine' : 'Render the live reconstruction in this page'}).replace('data-take=', `data-variation="${escape(v.id)}" data-take=`) : ''}
+        ${['pending', 'superseded', 'queued'].includes(state) ? tool('stop', 'Cancel', 'variation-cancel', {title: 'Abandon this realization; its result is discarded'}).replace('data-take=', `data-variation="${escape(v.id)}" data-take=`) : ''}
+        ${tool('delete', `Remove ${v.name}`, 'variation-remove', {text: false, title: 'Remove this variation and release its audio (the notes are unchanged)'}).replace('data-take=', `data-variation="${escape(v.id)}" data-take=`)}
+        ${evidence(v)}</li>`;
+    }).join('');
+    const add = !room ? `<p class="quiet">At most ${take.VARIATIONS.count} variations per capture.</p>`
+      : listing ? (usable.length ? `<form class="tools kb-variation-add" data-take-form="variation"><label>Add Instrument variation <select name="instrument" aria-label="Instrument for a new variation">${usable.map(option).join('')}</select></label>
+        <button>${icon('add')}<span class="label-text">Add variation</span></button></form>` : '<p class="quiet">No Instrument can realize these notes yet: create one in Sample Lab or Sound Lab.</p>')
+        : `<div class="tools">${tool('add', 'Add Instrument variation', 'variation-list', {title: 'Realize the same notes with another Instrument (reads the Instrument list once)'})}${listingError ? `<span class="take-warning">${escape(listingError)}</span>` : ''}</div>`;
+    return `<section class="kb-variations" aria-label="Realizations" data-take-variations="${count}"><h3>Realizations</h3>
+      <ul class="kb-variation-list">${capture}${items}</ul>${add}
+      <p class="quiet">A variation plays the current notes (${t.present.notes.length}) with another Instrument; it never changes the notes or the capture. Live reconstructions render in this page and follow edits; an offline realization is Core's production engine, rendered on request (Render), up to ${take.VARIATIONS.offline.seconds} s and ${take.VARIATIONS.offline.notes} notes. Octave and dynamics are preview settings that Add to Studio writes into the notes.</p></section>`;
+  }
+  let listing = null, listingError = '';
+  async function loadListing() {
+    if (!realizer) return;
+    try { listing = await realizer.listing(); listingError = ''; } catch (error) { listingError = `The Instruments could not be read: ${error.message}`; }
+    draw();
   }
   function selectionBar() {
     const chosen = take.byIds(t.present, t.selection);
@@ -336,7 +611,7 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
       ? `Waveforms are the notes rendered offline with the reference tone, Mia's audition synthesizer (the same voices, ${16}-voice stealing and limiter as you heard; live timing jitter is not reproduced). It is a monitor, not an Instrument and not a recording of your device.`
       : `Waveforms are the notes rendered offline in this page with ${t.sound.name}, the sampled Instrument you played (its samples, key and velocity regions, envelopes, ${16}-voice stealing and limiter, as live; timing jitter is not reproduced). It is a monitor: the project's offline render through its engine stays the reference.`;
     host.innerHTML = `<section class="surface kb-capture kb-take" aria-label="Capture" data-kb-take="${t.id}">
-      ${header()}${toolbar()}${lanes()}${selectionBar()}
+      ${header()}${toolbar()}${lanes()}${selectionBar()}${realizer ? variationsView() : ''}
       <p class="quiet kb-take-note">${issues.overlaps.length ? `${issues.overlaps.length === 1 ? 'A re-struck note overlaps' : `${issues.overlaps.length} re-struck notes overlap`} an earlier note of the same key; adding shortens the earlier one where the next starts. ` : ''}${escape(t.error || '')}
         <span title="${escape(fidelity)}" data-take-fidelity>Monitor: reconstructed preview on ${escape(t.sound.kind === 'reference' ? 'the reference tone' : t.sound.name)}.</span> The draft lives in this page only: reloading or closing the page loses it.</p>
       <p role="status" class="muted" data-take-message>${escape(t.message)}</p>
@@ -521,6 +796,17 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
       draw();
       return;
     }
+    if (name === 'variation-list') { void loadListing(); return; }
+    if (name.startsWith('variation-')) {
+      const v = t.variations.find(item => item.id === target?.dataset.variation);
+      if (!v) return;
+      if (name === 'variation-remove') return removeVariation(v);
+      if (name === 'variation-cancel') return cancelVariation(v);
+      if (name === 'variation-render') {
+        if (v.mode === 'live' && !soundFor({kind: v.row.live?.mode, key: v.soundKey})) { v.soundKey = null; void prepareLive(t, v); return; }
+        v.error = ''; v.want = true; pump(); draw(); return;
+      }
+    }
     if (name === 'discard') return requestDiscard?.();
     if (name === 'confirm-yes') { const c = t.confirm; t.confirm = null; c.onYes(); return; }
     if (name === 'confirm-no') { const c = t.confirm; t.confirm = null; say(c.noText || ''); draw(); return; }
@@ -534,7 +820,24 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
   function onChange(event) {
     if (!t) return;
     const {name, value, checked} = event.target;
-    if (name === 'take-hear') { t.hear = value; refreshDeck('hear'); say(`Hearing ${value === 'both' ? 'the original and the edited notes together' : `the ${value} notes`}.`); draw(); }
+    if (name === 'take-hear') {
+      t.hear = value;
+      const v = t.variations.find(item => item.id === value);
+      refreshDeck('hear');
+      say(`Hearing ${value === 'both' ? 'every realization together on one clock' : v ? `${v.name} (${v.row.name})` : `the ${value} notes`}.`);
+      draw();
+    }
+    else if (name === 'take-use') {
+      t.use = value;
+      const v = t.variations.find(item => item.id === value);
+      say(v ? `Add to Studio will use ${v.name}: ${v.row.name}${v.octave || v.velocity ? ' with its octave and dynamics written into the notes' : ''}.` : 'Add to Studio will use the Instrument the capture was played on.');
+      draw();
+      onRealization(t);
+    }
+    else if (name?.startsWith('variation-')) {
+      const v = t.variations.find(item => item.id === event.target.dataset.variation);
+      if (v) attempt(() => setVariation(v, name.slice('variation-'.length), value));
+    }
     else if (name === 'take-close') t.close = checked;
     else if (name === 'take-follow') t.follow = checked;
   }
@@ -543,6 +846,10 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     if (!form || !t) return;
     event.preventDefault();
     const values = Object.fromEntries(new FormData(form));
+    if (form.dataset.takeForm === 'variation') {
+      const row = listing?.instruments.find(r => `${r.source}:${r.id}` === values.instrument);
+      return attempt(() => { if (!row) throw new RangeError('Choose an Instrument'); addVariation(row); });
+    }
     const number = key => values[key] === '' || values[key] == null ? null : Number(values[key]);
     if (form.dataset.takeForm === 'note') attempt(() => commit(take.setNote(t.present, t.selection[0], {onset: number('onset'), duration: number('duration'), key: number('key'), velocity: number('velocity')}), 'Changed the note (local edit).'));
     else attempt(() => { if (number('velocity') == null) throw new RangeError('Enter a velocity for the selected notes'); commit(take.setVelocity(t.present, t.selection, number('velocity')), `Set velocity ${number('velocity')} on ${t.selection.length} notes (local edit).`); });
@@ -569,6 +876,7 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     if (handled) { event.preventDefault(); event.stopPropagation(); }
   }
 
+  const laneAudio = which => which === 'edited' ? editedAudio() : which === 'original' ? t.audio.original : t.variations.find(v => v.id === which)?.audio || null;
   return {
     // Shows `next` (a take from createTake, or null) in `element`.
     mount(element, next, {discard} = {}) {
@@ -583,11 +891,22 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
       }
       requestDiscard = discard;
       if (t !== next) { clearTimeout(timer); t = next; gesture = null; }
-      if (t) { ensureOriginal(t); if (edited(t) && previewState() !== 'current') schedulePreview(); }
+      if (t) { ensureOriginal(t); if (edited(t) && previewState() !== 'current') schedulePreview(); if (t.variations.some(v => v.want)) schedulePump(); }
       draw();
       loopFrame();
     },
-    unmount() { cancelAnimationFrame(frame); clearTimeout(idle); clearTimeout(timer); host = null; t = null; gesture = null; },
+    unmount() { cancelAnimationFrame(frame); clearTimeout(idle); clearTimeout(timer); clearTimeout(pumpTimer); host = null; t = null; gesture = null; },
+    // The realization chosen for Add to Studio: {kind: 'capture'} or the variation with its exact Instrument and settings.
+    realization(target = t) {
+      const v = target?.variations.find(item => item.id === target.use);
+      if (!v) return {kind: 'capture', sound: target?.sound};
+      return {kind: 'variation', id: v.id, name: v.name, row: v.row, mode: v.mode, octave: v.octave, velocity: v.velocity, state: variationState(v, target),
+        rev: v.audio?.rev ?? null, heard: v.audio ? {mode: v.audio.mode, engine: v.audio.engine, rev: v.audio.rev} : null};
+    },
+    // Prepared sound keys the variations use (pinned by the Keyboard so they are never evicted while needed).
+    soundKeys: target => (target?.variations || []).map(v => v.soundKey).filter(Boolean),
+    // The listing changed (another project, a new Instrument): read it again when next asked.
+    forgetListing() { listing = null; listingError = ''; },
     // Pauses capture playback that is on the transport (before capturing again or leaving).
     pause() { if (t && ours() && transport.active()) transport.toggle(); },
     confirm(spec) { if (!t) return; t.confirm = spec; draw(); host?.querySelector('[data-take=confirm-no]')?.focus(); },
@@ -598,15 +917,20 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
       original: t.original.notes.map(n => ({...n})), events: t.events.length, selection: t.selection.slice(), range: t.range && {...t.range}, hear: t.hear,
       history: {undo: t.past.length, redo: t.future.length}, preview: previewState(), sound: {...t.sound}, error: t.error,
       // Goertzel level (linear) of each frequency in a rendered lane between two times: pitch evidence of the PCM.
-      tones: (which, start, end, freqs) => { const audio = which === 'edited' ? editedAudio() : t.audio.original; if (!audio) return null;
+      tones: (which, start, end, freqs) => { const audio = laneAudio(which); if (!audio) return null;
         const data = audio.channels[0], rate = audio.sampleRate, a = Math.max(0, Math.floor(start * rate)), b = Math.min(data.length, Math.ceil(end * rate)), n = b - a;
         return freqs.map(f => { const w = 2 * Math.PI * f / rate, c = 2 * Math.cos(w); let s1 = 0, s2 = 0;
           for (let i = 0; i < n; i++) { const win = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n); const s0 = data[a + i] * win + c * s1 - s2; s2 = s1; s1 = s0; }
           return Math.sqrt(Math.max(0, s1 * s1 + s2 * s2 - c * s1 * s2)) / (n / 4); }); },
       audio: Object.fromEntries(['original', 'edited'].map(k => [k, t.audio[k] && {rev: t.audio[k].rev, sound: t.audio[k].sound?.key, silent: t.audio[k].silent, duration: t.audio[k].duration, peak: t.audio[k].peak, stolen: t.audio[k].stolen, frames: t.audio[k].channels[0].length, sampleRate: t.audio[k].sampleRate, ms: t.audio[k].ms}])),
-      ours: ours(), scale: host ? scale() : null,
+      ours: ours(), scale: host ? scale() : null, use: t.use, hearing: heardLane(),
+      variations: t.variations.map(v => ({id: v.id, name: v.name, instrument: {source: v.row.source, id: v.row.id, name: v.row.name, digest: v.row.digest, engine: v.row.engine},
+        mode: v.mode, octave: v.octave, velocity: v.velocity, state: variationState(v), soundKey: v.soundKey, error: v.error,
+        audio: v.audio && {rev: v.audio.rev, mode: v.audio.mode, engine: v.audio.engine, reused: v.audio.reused, key: v.audio.key || null, sha256: v.audio.sha256 || null, peak: v.audio.peak,
+          duration: v.audio.duration, frames: v.audio.channels[0].length, channels: v.audio.channels.length, sampleRate: v.audio.sampleRate, ms: v.audio.ms, bytes: v.audio.bytes, outside: v.audio.outside, silent: v.audio.silent}})),
+      bytes: takeBytes(t),
       // RMS of a rendered lane between two times (s): evidence that the audio follows the notes.
-      rms: (which, start, end) => { const audio = which === 'edited' ? editedAudio() : t.audio.original; if (!audio) return null;
+      rms: (which, start, end) => { const audio = laneAudio(which); if (!audio) return null;
         const data = audio.channels[0], a = Math.max(0, Math.floor(start * audio.sampleRate)), b = Math.min(data.length, Math.ceil(end * audio.sampleRate));
         let sum = 0; for (let i = a; i < b; i++) sum += data[i] * data[i]; return b > a ? Math.sqrt(sum / (b - a)) : 0; }, stats: {...stats, renderMs: stats.renderMs.slice()}},
   };

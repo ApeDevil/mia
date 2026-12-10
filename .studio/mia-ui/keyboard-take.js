@@ -210,3 +210,41 @@ export function voicePlan(notes, {voices = 16, release = 0.18, steal = 0.012, na
   }
   return plan;
 }
+
+// ---- Instrument variations (#60): the same notes realized with another Instrument.
+// A variation never changes the notes: it names an Instrument, a mode (`live`: reconstructed in this page by the live
+// provider; `offline`: realized by Core through the production engine) and two preview settings, an octave shift and
+// an optional fixed velocity (the melody audition's own settings). Its audio is current only for the exact draft
+// revision, Instrument identity, mode and settings it was rendered from (`realizationKey`).
+export const VARIATIONS = Object.freeze({count: 4, octave: 2, offline: Object.freeze({notes: 400, seconds: 75})});
+
+export function checkSettings({octave = 0, velocity = null} = {}) {
+  if (!Number.isInteger(octave) || Math.abs(octave) > VARIATIONS.octave) throw new RangeError(`The octave shift is between -${VARIATIONS.octave} and +${VARIATIONS.octave}`);
+  if (velocity != null && (!Number.isInteger(velocity) || velocity < 1 || velocity > 127)) throw new RangeError('Dynamics is a MIDI velocity from 1 to 127, or the performed dynamics');
+  return {octave, velocity: velocity ?? null};
+}
+
+// The notes a realization plays: each note shifted by whole octaves and, when a velocity is fixed, played at it. A
+// note the shift would move outside the MIDI keys is left out and named in `outside` (never folded back).
+export function realized(notes, settings = {}) {
+  const {octave, velocity} = checkSettings(settings);
+  const kept = [], outside = [];
+  for (const n of notes) {
+    const key = n.key + 12 * octave;
+    if (key < 0 || key > 127) { outside.push(n.id); continue; }
+    kept.push({...n, key, velocity: velocity ?? n.velocity});
+  }
+  return {notes: kept, outside};
+}
+
+// The exact identity of one variation's audio: what was realized (draft revision), how and with what.
+export const realizationKey = ({rev, mode, identity, octave = 0, velocity = null}) => [rev, mode, identity, octave, velocity ?? 'performed'].join('|');
+
+// Whether Core's offline realization accepts these notes (its melody audition bounds), with the reason when not.
+export function offlineFits(notes) {
+  if (!notes.length) return 'there are no notes to realize';
+  if (notes.length > VARIATIONS.offline.notes) return `the offline realization takes at most ${VARIATIONS.offline.notes} notes`;
+  const end = Math.max(...notes.map(n => n.end));
+  if (end > VARIATIONS.offline.seconds) return `the offline realization takes at most ${VARIATIONS.offline.seconds} s of notes (these end at ${end.toFixed(1)} s); cut or trim the capture first`;
+  return '';
+}
