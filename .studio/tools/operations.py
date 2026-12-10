@@ -322,7 +322,7 @@ def _declarations():
           arguments=contracts.MelodyAuditionArguments, result=contracts.MelodyAudition),
         o("live_instruments", "live_instruments:instruments", "List the pitched Instruments the Keyboard can play live (the project's and the Shared library's), with exact identity, rights and live capability or the reason it is unavailable.", R,
           arguments=contracts.MelodyInstrumentsArguments, result=contracts.LiveInstruments),
-        o("live_instrument_prepare", "live_instruments:prepare", "Describe the bounded live program of one chosen sampled Instrument at its exact identity: regions, envelope, loops and checksummed samples. Nothing is written or rendered.", R,
+        o("live_instrument_prepare", "live_instruments:prepare", "Describe the bounded live program of one chosen Instrument at its exact identity: a sampled Instrument's regions, envelope, loops and checksummed samples, or a native Graph Instrument's interpreter nodes. Nothing is written or rendered.", R,
           arguments=contracts.LiveInstrumentPrepareArguments, result=contracts.LiveInstrumentProgram),
         o("native_audition", "native_instruments:native_audition", "Render an offline audition of a native Graph Instrument with voice evidence and per-channel measurements.", X,
           arguments=contracts.NativeAuditionArguments, result=contracts.NativeAudition),

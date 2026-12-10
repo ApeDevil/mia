@@ -1032,6 +1032,10 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .kb-inspector .kb-layer input { width:6ch }
 .kb-help ol { margin:4px 0; padding-inline-start:var(--space-4); font-size:var(--text-sm) }
 .kb-legend-box { margin-block:8px }
+.kb-params { display:grid; gap:6px; margin-block:6px }
+.kb-param { display:grid; grid-template-columns:1fr auto; align-items:center; gap:2px 8px; font-size:var(--text-sm) }
+.kb-param input[type=range] { grid-column:1 / -1; width:100% }
+.kb-param output { color:var(--text-2); font-variant-numeric:tabular-nums }
 @media (max-width:880px) {
   .kb-toolbar .label-text { font-size:var(--text-sm) }
   .kb-toolbar button, .kb-file { min-height:28px; padding-inline:8px }

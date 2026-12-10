@@ -4,8 +4,10 @@
 Mia's production engines stay offline and authoritative. A small, explicitly bounded part of what they realize can be
 played live in the page without imitating an engine: a *sampled* Instrument whose SFZ definition uses only the
 plain sample-mapping subset below, so that a Web Audio buffer player reproduces its key and velocity mapping, pitch,
-gain, envelope, loop and natural end. Everything else (native Graph Instruments, Faust, Surge XT, SFZ features
-outside the subset) is listed as not playable live, with the reason; nothing is substituted with another timbre.
+gain, envelope, loop and natural end; and (#59) a native Graph Instrument whose effective graph lies in the subset
+tools/live_graph.py qualifies for the page's graph interpreter. Everything else (Faust, Surge XT, SFZ features outside
+the subset, graphs outside theirs) is listed as not playable live, with the reason; nothing is substituted with
+another timbre.
 
 Identity reuses the melody audition's exact Instrument identity (`melody_audition._describe`): the Instrument
 definition, the content checksum of every file its SFZ reads and the sfizz library. A live program is derived from
@@ -18,7 +20,7 @@ import re
 import struct
 from pathlib import Path
 
-from . import melody_audition, paths
+from . import live_graph, melody_audition, paths
 
 # Version of the live program format and its semantics (bump when the browser's interpretation changes).
 LIVE_VERSION = 1
@@ -145,8 +147,7 @@ def _program(project, instrument, described):
     """The live program of a sampled Instrument: regions in the qualified subset and the samples they play."""
     import soundfile as sf
     if instrument.engine != "sfizz":
-        raise NotLive({"graph": "is a native Graph Instrument: it is realized offline, live graph synthesis is not available yet",
-                       "faust": "is a Faust Instrument: it is realized offline only",
+        raise NotLive({"faust": "is a Faust Instrument: it is realized offline only",
                        "surge": "is a Surge XT patch: it is realized offline only"}.get(instrument.engine, "renders offline only"))
     if instrument.articulations:
         raise NotLive("plays keyswitch articulations, which the live sampler does not realize")
@@ -285,11 +286,15 @@ def _live(project, instrument, row):
     if not row["available"]:
         return {"mode": "unavailable", "family": family, "reason": row["reason"]}
     try:
-        program = _program(project, instrument, row)
-    except NotLive as error:
+        program = _program(project, instrument, row) if instrument.engine != "graph" else live_graph.program(project, instrument)
+    except (NotLive, live_graph.NotLive) as error:
         return {"mode": "unavailable", "family": family, "reason": str(error)}
     except (OSError, RuntimeError, ValueError) as error:
         return {"mode": "unavailable", "family": family, "reason": f"could not be read: {error}"}
+    if instrument.engine == "graph":
+        return {"mode": "graph", "family": family, "nodes": len(program["nodes"]), "voices": program["voices"],
+                "keys": program["keys"], "channels": program["channels"], "exposed": len(program["exposed"]),
+                "macros": len(program["macros"]), "limitations": live_graph.limitations(program, instrument)}
     return {"mode": "sampled", "family": family, "regions": len(program["regions"]), "samples": len(program["samples"]),
             "decoded_bytes": program["decoded_bytes"], "keys": program["keys"], "layered": program["layered"],
             "limitations": _limitations(program)}
@@ -348,8 +353,9 @@ def _cached_program(project, instrument, described):
     program = _PROGRAMS.get(digest)
     if program is None:
         try:
-            program = _program(project, instrument, described)
-        except NotLive as error:
+            program = _program(project, instrument, described) if instrument.engine != "graph" \
+                else live_graph.program(project, instrument)
+        except (NotLive, live_graph.NotLive) as error:
             raise ValueError(f"{described['name']} cannot be played live: it {error}") from None
         _PROGRAMS[digest] = program
         while len(_PROGRAMS) > LIMITS["programs"]:
@@ -365,6 +371,13 @@ def prepare(project_id, instrument, expected=None):
     _, chosen, described = _resolved(project_id, instrument, expected)
     program = _cached_program(melody_audition._execution(project_id), chosen, described)
     identity = {k: described[k] for k in ("source", "id", "name", "engine", "collection", "digest")}
+    if chosen.engine == "graph":
+        key = hashlib.sha256(json.dumps({"digest": described["digest"], "live_graph": live_graph.LIVE_GRAPH_VERSION},
+                                        sort_keys=True).encode()).hexdigest()
+        return {"key": key, "instrument": identity, "family": _family(chosen, described["source"]), "mode": "graph",
+                "realtime": True, "version": live_graph.LIVE_GRAPH_VERSION, **program,
+                "rights": described["rights"], "limitations": live_graph.limitations(program, chosen),
+                "limits": dict(live_graph.LIMITS)}
     key = hashlib.sha256(json.dumps({"digest": described["digest"], "live": LIVE_VERSION}, sort_keys=True).encode()).hexdigest()
     query = {"live_sample": described["digest"], "project": project_id, "source": described["source"], "id": described["id"]}
     samples = [{k: s[k] for k in ("index", "sha256", "frames", "rate", "channels", "bytes")} | {"audio": {**query, "index": str(s["index"])}}
@@ -384,6 +397,8 @@ def sample_file(query):
         raise ValueError("Invalid live Instrument identity")
     reference = {"source": query["source"][0], "id": query["id"][0]}
     project, chosen, described = _resolved(project_id, reference, digest)
+    if chosen.engine == "graph":
+        raise ValueError("A graph Instrument plays no samples")
     program = _cached_program(project, chosen, described)
     try:
         sample = program["samples"][int(query["index"][0])]

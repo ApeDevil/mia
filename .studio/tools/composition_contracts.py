@@ -6,7 +6,7 @@ the composition transaction still performs the semantic validation that only the
 decide (identities, revisions, projection rules)."""
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel, StrictBool, StrictFloat, StrictInt, StrictStr, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, RootModel, StrictBool, StrictFloat, StrictInt, StrictStr, StringConstraints, model_validator
 
 Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 Identifier = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$")]
@@ -880,7 +880,8 @@ class MelodyAudition(BaseModel):
 
 
 class LiveInstruments(MelodyInstruments):
-    """Pitched Instruments with their live capability (#58): `live.mode` is sampled or unavailable, with the reason."""
+    """Pitched Instruments with their live capability (#58, #59): `live.mode` is sampled, graph or unavailable, with
+    the reason."""
     live_limits: dict[str, Number]
     reference: dict[str, Any]
 
@@ -893,17 +894,27 @@ class LiveInstrumentPrepareArguments(BaseModel):
 
 
 class LiveInstrumentProgram(BaseModel):
-    """The bounded live program of a sampled Instrument at its exact identity. Read only; the offline engine stays
-    the reference."""
+    """The bounded live program of a sampled Instrument (regions and checksummed samples) or of a native Graph
+    Instrument (#59: typed interpreter nodes of its effective graph) at its exact identity. Read only; the offline
+    engine stays the reference."""
     model_config = ConfigDict(extra="allow")
     key: Sha256
     instrument: dict[str, Any]
-    mode: Literal["sampled"]
+    mode: Literal["sampled", "graph"]
     realtime: Literal[True]
-    regions: list[dict[str, Any]] = Field(min_length=1)
-    samples: list[dict[str, Any]] = Field(min_length=1)
-    decoded_bytes: StrictInt
+    regions: list[dict[str, Any]] | None = None
+    samples: list[dict[str, Any]] | None = None
+    decoded_bytes: StrictInt | None = None
+    nodes: list[dict[str, Any]] | None = None
     limitations: list[StrictStr]
+
+    @model_validator(mode="after")
+    def complete(self):
+        if self.mode == "sampled" and not (self.regions and self.samples and self.decoded_bytes is not None):
+            raise ValueError("A sampled live program needs regions, samples and its decoded size")
+        if self.mode == "graph" and not self.nodes:
+            raise ValueError("A graph live program needs its nodes")
+        return self
 
 
 class NativeAudition(BaseModel):
