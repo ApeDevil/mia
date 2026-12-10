@@ -7,6 +7,7 @@ ordinary: the scale collection read through `knowledge_scales`, positions conver
 (time_convert, optional time_snap) at an exact revision, and one composition_apply of existing actions. These tests
 pin that boundary: scales come from the knowledge collection, a polyphonic capture (chords, overlaps, rests) is one
 revision and one undo step, a stale revision writes nothing, and the controller modules stay local."""
+import json
 import re
 
 import pytest
@@ -109,7 +110,8 @@ def test_a_stale_capture_writes_nothing(draft):
 
 
 def test_the_controller_modules_are_served_and_stay_local():
-    names = ("keyboard-model.js", "keyboard-audition.js", "keyboard-capture.js", "keyboard-panel.js")
+    names = ("keyboard-model.js", "keyboard-audition.js", "keyboard-capture.js", "keyboard-take.js", "keyboard-take-view.js", "keyboard-panel.js",
+             "lynx-v4-layout.js")
     for name in names:
         assert mia_http.STATIC[f"/{name}"] == name
         assert (studio.STUDIO / "mia-ui" / name).is_file()
@@ -121,10 +123,10 @@ def test_the_controller_modules_are_served_and_stay_local():
         source = code(name)
         # Playing never makes a request: no network API, and only the panel reaches the Core through the app's op().
         assert not re.search(r"\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|EventSource)\b", source), name
-    for name in ("keyboard-model.js", "keyboard-capture.js", "keyboard-audition.js"):
+    for name in ("keyboard-model.js", "keyboard-capture.js", "keyboard-audition.js", "keyboard-take.js", "keyboard-take-view.js"):
         assert not re.search(r"\bop\(|composition_apply|localStorage", code(name)), name
-    # The model and the capture planner are pure modules without imports.
-    for name in ("keyboard-model.js", "keyboard-capture.js"):
+    # The model, the capture planner and the take's edit model are pure modules without imports.
+    for name in ("keyboard-model.js", "keyboard-capture.js", "keyboard-take.js"):
         assert not re.search(r"^\s*import\b", code(name), re.M), name
     panel = (ui / "keyboard-panel.js").read_text()
     assert re.findall(r"op\('([a-z_]+)'", panel) and set(re.findall(r"op\('([a-z_]+)'", panel)) <= {
@@ -133,3 +135,14 @@ def test_the_controller_modules_are_served_and_stay_local():
     assert not re.search(r"^import .*melody-", panel, re.M)
     app = (ui / "app.js").read_text()
     assert 'from "/keyboard-panel.js"' in app and "'Keyboard'" in app
+
+
+def test_the_built_in_lynx_v4_layout_carries_geometry_cells_and_lynxgram_codes():
+    # Published by the owner (2026-12-08): the Vial layout view of the LYNX v4 with the LYNXgram layer 0 codes.
+    # The artist's own Vial keymap (Import Vial keymap) or calibration overrides them.
+    source = (studio.STUDIO / "mia-ui" / "lynx-v4-layout.js").read_text()
+    layout = json.loads(re.search(r"validateLayout\((\{.*\})\);", source).group(1))
+    assert layout["id"] == "lynx-v4" and layout["kind"] == "device" and not layout.get("private")
+    assert len(layout["keys"]) == 64 and len({tuple(k["cell"]) for k in layout["keys"]}) == 64
+    assert not any("comfort" in k for k in layout["keys"])
+    assert all(("code" in k) != ("emits" in k) for k in layout["keys"])

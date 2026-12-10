@@ -56,3 +56,7 @@ Projects/*/Review/Runs/mia-baseline/
 # Machine-local launcher state and container configuration (see .studio/container/README.md)
 .studio/state/
 .studio/reports/environment/doctor.json
+
+# Keyboard configuration (#50): saved Vial keymaps and private layout descriptors stay local.
+*.vil
+*.private.json

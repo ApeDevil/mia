@@ -33,7 +33,7 @@ Render without --run updates current derived outputs. Use a new --run name for c
 
 ## Environment
 
-Mia runs in its canonical container; see the [container architecture](docs/architecture/container.md). The host needs rootless Podman, the system Python 3 for the launcher, and a browser.
+Mia runs in its canonical container; see the [container architecture](docs/architecture/container.md). Render workers, caches and other resource use follow [Cost-Efficient Design](docs/architecture/cost-efficient-design.md): declared limits with tests, and `production_storage` reports every cache area. The host needs rootless Podman, the system Python 3 for the launcher, and a browser.
 
 ```bash
 mia build             # build localhost/mia:env-<digest> from container/Containerfile (python3 .studio/tools/launcher.py build)

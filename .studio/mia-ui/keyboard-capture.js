@@ -30,13 +30,12 @@ export function createRecorder() {
   };
 }
 
-// From recorded events to notes in seconds after the start of the capture. `sustain`: 'sounding' ends each note
-// where its sound ended (sustain lengthens notes, as heard), 'keys' ends it at its key release (the pedal is not
-// represented). Notes still held when the capture stopped end there and are reported. Returns
-// {notes, report}: report says what was represented and what was not.
-export function captureNotes(events, length, {sustain = 'sounding'} = {}) {
+// From recorded events to performed notes in seconds after the start of the capture: each note's press (`onset`), key
+// release (`release`) and the end of its sound (`end`, later than the release when sustain held it). Notes still held
+// when the capture stopped end there and are counted. The events themselves are never changed.
+export function performedNotes(events, length) {
   const open = new Map(), notes = [];
-  let extended = 0, heldAtStop = 0, pedal = 0;
+  let pedal = 0, heldAtStop = 0;
   for (const event of events) {
     if (event.type === 'on') open.set(event.id, {id: event.id, key: event.key, velocity: event.velocity, onset: event.t, release: null, end: null});
     else if (event.type === 'release') { const n = open.get(event.id); if (n) n.release = event.t; }
@@ -45,14 +44,26 @@ export function captureNotes(events, length, {sustain = 'sounding'} = {}) {
   }
   for (const n of open.values()) { n.end = length; if (n.release === null) { n.release = length; heldAtStop++; } notes.push(n); }
   const result = notes.map(n => {
-    const keyEnd = n.release ?? n.end;
-    if (n.end - keyEnd > 1e-6) extended++;
-    const offset = sustain === 'keys' ? keyEnd : n.end;
-    return {index: 0, id: n.id, key: n.key, velocity: n.velocity, onset: n.onset, offset: Math.max(offset, n.onset + 0.001)};
+    const end = Math.max(n.end, n.onset + 0.001);
+    return {id: n.id, key: n.key, velocity: n.velocity, onset: n.onset, release: Math.min(end, Math.max(n.release ?? n.end, n.onset + 0.001)), end};
   }).sort((a, b) => a.onset - b.onset || a.key - b.key);
-  result.forEach((n, i) => { n.index = i; });
-  return {notes: result, report: {pedal, extended, heldAtStop, sustain,
-    unsupported: ['key pressure and release velocity (computer keys are binary)', ...(sustain === 'keys' && pedal ? ['the sustain pedal (not represented: notes keep their key lengths)'] : [])]}};
+  return {notes: result, pedal, heldAtStop};
+}
+
+// The notes to place: `sustain` 'sounding' ends each note where its sound ended (sustain lengthens notes, as heard),
+// 'keys' ends it at its key release (the pedal is not represented). `notes` are performed notes (above) or the edited
+// notes of a take (keyboard-take.js), which have the same fields.
+export function placedNotes(notes, sustain = 'sounding') {
+  return notes.map(n => ({id: n.id, key: n.key, velocity: n.velocity, onset: n.onset, offset: Math.max(sustain === 'keys' ? n.release : n.end, n.onset + 0.001)}))
+    .sort((a, b) => a.onset - b.onset || a.key - b.key).map((n, index) => ({index, ...n}));
+}
+
+// Notes and what was represented: {notes, report}. Kept for the plan's callers and checks.
+export function captureNotes(events, length, {sustain = 'sounding'} = {}) {
+  const performed = performedNotes(events, length);
+  const extended = performed.notes.filter(n => n.end - n.release > 1e-6).length;
+  return {notes: placedNotes(performed.notes, sustain), report: {pedal: performed.pedal, extended, heldAtStop: performed.heldAtStop, sustain,
+    unsupported: ['key pressure and release velocity (computer keys are binary)', ...(sustain === 'keys' && performed.pedal ? ['the sustain pedal (not represented: notes keep their key lengths)'] : [])]}};
 }
 
 // The positions to ask time_convert for: each note's start and end as seconds of the composition.

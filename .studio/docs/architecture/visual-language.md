@@ -115,6 +115,10 @@ One glyph means one action everywhere:
 | Inspect, Details | `inspect` |
 | Remove, Delete | `delete` |
 | Run sweep | `sweep` |
+| Musical keys (Studio Keyboard) | `keys` |
+| All notes off | `silence` |
+| Calibrate keys | `calibrate` |
+| Fit to width | `fit` |
 
 Static information, minor form controls and plain links carry no icon.
 
