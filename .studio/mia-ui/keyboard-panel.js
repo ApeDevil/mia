@@ -9,8 +9,9 @@
 // exact-revision composition batch (one revision, one undo step). Controller settings, calibrations and imported
 // keymaps are browser-local preferences and never reach the score or the server.
 import {escape, icon, preference, remember} from '/ui.js';
-import {DEFAULT_SETTINGS, DYNAMICS, FALLBACK_SCALES, CHROMATIC, RESERVED_CODES, codeLabel,
-  binding, diagnose, survey, codeIndex, vilBinding, mapLayout, applyControl, createNoteState, noteName, chordName} from '/keyboard-model.js';
+import {DEFAULT_SETTINGS, DYNAMICS, FALLBACK_SCALES, CHROMATIC, RESERVED_CODES, REGISTERS, codeLabel,
+  binding, diagnose, survey, codeIndex, vilBinding, mapLayout, applyControl, createNoteState, noteName, chordName,
+  tonalChoices, rootNames, scaleNotes} from '/keyboard-model.js';
 import {LYNX_V4} from '/lynx-v4-layout.js';
 import {createAudition} from '/keyboard-audition.js';
 import {MAX_CAPTURE_NOTES, MAX_CAPTURE_SECONDS, createRecorder, performedNotes, placedNotes, noteRequests, buildCapturePlan} from '/keyboard-capture.js';
@@ -40,7 +41,10 @@ const kbTool = (glyph, label, action, value = '', disabled = false) =>
   `<button type="button" class="icon-only" data-kb="${action}"${value ? ` data-value="${escape(value)}"` : ''} aria-label="${escape(label)}" title="${escape(label)}"${disabled ? ' disabled' : ''}>${icon(glyph)}</button>`;
 const short = sha => (sha || '').slice(0, 10);
 const stamp = () => new Date().toTimeString().slice(0, 5);
-const editable = target => target?.closest?.('input,textarea,select,[contenteditable=""],[contenteditable=true]');
+// Fields that type or step with keys keep their keys in musical mode. A radio or checkbox choice (the register, root
+// and scale steps) does not: after choosing a root the next mapped key plays at once, and unmapped keys (the arrows)
+// still move the choice.
+const editable = target => target?.closest?.('input:not([type=radio]):not([type=checkbox]),textarea,select,[contenteditable=""],[contenteditable=true]');
 
 // An authored key label such as "D minor", "Bb major" or "F#m" (tools/music_theory/keys.py parse_key), for an
 // optional "use the project key" choice that never writes the project.
@@ -174,8 +178,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       // Register, octave and dynamics change the mapping of the next presses; held notes keep their pitch.
       settings = applyControl(settings, action);
       save();
-      remap();
-      draw();
+      drawKeys();
       return;
     }
     paintHeld();
@@ -529,26 +532,54 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     drawTransfer();
   }
 
-  // Grouped settings: musical key, registers, dynamics and sustain, the audition's level. Each control keeps a label
-  // and its selected value; icons mark the group, not the value.
-  function settingsView() {
-    const all = [...scales, CHROMATIC];
-    const names = mapped.flats ? ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'] : ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+  // Performance settings beside the playing actions: dynamics, the sustain latch, the audition volume and what the lower
+  // keys play. Each keeps a label and its selected value.
+  function performView() {
+    return `<form class="kb-perform" data-kb-form="settings" role="group" aria-label="Performance">
+      <label title="A computer key is not touch-sensitive: this sets the velocity of the next notes">${icon('expression')}<span class="sr-only">Dynamics</span><select name="dynamics" aria-label="Dynamics">${DYNAMICS.map(([n, v], i) => `<option value="${i}" ${i === settings.dynamics ? 'selected' : ''}>${n} (${v})</option>`).join('')}</select></label>
+      ${kbButton('lock', 'Sustain latch', 'sustain-latch', {pressed: notes.latched, title: 'Keep sustain down until pressed again'})}
+      <label title="What the key below each home key plays">Lower <select name="lowerRow" aria-label="Lower keys"><option value="flat" ${settings.lowerRow === 'flat' ? 'selected' : ''}>Home ♭</option><option value="off" ${settings.lowerRow === 'off' ? 'selected' : ''}>Unassigned</option></select></label>
+      <label title="Audition volume">${icon('volume')}<span class="sr-only">Audition volume</span><input type="range" name="gain" min="0" max="1" step="0.05" value="${preference('keyboard-gain', 0.5)}" aria-label="Audition volume"></label></form>`;
+  }
+
+  // The hands the mapping gives a register: both LYNXtone hands, or none for a layout without hands.
+  const registerHands = () => ['left', 'right'].filter(hand => profile.layout.keys.some(k => k.hand === hand && mapped.actions.get(k.id)?.type === 'note'));
+  const tonicName = (hand, octave = settings[hand]) => noteName(12 * (octave + 1) + settings.root, mapped.flats);
+  // A stepped register ladder beside one hand (#54): every supported register is a direct choice (C8 at the top), one
+  // tab stop with the arrow keys moving it, and an octave up and down step. At narrow widths only the current register
+  // shows between the steps, still beside its hand.
+  function registerView(hand) {
+    const Hand = hand === 'left' ? 'Left' : 'Right', value = settings[hand];
+    const steps = [];
+    for (let octave = REGISTERS.high; octave >= REGISTERS.low; octave--) {
+      const name = tonicName(hand, octave);
+      steps.push(`<label class="kb-step${octave === value ? ' current' : ''}" title="${Hand} hand from ${name}"><input type="radio" name="register-${hand}" value="${octave}" ${octave === value ? 'checked' : ''} aria-label="${Hand} hand register ${name}"><span>${name}</span></label>`);
+    }
+    return `<fieldset class="kb-register" data-kb-register-control="${hand}"><legend class="sr-only">${Hand} hand register</legend><span class="kb-register-hand" aria-hidden="true">${Hand}</span>
+      <button type="button" class="kb-step-up" data-kb="register" data-value="${hand}:1" aria-label="${Hand} hand an octave higher" title="${Hand} hand an octave higher" ${value >= REGISTERS.high ? 'disabled' : ''}>+</button>
+      <div class="kb-steps" role="radiogroup" aria-label="${Hand} hand register">${steps.join('')}</div>
+      <output class="kb-register-now" data-kb-register="${hand}" aria-label="${Hand} hand register">${escape(tonicName(hand))}</output>
+      <button type="button" class="kb-step-down" data-kb="register" data-value="${hand}:-1" aria-label="${Hand} hand an octave lower" title="${Hand} hand an octave lower" ${value <= REGISTERS.low ? 'disabled' : ''}>−</button></fieldset>`;
+  }
+
+  // The shared tonality below the whole keyboard (#54): the twelve roots as one segmented choice, the seven common modes
+  // the collection has, every other scale it has (and Chromatic) in one compact choice, and Use project key. The active
+  // scale is always named, with its notes from the root.
+  function tonalView() {
+    const {modes, more} = tonalChoices(scales);
+    const scale = mapped.scale, names = rootNames(scale.steps);
+    const extra = more.find(s => s.id === scale.id);
     const key = parseKeyLabel(detail?.project?.key);
-    const register = hand => `<span class="kb-stepper"><button type="button" data-kb="register" data-value="${hand}:-1" aria-label="${hand} register down" title="${hand === 'left' ? 'Left' : 'Right'} hand an octave lower">−</button><output data-kb-register="${hand}">${noteName(12 * (settings[hand] + 1) + settings.root, mapped.flats)}</output><button type="button" data-kb="register" data-value="${hand}:1" aria-label="${hand} register up" title="${hand === 'left' ? 'Left' : 'Right'} hand an octave higher">+</button></span>`;
-    return `<form class="kb-settings" data-kb-form="settings">
-      <fieldset class="kb-group" aria-label="Key and scale"><legend title="Key and scale">${icon('phrase')}<span class="sr-only">Key</span></legend>
-        <label>Root <select name="root">${names.map((n, i) => `<option value="${i}" ${i === settings.root ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-        <label>Scale <select name="scale">${all.map(s => `<option value="${escape(s.id)}" ${s.id === settings.scale ? 'selected' : ''}>${escape(s.name)}</option>`).join('')}</select></label>
-        ${key ? `<button type="button" data-kb="project-key" title="Only the controller changes; the project key is not written">Project key (${escape(detail.project.key)})</button>` : ''}</fieldset>
-      <fieldset class="kb-group" aria-label="Register"><legend title="Register">${icon('structure')}<span class="sr-only">Register</span></legend>
-        <label>Left ${register('left')}</label><label>Right ${register('right')}</label>
-        <label>Lower keys <select name="lowerRow"><option value="flat" ${settings.lowerRow === 'flat' ? 'selected' : ''}>Home ♭</option><option value="off" ${settings.lowerRow === 'off' ? 'selected' : ''}>Unassigned</option></select></label></fieldset>
-      <fieldset class="kb-group" aria-label="Dynamics and sustain"><legend title="Dynamics and sustain">${icon('expression')}<span class="sr-only">Dynamics</span></legend>
-        <label title="A computer key is not touch-sensitive: this sets the velocity of the next notes">Dynamics <select name="dynamics">${DYNAMICS.map(([n, v], i) => `<option value="${i}" ${i === settings.dynamics ? 'selected' : ''}>${n} (${v})</option>`).join('')}</select></label>
-        <button type="button" data-kb="sustain-latch" aria-pressed="${notes.latched}" title="Keep sustain down until pressed again">Sustain latch</button>
-        <label title="Audition volume">${icon('volume')}<span class="sr-only">Audition volume</span><input type="range" name="gain" min="0" max="1" step="0.05" value="${preference('keyboard-gain', 0.5)}" aria-label="Audition volume"></label></fieldset>
-      </form>`;
+    const notesText = scale.id === CHROMATIC.id ? 'every semitone' : scaleNotes(settings.root, scale.steps).join(' ');
+    return `<form class="kb-tonal" data-kb-form="settings" aria-label="Root and scale">
+      <div class="kb-roots" role="radiogroup" aria-label="Root">${icon('phrase')}${names.map((n, i) =>
+        `<label class="kb-seg${i === settings.root ? ' current' : ''}"><input type="radio" name="root" value="${i}" ${i === settings.root ? 'checked' : ''} aria-label="Root ${n}"><span>${n}</span></label>`).join('')}</div>
+      <output class="kb-scale-now" data-kb-scale-now><strong>${escape(names[settings.root])} ${escape(scale.name)}</strong> · ${escape(notesText)}</output>
+      <div class="kb-scales"><span class="kb-modes" role="radiogroup" aria-label="Mode">${modes.map(m =>
+        `<label class="kb-seg${m.id === scale.id ? ' current' : ''}" title="${escape(m.name)}"><input type="radio" name="scale" value="${escape(m.id)}" ${m.id === scale.id ? 'checked' : ''} aria-label="${escape(m.name)}"><span>${escape(m.short)}</span></label>`).join('')}</span>
+        <select name="scale-more" class="${extra ? 'current' : ''}" aria-label="More scales" title="Every other scale of the knowledge collection, and Chromatic"><option value="" ${extra ? '' : 'selected'}>More scales…</option>${more.map(s =>
+          `<option value="${escape(s.id)}" ${s.id === scale.id ? 'selected' : ''}>${escape(s.name)}</option>`).join('')}</select>
+        ${key ? `<button type="button" data-kb="project-key" title="Only the controller changes; the project key is not written">Use project key (${escape(detail.project.key)})</button>` : ''}</div></form>`;
   }
 
   function toolbar() {
@@ -560,6 +591,8 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       <span class="kb-device" data-kb-device title="${escape(LYNX_V4.origin)}">${icon('keys')}<span class="label-text">${escape(PROFILE.name)}</span></span>
       <span class="toolbar-divider"></span>
       ${recording ? kbButton('stop', 'Stop capture', 'capture-stop', {cls: 'primary'}) : kbButton('record', capture ? 'Capture again' : 'Capture', 'capture-start', {title: 'Record what you play; nothing is written until you add it'})}
+      <span class="toolbar-divider"></span>
+      ${performView()}
 </div>`;
   }
 
@@ -570,26 +603,53 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     return `<p class="kb-warning take-warning" data-kb-warning>${icon('warn')} ${count === 1 ? '1 key' : `${count} keys`} this mapping uses cannot be told apart or read. ${kbButton('calibrate', 'Calibrate', 'calibrate')} <button type="button" data-kb="show-diagnostics">Details</button></p>`;
   }
 
+  // The focused control, to restore after a redraw: a radio choice returns to its group's checked step.
+  function focusKey() {
+    const active = document.activeElement;
+    if (!container?.contains(active)) return null;
+    return {kb: active.dataset?.kb, value: active.dataset?.value, name: active.name, radio: active.type === 'radio'};
+  }
+  function restoreFocus(focus) {
+    if (!focus) return;
+    const q = CSS.escape;
+    const node = (focus.radio && (container.querySelector(`input[name="${q(focus.name)}"]:checked`) || container.querySelector(`input[name="${q(focus.name)}"]`)))
+      || (focus.kb && focus.value != null && container.querySelector(`[data-kb="${q(focus.kb)}"][data-value="${q(focus.value)}"]:not([disabled])`))
+      // An octave step that reached its bound: stay with that hand (its current step, or its other octave step).
+      || (focus.kb === 'register' && [...container.querySelectorAll(`input[name="register-${q(focus.value.split(':')[0])}"]:checked, [data-kb=register][data-value^="${q(focus.value.split(':')[0])}:"]:not([disabled])`)]
+        .find(node => node.getClientRects().length))
+      || (focus.kb && container.querySelector(`[data-kb="${q(focus.kb)}"]`)) || (focus.name && container.querySelector(`[name="${q(focus.name)}"]`));
+    if (node instanceof HTMLElement) node.focus({preventScroll: true});
+  }
   function draw() {
     if (!container) return;
+    drawKeys();
+    drawCapture();
+  }
+  // The keyboard alone (#54): a tonal or register change redraws the playing surface and its controls, never the
+  // capture editor below, so its draft and rendered previews are untouched.
+  function drawKeys() {
+    if (!container) return;
     remap();
-    const focus = container.contains(document.activeElement) ? document.activeElement.dataset?.kb || document.activeElement.name : null;
+    const focus = focusKey();
     if (!container.querySelector('[data-kb-main]')) container.innerHTML = '<div data-kb-main></div><div data-kb-take-host></div><div data-kb-transfer></div>';
+    const hands = registerHands();
     container.querySelector('[data-kb-main]').innerHTML = `<section class="surface kb-play ${enabled ? 'enabled' : ''}" data-kb-mode="${enabled ? 'on' : 'off'}" aria-label="Musical keyboard">
       ${toolbar()}
       <p class="kb-mode-note muted ${enabled ? 'on' : ''}" data-kb-mode-note>${enabled ? '<strong>Musical keys are on.</strong> Esc leaves; text fields and Ctrl/Alt/⌘ shortcuts keep working.'
         : 'Musical keys are off: keys type as usual. Turn them on, or click and hold a key below.'}</p>
-      ${settingsView()}
       ${warningLine()}
       ${calibrationView()}
-      <div class="kb-surface" tabindex="0" data-kb-surface aria-label="Musical keyboard: ${escape(profile.name)}">${diagram()}</div>
+      <div class="kb-instrument${hands.length === 2 ? ' two-hands' : ''}" data-kb-instrument>
+        ${hands.includes('left') ? registerView('left') : ''}
+        <div class="kb-surface" tabindex="0" data-kb-surface aria-label="Musical keyboard: ${escape(profile.name)}">${diagram()}</div>
+        ${hands.includes('right') ? registerView('right') : ''}</div>
+      ${tonalView()}
       <div class="kb-foot"><div class="kb-status tools" data-kb-status></div>
         <div class="kb-zoom" role="group" aria-label="Diagram size">${kbTool('fit', 'Fit to width', 'zoom', '0', zoom === 0)}${kbTool('zoom-out', 'Smaller', 'zoom', String(zoom - 1), zoom === 0)}${kbTool('zoom-in', 'Larger', 'zoom', String(zoom + 1), zoom === ZOOMS.length - 1)}</div></div>
       <p role="status" class="muted" data-kb-message></p></section>`;
-    drawCapture();
     paintHeld();
     paintInspector();
-    if (focus) container.querySelector(`[data-kb="${CSS.escape(focus)}"],[name="${CSS.escape(focus)}"]`)?.focus({preventScroll: true});
+    restoreFocus(focus);
   }
 
   // ---- Inspector: the keyboard's own context (#50) -----------------------------------------------------------
@@ -643,9 +703,9 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     const action = target.dataset.kb;
     if (action === 'toggle') { enabled ? disable() : enable(); return; }
     if (action === 'panic') { const n = release('panic'); message = `All notes off${n ? ` (${n} released)` : ''}.`; drawStatus(); return; }
-    if (action === 'register') { const [hand, step] = target.dataset.value.split(':'); settings = applyControl(settings, {control: Number(step) < 0 ? 'register-down' : 'register-up', hand}); save(); draw(); return; }
+    if (action === 'register') { const [hand, step] = target.dataset.value.split(':'); settings = applyControl(settings, {control: Number(step) < 0 ? 'register-down' : 'register-up', hand}); save(); drawKeys(); return; }
     if (action === 'sustain-latch') { notes.setSustain(!notes.latched, now(), {latch: true}); target.setAttribute('aria-pressed', String(notes.latched)); drawStatus(); return; }
-    if (action === 'project-key') { const key = parseKeyLabel(detail?.project?.key); if (key) { settings = {...settings, root: key.root, scale: key.scale}; save(); message = `Controller set to ${detail.project.key}. The project is unchanged.`; draw(); } return; }
+    if (action === 'project-key') { const key = parseKeyLabel(detail?.project?.key); if (key) { settings = {...settings, root: key.root, scale: key.scale}; save(); message = `Controller set to ${detail.project.key}. The project is unchanged.`; drawKeys(); } return; }
     if (action === 'calibrate') { startCalibration(); return; }
     if (action === 'calibrate-skip') { advance(); return; }
     if (action === 'calibrate-none') { assign(calibrating.keys[calibrating.index], null); advance(); return; }
@@ -669,12 +729,16 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     const form = event.target.closest('[data-kb-form]');
     if (event.target.matches('[data-kb-import]')) { const file = event.target.files?.[0]; void importKeymap(file); return; }
     if (event.target.name === 'vil-layer') { remember('keyboard-vil-layer', Math.max(0, Math.min(31, Number(event.target.value) || 0))); return; }
-    if (!form) return;
     const {name, value} = event.target;
+    // A register ladder beside its hand (outside the settings forms): a direct choice of that hand's register.
+    const register = /^register-(left|right)$/.exec(name || '');
+    if (register) { settings = applyControl(settings, {control: 'register', hand: register[1], value: Number(value)}); save(); drawKeys(); return; }
+    if (!form) return;
     if (form.dataset.kbForm === 'settings') {
       if (name === 'gain') { remember('keyboard-gain', Number(value)); audition.setGain(Number(value)); return; }
+      if (name === 'scale-more') { if (!value) return; settings = {...settings, scale: value}; }
       else settings = {...settings, [name]: ['root', 'dynamics'].includes(name) ? Number(value) : value};
-      save(); draw(); return;
+      save(); drawKeys(); return;
     }
     if (form.dataset.kbForm === 'prepare') {
       placement = {...placement, [name]: event.target.type === 'checkbox' ? event.target.checked : name === 'anchor' ? Number(value) : value};
