@@ -2,7 +2,8 @@
 // Live Instrument realization (#58): actual pitched Instruments played at once in this browser, where qualified.
 //
 // The sound contract (shared with keyboard-audition.js, which hosts any sound):
-//   identity      {kind: 'reference' | 'sampled', key, id, source, name, digest}: exact, never reused for another sound
+//   identity      {kind: 'reference' | 'sampled' | 'graph', key, id, source, name, digest[, parameters]}: exact, never
+//                 reused for another sound (a graph sound with live parameter values is its own identity)
 //   family        what it is ("Recorded sample", "Sampled (SFZ)", "Audition synthesizer" …)
 //   capabilities  {pitched, velocity, sustain: 'held' | 'finite', release, keys: [low, high], loops}
 //   ready         prepared and playable now
@@ -11,8 +12,11 @@
 //   dispose()     drops its decoded audio
 // Preparation happens once, on a deliberate choice: Core's live_instrument_prepare names the regions and the exact
 // checksummed samples (tools/live_instruments.py); the samples are fetched, verified and decoded here, bounded,
-// cancellable and reused by identity. Playing a key makes no request.
+// cancellable and reused by identity. A native Graph Instrument in the qualified subset (tools/live_graph.py) is
+// prepared as its interpreter program instead and synthesized per note by an AudioWorklet (live-graph-worklet.js).
+// Playing a key makes no request.
 import {envelopeVoice, fadeOut} from '/keyboard-audition.js';
+import {keysOf, releaseOf, validate, valuesOf} from '/live-graph-dsp.js';
 
 export const LIVE_LIMITS = Object.freeze({budget: 384 * 1024 * 1024, keep: 3, parallel: 4, declick: 0.005, attack: 0.001});
 
@@ -113,6 +117,100 @@ export function sampledSound(program, buffers) {
   return sound;
 }
 
+// The AudioWorklet module of graph voices, loaded once per audio context.
+const worklets = new WeakMap();
+export function attachGraphWorklet(context) {
+  if (!worklets.has(context)) {
+    if (!context.audioWorklet) return Promise.reject(new Error('This browser has no AudioWorklet, which live graph synthesis needs'));
+    const loading = context.audioWorklet.addModule('/live-graph-worklet.js').then(() => { loading.ready = true; });
+    worklets.set(context, loading);
+    loading.catch(() => worklets.delete(context));
+  }
+  return worklets.get(context);
+}
+const attached = context => worklets.get(context)?.ready === true;
+
+const canonical = live => JSON.stringify({parameters: Object.fromEntries(Object.entries(live.parameters || {}).sort()),
+  macros: Object.fromEntries(Object.entries(live.macros || {}).sort())});
+function hashText(text) {
+  let h1 = 0x811c9dc5, h2 = 0x01000193;
+  for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619); h2 = Math.imul(h2 ^ c, 2246822519); }
+  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+}
+
+// A prepared native Graph Instrument as a sound (#59). `live` holds transient values of exposed parameters and macros
+// ({parameters: {id: value}, macros: {id: value}}): they are bounded by the program's allowed ranges, never written,
+// and make a distinct identity, so a capture names exactly what it was played with. Each note is one AudioWorkletNode
+// running the interpreter with the Instrument's voice life (release horizon, tail, 5 ms fade).
+export function graphSound(program, live = {}) {
+  validate(program);
+  const values = valuesOf(program, live);
+  const changed = Object.keys(live.parameters || {}).length + Object.keys(live.macros || {}).length > 0;
+  const parameters = changed ? JSON.parse(canonical(live)) : null;
+  const key = changed ? `${program.key}~${hashText(canonical(live))}` : program.key;
+  const identity = Object.freeze({kind: 'graph', key, base: program.key, id: program.instrument.id, source: program.instrument.source,
+    name: program.instrument.name, digest: program.instrument.digest, ...(parameters ? {parameters} : {})});
+  const horizon = releaseOf(program, values), keys = keysOf(program, values);
+  // After a key release a voice sounds for its gated release, or until its triggered envelopes end, plus the tail and
+  // the 5 ms termination fade.
+  const after = held => Math.max(horizon.seconds, horizon.trigger - Math.max(0, held)) + horizon.tail + LIVE_LIMITS.declick;
+  const release = after(0);
+  const variants = new Map();
+  let disposed = false;
+  const curve = velocity => (velocity / 127) ** program.binding.velocity_curve;
+  const sound = {
+    identity, family: program.family, program, values,
+    capabilities: Object.freeze({pitched: true, velocity: true, sustain: 'held', release, keys, loops: false, voices: program.voices,
+      nodes: program.nodes.length, channels: program.channels, synthesized: true}),
+    get ready() { return !disposed; },
+    release,
+    bytes: 0,
+    releaseOf(note) { return after(note.end - note.onset); },
+    natural: () => Infinity,
+    // The same Instrument with other transient values (cached, so a capture's identity finds its sound again).
+    variant(next = {}) {
+      const id = canonical(next);
+      if (id === canonical(live)) return sound;
+      if (!variants.has(id)) variants.set(id, graphSound(program, next));
+      return variants.get(id);
+    },
+    attach: attachGraphWorklet,
+    voice(ctx, destination, note, when) {
+      if (disposed || note.key < keys[0] || note.key > keys[1]) return null;
+      if (!attached(ctx)) { void attachGraphWorklet(ctx).catch(() => {}); return null; }
+      const hz = 440 * 2 ** ((note.key - 69) / 12);
+      const node = new AudioWorkletNode(ctx, 'mia-live-graph-voice', {numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [program.channels],
+        processorOptions: {program, values, hz, velocity: curve(note.velocity)}});
+      const gate = node.parameters.get('gate'), kill = node.parameters.get('kill');
+      gate.setValueAtTime(1, when);
+      const envelope = ctx.createGain();          // the host's steal and all-off fade
+      envelope.gain.setValueAtTime(1, when);
+      node.connect(envelope).connect(destination);
+      const onset = when;
+      const voice = {
+        envelope, sources: [node], fade: release, ends: Infinity, hz, oneShot: false, ending: null, onEnded: null,
+        // Key up: the gate closes; the voice follows its release horizon and tail, then fades out and ends itself.
+        release(time) {
+          gate.setValueAtTime(0, Math.max(time, onset + 1 / ctx.sampleRate));
+          voice.ending = time + after(time - onset) + 0.001;
+          return voice.ending;
+        },
+        cut(time, fade) { fadeOut(envelope.gain, time, fade); return voice.stopAt(time + fade); },
+        stopAt(at) {
+          voice.ending = Math.min(at, voice.ending ?? Infinity);
+          if (Number.isFinite(voice.ending)) kill.setValueAtTime(1, Math.max(voice.ending, onset + 1 / ctx.sampleRate));
+          return voice.ending;
+        },
+        disconnect() { node.disconnect(); envelope.disconnect(); node.port.onmessage = null; },
+      };
+      node.port.onmessage = () => voice.onEnded?.();
+      return voice;
+    },
+    dispose() { disposed = true; for (const v of variants.values()) v.dispose(); variants.clear(); },
+  };
+  return sound;
+}
+
 async function sha256(bytes) {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -159,7 +257,21 @@ export function createSoundLibrary({op, fetchSample = (url, signal) => fetch(url
       const program = await op('live_instrument_prepare', {project_id: projectId, instrument: {source: row.source, id: row.id}, expected: row.digest});
       aborted(signal);
       const cached = sounds.get(program.key);
+      if (program.mode === 'graph' && !cached?.ready) {
+        onProgress({done: 0, total: 1, bytes: 0, of: 0});
+        await attachGraphWorklet(context);
+        aborted(signal);
+        if (running !== mine) throw new DOMException('Preparation superseded', 'AbortError');
+        const sound = graphSound(program);
+        sounds.set(program.key, sound);
+        evict(program.key);
+        stats.prepared++;
+        stats.lastMs = performance.now() - started;
+        onProgress({done: 1, total: 1, bytes: 0, of: 0});
+        return {sound, reused: false, ms: stats.lastMs};
+      }
       if (cached?.ready) {
+        if (program.mode === 'graph') await attachGraphWorklet(context);
         sounds.delete(program.key); sounds.set(program.key, cached);     // most recently used
         stats.reused++;
         return {sound: cached, reused: true, ms: performance.now() - started};
@@ -201,8 +313,14 @@ export function createSoundLibrary({op, fetchSample = (url, signal) => fetch(url
   return {
     prepare, cancel,
     get: key => sounds.get(key)?.ready ? sounds.get(key) : null,
-    // A sound in use (the current one, a capture's) is never evicted.
-    pin(keys) { pinned.clear(); for (const key of keys) if (key) pinned.add(key); evict(null); },
+    // The sound an identity names: a prepared sound, or a graph sound's variant with the identity's live values.
+    forIdentity(identity) {
+      const base = sounds.get(identity?.base || identity?.key);
+      if (!base?.ready) return null;
+      return identity.kind === 'graph' && identity.parameters ? base.variant(identity.parameters) : base;
+    },
+    // A sound in use (the current one, a capture's) is never evicted; a variant pins its prepared Instrument.
+    pin(keys) { pinned.clear(); for (const key of keys) if (key) pinned.add(String(key).split('~')[0]); evict(null); },
     get preparing() { return Boolean(running); },
     get bytes() { return total(); },
     get size() { return sounds.size; },

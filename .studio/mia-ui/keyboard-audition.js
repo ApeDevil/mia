@@ -6,8 +6,9 @@
 // destination, note, when)`, which starts one note and returns a voice with `release(when)` (the key is up),
 // `cut(when, fade)` (stolen or all notes off), `ends` (its natural end, Infinity while it can sustain) and `onEnded`.
 // The default sound is the reference tone below, Mia's light audition synthesizer, which is not an Instrument of the
-// project; a sampled Instrument prepared by live-instrument.js is another sound with the same contract. Production
-// Instruments (native graphs, sfizz, Surge XT, voices) still render offline and stay the reference.
+// project; a sampled Instrument or a native Graph Instrument (#59) prepared by live-instrument.js is another sound with
+// the same contract. A sound may bound its own voices below the host's (capabilities.voices). Production engines
+// (Faust for native graphs, sfizz, Surge XT, voices) still render offline and stay the reference.
 //
 // The host bounds voices (the voice that has been releasing longest, else the oldest held one, is stolen with a short
 // fade), feeds a master gain with headroom into a limiter so chords cannot clip, and measures scheduling. Nothing
@@ -91,9 +92,10 @@ export async function renderPreview(notes, {sound = referenceSound, sampleRate =
   const extent = Math.max(length, ...notes.map(n => Math.min(n.end + sound.release, sound.natural(n)))) + PREVIEW.tail;
   const frames = Math.max(1, Math.ceil(extent * sampleRate));
   const ctx = new Context({numberOfChannels: 1, length: frames, sampleRate});
+  if (sound.attach) await sound.attach(ctx);        // a synthesized sound's AudioWorklet in this context (#59)
   const {master, limiter} = outputStage(ctx, gain);
   limiter.connect(ctx.destination);
-  const plan = voicePlan(notes, {voices: AUDITION_LIMITS.voices, release: i => sound.releaseOf?.(notes[i]) ?? sound.release,
+  const plan = voicePlan(notes, {voices: Math.min(AUDITION_LIMITS.voices, sound.capabilities?.voices ?? AUDITION_LIMITS.voices), release: i => sound.releaseOf?.(notes[i]) ?? sound.release,
     steal: AUDITION_LIMITS.steal, natural: i => sound.natural(notes[i])});
   // Voices are created block by block while rendering (suspend/resume), so the graph holds only the voices near the
   // render position: creating every voice up front makes a long take render many times slower.
@@ -153,7 +155,7 @@ export function createAudition({voices = AUDITION_LIMITS.voices, gain = 0.5, Con
     const now = ctx.currentTime;
     // Bounded voices: steal the voice that has been releasing longest, else the oldest held one.
     const sounding = [...active.values()];
-    if (sounding.length >= voices) {
+    if (sounding.length >= Math.min(voices, sound.capabilities?.voices ?? voices)) {
       const victim = sounding.filter(v => v.released).sort((a, b) => a.start - b.start)[0] || sounding.sort((a, b) => a.start - b.start)[0];
       victim.voice.cut(now, AUDITION_LIMITS.steal);
       active.delete(victim.id);
@@ -214,7 +216,7 @@ export function createAudition({voices = AUDITION_LIMITS.voices, gain = 0.5, Con
     async dispose() { allOff(); const ctx = context; context = null; master = limiter = analyser = null; if (ctx) await ctx.close().catch(() => {}); },
     get voices() { return [...active.values()].filter(v => !v.released).length; },
     get sounding() { return active.size; },
-    get limit() { return voices; },
+    get limit() { return Math.min(voices, sound.capabilities?.voices ?? voices); },
     get context() { return context; },
     get analyser() { return analyser; },
     stats,
