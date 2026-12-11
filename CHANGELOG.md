@@ -2,6 +2,11 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Recording the voice against the song (#67)
+
+- Arrangement → Microphone: **Record** against the song with the #66 accompaniment, loop, count-in and click; the microphone is opened only on Record, never monitored, and released on Stop, Cancel or leaving. Each take is placed on the song's clock from the browser-reported latencies plus a manual **Offset**; loops give separate passes of one original.
+- The take shows in the Draft lane where it was recorded (Listen, With song); routes to the Sample Lab editor, **Audio to Melody** (notes where sung) and **Create Instrument** (then Play on Keyboard); **Keep as Audio** places one Audio Clip of the original or edited pass with Undo.
+
 ## Playing along and recording against the song (#66)
 
 - Arrangement → Keyboard: **Play along**, **Record** and **Stop** with the current render, the current stem mix (Mute/Solo kept), a same-timing outdated render or the click; a bar **Loop**, **Count-in**, a **Click** on the Tempo Map and meter, and a placement **Offset**. Song, click and live notes share the Keyboard's audio clock, which the transport and playhead follow.

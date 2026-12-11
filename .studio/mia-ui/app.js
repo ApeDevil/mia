@@ -110,7 +110,8 @@ const dock=createCreativeDock({op,token:session,keyboard:keyboardPanel,transport
   playheadBeat:detail=>detail?playhead.beat(detail):undefined,
   selectionStart:detail=>arrangementSelectionStart(detail),
   refresh:()=>refreshStudio(),
-  expand:tool=>tool==='keyboard'?navigate('Studio','Keyboard'):(state.sampleSource=null,navigate('Sample')),
+  // A voice take's route (#67): Sample Lab opens the take with the chosen pass selected for that transformation.
+  expand:(tool,options={})=>tool==='keyboard'?navigate('Studio','Keyboard'):(state.sampleSource=null,state.sampleIntent=options.route||null,navigate('Sample')),
   onLayout:()=>state.tab==='Studio'&&state.mode==='Arrangement'?renderWorkspace('Studio'):undefined,
   closeEditor:()=>{if(panels.editor)togglePanel('editor');},
   // Playing along (#66) may use the stem set loaded in Review when it is current: its verified buffers, Mute, Solo and
@@ -565,8 +566,11 @@ async function renderWorkspace(tab) {
       if(tab==='Sample'){
         area.innerHTML=controls+'<div id="sample-lab"></div>';
         const projects=await op('projects');if(turn!==state.turn)return;
-        await mountSampleLab($('sample-lab'),{op,token:session,projects,project:state.project,assetId:state.sampleSource,
+        const intent=state.sampleIntent;state.sampleIntent=null;
+        await mountSampleLab($('sample-lab'),{op,token:session,projects,project:state.project,assetId:state.sampleSource,intent,
           chooseProject,audition:(name,args)=>audition(name,audioURL(args)),openStudio:()=>navigate('Studio','Arrangement'),chart,transport,
+          // A sampled Instrument just made from a voice take (#67) plays on the Arrangement's Keyboard.
+          playOnKeyboard:async id=>{await navigate('Studio','Arrangement');if(!(dock.open&&dock.tool==='keyboard'&&!dock.collapsed))await dock.toggle('keyboard');await keyboardPanel.chooseInstrument(id);},
           inspector,revealInspector:()=>{if(panels.inspector)togglePanel('inspector');}});
       }else if(tab==='Construct'||tab==='Lab'){
         const showGraph=tab==='Construct'||graphLab.active();

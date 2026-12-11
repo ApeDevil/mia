@@ -190,3 +190,65 @@ export function spread(values) {
   if (!s.length) return {count: 0, median: null, max: null};
   return {count: s.length, median: s[Math.floor(s.length / 2)], max: Math.max(...s.map(Math.abs))};
 }
+
+// ---- Voice overdubbing (#67) -----------------------------------------------------------------------------------
+// A microphone take recorded against the song is captured in the song's own AudioContext, so each captured sample has
+// a context frame. The song frame rendered at context time `r` is heard about `base + output` later and returns as
+// microphone input about `input` after that: the browser's reported latencies, combined here as the *compensation*.
+// They are estimates (a browser does not measure the physical path), so a placement adjustment in milliseconds moves
+// the take later (positive) or earlier (negative) against the song. The take itself is never changed: its passes are
+// frame ranges of the one immutable original, each placed at the passage start.
+export const VOICE = Object.freeze({
+  minimum: 0.05,             // shortest pass kept, seconds
+  ready: 2,                  // seconds to wait for the microphone's first audio before giving up
+  offset: 500,               // placement adjustment bound, milliseconds either way
+  drift: 0.015,              // input clock drift reported to the musician, seconds (above render-quantum jitter)
+  silence: 0.001,            // a pass whose peak stays below this is silent
+});
+const finite = value => Number.isFinite(value) && value >= 0 ? value : null;
+
+// The reported round trip from rendering a song frame to its return as microphone input in the same context.
+export function voiceCompensation({baseLatency = null, outputLatency = null, inputLatency = null} = {}) {
+  const parts = {base: finite(baseLatency), output: finite(outputLatency), input: finite(inputLatency)};
+  return {...parts, seconds: (parts.base || 0) + (parts.output || 0) + (parts.input || 0),
+    unknown: Object.entries(parts).filter(([, v]) => v === null).map(([k]) => k)};
+}
+
+// The passes of one microphone capture. frames/sampleRate: the take; firstFrame: the context frame of its first
+// sample; origin: the context time (seconds) at which the passage start was rendered; compensation (seconds, from
+// voiceCompensation); offset (seconds, the placement adjustment); stop: the playback time (seconds since the passage
+// start became audible) at which the song stopped. Rules, stated to the artist:
+//   - `zero` is the take frame that corresponds to the passage start; audio before it (the count-in) stays in the
+//     original but is not placed;
+//   - without a loop there is one pass, from the passage start to the earlier of Stop and the passage end;
+//   - with a loop each repetition is a separate pass of the same original, never one continuous clip across the wrap;
+//     the last pass is partial when the capture stopped before its end; passes shorter than VOICE.minimum are left out
+//     and counted, passes beyond OVERDUB.passes are left out and counted;
+//   - a pass whose start lies before the take's first sample begins at the first sample, `at` seconds after the
+//     passage start (`at` is otherwise 0).
+// Each pass: {index, start, end (take frames, half-open), at, seconds, complete, peak, silent}.
+export function voicePasses({frames, sampleRate, firstFrame, origin, compensation = 0, offset = 0, passage, stop = Infinity, samples = null}) {
+  if (!(sampleRate > 0) || !Number.isFinite(firstFrame) || !Number.isFinite(origin)) throw new RangeError('The take has no position on the song clock');
+  const zero = (origin + compensation - offset - firstFrame / sampleRate) * sampleRate;
+  const available = Math.min(frames, Number.isFinite(stop) ? Math.round(zero + Math.max(0, stop) * sampleRate) : frames);
+  const length = passage.seconds * sampleRate;
+  const count = passage.loop ? Math.max(1, Math.ceil((available - zero) / length - 1e-9)) : 1;
+  const passes = [];
+  let short = 0;
+  for (let index = 0; index < Math.min(count, OVERDUB.passes); index++) {
+    const from = zero + index * length, to = zero + (index + 1) * length;
+    const start = Math.max(0, Math.round(from)), end = Math.min(available, Math.round(to));
+    if (end - start < VOICE.minimum * sampleRate) { short++; continue; }
+    let peak = 0;
+    if (samples) for (let i = start; i < end; i++) { const v = Math.abs(samples[i]); if (v > peak) peak = v; }
+    passes.push({index, start, end, at: from < 0 ? exact(-from / sampleRate) : 0, seconds: exact((end - start) / sampleRate),
+      complete: end >= Math.round(to) - 1, peak, silent: samples ? peak < VOICE.silence : false});
+  }
+  return {zero: exact(zero), passes, short, truncated: Math.max(0, count - Math.min(count, OVERDUB.passes))};
+}
+
+// The pass to use after a voice capture: the last complete pass with sound, else the last pass with sound, else the last.
+export function defaultVoicePass(passes) {
+  const sounding = passes.filter(p => !p.silent);
+  return (sounding.filter(p => p.complete).at(-1) || sounding.at(-1) || passes.at(-1))?.index ?? null;
+}

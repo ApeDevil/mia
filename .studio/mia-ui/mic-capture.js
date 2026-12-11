@@ -37,10 +37,17 @@ export function captureMessage(error) {
   return error?.message || 'The microphone could not be opened.';
 }
 
+const prepared = new WeakSet();     // AudioContexts that already loaded the capture processor
+
 // Opens the chosen input and records until stop(), cancel(), the take limit or a device failure.
 // onLevel({peak, clipped, seconds}) runs for each captured batch. onEnd({reason, take?, error?}) runs once when the
 // capture ends on its own: reason 'limit' (with the take) or 'failed' (the partial take is discarded).
-export async function startCapture({deviceId = '', limitSeconds = TAKE_LIMIT_SECONDS, onLevel = () => {}, onEnd = () => {}} = {}) {
+// context (#67): record in an AudioContext the caller owns (the one the song plays in), so every captured frame has a
+// position on the song's clock. The caller's context is never closed here, and the input is still never connected to
+// its destination. The take then carries `firstFrame` (the context frame of its first sample), `missing` (frames
+// without input, kept as silence) and `drift` (the largest difference, in frames, between the counted input and the
+// context clock: a stalled input would make later audio early by that much).
+export async function startCapture({deviceId = '', limitSeconds = TAKE_LIMIT_SECONDS, onLevel = () => {}, onEnd = () => {}, context: shared = null} = {}) {
   const support = microphoneSupport();
   if (!support.ok) throw new Error(support.reason);
   const constraints = {channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false};
@@ -48,17 +55,18 @@ export async function startCapture({deviceId = '', limitSeconds = TAKE_LIMIT_SEC
   const stream = await navigator.mediaDevices.getUserMedia({audio: constraints, video: false});
   let context = null, node = null, source = null, state = 'recording';
   const chunks = [];
-  let frames = 0, peak = 0, clipped = 0;
+  let frames = 0, peak = 0, clipped = 0, firstFrame = null, drift = 0, missing = 0, started = null;
+  const ready = new Promise(resolve => { started = resolve; });
   const track = stream.getAudioTracks()[0];
   const release = () => {
     for (const item of stream.getTracks()) item.stop();
     if (node) { node.port.onmessage = null; try { node.disconnect(); } catch {} }
     if (source) { try { source.disconnect(); } catch {} }
-    if (context && context.state !== 'closed') void context.close().catch(() => {});
+    if (!shared && context && context.state !== 'closed') void context.close().catch(() => {});
   };
   try {
-    context = new AudioContext();
-    await context.audioWorklet.addModule('/mic-worklet.js');
+    context = shared || new AudioContext();
+    if (!prepared.has(context)) { await context.audioWorklet.addModule('/mic-worklet.js'); prepared.add(context); }
     source = context.createMediaStreamSource(stream);
     // No outputs: nothing is connected to the destination, so the microphone is never monitored.
     node = new AudioWorkletNode(context, 'mia-take-capture', {numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit'});
@@ -75,7 +83,11 @@ export async function startCapture({deviceId = '', limitSeconds = TAKE_LIMIT_SEC
     const samples = new Float32Array(frames);
     let offset = 0;
     for (const chunk of chunks) { samples.set(chunk, offset); offset += chunk.length; }
-    return describeTake({sampleRate: rate, samples, device: track?.label || ''});
+    const take = describeTake({sampleRate: rate, samples, device: track?.label || ''});
+    take.firstFrame = firstFrame;
+    take.drift = drift;              // largest difference in frames between the counted input and the context clock
+    take.missing = missing;          // frames without input, kept as silence in place
+    return take;
   };
   const end = (reason, error) => {
     if (state !== 'recording') return;
@@ -87,6 +99,9 @@ export async function startCapture({deviceId = '', limitSeconds = TAKE_LIMIT_SEC
     if (state !== 'recording') return;
     const room = limit - frames;
     const samples = data.samples.length > room ? data.samples.subarray(0, room) : data.samples;
+    if (samples.length && data.frame >= 0 && firstFrame === null) { firstFrame = data.frame; started(data.frame); }
+    if (data.missing) missing += data.missing;
+    if (data.drift > drift) drift = data.drift;
     if (samples.length) {
       chunks.push(samples);
       frames += samples.length;
@@ -98,9 +113,15 @@ export async function startCapture({deviceId = '', limitSeconds = TAKE_LIMIT_SEC
     if (frames >= limit) end('limit');
   };
   track?.addEventListener('ended', () => end('failed', new Error('The microphone stopped delivering audio. The take was discarded.')));
+  // What the browser reports about the input path (seconds), when it reports it: an estimate, not a measurement.
+  const settings = track?.getSettings?.() || {};
   return {
     sampleRate: rate,
     device: track?.label || '',
+    context,
+    inputLatency: Number.isFinite(settings.latency) ? settings.latency : null,
+    // Resolves with the context frame of the first captured sample once audio arrives.
+    ready,
     get state() { return state; },
     seconds: () => frames / rate,
     // Stops recording, waits for the processor's last batch, releases the device and returns the take.
