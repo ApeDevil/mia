@@ -10,6 +10,7 @@
 import {escape, icon, token as designToken} from "/ui.js";
 import {createAcousticEvidence} from "/acoustic-evidence.js";
 import {createTakeRecorder, dbfs, hasUnkeptTake} from "/take-recorder.js";
+import {movePlacement, placementOf} from "/capture-placement.js";
 import {LIMIT_SECONDS, createMelodyHandoff, defaultInclude, included, listenSamples, melodyModules, summary as melodySummary,
   table as melodyTable, transcribe as transcribeMelody} from "/melody-notes.js";
 import {clock, createLabTimeline, dropDraft, hasUnsavedEdits, moveDraft} from "/lab-timeline.js";
@@ -37,7 +38,10 @@ const short = sha => (sha || '').slice(0, 12);
 const stamp = () => new Date().toTimeString().slice(0, 5);
 const assetRef = asset => ({id: asset.id, sha256: asset.sha256, frames: asset.frames, sample_rate: asset.sample_rate, name: asset.name});
 
-export async function mountSampleLab(root, {op, token, projects, project, assetId, chooseProject, audition, openStudio, chart, transport, inspector, revealInspector = () => {}}) {
+// intent (#67): a voice take recorded against the song opens for one route ('edit', 'melody' or 'instrument'), with
+// its chosen pass selected. playOnKeyboard(instrumentId): plays a sampled Instrument made here on the Keyboard.
+export async function mountSampleLab(root, {op, token, projects, project, assetId, chooseProject, audition, openStudio, chart, transport, inspector, revealInspector = () => {},
+  intent = null, playOnKeyboard = null}) {
   guardUnload();
   inspectorListeners?.abort();
   inspectorListeners = new AbortController();
@@ -94,6 +98,29 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
   let rows = [], detail = null, active = null, take = null, busy = false, mode = null, file = null;
   let segments = null, measured = null, candidates = [], selectedMarker = null, selectedSegment = null, repeats = 2;
   let pendingSteps = [], route = 'sound', recipeOp = 'pitch-shift';
+  let pendingIntent = intent, createdInstrument = null;
+  // Where the open source was recorded against the song (#67), when it was, in this project.
+  const placement = () => { const key = timeline.state()?.source.key; const value = key && placementOf(key); return value && value.project === owner.value ? value : null; };
+  function placementFacts() {
+    const value = placement();
+    if (!value) return [];
+    return [['Captured', `against the song at ${escape(value.label)} (beat ${value.anchor}): take frame ${value.zero.toFixed(1)} is that beat${value.offset ? `, adjusted ${value.offset > 0 ? '+' : ''}${value.offset} ms` : ''}`],
+      ['Placed pass', `pass ${value.pass.index + 1}: frames ${value.pass.start}–${value.pass.end} (${clock(value.pass.start / value.sampleRate)}–${clock(value.pass.end / value.sampleRate)})`]];
+  }
+  // Applies a voice take's route once its source is open: the chosen pass is selected on the original.
+  function applyIntent() {
+    const value = placement();
+    if (!pendingIntent || !value) return;
+    const route_ = pendingIntent;
+    timeline.select('source');
+    timeline.setRange('source', value.pass.start, value.pass.end);
+    if (route_ === 'melody') { mode = 'transform'; route = 'melody'; pendingIntent = null; say(`Pass ${value.pass.index + 1} is selected. Transcribe it on this device; Add notes then places them where you sang (${value.label}).`); }
+    else if (route_ === 'instrument') {
+      if (active?.kind === 'take') { mode = 'save'; say(`Pass ${value.pass.index + 1} is selected. Keep the take first; then the sampled Instrument is made from the pass.`); }
+      else { mode = 'studio'; pendingIntent = null; say(`Pass ${value.pass.index + 1} is selected. Make a sampled Instrument of it below (choose its root key), then play it on the Keyboard.`); }
+    } else { pendingIntent = null; say(`Pass ${value.pass.index + 1} is selected. Edits make an edited sequence; the Arrangement shows it at the same position.`); }
+    drawHeader(); drawInspector();
+  }
   const acoustic = createAcousticEvidence({op});
   const melody = createMelodyHandoff({op});
   const protectedProject = () => Boolean(detail?.protected);
@@ -120,6 +147,9 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       }
     }});
 
+  // Tests only (#67): the timeline's state and an exact-frame range selection, as the Range tool makes one.
+  globalThis.miaSampleLabProbe = Object.freeze({state: () => timeline.state(), setRange: (target, first, last) => timeline.setRange(target, first, last),
+    placement: () => placement(), mode: () => mode, route: () => route});
   const recorder = createTakeRecorder(root.querySelector('[data-take-recorder]'), {
     onTake: next => {
       const previous = take;
@@ -143,6 +173,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     refreshLanes();
     timeline.select(timeline.state()?.edited ? 'sequence' : 'source');
     drawAll();
+    applyIntent();
   }
   async function openRecording(record) {
     active = {kind: 'recording', asset: record};
@@ -497,8 +528,12 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     const parent = laneAudio(parentId), seconds_ = parent.samples.length / parent.sampleRate;
     if (seconds_ > LIMIT_SECONDS + 1e-6) throw new Error(`Audio to Melody transcribes at most ${LIMIT_SECONDS} s; this lane is ${seconds_.toFixed(2)} s. Select a shorter range on the original.`);
     const id = model.nextId();
+    // A take recorded against the song (#67): the lane's audio keeps its frames on the take, so its notes can be placed
+    // where they were sung. A transformation that changes length or rate (a Core recipe) loses that alignment.
+    const captured = placement(), aligned = captured && (parentId === 'source' || parentId === 'sequence' || findLane(parentId)?.route === 'local' && findLane(parentId)?.variation?.playbackRate === 1);
     const lane = {id, kind: 'melody', parent: parentId, parentKey: parent.key, offset: parent.offset, seconds: seconds_, state: 'analysing', progress: 0,
-      name: `Melody · ${stamp()}`, provenance: parent.provenance, created: Date.now()};
+      name: `Melody · ${stamp()}`, provenance: parent.provenance, created: Date.now(),
+      placement: aligned ? {anchor: captured.anchor, zero: captured.zero, sampleRate: captured.sampleRate, label: captured.label, timing: captured.timing} : null};
     session().lanes = model.add(derived(), lane);
     refreshLanes();
     timeline.select(id);
@@ -572,6 +607,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     const assetKey = `asset:${owner.value}:${record.id}:${record.sha256}`;
     // The take's edits and lanes continue on the kept Recording, whose audio is the take in the PCM24 working encoding.
     moveDraft(kept.key, assetKey);
+    movePlacement(kept.key, assetKey);
     if (sessions.has(kept.key)) { sessions.set(assetKey, sessions.get(kept.key)); sessions.delete(kept.key); }
     let failure = null, text = '';
     await send(async () => {
@@ -587,6 +623,8 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     });
     mode = null;
     drawAll();
+    // A route from the dock (#67) continues on the kept Recording, e.g. Create Instrument after keeping.
+    applyIntent();
   }
   // Reproduces the edited sequence in Core as a named Sample and checks it against the page-local preview.
   async function saveSequence(name) {
@@ -731,11 +769,17 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     const edited = state.edited ? `${state.slices} ${state.slices === 1 ? 'slice' : 'slices'} · ${state.seconds.toFixed(3)} s` : null;
     return `${heading('Microphone take', 'Original · not kept', 'recording')}
       ${facts([['Length', `${(current.frames / rate).toFixed(2)} s`], ['Format', `${rate} Hz · mono`], ['Peak', dbfs(current.peak)], ['Input', escape(current.device || 'default microphone')],
-        ['Lifetime', 'In this page until you keep or discard it']])}
+        ['Lifetime', 'In this page until you keep or discard it'], ...placementFacts()])}
       ${warnings.map(value => `<p class="take-warning" role="alert">${escape(value)}</p>`).join('')}
       ${mode === 'save' || mode === 'keep' ? `<h3>Keep the take</h3>${recorder.keepForm({edited})}`
         : `<div class="tools"><button type="button" class="primary" data-lab="save">${icon('keep')}<span>Keep take…</span></button><button type="button" data-take="discard">Discard take</button></div>`}
       ${regionNote(state)}${monitorSection('source')}`;
+  }
+  // A sampled Instrument just made here can be played on the Arrangement's Keyboard (#67).
+  function instrumentReady() {
+    if (!createdInstrument || createdInstrument.project !== owner.value || !playOnKeyboard) return '';
+    return `<div class="kb-added surface" data-lab-instrument-ready><p>Instrument ${escape(createdInstrument.name)} is in the project.</p>
+      <div class="tools"><button type="button" class="primary" data-lab="play-instrument" data-value="${escape(createdInstrument.id)}">${icon('keys')}<span>Play it on the Keyboard</span></button></div></div>`;
   }
   function regionNote(state) {
     const selection = state.selection, rate = state.source.sampleRate;
@@ -751,9 +795,9 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     const head = `${heading(asset.name, asset.category === 'recording' ? 'Original Recording · kept' : `${asset.category} · kept`, 'recording')}
       ${facts([['Length', `${seconds(asset.frames, rate)} s`], ['Format', `${rate} Hz · ${asset.channels === 1 ? 'mono' : 'stereo'}`], ['License', escape(asset.license)],
         ['Origin', asset.source_asset ? `Derived from ${escape(rows.find(row => row.id === asset.source_asset)?.name || asset.source_asset)}` : 'Imported or recorded'],
-        ['Editing', state?.source.editable ? 'Edits make an edited sequence lane' : `Listening and transformation; editing opens mono audio up to ${EDITOR_SECONDS} s`]])}`;
+        ['Editing', state?.source.editable ? 'Edits make an edited sequence lane' : `Listening and transformation; editing opens mono audio up to ${EDITOR_SECONDS} s`], ...(state ? placementFacts() : [])])}`;
     if (!state) return head + provenance;
-    if (mode === 'studio') return head + studioPanel(asset, region);
+    if (mode === 'studio') return head + instrumentReady() + studioPanel(asset, region);
     if (mode === 'save') return head + `<h3>Save range as Sample</h3>${form('extract', `<label>Sample name <input name="name" maxlength="120" required value="${escape(asset.name)} · ${seconds(region[1] - region[0], rate)} s"></label>`, 'Save range as Sample')}
       <p class="quiet">Saves frames ${region[0]}–${region[1]} as a new immutable Sample with an empty recipe; the Recording stays unchanged.</p>`;
     const ready = asset.rights.use;
@@ -1115,8 +1159,9 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
         const sample = await op('audio_slice_sample', {...targetArguments, slice_id: selectedSegment.id});
         instrumentTarget = {project_id: owner.value, asset_id: sample.id, expected: sample.sha256};
       }
-      await op('audio_instrument_create', {...instrumentTarget, revision: current.revision, sample_pitch: pitch, name: values.name,
+      const made = await op('audio_instrument_create', {...instrumentTarget, revision: current.revision, sample_pitch: pitch, name: values.name,
         ...(values.track_id ? {track_id: values.track_id} : {})});
+      createdInstrument = made?.changed?.id ? {id: made.changed.id, name: values.name, project: owner.value} : null;
       detail = await op('composition_inspect', {project_id: owner.value});
       await melody.refresh(owner.value);
       await loadInstruments(true);
@@ -1232,6 +1277,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       // Octave and dynamics are shared with the audition: its preview follows them.
       if (field === 'transpose' || field === 'velocity') { requestRealization(lane); refreshLanes(); }
       inspector.querySelector('[data-melody-plan]')?.remove();
+      if (field === 'captured') drawInspector();
       return;
     }
     const include = event.target.dataset?.melodyInclude;
@@ -1286,6 +1332,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       const action = labAction.dataset.lab, state = timeline.state();
       if (['save', 'studio', 'transform', 'import'].includes(action)) { headerAction(action); return; }
       if (action === 'close-mode') { mode = null; drawHeader(); drawInspector(); return; }
+      if (action === 'play-instrument' && playOnKeyboard) { void playOnKeyboard(labAction.dataset.value); return; }
       if (action === 'realize') { const lane = findLane(labAction.dataset.value); if (lane) { if (lane.realization?.status === 'failed') lane.realization = lane.realization.previous || null; void realize(lane); } return; }
       if (action === 'melody-variation') { try { say(addVariation(findLane(labAction.dataset.value))); } catch (error) { say(error.message); } drawInspector(); drawHeader(); return; }
       if (action === 'remove-step') { pendingSteps.splice(Number(labAction.dataset.value), 1); drawInspector(); return; }

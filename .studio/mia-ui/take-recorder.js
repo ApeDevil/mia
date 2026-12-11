@@ -11,6 +11,14 @@ import {TAKE_LIMIT_SECONDS, captureMessage, encodeWav, listInputs, microphoneSup
 let retained = null;
 let takeCount = 0;
 export const hasUnkeptTake = () => Boolean(retained);
+// A take recorded elsewhere in this page (Arrangement's voice overdub, #67) becomes the unkept take, as if it had been
+// recorded here: Sample Lab opens it, Keep keeps it. Returns the take with its page-local key.
+export function retainTake(take) {
+  take.key ||= `take:${++takeCount}`;
+  retained = {take};
+  return take;
+}
+export const retainedTake = () => retained?.take || null;
 
 const seconds = value => `${value.toFixed(2)} s`;
 export const dbfs = value => value > 0 ? `${(20 * Math.log10(value)).toFixed(1)} dBFS` : '−∞ dBFS';
@@ -93,7 +101,7 @@ export function createTakeRecorder(container, {keep, onTake = () => {}, onChange
   }
   function ready(finished, text = '') {
     take = finished;
-    take.key = `take:${++takeCount}`;
+    take.key ||= `take:${++takeCount}`;
     retained = {take};
     state = 'ready';
     message = text;
@@ -226,6 +234,13 @@ export function createTakeRecorder(container, {keep, onTake = () => {}, onChange
     keepForm,
     save,
     discard,
+    // A take recorded against the song (#67) replaces the unkept take; the dock asked first when one existed.
+    adopt(next, text = '') {
+      if (state === 'recording' || state === 'requesting' || state === 'saving') return false;
+      retainTake(next);
+      ready(next, text);
+      return true;
+    },
     get take() { return take && (state === 'ready' || state === 'saving') ? take : null; },
     get state() { return state; },
     get message() { return message; },

@@ -6,6 +6,7 @@
 // shown and auditioned in their lane; nothing is written until "Add notes" applies one exact-revision composition batch
 // (one undo step). The source audio is never changed.
 import {escape} from "/ui.js";
+import {timingKey} from "/keyboard-panel.js";
 
 export const LIMIT_SECONDS = 30;
 const SNAPS = [['', 'Performed timing (no snapping)'], ['1/16', 'Snap to 1/16'], ['1/8', 'Snap to 1/8'], ['1/8T', 'Snap to 1/8 triplets'], ['beat', 'Snap to beats']];
@@ -116,7 +117,7 @@ export function createMelodyHandoff({op}) {
     const {planner} = loaded || {};
     if (!detail || !planner) return '<p class="quiet">Reading the project…</p>';
     if (detail.protected || detail.project.schema_version !== 2) return '<p class="quiet">Use an editable v2 project to add the notes; you can still listen to them here.</p>';
-    const settings = lane.settings ||= {target: '', anchor: 0, snap: '', transpose: 0, velocity: null, extend: true, name: ''};
+    const settings = lane.settings ||= {target: '', anchor: 0, snap: '', transpose: 0, velocity: null, extend: true, name: '', captured: Boolean(lane.placement)};
     const {tracks, instruments} = planner.melodyTargets(detail.project);
     const choices = [...tracks.map(t => [`track:${t.id}`, `Track ${t.name} (${t.instrument})`, t.reason]),
       ...instruments.map(i => [`instrument:${i.id}`, `New Track playing ${i.name}`, i.reason])];
@@ -126,7 +127,8 @@ export function createMelodyHandoff({op}) {
     return `<form class="tools melody-place" data-melody-form="prepare">
       <label>Play on <select name="target" required>${choices.map(([value, label, reason]) =>
         `<option value="${escape(value)}" ${value === settings.target ? 'selected' : ''} ${reason ? 'disabled' : ''}>${escape(label)}${reason ? ' — ' + escape(reason) : ''}</option>`).join('')}</select></label>
-      <label>Insert at beat <input name="anchor" type="number" min="0" step="any" value="${settings.anchor}" required></label>
+      ${lane.placement ? `<label class="choice" title="The notes start where this audio was sung against the song; their performed timing is kept"><input type="checkbox" name="captured" ${settings.captured ? 'checked' : ''}> Where it was sung (${escape(lane.placement.label)})</label>` : ''}
+      <label>Insert at beat <input name="anchor" type="number" min="0" step="any" value="${settings.anchor}" ${lane.placement && settings.captured ? 'disabled title="Placed where it was sung"' : 'required'}></label>
       <label>Timing <select name="snap">${SNAPS.map(([value, label]) => `<option value="${value}" ${value === settings.snap ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
       <label>Octave <select name="transpose">${[-2, -1, 0, 1, 2].map(v => `<option value="${v}" ${v === Number(settings.transpose || 0) ? 'selected' : ''}>${v > 0 ? '+' : ''}${v}</option>`).join('')}</select></label>
       <label>Dynamics <select name="velocity">${DYNAMICS.map(([v, label]) => `<option value="${v}" ${String(settings.velocity ?? '') === v ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
@@ -144,6 +146,8 @@ export function createMelodyHandoff({op}) {
       <p><strong>${plan.events.length} notes</strong> on ${escape(plan.targetLabel)} from beat ${fixed(plan.first, 3)} to ${fixed(plan.last, 3)}, ${escape(plan.timing)}, at project revision <code>${short(plan.revision)}</code>.${extended}</p>
       <p class="${plan.mismatch ? 'take-warning' : 'quiet'}" data-melody-audition>${escape(plan.audition)} Choices: ${escape(plan.choices)}.</p>
       ${plan.earlier ? '<p class="take-warning">These notes come from an earlier version of their source lane, not the current one.</p>' : ''}
+      ${plan.captured ? `<p class="quiet" data-melody-captured>${escape(plan.captured)}</p>` : ''}
+      ${plan.retimed ? '<p class="take-warning">The Tempo Map changed since this audio was recorded against the song: the notes keep their performed seconds from where it was sung, so they may no longer line up with the music as you heard it.</p>' : ''}
       ${plan.merged.length ? `<p class="quiet">${plan.merged.length} notes snapped onto an earlier note's start and are left out.</p>` : ''}
       ${plan.outside.length ? `<p class="take-warning">${plan.outside.length} notes are left out: ${escape(plan.outside[0].reason)}${plan.outside.length > 1 ? ' and others' : ''}.</p>` : ''}
       <div class="tools"><button type="button" class="primary" data-melody="commit">Add ${plan.events.length} notes to the project</button>
@@ -157,14 +161,27 @@ export function createMelodyHandoff({op}) {
     const {planner} = await loadMelody();
     const notes = included(lane.analysis);
     if (!notes.length) throw new Error('Include at least one note.');
-    const settings = lane.settings = {target: values.target, anchor: Number(values.anchor), snap: values.snap, transpose: Number(values.transpose),
-      velocity: values.velocity ? Number(values.velocity) : null, extend: values.extend === 'on', name: (values.name || '').trim() || `Melody ${stamp()}`};
+    const captured = Boolean(lane.placement) && values.captured === 'on';
+    const settings = lane.settings = {target: values.target, anchor: captured ? (lane.settings?.anchor ?? 0) : Number(values.anchor), snap: values.snap, transpose: Number(values.transpose),
+      velocity: values.velocity ? Number(values.velocity) : null, extend: values.extend === 'on', name: (values.name || '').trim() || `Melody ${stamp()}`, captured};
     detail = await op('composition_inspect', {project_id: project});
     const revision = detail.revision;
     if (detail.protected || detail.project.schema_version !== 2) throw new Error('Use an editable v2 project to add notes.');
     const [kind, id] = settings.target.split(':');
     if (!id) throw new Error('Choose a Track or an Instrument.');
-    const [anchor] = (await op('time_convert', {project_id: project, revision, positions: planner.anchorRequest(settings.anchor)})).positions;
+    let [anchor] = (await op('time_convert', {project_id: project, revision, positions: planner.anchorRequest(settings.anchor)})).positions;
+    // Where it was sung (#67): the analysed audio starts `lane.offset` seconds into the take, whose frame `zero` was
+    // heard at the placement's beat; the notes start that far from it, converted through Core at this revision.
+    let capturedText = '';
+    if (captured) {
+      const pl = lane.placement;
+      const [at] = (await op('time_convert', {project_id: project, revision, positions: [{beat: pl.anchor}]})).positions;
+      const seconds = at.seconds + (lane.offset || 0) - pl.zero / pl.sampleRate;
+      if (seconds < -1e-9) throw new Error('This audio begins before the start of the song. Select a range from the passage start, or clear “Where it was sung”.');
+      [anchor] = (await op('time_convert', {project_id: project, revision, positions: [{seconds: Math.max(0, seconds)}]})).positions;
+      settings.anchor = Math.round(anchor.beat * 1e6) / 1e6;
+      capturedText = `Placed where it was sung: the analysed audio starts ${((lane.offset || 0) - pl.zero / pl.sampleRate) >= 0 ? `${((lane.offset || 0) - pl.zero / pl.sampleRate).toFixed(3)} s after` : `${(pl.zero / pl.sampleRate - (lane.offset || 0)).toFixed(3)} s before`} ${pl.label} (beat ${pl.anchor}), so the notes start from beat ${settings.anchor}.`;
+    }
     const converted = (await op('time_convert', {project_id: project, revision, positions: planner.noteRequests(notes, anchor.seconds)})).positions;
     let beats = converted.map(p => p.beat);
     if (settings.snap) beats = (await op('time_snap', {project_id: project, revision, positions: beats, division: settings.snap, mode: 'nearest'})).positions;
@@ -185,7 +202,7 @@ export function createMelodyHandoff({op}) {
     else if (heard.ref.source === 'library') audition = `You auditioned ${heard.name} from the Shared library, which is not an Instrument of this project, and Sample Lab cannot add it. The notes will play on ${playsName}; add ${heard.name} to the project first to hear them as auditioned.`;
     else if (heard.ref.id !== plays) audition = `You auditioned ${heard.name}, but the notes will play on ${playsName}.`;
     else audition = `The notes will play on ${heard.name}, the Instrument you auditioned.`;
-    lane.plan = {...built, revision, key: lane.analysis.key, earlier, targetLabel: kind === 'track' ? `Track ${track?.name || id}` : `a new Track playing ${instrument?.name || id}`,
+    lane.plan = {...built, revision, key: lane.analysis.key, earlier, captured: capturedText, retimed: captured && lane.placement.timing !== timingKey(detail.project), targetLabel: kind === 'track' ? `Track ${track?.name || id}` : `a new Track playing ${instrument?.name || id}`,
       notes: notes.length, timing: settings.snap ? `snapped to ${settings.snap}` : 'performed timing', audition, mismatch: Boolean(heard) && (heard.ref.source === 'library' || heard.ref.id !== plays),
       choices: `octave ${settings.transpose > 0 ? '+' : ''}${settings.transpose || 0}, ${settings.velocity ? `velocity ${settings.velocity} for every note` : 'performed dynamics'}`};
     return '';

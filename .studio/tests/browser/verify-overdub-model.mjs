@@ -100,6 +100,35 @@ try {
   const estimated = model.heardAt(1000, {stamp: {contextTime: 0, performanceTime: 0}, now: 1010, currentTime: 2.2, baseLatency: .01, outputLatency: .02});
   check('without a timestamp the reported latencies are subtracted', near(estimated.context, 2.16) && estimated.method === 'reported-latency', JSON.stringify(estimated));
   check('spread reports the median and the largest difference', JSON.stringify(model.spread([3, -1, 2])) === JSON.stringify({count: 3, median: 2, max: 3}));
+
+  // ---- Voice overdubbing (#67): a take's frames on the song clock.
+  const comp = model.voiceCompensation({baseLatency: .01, outputLatency: .02, inputLatency: null});
+  check('the compensation adds the reported latencies and names the unknown ones', near(comp.seconds, .03) && comp.unknown.join() === 'input', JSON.stringify(comp));
+  check('a latency the browser does not report counts as unknown, never negative', model.voiceCompensation({baseLatency: -1}).unknown.length === 3);
+  const rate = 48000, voiceLoop = model.passageOf(timeMap(flat), {start: 4, bars: 1, loop: true, arrangement: 32});
+  // The take starts at context frame 48000 (1 s); the passage start was rendered at 2 s; 30 ms compensation.
+  const voice = model.voicePasses({frames: rate * 9, sampleRate: rate, firstFrame: rate, origin: 2, compensation: .03, passage: voiceLoop, stop: 5});
+  check('the passage start lies one second plus the compensation into the take', near(voice.zero, 1.03 * rate, 1e-6), voice.zero);
+  check('a two-second loop stopped at 5 s gives two complete passes and a partial third',
+    voice.passes.length === 3 && voice.passes[0].complete && voice.passes[1].complete && !voice.passes[2].complete && voice.passes[0].start === 49440
+    && voice.passes[1].start === 49440 + 2 * rate && voice.passes[2].end === Math.round(1.03 * rate + 5 * rate), JSON.stringify(voice.passes.map(p => [p.start, p.end, p.complete])));
+  check('each pass is a separate range of the one original, placed at the passage start', voice.passes.every(p => p.at === 0) && voice.passes[0].end === voice.passes[1].start, JSON.stringify(voice.passes.map(p => p.at)));
+  const later = model.voicePasses({frames: rate * 9, sampleRate: rate, firstFrame: rate, origin: 2, compensation: .03, offset: .01, passage: voiceLoop, stop: 5});
+  check('a positive placement adjustment moves the take later (an earlier frame at the passage start)', near(later.zero, voice.zero - .01 * rate, 1e-6), later.zero);
+  const single = model.voicePasses({frames: rate * 3, sampleRate: rate, firstFrame: rate, origin: 2, compensation: 0, passage: whole});
+  check('without a loop one pass runs to the end of the take', single.passes.length === 1 && single.passes[0].start === rate && single.passes[0].end === rate * 3 && single.passes[0].complete === false, JSON.stringify(single.passes));
+  const lateTake = model.voicePasses({frames: rate * 3, sampleRate: rate, firstFrame: rate * 2.1, origin: 2, compensation: 0, passage: whole});
+  check('a take that began after the passage start is placed where its audio begins', lateTake.passes[0].start === 0 && near(lateTake.passes[0].at, .1), JSON.stringify(lateTake.passes[0]));
+  const quietTake = new Float32Array(rate * 9); quietTake.fill(.2, 49440, 49440 + rate);
+  const flagged = model.voicePasses({frames: rate * 9, sampleRate: rate, firstFrame: rate, origin: 2, compensation: .03, passage: voiceLoop, stop: 5, samples: quietTake});
+  check('silent passes are flagged and the default is the last complete pass with sound', flagged.passes[0].silent === false && flagged.passes[1].silent && model.defaultVoicePass(flagged.passes) === 0, JSON.stringify(flagged.passes.map(p => p.silent)));
+  const manyVoice = model.voicePasses({frames: rate * 40, sampleRate: rate, firstFrame: 0, origin: 0, passage: voiceLoop});
+  check('voice passes are bounded too; later ones are counted', manyVoice.passes.length === model.OVERDUB.passes && manyVoice.truncated === 20 - model.OVERDUB.passes, JSON.stringify([manyVoice.passes.length, manyVoice.truncated]));
+  const tail = model.voicePasses({frames: Math.round(rate * 4.02), sampleRate: rate, firstFrame: 0, origin: 0, passage: voiceLoop});
+  check('a sliver of a pass after the last loop end is left out and counted', tail.passes.length === 2 && tail.short === 1, JSON.stringify([tail.passes.length, tail.short]));
+  let unplaced = '';
+  try { model.voicePasses({frames: 10, sampleRate: rate, firstFrame: null, origin: 0, passage: whole}); } catch (error) { unplaced = error.message; }
+  check('a take without a clock position is refused, not guessed', /no position/.test(unplaced), unplaced);
 } catch (error) {
   console.error(error.message);
 } finally {

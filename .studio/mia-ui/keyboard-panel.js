@@ -1204,6 +1204,15 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     sounding: () => ({notes: [...notes.held, ...notes.sustained].map(n => ({id: n.id, key: n.key, velocity: n.velocity})), sustain: notes.sustain}),
     lock(text = '') { if (external === text) return; external = text; if (container) { drawKeys(); paintSound(); } },
     audioContext: () => audition.open(),
+    // A sampled Instrument just made from a voice take (#67) plays on the keys: the listing is read once, then the
+    // Instrument is prepared exactly as choosing it in the sound menu does.
+    async chooseInstrument(id) {
+      await loadInstruments();
+      const value = `project:${id}`;
+      if (!picker.listing?.instruments.some(row => rowKey(row) === value)) { picker.note = 'That Instrument is not listed for live play in this project.'; paintSound(); return false; }
+      await chooseSound(value);
+      return audition.sound.identity.digest === picker.listing.instruments.find(row => rowKey(row) === value)?.digest;
+    },
     get analyser() { return audition.analyser; },
     get sound() { return {...audition.sound.identity, family: audition.sound.family}; },
     soundFor: identity => soundOf(identity),

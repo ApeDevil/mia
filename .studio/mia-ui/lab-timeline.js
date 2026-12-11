@@ -25,6 +25,14 @@ export const clock = seconds => {
 };
 export const hasUnsavedEdits = () => [...drafts.values()].some(draft => !draft.saved && !edit.unchanged(draft.history.present));
 export const dropDraft = key => drafts.delete(key);
+// The Audio Editor's edits of a source, read-only (#67: Arrangement shows and adds an edited take where it was
+// captured): {sequence, fadeFrames, edited, key} or null when the source has no edits.
+export function draftOf(key, sampleRate) {
+  const draft = drafts.get(key);
+  if (!draft || edit.unchanged(draft.history.present)) return null;
+  const fade = edit.fadeFrames(draft.fadeMs / 1000, sampleRate);
+  return {sequence: draft.history.present, fadeFrames: fade, edited: true, key: edit.key(draft.history.present, fade), saved: draft.saved};
+}
 export function moveDraft(from, to) {
   const draft = drafts.get(from);
   if (!draft) return;
