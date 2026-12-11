@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Arrangement's creative dock (#65): a browser module over existing Core operations.
+
+The dock adds no Core operation, schema or route. These checks pin its boundary: it is served, it reaches the Core
+only through the operations its handoffs already use, the only request it makes itself is the existing Recording
+import, and Studio wires it into the Arrangement only. The browser behaviour is checked by
+tests/browser/verify-creative-dock.cjs.
+"""
+import re
+
+from tools import mia_http, studio
+
+UI = studio.STUDIO / "mia-ui"
+
+
+def code(name):
+    """The module without its line comments."""
+    return re.sub(r"^\s*//.*$", "", (UI / name).read_text(), flags=re.M)
+
+
+def test_the_dock_module_is_served():
+    assert mia_http.STATIC["/creative-dock.js"] == "creative-dock.js"
+    assert (UI / "creative-dock.js").is_file()
+
+
+def test_the_dock_uses_only_existing_operations_and_the_recording_import():
+    dock = code("creative-dock.js")
+    assert set(re.findall(r"op\('([a-z_]+)'", dock)) == {"composition_inspect", "audio_clip_add", "composition_undo"}
+    # Its one request of its own is the existing Recording import of a kept take.
+    assert len(re.findall(r"\bfetch\(", dock)) == 1 and "fetch('/api/audio-import?' + new URLSearchParams({project: projectId()})" in dock
+    assert not re.search(r"XMLHttpRequest|WebSocket|sendBeacon|EventSource|composition_apply|'render[_']|melody_audition", dock)
+    # Playing and capture stay the Keyboard panel's; recording stays the take recorder's.
+    assert "from '/take-recorder.js'" in (UI / "creative-dock.js").read_text()
+    assert not re.search(r"getUserMedia|AudioContext\(", dock)
+
+
+def test_the_keyboard_panel_exposes_the_dock_surface_without_writing():
+    panel = (UI / "keyboard-panel.js").read_text()
+    for name in ("observe(fn)", "setAnchor(beat)", "draft()", "unsaved:"):
+        assert name in panel
+    # The draft description reaches the Core nowhere.
+    draft = panel[panel.index("    draft() {"):panel.index("    unsaved:")]
+    assert "op(" not in draft and "fetch(" not in draft
+
+
+def test_studio_wires_the_dock_into_the_arrangement_only():
+    app = (UI / "app.js").read_text()
+    assert 'from "/creative-dock.js"' in app
+    assert "'creative-dock':tool=>dock.toggle(tool)" in app
+    assert "${dock.actions()}" in app and "creative-dock-slot" in app
+    assert "if(state.mode==='Arrangement')void dock.attach(" in app
+    # Delete and Undo inside the dock never edit the arrangement.
+    assert "if(event.target.closest?.('.creative-dock'))return;" in app
+    recorder = (UI / "take-recorder.js").read_text()
+    assert "async finish()" in recorder

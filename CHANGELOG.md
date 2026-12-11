@@ -2,6 +2,11 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Keyboard and Microphone in the Arrangement (#65)
+
+- Studio → Arrangement: **Keyboard** and **Microphone** open a resizable, collapsible lower dock with the existing Keyboard panel or Sample Lab's take recorder; the arrangement and inspector stay visible, Full Keyboard and Sample Lab continue the same drafts.
+- An insertion point (number, bar steps, Playhead, Selection, a click in the lane) and a Draft lane show keyboard captures and microphone takes where they will go, through the Tempo Map. Add stays explicit and revision-checked: notes through the Keyboard's plan, a take through the Recording import and one `audio_clip_add`, each with Undo.
+
 ## Live Instruments in the Keyboard (#58)
 
 - Studio → Keyboard: an Instrument menu in the toolbar plays actual sampled Instruments live (recorded and graph-derived samples, qualified multi-region SFZ maps), alongside the named reference tone; unavailable Instruments say why. Prepared once on choice with progress, Cancel, bounded memory and reuse; no request on key events.
