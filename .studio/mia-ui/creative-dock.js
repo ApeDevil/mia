@@ -9,15 +9,17 @@
 // Recording import followed by one `audio_clip_add`. Nothing here writes on its own: a draft is page-local until an
 // explicit Add, which goes through the same revision-checked Core operations as the full workspaces.
 //
-// Time. A draft is captured in elapsed seconds with playback stopped (free capture). The insertion point is a
-// quarter-note beat chosen in the arrangement; the draft lane shows the draft from there through the composition's
-// Tempo Map (musical-time.js, display only). Adding converts through Core (`time_convert`) or places an Audio Clip at
-// that beat, so tempo changes inside the passage are honoured. Synchronized capture against the song (one clock with
-// the arrangement's audio) is a later piece: the dock has no clock of its own and claims none.
+// Time. A free capture is recorded in elapsed seconds with playback stopped. Playing along and recording against the
+// song (#66, overdub.js) run the song, the metronome and the live notes on the Keyboard's one audio clock, which the
+// shared transport follows; a captured pass is placed at the passage start by what was audible. The insertion point
+// is a quarter-note beat chosen in the arrangement; the draft lane shows the draft from there through the
+// composition's Tempo Map (musical-time.js, display only). Adding converts through Core (`time_convert`) or places an
+// Audio Clip at that beat, so tempo changes inside the passage are honoured.
 import {escape, icon, preference, remember} from '/ui.js';
 import {timeMap} from '/musical-time.js';
 import {createTakeRecorder, dbfs, hasUnkeptTake} from '/take-recorder.js';
 import {encodeWav} from '/mic-capture.js';
+import {createOverdub} from '/overdub.js';
 
 export const DOCK_TOOLS = Object.freeze([['keyboard', 'Keyboard', 'keys'], ['microphone', 'Microphone', 'voice']]);
 export const DOCK_LIMITS = Object.freeze({min: 160, max: 760, default: 340});
@@ -50,8 +52,9 @@ export function takePeaks(take, bins = 160) {
 // timing-verified render, or undefined. selectionStart(detail): {beat, label} of the arrangement selection, or null.
 // refresh(): repaints Studio after an edit. expand(tool): opens the full workspace of a tool. onLayout(): the dock
 // opened, closed or collapsed. closeEditor(): makes room by closing the detail editor when the dock opens.
+// stems: the stem monitor's loaded set for playing along (overdub.js).
 export function createCreativeDock({op, token, keyboard, transport, playheadBeat = () => undefined, selectionStart = () => null,
-  refresh = async () => {}, expand = () => {}, onLayout = () => {}, closeEditor = () => {}}) {
+  refresh = async () => {}, expand = () => {}, onLayout = () => {}, closeEditor = () => {}, stems}) {
   const saved = preference('creative-dock', {}) || {};
   let open = Boolean(saved.open), collapsed = Boolean(saved.collapsed);
   let tool = DOCK_TOOLS.some(([id]) => id === saved.tool) ? saved.tool : 'keyboard';
@@ -76,6 +79,8 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
   const anchor = () => insertion.get(projectId()) ?? 0;
   const writable = () => Boolean(detail && !detail.protected && detail.project.schema_version === 2);
   const holdsKeyboard = () => open && !collapsed && tool === 'keyboard';
+  // Playing along and recording against the song (#66), above the Keyboard.
+  const overdub = createOverdub({op, keyboard, transport, stems, anchor: () => anchor(), onChange: () => paintLane()});
 
   // ---- The insertion point ----------------------------------------------------------------------------------
   function setAnchor(beat, {from = ''} = {}) {
@@ -116,6 +121,18 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
       <span>${icon(kind === 'keyboard' ? 'keys' : 'voice')}${escape(label)}</span>${inner}<small>${escape(detailText)}${beyond > 1e-6 ? ' · past the end' : ''}</small></button>`;
   }
   function keyboardBlock() {
+    const live = overdub.live();
+    if (live) {
+      const map = timeMap(detail.project), from = map.seconds(live.start);
+      const notes = live.notes.map(n => {
+        const span = Math.max(1e-9, live.end - live.start);
+        const a = map.beats(from + n.onset) - live.start, b = map.beats(from + n.offset) - live.start;
+        return `<i style="left:${(100 * a / span).toFixed(3)}%;width:${Math.max(0.3, 100 * (b - a) / span).toFixed(3)}%;bottom:${(40 + (n.key % 12) * 4).toFixed(1)}%"></i>`;
+      }).join('');
+      return blockMarkup({kind: 'keyboard', start: live.start, end: Math.max(live.end, live.start + 0.25), label: live.state === 'count-in' ? 'Counting in' : 'Recording',
+        detailText: live.state === 'count-in' ? 'against the song' : `${live.loop ? `pass ${live.pass} · ` : ''}${live.seconds.toFixed(1)} s · ${live.notes.length} notes · against the song`,
+        inner: `<span class="draft-notes" aria-hidden="true">${notes}</span>`, active: tool === 'keyboard', state: 'recording'});
+    }
     const draft = keyboardDraft();
     if (!draft || draft.state === 'added') return '';
     const p = detail.project, active = tool === 'keyboard';
@@ -134,7 +151,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
       const a = map.beats(map.seconds(start) + n.onset) - start, b = map.beats(map.seconds(start) + n.offset) - start;
       return `<i style="left:${(100 * a / span).toFixed(3)}%;width:${Math.max(0.3, 100 * (b - a) / span).toFixed(3)}%;bottom:${(100 * (n.key - low) / range * 0.8).toFixed(1)}%"></i>`;
     }).join('');
-    const text = plan ? `prepared for ${plan.target} · beats ${round(plan.first)}–${round(plan.last)}` : `${draft.count} ${draft.edited && draft.source !== 'original' ? 'edited ' : ''}notes · ${draft.sound} · not added`;
+    const text = plan ? `prepared for ${plan.target} · beats ${round(plan.first)}–${round(plan.last)}` : `${draft.count} ${draft.edited && draft.source !== 'original' ? 'edited ' : ''}notes · ${draft.sound}${draft.sync ? ` · ${draft.sync.loop ? `pass ${draft.sync.pass}` : 'take'} with the song` : ''} · not added`;
     return blockMarkup({kind: 'keyboard', start, end, label: 'Keyboard draft', detailText: text, inner: `<span class="draft-notes" aria-hidden="true">${notes}</span>`, active, state: plan ? 'prepared' : 'ready'});
   }
   function micBlock() {
@@ -340,7 +357,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
   function frame() {
     root.classList.toggle('collapsed', collapsed);
     root.innerHTML = `<div data-dock-bar></div><div class="creative-dock-body" data-dock-body ${collapsed ? 'hidden' : ''}>
-      <div data-dock-keyboard ${tool === 'keyboard' ? '' : 'hidden'}></div><div data-dock-microphone ${tool === 'microphone' ? '' : 'hidden'}></div></div>`;
+      <div data-dock-overdub class="overdub" ${tool === 'keyboard' ? '' : 'hidden'}></div><div data-dock-keyboard ${tool === 'keyboard' ? '' : 'hidden'}></div><div data-dock-microphone ${tool === 'microphone' ? '' : 'hidden'}></div></div>`;
     keyboardHost = root.querySelector('[data-dock-keyboard]');
     paintBar();
   }
@@ -351,13 +368,16 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     root.classList.toggle('collapsed', collapsed);
     root.querySelector('[data-dock-body]').hidden = collapsed;
     root.querySelector('[data-dock-keyboard]').hidden = tool !== 'keyboard';
+    root.querySelector('[data-dock-overdub]').hidden = tool !== 'keyboard';
     root.querySelector('[data-dock-microphone]').hidden = tool !== 'microphone';
     paintBar();
     if (holdsKeyboard()) {
       keyboardHeld = true;
       await keyboard.mount(keyboardHost, detail, {dock: true});
       keyboard.setAnchor(anchor());
-    } else if (keyboardHeld) { keyboardHeld = false; keyboard.unmount(); }
+      overdub.setDetail(detail);
+      overdub.mount(root.querySelector('[data-dock-overdub]'));
+    } else if (keyboardHeld) { keyboardHeld = false; overdub.release(); overdub.unmount(); keyboard.unmount(); }
     if (!collapsed && tool === 'microphone') { if (!recorder) mountMicrophone(); else { recorder.setProject({id: projectId(), editable: !detail.protected, reason: 'This reference project is protected: choose another project to record a take.'}); paintMicrophone(); } }
     else if (recorder) { await recorder.finish(); }
     paintLane();
@@ -463,6 +483,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     async close() {
       if (recorder) await recorder.finish();
       open = false; save();
+      overdub.release(); overdub.unmount();
       if (keyboardHeld) { keyboardHeld = false; keyboard.unmount(); }
       recorder?.dispose(); recorder = null;
       releaseListening();
@@ -489,18 +510,21 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     // keyboard follows the app's own rule (it stays mounted when the full Keyboard takes it over).
     async leave() {
       attached = false; keyboardHeld = false;
+      // The song plays only beside the arrangement: leaving releases it (a capture is kept).
+      overdub.release(); overdub.unmount();
       if (recorder) { await recorder.finish(); recorder.dispose(); recorder = null; }
       releaseListening();
       replaceAsked = false;
       root.remove();
     },
     // The detail changed without a repaint of the dock (for example a refresh of the same project).
-    update(next) { if (detail && next.project.id === detail.project.id) { detail = next; paintBar(); paintLane(); paintMicrophone(); } },
+    update(next) { if (detail && next.project.id === detail.project.id) { detail = next; overdub.setDetail(next); paintBar(); paintLane(); paintMicrophone(); } },
     probe: Object.freeze({
       state: () => ({open, collapsed, tool, attached, anchor: anchor(), project: projectId(), message,
         keyboard: keyboardDraft(), microphone: micDraft() && {seconds: micDraft().frames / micDraft().sampleRate, project: takeProject},
         recorder: recorder?.state || null, added: added && {...added}, unplaced: unplaced && {name: unplaced.name, error: unplaced.error}, unkept: hasUnkeptTake()}),
       setAnchor: beat => setAnchor(beat),
+      overdub: overdub.probe,
     }),
   };
   return api;

@@ -2,6 +2,11 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Playing along and recording against the song (#66)
+
+- Arrangement → Keyboard: **Play along**, **Record** and **Stop** with the current render, the current stem mix (Mute/Solo kept), a same-timing outdated render or the click; a bar **Loop**, **Count-in**, a **Click** on the Tempo Map and meter, and a placement **Offset**. Song, click and live notes share the Keyboard's audio clock, which the transport and playhead follow.
+- Notes are placed by what was audible; loops give selectable passes (partial and boundary-crossing notes stated), shown at once in the Draft lane; **Preview with song**, edit, choose a pass, then the existing explicit Add and Undo. A Tempo Map edit now outdates a render.
+
 ## Keyboard and Microphone in the Arrangement (#65)
 
 - Studio → Arrangement: **Keyboard** and **Microphone** open a resizable, collapsible lower dock with the existing Keyboard panel or Sample Lab's take recorder; the arrangement and inspector stay visible, Full Keyboard and Sample Lab continue the same drafts.

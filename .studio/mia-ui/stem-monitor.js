@@ -162,7 +162,9 @@ export async function loadStemSet(manifest, selected, signal) {
       graph.close();
       closeContext();
     }
-    return {duration,bytes,headroom:graph.headroom,stems,play,pause,seek,time,setLoop,close,
+    // `tracks`: the verified, decoded stems with their peaks; synchronized overdubbing (#66) plays them on the
+    // Keyboard's clock through its own stem graph, with this deck's Mute, Solo and levels.
+    return {duration,bytes,headroom:graph.headroom,stems,tracks,play,pause,seek,time,setLoop,close,
       controls:graph.controls,volume:graph.volume,meters:graph.meters,
       // Scrubbing plays grains of the same verified stems through their temporary monitor strips (0.15).
       scrubVoices:()=>({context,duration,voices:[...graph.channels.values()].map(entry=>({buffer:entry.buffer,destination:entry.pan.input}))}),

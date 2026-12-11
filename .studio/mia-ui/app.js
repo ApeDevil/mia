@@ -112,7 +112,19 @@ const dock=createCreativeDock({op,token:session,keyboard:keyboardPanel,transport
   refresh:()=>refreshStudio(),
   expand:tool=>tool==='keyboard'?navigate('Studio','Keyboard'):(state.sampleSource=null,navigate('Sample')),
   onLayout:()=>state.tab==='Studio'&&state.mode==='Arrangement'?renderWorkspace('Studio'):undefined,
-  closeEditor:()=>{if(panels.editor)togglePanel('editor');}});
+  closeEditor:()=>{if(panels.editor)togglePanel('editor');},
+  // Playing along (#66) may use the stem set loaded in Review when it is current: its verified buffers, Mute, Solo and
+  // levels move to the Keyboard's clock (the stem deck is then released by the transport).
+  stems:{
+    available:detail=>{const m=stemState.manifest;return stemState.deck&&m&&m.project===detail.project.id&&m.source===detail.revision?{name:m.title||'stems',revision:m.revision}:null;},
+    take:detail=>{
+      const m=stemState.manifest, deck=stemState.deck;
+      if(!deck||!m||m.project!==detail.project.id||m.source!==detail.revision)return null;
+      const taken={tracks:deck.tracks,settings:JSON.parse(JSON.stringify(stemState.settings)),name:m.title||'stems',revision:m.revision,source:m.source,bytes:deck.bytes};
+      stemState.deck=null;stemState.loop=null;
+      drawMonitorControls();
+      return taken;
+    }}});
 globalThis.miaDockProbe=dock.probe;
 // The start of the arrangement selection, as an insertion point: a Clip, an Audio Clip or a Section.
 function arrangementSelectionStart(detail){
