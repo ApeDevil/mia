@@ -59,6 +59,9 @@ export function parseKeyLabel(text) {
   return {root: (base + shift + 12) % 12, scale: minor ? 'natural-minor' : 'major'};
 }
 
+// The part of a composition that decides where seconds fall (#66): a synchronized capture remembers it.
+export const timingKey = project => JSON.stringify([project?.tempo, project?.meter, project?.time?.tempo || null, project?.time?.meter || null, project?.time?.pickup || 0]);
+
 export function createKeyboardPanel({op, notice, refresh, transport}) {
   let container = null, detail = null, enabled = false, scales = FALLBACK_SCALES, scaleSource = 'fallback', hostLabels = new Map();
   let settings = {...DEFAULT_SETTINGS, ...preference('keyboard-settings', {})};
@@ -132,13 +135,19 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     if ([capture, ...[...projectTakes.values()].map(item => item.capture)].some(item => edited(item))) { event.preventDefault(); event.returnValue = ''; }
   });
 
+  // Synchronized overdubbing (#66) listens to what is played (tap) and places it on its own clock; while it captures,
+  // it locks the sound and this panel's own capture (`external` names why).
+  const taps = new Set();
+  let external = '';
+  const tapped = event => { for (const fn of taps) { try { fn(event); } catch (error) { console.error(error); } } };
   const sink = {
     on(note) {
       audition.on(note, note.at);
+      tapped({type: 'on', id: note.id, key: note.key, velocity: note.velocity, at: note.at});
       if (recorder.record({type: 'on', id: note.id, key: note.key, velocity: note.velocity, at: note.at}) && ++capturedNotes >= MAX_CAPTURE_NOTES) limitStop(`Capture stopped at its limit of ${MAX_CAPTURE_NOTES} notes`);
     },
-    off(note) { audition.off(note); recorder.record({type: 'off', id: note.id, at: note.at}); },
-    sustain(down, at) { recorder.record({type: 'sustain', down, at}); },
+    off(note) { audition.off(note); tapped({type: 'off', id: note.id, at: note.at}); recorder.record({type: 'off', id: note.id, at: note.at}); },
+    sustain(down, at) { tapped({type: 'sustain', down, at}); recorder.record({type: 'sustain', down, at}); },
   };
   const notes = createNoteState(sink);
   const now = () => performance.now();
@@ -233,7 +242,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     if (control === 'sustain') { controlSources.delete(source); notes.setSustain(false, at); }
     else {
       const note = notes.release(source, at);
-      if (note) recorder.record({type: 'release', id: note.id, at});
+      if (note) { tapped({type: 'release', id: note.id, at}); recorder.record({type: 'release', id: note.id, at}); }
     }
     pressedKeys.delete(source);
     paintHeld();
@@ -280,6 +289,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
   // ---- Capture -----------------------------------------------------------------------------------------------
   // Capturing again or discarding never silently loses an edited draft: the editor asks first.
   function startCapture({confirmed = false} = {}) {
+    if (external) { message = external; drawStatus(); return; }
     if (!confirmed && edited(capture)) {
       editor.confirm({kind: 'replace', text: 'Capture again replaces this capture and its edited notes (they were not added).', yes: 'Replace and capture', no: 'Keep editing',
         noText: 'The edited capture is kept.', onYes: () => startCapture({confirmed: true})});
@@ -395,6 +405,9 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       if (sound.parameters) warnings.push('The transient parameter values you played with are not saved: the render uses the Instrument’s own values.');
       if (sound.kind !== 'reference' && (sound.source === 'library' || sound.id !== plays)) warnings.push(`You played ${sound.name}, but the notes will play on ${playsName}.`);
     }
+    // A synchronized capture (#66) was placed against one composition's Tempo Map; say so when the map changed since.
+    if (capture.sync && capture.sync.timing !== timingKey(detail.project)) warnings.push(`The Tempo Map changed since this pass was captured against the song: its notes keep their performed seconds from beat ${capture.sync.anchor}, so they may no longer line up with the music as you heard it.`);
+    if (capture.sync && Math.abs(placement.anchor - capture.sync.anchor) > 1e-9) warnings.push(`The notes were captured against the song from beat ${capture.sync.anchor}; they are now placed from beat ${placement.anchor}.`);
     plan = {...built, heard, warnings, realization: use.kind === 'variation' ? use.id : 'capture', plays: playsName, revision, capture: capture.id, rev, source: placement.source, count: chosen.length, targetLabel: kind === 'track' ? `Track ${track?.name || id}` : `a new Track playing ${instrument?.name || id}`,
       instrument: kind === 'track' ? detail.project.instruments.find(i => i.id === track?.instrument)?.name || track?.instrument : instrument?.name || id,
       timing: placement.snap ? `snapped to ${placement.snap}` : 'performed timing'};
@@ -485,7 +498,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     }).join('');
     const reference = !query || 'reference tone audition synthesizer'.includes(query)
       ? soundRow('reference', 'Reference tone', 'Audition synthesizer · not an Instrument of the project', '<span class="badge">Always ready</span>', {current: sound.identity.kind === 'reference'}) : '';
-    const locked = recorder.recording;
+    const locked = recorder.recording || Boolean(external);
     return `<details class="toolbar-menu kb-sound" data-kb-sound-menu ${picker.open ? 'open' : ''}>
       <summary title="The Instrument the keys play" aria-label="Instrument: ${escape(name)}, ${escape(state)}">${icon('instrument')}<span class="label-text" data-kb-sound-name>${escape(name)}</span><small class="kb-sound-now ${preparing ? 'warning' : ''}" data-kb-sound-now>${escape(state)}</small></summary>
       <div class="toolbar-popover kb-sound-pop" role="group" aria-label="Choose the Instrument the keys play">
@@ -543,7 +556,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
   }
   function setSoundValue(name, raw) {
     const sound = audition.sound;
-    if (sound.identity.kind !== 'graph' || recorder.recording) return;
+    if (sound.identity.kind !== 'graph' || recorder.recording || external) return;
     const [kind, id] = name.split(':');
     const live = JSON.parse(JSON.stringify(sound.identity.parameters || {}));
     const bucket = kind === 'macro' ? 'macros' : 'parameters';
@@ -580,7 +593,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     if (capture && !capture.audio.original && capture.sound.key === sound.identity.key) drawCapture();
   }
   async function chooseSound(value) {
-    if (recorder.recording) { picker.note = 'The capture plays on one sound: choose another after Stop.'; paintSound(); return; }
+    if (recorder.recording || external) { picker.note = 'The capture plays on one sound: choose another after Stop.'; paintSound(); return; }
     if (value === 'reference') {
       if (sounds.cancel()) picker.preparing = null;
       useSound(referenceSound, 'The keys play the reference tone, Mia’s audition synthesizer.');
@@ -873,7 +886,8 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       <span class="kb-device" data-kb-device title="${escape(LYNX_V4.origin)}">${icon('keys')}<span class="label-text">${escape(PROFILE.name)}</span></span>
       <span class="kb-sound-host" data-kb-sound-host>${soundPicker()}</span>
       <span class="toolbar-divider"></span>
-      ${recording ? kbButton('stop', 'Stop capture', 'capture-stop', {cls: 'primary'}) : kbButton('record', capture ? 'Capture again' : 'Capture', 'capture-start', {title: 'Record what you play; nothing is written until you add it'})}
+      ${recording ? kbButton('stop', 'Stop capture', 'capture-stop', {cls: 'primary'}) : external ? `<button type="button" data-kb="capture-start" disabled title="${escape(external)}">${icon('record')}<span class="label-text">Capture</span></button>`
+        : kbButton('record', capture ? 'Capture again' : 'Capture', 'capture-start', {title: embedded ? 'Free capture: record what you play without the song; nothing is written until you add it' : 'Record what you play; nothing is written until you add it'})}
       <span class="toolbar-divider"></span>
       ${performView()}
 </div>`;
@@ -1118,7 +1132,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
   document.addEventListener('visibilitychange', onVisibility);
   let recordingTicker = null;
 
-  return {
+  const api = {
     // Shows the panel in `element` for the project `next` (a Studio detail). State (capture, settings) is kept
     // across re-renders of the same project; another project discards the capture and prepared notes.
     // `inspector` (optional) is the Studio inspector, which shows the keyboard's own context while it is open.
@@ -1182,6 +1196,39 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       void audition.dispose();
     },
     release,
+    // Synchronized overdubbing (#66). tap(fn): every performed event ({type, id, key, velocity, down, at}); returns an
+    // unsubscribe. sounding(): the notes held or sustained now. lock(text): while text is set, this panel's own capture
+    // and the sound choice are locked (text says why). adopt(...): makes a pass of a synchronized capture this panel's
+    // capture at its anchor, asking first when an edited capture would be replaced; returns false when it asked.
+    tap(fn) { taps.add(fn); return () => taps.delete(fn); },
+    sounding: () => ({notes: [...notes.held, ...notes.sustained].map(n => ({id: n.id, key: n.key, velocity: n.velocity})), sustain: notes.sustain}),
+    lock(text = '') { if (external === text) return; external = text; if (container) { drawKeys(); paintSound(); } },
+    audioContext: () => audition.open(),
+    get analyser() { return audition.analyser; },
+    get sound() { return {...audition.sound.identity, family: audition.sound.family}; },
+    soundFor: identity => soundOf(identity),
+    adopt({events, length, sound, report, anchor, sync, text}, {confirmed = false, onAdopted = () => {}} = {}) {
+      if (!confirmed && edited(capture) && capture.sync?.key !== sync?.key) {
+        editor.confirm({kind: 'replace', text: 'Using this pass replaces the edited capture (its edits were not added).', yes: 'Use the pass', no: 'Keep editing',
+          noText: 'The edited capture is kept.', onYes: () => api.adopt({events, length, sound, report, anchor, sync, text}, {confirmed: true, onAdopted})});
+        return false;
+      }
+      editor.pause();
+      const performed = performedNotes(events, length);
+      const extended = performed.notes.filter(n => n.end - n.release > 1e-6).length;
+      capture = createTake({id: ++captureId, events, length, performed: performed.notes, sound,
+        report: {pedal: performed.pedal, heldAtStop: performed.heldAtStop, extended, unsupported: ['key pressure and release velocity (computer keys are binary)'], ...report}});
+      capture.sync = sync;
+      plan = null; added = null;
+      placement = {...placement, anchor, source: 'edited'};
+      message = text || `Using ${capture.original.notes.length} notes from the song capture.`;
+      pinSounds();
+      draw();
+      onAdopted();
+      return true;
+    },
+    captureSync: () => capture?.sync || null,
+    captureSound: () => capture?.sound || null,
     // The creative dock (#65): observe(fn) is told when the capture, its draft or the placement changes (returns an
     // unsubscribe); setAnchor(beat) moves the insertion point of the next plan (a prepared plan is discarded, never
     // silently moved); draft() describes the draft for the Arrangement's ghost lane. None of them writes.
@@ -1200,7 +1247,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       const notes = sourceNotes();
       return {project, state: notes.length ? 'ready' : 'empty', anchor: placement.anchor, seconds: capture.present.length,
         notes: notes.map(n => ({key: n.key, onset: n.onset, offset: n.offset})), count: notes.length, edited: edited(capture),
-        source: placement.source, sound: capture.sound?.kind === 'reference' ? 'reference tone' : capture.sound?.name || 'reference tone',
+        source: placement.source, sync: capture.sync || null, sound: capture.sound?.kind === 'reference' ? 'reference tone' : capture.sound?.name || 'reference tone',
         plan: plan && {first: plan.first, last: plan.last, target: plan.targetLabel, plays: plan.plays, revision: plan.revision, extendBy: plan.extendBy || 0},
         added: added && {...added}};
     },
@@ -1219,6 +1266,8 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       sound: () => ({...audition.sound.identity, family: audition.sound.family, capabilities: audition.sound.capabilities, bytes: audition.sound.bytes || 0}),
       sounds: () => ({size: sounds.size, bytes: sounds.bytes, keys: sounds.keys(), preparing: sounds.preparing, stats: {...sounds.stats}}),
       picker: () => ({open: picker.open, note: picker.note, preparing: picker.preparing && {...picker.preparing, row: picker.preparing.row.id}, listing: picker.listing}),
+      locked: () => external,
     }),
   };
+  return api;
 }

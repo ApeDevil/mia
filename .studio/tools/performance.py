@@ -858,6 +858,11 @@ def identities(project, raw=None, production_id=None):
         "vocal_ensembles": [{"id": e["id"], "parts": e["parts"]} for e in value.get("vocal_ensembles", [])],
         "audio": [{k: v for k, v in c.items() if k not in {"gain_db", "fade_in", "fade_out"}} for c in value.get("audio_clips", [])],
     }
+    # The Tempo Map moves every event in time, so a render made before a tempo edit is not current (#66: playing along
+    # must never present old timing as current). Meter and pickup only number bars and stay out; a composition that
+    # authors no Tempo Map keeps its earlier digest.
+    if value.get("time"):
+        composition["tempo_map"] = value["time"]["tempo"]
     production = {
         "tracks": [{"id": t["id"], **{k: t[k] for k in MIX_FIELDS if k in t}}
                    for t in [*tracks, *value.get("vocal_tracks", []), *value.get("audio_tracks", [])]],
