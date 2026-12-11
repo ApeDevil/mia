@@ -60,6 +60,8 @@ Studio → Keyboard puts playing first ([#50](https://github.com/ApeDevil/mia/is
 
 The Studio inspector shows the keyboard's own context while the workspace is open: the keyboard (origin and geometry), counts of switches, notes, controls and unassigned switches, the selected (last pressed or clicked) switch with its cell, code, host character and action, and **Layout and calibration**: every switch counted by what it sends, the problems of the used keys, Calibrate, Import Vial keymap with its layer, Reset (back to LYNXgram) and the legend. Settings, zoom, imported keymaps and calibration are browser-local preferences and survive a restart.
 
+The same panel also opens in the Arrangement's creative dock ([issue #65](https://github.com/ApeDevil/mia/issues/65), [creative dock](creative-workspace.md#creative-dock-in-arrangement)): one Keyboard, one capture and one set of settings, so **Full Keyboard** continues the dock's capture and returning keeps it. In the dock the inspector keeps the arrangement's context and the placement field is the dock's insertion point.
+
 ## Musical mode and safety
 
 Musical keys are captured only while **musical mode** is on (an explicit toggle; the panel is outlined and the page says so). Even then:

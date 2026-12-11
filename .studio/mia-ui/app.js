@@ -12,7 +12,9 @@ import {$,escape,button,iconButton,viewTabs,workspaceBar,options,json,icon,prefe
 import {createTransport} from "/transport.js";
 import {createProjectDialog} from "/new-project.js";
 import {createPlayhead} from "/playhead.js";
+import {timeMap} from "/musical-time.js";
 import {createKeyboardPanel} from "/keyboard-panel.js";
+import {createCreativeDock, DOCK_LIMITS} from "/creative-dock.js";
 import {continueStrip,projectDirectory,projectDetails,projectSelect,mixer,reviewMarkup} from "/workspace.js";
 // SPDX-License-Identifier: GPL-3.0-or-later
 const view=$('view'), inspector=$('inspector');
@@ -103,6 +105,25 @@ function cueRender(seconds){
 const keyboardPanel=createKeyboardPanel({op,notice,refresh:()=>refreshStudio(),transport});
 globalThis.miaKeyboardProbe=keyboardPanel.probe;
 playhead=createPlayhead({transport,op,notice,cue:cueRender,cueable:()=>Boolean(state.detail?.newest_render),detail:()=>state.tab==='Studio'?state.detail:null});
+// Arrangement's creative dock (#65): the Keyboard and the microphone below the arrangement, drafts at an insertion point.
+const dock=createCreativeDock({op,token:session,keyboard:keyboardPanel,transport,
+  playheadBeat:detail=>detail?playhead.beat(detail):undefined,
+  selectionStart:detail=>arrangementSelectionStart(detail),
+  refresh:()=>refreshStudio(),
+  expand:tool=>tool==='keyboard'?navigate('Studio','Keyboard'):(state.sampleSource=null,navigate('Sample')),
+  onLayout:()=>state.tab==='Studio'&&state.mode==='Arrangement'?renderWorkspace('Studio'):undefined,
+  closeEditor:()=>{if(panels.editor)togglePanel('editor');}});
+globalThis.miaDockProbe=dock.probe;
+// The start of the arrangement selection, as an insertion point: a Clip, an Audio Clip or a Section.
+function arrangementSelectionStart(detail){
+  const p=detail?.project, selected=composition.selection;
+  if(!p||selected.project!==p.id)return null;
+  if(selected.context==='clip'&&selected.clip){const clip=p.clips?.find(c=>c.id===selected.clip);if(clip)return {beat:clip.start,label:'the selected Clip'};}
+  if(selected.context==='audioClip'&&selected.audioClip){const clip=p.audio_clips?.find(c=>c.id===selected.audioClip);
+    if(clip)return {beat:clip.anchor==='time'?timeMap(p).beats(clip.start_seconds):clip.start,label:'the selected Audio Clip'};}
+  if(selected.context==='section'&&p.sections?.[selected.section])return {beat:p.sections[selected.section].start,label:`Section ${p.sections[selected.section].name}`};
+  return null;
+}
 // Read-only transport diagnostics for the browser checks (tests/browser/verify-playhead.cjs); nothing writes here.
 globalThis.miaPlaybackProbe=Object.freeze({time:()=>transport.time(),active:()=>transport.active(),scrub:()=>transport.scrubState(),
   grains:()=>transport.scrubLog.length,log:()=>transport.scrubLog.slice(),decodedBytes:()=>transport.decodedBytes(),
@@ -281,7 +302,7 @@ const productionUI=createProductionUI({escape,op,notice,redraw:refreshStudio,lis
 // A/B listening state is temporary and local to this page.
 const ab={slots:[null,null],active:0,match:true,matchable:null,graph:null,context:null,buffers:[null,null]};
 const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio,understanding,performance:performanceUI,production:productionUI,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,
-  playhead,playbackBeat:detail=>playhead.beat(detail)});
+  playhead,playbackBeat:detail=>playhead.beat(detail),draftLane:(detail,percent)=>dock.laneMarkup(detail,percent)});
 setupStudioGestures({composition,currentDetail:()=>state.tab==='Studio'?state.detail:null,notice});
 let instrumentSelection={};
 function studioInstruments(detail){
@@ -326,13 +347,14 @@ function samplerForm(detail){
 }
 const panels={inspector:preference('inspector-collapsed',false),
   resources:preference('resources-open',false),editor:preference('detail-open',false)};
-const sizes={inspector:preference('inspector-width',298),resources:preference('resources-width',240),editor:preference('editor-height',260)};
+const sizes={inspector:preference('inspector-width',298),resources:preference('resources-width',240),editor:preference('editor-height',260),creative:preference('creative-dock-height',DOCK_LIMITS.default)};
 const routeName=value=>value.toLowerCase();
 function renderPanels() {
   const shell=document.querySelector('.shell');
   shell.style.setProperty('--inspector-width',sizes.inspector+'px');
   shell.style.setProperty('--resource-width',sizes.resources+'px');
   shell.style.setProperty('--editor-height',sizes.editor+'px');
+  shell.style.setProperty('--creative-height',sizes.creative+'px');
   const relevant=['Studio','Projects','Library','Lab','Sample','Atlas','Matrix','Experiments'].includes(state.tab);
   inspector.hidden=!relevant||panels.inspector;
   $('inspector-toggle').hidden=!relevant;
@@ -442,6 +464,7 @@ function renderStudioSelection(){
     node.setAttribute('aria-pressed',String(value!=null&&String(value)===node.dataset.value&&key===composition.selection.context));
   }
   if($('resource-content')&&state.detail.project.schema_version===2)$('resource-content').innerHTML=composition.patterns(state.detail);
+  if(state.mode==='Arrangement')dock.update(state.detail);   // Selection and Playhead follow the arrangement (#65)
 }
 function studioFrame(projects, detail, production){
   const project=detail.project;
@@ -453,7 +476,7 @@ function studioFrame(projects, detail, production){
   // One compact row: the context bar already names the project, so the title is for assistive technology only.
   const heading=`<h1 class="sr-only">${escape(project.title)}</h1>
     <div class="studio-switcher">${tabs}<div class="tools studio-panel-actions">${state.mode==='Arrangement'?
-      `<button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}" title="Resources">${icon('library')}<span class="label-text">Resources</span></button><button type="button" id="editor-toggle" data-action="panel" data-value="editor" aria-expanded="${panels.editor}" title="Detail editor">${icon('pattern')}<span class="label-text">Detail editor</span></button><span class="toolbar-divider"></span>`:''}
+      `${dock.actions()}<span class="toolbar-divider"></span><button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}" title="Resources">${icon('library')}<span class="label-text">Resources</span></button><button type="button" id="editor-toggle" data-action="panel" data-value="editor" aria-expanded="${panels.editor}" title="Detail editor">${icon('pattern')}<span class="label-text">Detail editor</span></button><span class="toolbar-divider"></span>`:''}
       ${projectSelect(projects,project.id)}${candidate}</div></div>`;
   if(state.mode==='Keyboard')return heading+'<div class="studio-page keyboard-page" id="keyboard-panel"></div>';
   if(state.mode==='Review')return heading+`<div class="studio-page">${reviewMarkup(detail,production,(state.jobs||[]).filter(job=>job.project===state.project),jobRows,understanding.realization(detail)+understanding.evidencePanel(detail),ab)}</div>`;
@@ -470,7 +493,8 @@ function studioFrame(projects, detail, production){
     ${composition.arrange(detail)}
     <section class="detail-dock" id="detail-dock" ${panels.editor?'':'hidden'}><div class="resize-handle" data-resize="editor" title="Drag to resize editor"></div>
       <div class="section-heading"><h2>Detail editor</h2>${button('Close','panel','editor')}</div>
-      <div id="detail-content">${composition.editor(detail)+studioInstruments(detail)}</div></section></div></div>`;
+      <div id="detail-content">${composition.editor(detail)+studioInstruments(detail)}</div></section>
+    ${dock.open?'<div id="creative-dock-slot"></div>':''}</div></div>`;
 }
 let stopClipWaveforms;
 async function renderWorkspace(tab) {
@@ -481,8 +505,12 @@ async function renderWorkspace(tab) {
   const turn=++state.turn;
   stopClipWaveforms?.();
   stopClipWaveforms=null;
-  // Leaving the Keyboard workspace ends musical mode and releases every note (#37).
-  if(!(tab==='Studio'&&state.mode==='Keyboard'))keyboardPanel.unmount();
+  // Leaving the Keyboard workspace ends musical mode and releases every note (#37); the Arrangement's creative dock
+  // keeps the same Keyboard while it shows it (#65). The dock waits, still connected, while Studio repaints.
+  const keysStay=tab==='Studio'&&(state.mode==='Keyboard'||state.mode==='Arrangement'&&dock.holdsKeyboard());
+  if(!keysStay)keyboardPanel.unmount();
+  dock.park();
+  if(!(tab==='Studio'&&state.mode==='Arrangement'))void dock.leave();
   $('nav').innerHTML=destinations.map(([id,glyph])=>`<button type="button" data-action="nav" data-value="${id}" title="${id}" ${parent===id?'aria-current="page"':''}>${icon(glyph)}<span class="nav-caption">${id}</span></button>`).join('');
   view.className=tab==='Studio'?'studio-view':'';
   contextBar();
@@ -575,6 +603,7 @@ async function renderWorkspace(tab) {
       state.detail=detail;state.production=production;state.jobs=jobs;
       area.innerHTML=studioFrame(projects,detail,production);
       if(state.mode==='Keyboard')void keyboardPanel.mount($('keyboard-panel'),detail,{inspector,revealInspector:()=>{if(panels.inspector)togglePanel('inspector');}});
+      if(state.mode==='Arrangement')void dock.attach($('creative-dock-slot'),detail);
       renderStudioSelection();renderPanels();contextBar();
       const timeline=$('arrangement-scroll');if(timeline&&scroll) [timeline.scrollLeft,timeline.scrollTop]=scroll;
       const roll=view.querySelector('.piano-scroll');if(roll&&rollScroll)[roll.scrollLeft,roll.scrollTop]=rollScroll;
@@ -709,6 +738,7 @@ const actions = {
   reset:()=>{state.zoom=1;state.dx=state.dy=0;fillLibrary();},
   'experiment-play':value=>{const [id,i]=value.split(':');const exp=state.experiments.find(e=>e.id===id);const v=exp.variants[i];audition(exp.source.name+' · '+v.changes[exp.parameter],v.audio?audioURL(v.audio):previewURL(v.preview),v.preview);},
   panel:key=>togglePanel(key),
+  'creative-dock':tool=>dock.toggle(tool),
   'studio-mode':mode=>navigate('Studio',mode),
   'sample-source':id=>{state.sampleSource=id;return navigate('Sample');},
   'resource-kind':kind=>{state.kind=kind;return navigate('Library');},
@@ -908,6 +938,7 @@ const actions = {
     {kind:'Arrangement',project:job.project,revision:job.revision,source:job.source});}
 };
 document.addEventListener('click',async e=>{
+  if(state.tab==='Studio'&&dock.onLaneClick(e))return;
   const el=e.target.closest('[data-action]');if(!el)return;
   try{await actions[el.dataset.action](el.dataset.value,el);}catch(err){notice(err.message,true);}
 });
@@ -1046,7 +1077,8 @@ document.addEventListener('pointermove',event=>{
   const dx=event.clientX-pointer.x, dy=event.clientY-pointer.y;
   if(pointer.kind==='resize'){
     const {key,size}=pointer;
-    sizes[key]=Math.max(key==='editor'?140:170,Math.min(key==='editor'?580:480,size+(key==='resources'?dx:key==='inspector'?-dx:-dy)));
+    const [low,high]=key==='creative'?[DOCK_LIMITS.min,DOCK_LIMITS.max]:key==='editor'?[140,580]:[170,480];
+    sizes[key]=Math.max(low,Math.min(high,size+(key==='resources'?dx:key==='inspector'?-dx:-dy)));
     renderPanels();
   } else if(pointer.kind==='atlas') {
     state.dx=pointer.dx+dx*pointer.scale;
@@ -1058,7 +1090,7 @@ document.addEventListener('pointerup',async event=>{
   const data=pointer;
   cancelPointer();
   if(!data)return;
-  if(data.kind==='resize'){remember(({resources:'resources-width',inspector:'inspector-width',editor:'editor-height'})[data.key],sizes[data.key]);return;}
+  if(data.kind==='resize'){remember(({resources:'resources-width',inspector:'inspector-width',editor:'editor-height',creative:'creative-dock-height'})[data.key],sizes[data.key]);return;}
 
 });
 document.addEventListener('dblclick',event=>{
@@ -1085,6 +1117,7 @@ document.addEventListener('keydown',async event=>{
   }
   if(event.key==='Escape'&&$('shortcut-sheet')){closeShortcuts();return;}
   if(event.defaultPrevented||event.target.closest('input,textarea,select,[contenteditable=true]'))return;
+  if(state.tab==='Studio'&&dock.onLaneKey(event))return;
   if(event.key==='?'&&!event.ctrlKey&&!event.metaKey){event.preventDefault();openShortcuts();return;}
   // Arrow keys move focus between Clips without changing the selection; Enter or Space selects.
   const block=event.target.closest?.('.music-block,.section-marker');
@@ -1098,6 +1131,9 @@ document.addEventListener('keydown',async event=>{
   }
   if(event.key===' '&&!event.target.closest('button,a,summary,.point')&&transport.toggle()){event.preventDefault();return;}
   if(state.tab!=='Studio'||!state.detail||state.detail.protected)return;
+  // Inside the creative dock, Delete and Undo belong to the draft (its editor has its own keys); they never edit the
+  // arrangement from there (#65).
+  if(event.target.closest?.('.creative-dock'))return;
   let command;
   if(event.key==='Delete'){
     const selected=composition.selection;

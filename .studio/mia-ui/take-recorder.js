@@ -148,7 +148,9 @@ export function createTakeRecorder(container, {keep, onTake = () => {}, onChange
 
   // The Keep form for the inspector: the ownership declarations a self-recorded take carries. edited: a description
   // of the take's edits, which can be kept as a named edited sequence at the same time.
-  function keepForm({edited = null} = {}) {
+  // submit: the label of the keep button where keeping is the first half of another action (Arrangement's creative
+  // dock keeps and then places the take, #65).
+  function keepForm({edited = null, submit = ''} = {}) {
     if (!take || !project) return '';
     if (!project.editable) return `<p>${escape(project.reason || 'Keeping a take needs an editable project.')}</p>`;
     const busy = state === 'saving' ? 'disabled' : '';
@@ -163,7 +165,7 @@ export function createTakeRecorder(container, {keep, onTake = () => {}, onChange
         <label>Edited sequence name <input name="sequence_name" maxlength="120" value="Take ${escape(stamp())} · edited"></label>
         <span class="muted" data-take-sequence-summary>${escape(edited)}</span>
         <span class="muted">Leave the name empty to keep only the original take; the edits stay in the lanes.</span></fieldset>` : ''}
-      <button class="primary" ${busy}>${state === 'saving' ? 'Keeping take…' : edited ? 'Keep take and edited sequence' : 'Keep take in project'}</button>
+      <button class="primary" ${busy}>${state === 'saving' ? 'Keeping take…' : submit ? escape(submit) : edited ? 'Keep take and edited sequence' : 'Keep take in project'}</button>
       <button type="button" data-take="discard" ${busy}>Discard take</button></form>
       <p class="quiet">Keeping registers the complete take as a private project Recording (self-recorded, original); its audio never changes afterwards.</p>`;
   }
@@ -218,6 +220,9 @@ export function createTakeRecorder(container, {keep, onTake = () => {}, onChange
       draw();
     },
     dispose() { abandon(); detach(); },
+    // Stops a running recording and keeps the take in this page, as the Stop button does (a host leaving or switching
+    // tools without losing what was recorded). A pending permission request is cancelled instead.
+    async finish() { if (state === 'requesting') cancel(); else if (session) await stop(); },
     keepForm,
     save,
     discard,

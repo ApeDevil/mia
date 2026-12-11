@@ -1180,3 +1180,57 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
   .kb-roots > .icon { display:none }
   .kb-register-hand { order:-2; margin-inline-end:2px }
 }
+
+/* Arrangement's creative dock (#65): Keyboard and Microphone below the arrangement, drafts in a Draft lane. */
+.creative-dock { flex:0 1 min(var(--creative-height,340px),72%); min-height:120px; position:relative; display:flex; flex-direction:column; border-top:1px solid var(--border-strong); background:var(--surface-panel) }
+.creative-dock.collapsed { flex:0 0 auto; min-height:0 }
+.creative-dock .resize-handle { width:100%; height:6px; cursor:ns-resize }
+.creative-dock.collapsed .resize-handle { display:none }
+.creative-dock-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:6px 10px 4px }
+.creative-dock-bar .workspace-tabs { margin:0 }
+.creative-dock-bar button { min-height:27px; padding:2px 8px; font-size:var(--text-md) }
+.creative-dock-bar button.icon-only { width:30px; padding:0 }
+.dock-insert { display:inline-flex; flex-wrap:wrap; align-items:center; gap:5px; min-width:0 }
+.dock-insert label { display:inline-flex; align-items:center; gap:5px; color:var(--text-2); font-size:var(--text-sm) }
+.dock-insert label .icon { width:15px; height:15px; color:var(--intent-mark) }
+.dock-insert input[type=number] { width:78px; min-height:27px }
+.dock-insert output { color:var(--text-2); font:var(--text-xs) var(--font-code); white-space:nowrap }
+.dock-spacer { flex:1 }
+.dock-message { margin:0; padding:0 10px; min-height:0; font-size:var(--text-sm) }
+.dock-message:empty { display:none }
+.creative-dock-body { flex:1; min-height:0; overflow:auto; padding:4px 10px 10px }
+.creative-dock-body > div > .kb-play, .creative-dock-body .kb-transfer { margin-block:0 0 var(--space-2) }
+.creative-dock-body [data-dock-keyboard] { display:grid; gap:var(--space-2); align-content:start }
+.dock-mic-bar { margin-block:0 var(--space-2) }
+.dock-take { display:grid; gap:var(--space-2); padding:var(--space-2) var(--space-3); margin-block:0 var(--space-2) }
+.dock-take > * { margin:0 }
+.dock-take h3 { font-size:var(--text-md) }
+.dock-take form.tools { margin:0 }
+.dock-field { display:inline-flex; align-items:center; gap:6px; color:var(--text-2); font-size:var(--text-sm) }
+.dock-empty { max-width:68ch }
+.studio-panel-actions .dock-action[aria-pressed=true] { color:var(--text); background:var(--surface-raised); border-color:var(--border) }
+/* The Draft lane: temporary material, never an authored Track. Dashed, family glyph, "Not in the project". */
+.arrange-row.draft-row { min-height:46px; background:repeating-linear-gradient(135deg,transparent 0 8px,color-mix(in oklab,var(--intent-fill) 45%,transparent) 8px 9px),var(--surface-lane) }
+.draft-row .track-head { cursor:default }
+.draft-row .track-head > .icon { color:var(--intent-mark) }
+.draft-lane { cursor:copy; grid-auto-rows:minmax(34px,auto) }
+.music-block.draft-block { border-style:dashed; border-top-style:dashed; cursor:pointer; min-height:30px }
+.music-block.draft-block.inactive { opacity:.62 }
+.music-block.draft-block[data-draft-state=recording] { border-top-color:var(--state-error) }
+.draft-notes { position:relative; display:block; height:14px; overflow:hidden }
+.draft-notes i { position:absolute; height:2px; min-width:2px; background:var(--fam-mark) }
+.draft-wave { width:100%; height:16px; display:block }
+.draft-wave path { stroke:var(--fam-mark); stroke-width:1; fill:none; vector-effect:non-scaling-stroke }
+.insertion-layer { position:absolute; left:var(--track-width); inset-block:0; width:calc(100% - var(--track-width)); pointer-events:none; z-index:3 }
+#insertion-marker { position:absolute; inset-block:0; width:0; border-left:2px dashed var(--intent-mark) }
+/* The arrangement keeps a usable height while the dock is open; the dock shrinks first. */
+.studio-center:has(> .creative-dock) > .arrangement-scroll { min-height:120px }
+@media (max-width:880px) {
+  .creative-dock { flex-basis:min(var(--creative-height,340px),50%) }
+  .dock-insert output { display:none }
+  .creative-dock-bar .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0) }
+  .creative-dock-bar .workspace-tabs .label-text { position:static; width:auto; height:auto; clip:auto }
+}
+/* The dock's actions keep their visible labels where other panel actions fold to icons. */
+.studio-panel-actions .dock-action .label-text { position:static; width:auto; height:auto; overflow:visible; clip:auto }
+@media (max-width:880px) { .studio-panel-actions .dock-action .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0) } }

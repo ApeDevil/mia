@@ -48,6 +48,8 @@ A finished take stays in the page and is not written anywhere. Sample Lab report
 
 The capture boundary (`mia-ui/mic-capture.js` with its AudioWorklet `mic-worklet.js`) is independent of the interface and of project storage. `mia-ui/take-recorder.js` adapts it to Sample Lab. The loopback page allows `blob:` media for these previews. Browser support, device latency and the behaviour of real wired microphones are measured on the owner's workstation, not in the cloud.
 
+The same recorder also records in the Arrangement's creative dock ([issue #65](https://github.com/ApeDevil/mia/issues/65), [creative dock](creative-workspace.md#creative-dock-in-arrangement)). Its unkept take is the page-local take Sample Lab opens, so **Edit in Sample Lab** continues it there; **Keep and add to the arrangement** uses the same Keep declaration and import, followed by one `audio_clip_add` of the whole take at the dock's insertion point.
+
 ## Audio Editor
 
 The **Audio Editor** ([issue #33](https://github.com/ApeDevil/mia/issues/33)) is the editing of Sample Lab's lanes: it edits a take in the page, or a kept mono Recording or Sample of at most 60 seconds, without changing it. The first edit adds the **Edited sequence** lane below the original. Playback goes through the shared transport, which names the audible lane (`Sample Lab`, original, edited, loop or variation). Only one source plays at a time; loading another audition, a render or the stem monitor replaces it.

@@ -88,6 +88,11 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
   let capture = null, captureId = 0, plan = null, added = null, placement = {target: '', anchor: 0, snap: '', sustain: 'sounding', extend: true, name: '', source: 'edited'};
   const projectTakes = new Map();
   let capturedNotes = 0;
+  // Arrangement's creative dock (#65) shows the draft at its insertion point: it observes the capture, its edits and
+  // the placement, and sets the anchor from the arrangement. Observing never writes and makes no request.
+  const observers = new Set();
+  let embedded = false;
+  const notify = () => { for (const fn of observers) { try { fn(); } catch (error) { console.error(error); } } };
   // Instrument variations of a capture (#60): live reconstructions use the same sound library (prepared once on a
   // deliberate choice); offline realizations are Core's melody audition, the production engines on a detached copy.
   let lastUse = '';
@@ -762,7 +767,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       <span class="quiet" data-kb-use="${escape(editor.realization(capture).id || 'capture')}" title="Choose the realization under Realizations in the capture editor">With ${escape((() => { const u = editor.realization(capture); return u.kind === 'variation' ? `${u.name} (${u.row.name}${u.octave ? `, octave ${u.octave > 0 ? '+' : ''}${u.octave}` : ''}${u.velocity ? `, velocity ${u.velocity}` : ''})` : 'the captured sound'; })())}</span>
       <label>Play on <select name="target" required>${choices.map(([value, label, reason]) =>
         `<option value="${escape(value)}" ${value === placement.target ? 'selected' : ''} ${reason ? 'disabled' : ''}>${escape(label)}${reason ? ' — ' + escape(reason) : ''}</option>`).join('')}</select></label>
-      <label>At beat <input name="anchor" type="number" min="0" step="any" value="${placement.anchor}" required></label>
+      <label ${embedded ? 'title="The insertion point chosen in the Arrangement; changing it here moves the draft there too"' : ''}>${embedded ? 'Insert at beat' : 'At beat'} <input name="anchor" type="number" min="0" step="any" value="${placement.anchor}" required></label>
       <label>Timing <select name="snap">${SNAPS.map(([value, label]) => `<option value="${value}" ${value === placement.snap ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
       <label>Sustain <select name="sustain"><option value="sounding" ${placement.sustain === 'sounding' ? 'selected' : ''}>Lengthen notes as heard</option><option value="keys" ${placement.sustain === 'keys' ? 'selected' : ''}>Key lengths (pedal not written)</option></select></label>
       <label>Pattern <input name="name" maxlength="80" value="${escape(placement.name || `Keyboard idea ${stamp()}`)}"></label>
@@ -790,7 +795,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       body += placementForm() + planView();
     }
     if (added) body += `<div class="kb-added surface" data-kb-added><p>Added ${added.events} notes to ${escape(added.target)}. You auditioned ${escape(added.heard)}; to hear them on <strong>${escape(added.instrument || 'the Instrument')}</strong> through its production engine, render the project.</p>
-      <div class="tools"><button type="button" data-action="render-project">${icon('render')}<span class="label-text">Render the project</span></button><button type="button" data-action="studio-mode" data-value="Arrangement">${icon('arrangement')}<span class="label-text">Open Arrangement</span></button>${kbButton('undo', 'Undo adding the notes', 'undo')}</div></div>`;
+      <div class="tools"><button type="button" data-action="render-project">${icon('render')}<span class="label-text">Render the project</span></button>${embedded ? '' : `<button type="button" data-action="studio-mode" data-value="Arrangement">${icon('arrangement')}<span class="label-text">Open Arrangement</span></button>`}${kbButton('undo', 'Undo adding the notes', 'undo')}</div></div>`;
     if (!body) return '';
     return `<section class="surface kb-transfer" aria-label="Add to the project"><h2>Add to the project</h2>${body}</section>`;
   }
@@ -800,6 +805,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     const focus = box.contains(document.activeElement) ? document.activeElement.dataset?.kb || document.activeElement.name : null;
     box.innerHTML = transferView();
     if (focus) box.querySelector(`[data-kb="${CSS.escape(focus)}"],[name="${CSS.escape(focus)}"]`)?.focus({preventScroll: true});
+    notify();
   }
   function drawCapture() {
     const host = container?.querySelector('[data-kb-take-host]');
@@ -901,6 +907,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     if (!container) return;
     drawKeys();
     drawCapture();
+    notify();
   }
   // The keyboard alone (#54): a tonal or register change redraws the playing surface and its controls, never the
   // capture editor below, so its draft and rendered previews are untouched.
@@ -1031,7 +1038,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       placement = {...placement, [name]: event.target.type === 'checkbox' ? event.target.checked : name === 'anchor' ? Number(value) : value};
       plan = null;
       container.querySelector('[data-kb-plan]')?.remove();
-      if (name === 'source') drawTransfer();
+      if (name === 'source') drawTransfer(); else notify();
     }
   }
   // A keymap saved by Vial binds the current layout's switches by matrix cell; the result is this browser's
@@ -1115,7 +1122,8 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     // Shows the panel in `element` for the project `next` (a Studio detail). State (capture, settings) is kept
     // across re-renders of the same project; another project discards the capture and prepared notes.
     // `inspector` (optional) is the Studio inspector, which shows the keyboard's own context while it is open.
-    async mount(element, next, {inspector = null, revealInspector = null} = {}) {
+    async mount(element, next, {inspector = null, revealInspector = null, dock = false} = {}) {
+      embedded = dock;
       // Each project keeps its own capture (and its edits), prepared notes and placement while the page is open.
       if (detail && detail.project.id !== next.project.id) {
         if (recorder.recording) stopCapture();
@@ -1157,7 +1165,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       clearInterval(recordingTicker);
       recordingTicker = setInterval(() => {
         if (recorder.recording && recorder.seconds >= MAX_CAPTURE_SECONDS) limitStop(`Capture stopped at its limit of ${MAX_CAPTURE_SECONDS / 60} minutes`);
-        else if (recorder.recording && container?.isConnected) drawStatus();
+        else if (recorder.recording && container?.isConnected) { drawStatus(); notify(); }
       }, 250);
     },
     // Leaving the Keyboard workspace: musical mode ends and every note is released; a capture in progress stops.
@@ -1174,6 +1182,30 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       void audition.dispose();
     },
     release,
+    // The creative dock (#65): observe(fn) is told when the capture, its draft or the placement changes (returns an
+    // unsubscribe); setAnchor(beat) moves the insertion point of the next plan (a prepared plan is discarded, never
+    // silently moved); draft() describes the draft for the Arrangement's ghost lane. None of them writes.
+    observe(fn) { observers.add(fn); return () => observers.delete(fn); },
+    setAnchor(beat) {
+      const value = Math.max(0, Number(beat) || 0);
+      if (Math.abs(value - placement.anchor) < 1e-9) return;
+      placement = {...placement, anchor: value};
+      if (plan) { plan = null; message = 'The insertion point moved: prepare the notes again to add them.'; drawStatus(); }
+      drawTransfer();
+    },
+    draft() {
+      const project = detail?.project.id ?? null;
+      if (recorder.recording) return {project, state: 'recording', seconds: recorder.seconds, anchor: placement.anchor, notes: [], count: capturedNotes, sound: soundName()};
+      if (!capture) return added ? {project, state: 'added', anchor: placement.anchor, added: {...added}} : null;
+      const notes = sourceNotes();
+      return {project, state: notes.length ? 'ready' : 'empty', anchor: placement.anchor, seconds: capture.present.length,
+        notes: notes.map(n => ({key: n.key, onset: n.onset, offset: n.offset})), count: notes.length, edited: edited(capture),
+        source: placement.source, sound: capture.sound?.kind === 'reference' ? 'reference tone' : capture.sound?.name || 'reference tone',
+        plan: plan && {first: plan.first, last: plan.last, target: plan.targetLabel, plays: plan.plays, revision: plan.revision, extendBy: plan.extendBy || 0},
+        added: added && {...added}};
+    },
+    // Whether a draft of this page would be lost: a capture running or an edited capture not added.
+    unsaved: () => recorder.recording || edited(capture) || [...projectTakes.values()].some(item => edited(item.capture)),
     // Repaints the keyboard's inspector (Studio calls this where it would otherwise show the score's inspector).
     paintInspector,
     get enabled() { return enabled; },
