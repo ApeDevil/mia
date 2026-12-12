@@ -8,6 +8,11 @@
 - Stems now show their sample peak only; true peak is reported for the premaster and the master, the files that are delivered. The master's loudness in Review now comes from the same measurement as the master report (it can differ from the earlier FFmpeg figure by up to about 0.3 LU on very short songs).
 - Masters sound exactly as before.
 
+## Fast command line and a lean server (#94)
+
+- `./music mia …` answers in about 40 ms instead of about 0.8 s while Mia is running, with the same output; without a running Mia it starts about a third faster and smaller.
+- The running Mia stays small: previews, auditions and audio analysis run in a separate worker that ends when idle, so Mia holds about 50–60 MiB after a working session instead of about 230 MiB.
+
 ## Rust workspace and build plumbing (#82)
 
 - Mia's image now contains its first Rust code, the `mia_core` module, built from `.studio/engine` with a pinned toolchain and locked crates. Nothing uses it yet, so Mia behaves exactly as before; later engine work builds on it.

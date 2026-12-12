@@ -15,6 +15,10 @@ from pathlib import Path
 
 from pydantic import TypeAdapter
 
+from .lazy import numeric
+
+numeric()   # before Mia's modules import numpy or soundfile (#94)
+
 from . import mia_sound as sound, paths, studio, workspace
 from .model import SamplePitch, sampler_region
 
