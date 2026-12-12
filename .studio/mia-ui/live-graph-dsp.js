@@ -9,8 +9,13 @@
 // reference; arithmetic here is 64-bit where Faust computes 32-bit, except the oscillator phase, which accumulates
 // in 32-bit as there (tests/browser/verify-live-graph-dsp.mjs measures the difference).
 //
+// Coefficients are computed once where their inputs cannot change (#80): an unmodulated detune, octave shift, gain or
+// pan, and a filter's `tan` whenever its cutoff and Q equal the previous sample's. Each cached value is the same
+// expression on the same operands, evaluated in the same order, so the output stays bit-identical to computing it
+// every sample (tests/browser/verify-live-graph-cache.mjs compares sample by sample).
+//
 // The module has no imports, so the AudioWorklet (live-graph-worklet.js), the page and Node checks share it.
-export const LIVE_GRAPH = Object.freeze({version: 1, fade: 240 / 48000, nodes: 32});
+export const LIVE_GRAPH = Object.freeze({version: 1, fade: 240 / 48000, nodes: 32, block: 128});
 
 const TAU = 2 * Math.PI;
 const frac = x => x - Math.floor(x);
@@ -108,148 +113,227 @@ export function validate(program) {
   return program;
 }
 
-// One voice: `step(gv)` advances one sample with the note signal gv (velocity while held, -1 while released but
-// alive) and returns the output in out[0] (and out[1] for a stereo program). The note's pitch and resting expression
-// are fixed for the voice (the Keyboard sends no bend or expression curves).
+// One voice. `render(gv, n)` advances n samples (at most LIVE_GRAPH.block) with the note signal gv[i] (velocity while
+// held, -1 while released but alive) and leaves the output in `left` and `right` (the same array for a mono
+// program); `step(gv)` advances one sample and returns [left, right] in `out`. The note's pitch and resting
+// expression are fixed for the voice (the Keyboard sends no bend or expression curves).
+//
+// A block is computed node by node (#80): every node runs its whole block before the next, in topological order. As
+// every input and modulation source is an earlier node of the same sample, this is exactly the arithmetic of
+// computing sample by sample, but the interpreter dispatches once per node and block instead of once per sample.
 export function createVoice(program, {values = valuesOf(program), hz, sampleRate}) {
   validate(program);
-  const n = program.nodes.length, sr = sampleRate;
-  const v = new Float64Array(2 * n);                 // node outputs: [left or mono, right]
-  const out = new Float64Array(2);
+  const B = LIVE_GRAPH.block, sr = sampleRate;
+  const L = program.nodes.map(() => new Float64Array(B)), R = program.nodes.map(() => new Float64Array(B));
+  const onsetOf = new Float64Array(B), gateOf = new Float64Array(B), aliveOf = new Float64Array(B), heldOf = new Float64Array(B);
   const expression = program.binding.expression;
   let gatePrev = 0, held = 0;                        // voice note signals (velocityIn = sAndH(onset, gv))
-  const ops = program.nodes.map((node, i) => {
-    const P = values[i], mod = node.modulation || {}, inp = node.inputs, a = 2 * i, resets = node.reset;
-    const gen = node.generator ? 1 : 0;
-    // A parameter with its modulation: base + Σ (offset + depth × source), every sample.
+  const kernels = program.nodes.map((node, i) => {
+    const P = values[i], mod = node.modulation || {}, inp = node.inputs, resets = node.reset;
+    const gen = node.generator ? 1 : 0, o = L[i], o2 = R[i];
+    const fills = [];
+    const fixed = name => !mod[name]?.length;       // the parameter is the same every sample
+    // A parameter's values over the block: base + Σ (offset + depth × source) for every sample, filled before the
+    // node runs; a parameter without modulation is its value, filled once.
     const param = name => {
-      const links = mod[name];
-      if (!links?.length) { const c = P[name]; return () => c; }
-      const base = P[name], src = links.map(l => 2 * l[0]), depth = links.map(l => l[1]), offset = links.map(l => l[2]);
-      return () => { let x = base; for (let k = 0; k < src.length; k++) x += offset[k] + depth[k] * v[src[k]]; return x; };
+      const buffer = new Float64Array(B), links = mod[name];
+      if (fixed(name)) { buffer.fill(P[name]); return buffer; }
+      const base = P[name], src = links.map(l => L[l[0]]), depth = links.map(l => l[1]), offset = links.map(l => l[2]);
+      if (links.length === 1) {
+        const s = src[0], d = depth[0], f = offset[0];
+        fills.push(n => { for (let j = 0; j < n; j++) buffer[j] = base + (f + d * s[j]); });
+      } else fills.push(n => {
+        for (let j = 0; j < n; j++) { let x = base; for (let k = 0; k < src.length; k++) x += offset[k] + depth[k] * src[k][j]; buffer[j] = x; }
+      });
+      return buffer;
     };
-    const at = port => 2 * inp[port];
-    const pitched = () => { const p = at('pitch'), ratio = param('ratio'), detune = param('detune'); return () => v[p] * ratio() * 2 ** (detune() / 1200); };
+    const left = port => L[inp[port]], right = port => R[inp[port]];
+    const reset = j => resets ? onsetOf[j] : 0;
+    const level = j => gen ? aliveOf[j] : 1;
+    // An oscillator's frequency over the block: pitch × ratio × 2^(detune / 1200), the power computed once when the
+    // detune is not modulated.
+    const pitched = () => {
+      const p = left('pitch'), ratio = param('ratio'), detune = param('detune'), f = new Float64Array(B);
+      if (fixed('detune')) { const shift = 2 ** (P.detune / 1200); fills.push(n => { for (let j = 0; j < n; j++) f[j] = p[j] * ratio[j] * shift; }); }
+      else fills.push(n => { for (let j = 0; j < n; j++) f[j] = p[j] * ratio[j] * 2 ** (detune[j] / 1200); });
+      return f;
+    };
     // The phase accumulates in 32-bit floating point, as the offline engine's: in 64 bits it would drift from the
     // reference by about 1e-4 cycles per second.
-    const phasor = () => { let y = 0; return (f, reset) => (y = Math.fround(frac(Math.fround(Math.fround(f / sr) + Math.fround(y * (1 - reset)))))); };
+    const phasor = () => { let y = 0; return (f, r) => (y = Math.fround(frac(Math.fround(Math.fround(f / sr) + Math.fround(y * (1 - r)))))); };
+    // Filters recompute their coefficients only when the cutoff or Q differs from the previous sample's.
     const svf = mode => {
-      let s1 = 0, s2 = 0;
-      return (x, fc, q, reset) => {
-        const g = Math.tan(Math.PI * Math.min(fc, 0.49 * sr) / sr), k = 1 / q;
-        const a1 = 1 / (1 + g * (g + k)), a2 = g * a1, a3 = g * a2;
-        const c1 = s1 * (1 - reset), c2 = s2 * (1 - reset), v3 = x - c2;
+      let s1 = 0, s2 = 0, lastFc = NaN, lastQ = NaN, k = 0, a1 = 0, a2 = 0, a3 = 0;
+      return (x, fc, q, r) => {
+        if (fc !== lastFc || q !== lastQ || fc === 0 || q === 0) {     // ±0 compare equal but give ±0 coefficients
+          lastFc = fc; lastQ = q;
+          const g = Math.tan(Math.PI * Math.min(fc, 0.49 * sr) / sr);
+          k = 1 / q; a1 = 1 / (1 + g * (g + k)); a2 = g * a1; a3 = g * a2;
+        }
+        const c1 = s1 * (1 - r), c2 = s2 * (1 - r), v3 = x - c2;
         const v1 = a1 * c1 + a2 * v3, v2 = c2 + a2 * c1 + a3 * v3;
         s1 = 2 * v1 - c1; s2 = 2 * v2 - c2;
         return mode === 0 ? v2 : mode === 1 ? k * v1 : x - k * v1 - v2;
       };
     };
     const onePole = mode => {
-      let s = 0;
-      return (x, fc, reset) => {
-        const g = Math.tan(Math.PI * Math.min(fc, 0.49 * sr) / sr), G = g / (1 + g);
-        const c = s * (1 - reset), w = (x - c) * G, lp = w + c;
+      let s = 0, lastFc = NaN, G = 0;
+      return (x, fc, r) => {
+        if (fc !== lastFc || fc === 0) { lastFc = fc; const g = Math.tan(Math.PI * Math.min(fc, 0.49 * sr) / sr); G = g / (1 + g); }
+        const c = s * (1 - r), w = (x - c) * G, lp = w + c;
         s = lp + w;
         return mode === 0 ? lp : x - lp;
       };
     };
-    switch (node.op) {
-      case 'pitch': return () => { v[a] = hz; };
-      case 'gate': return (onset, gate) => { v[a] = gate; };
-      case 'velocity': return () => { v[a] = held; };
-      case 'expression': return () => { v[a] = expression; };
-      case 'constant': { const c = P.value; return () => { v[a] = c; }; }
+    const kernel = (() => { switch (node.op) {
+      case 'pitch': o.fill(hz); return null;
+      case 'expression': o.fill(expression); return null;
+      case 'constant': o.fill(P.value); return null;
+      case 'gate': return n => { for (let j = 0; j < n; j++) o[j] = gateOf[j]; };
+      case 'velocity': return n => { for (let j = 0; j < n; j++) o[j] = heldOf[j]; };
       case 'adsr': {
-        const g = at('gate'), A = P.attack, D = P.decay, S = P.sustain, R = P.release;
-        let prev = 0, gp = 0, er = 0, ef = 0, start = 0, level = 0;
-        return () => {
-          const x = v[g], rise = x > 0.5 && gp <= 0.5 ? 1 : 0, fall = x <= 0.5 && gp > 0.5 ? 1 : 0;
-          er = (er + 1) * (1 - rise); ef = (ef + 1) * (1 - fall);
-          if (rise) start = prev;
-          if (fall) level = prev;
-          const t = er / sr, tr = ef / sr;
-          const y = x > 0.5 ? (t < A ? start + (1 - start) * t / A : Math.max(S, 1 - (1 - S) * (t - A) / D)) : Math.max(0, level * (1 - tr / R));
-          gp = x; prev = y; v[a] = y;
+        const g = left('gate'), A = P.attack, D = P.decay, S = P.sustain, Rl = P.release;
+        let prev = 0, gp = 0, er = 0, ef = 0, start = 0, lvl = 0;
+        return n => {
+          for (let j = 0; j < n; j++) {
+            const x = g[j], rise = x > 0.5 && gp <= 0.5 ? 1 : 0, fall = x <= 0.5 && gp > 0.5 ? 1 : 0;
+            er = (er + 1) * (1 - rise); ef = (ef + 1) * (1 - fall);
+            if (rise) start = prev;
+            if (fall) lvl = prev;
+            const t = er / sr, tr = ef / sr;
+            const y = x > 0.5 ? (t < A ? start + (1 - start) * t / A : Math.max(S, 1 - (1 - S) * (t - A) / D)) : Math.max(0, lvl * (1 - tr / Rl));
+            gp = x; prev = y; o[j] = y;
+          }
         };
       }
       case 'trigger-ad': {
-        const g = at('gate'), A = P.attack, D = P.decay;
+        const g = left('gate'), A = P.attack, D = P.decay;
         let gp = 0, er = 0;
-        return () => {
-          const x = v[g], rise = x > 0.5 && gp <= 0.5 ? 1 : 0;
-          er = (er + 1) * (1 - rise); gp = x;
-          const t = er / sr;
-          v[a] = Math.max(0, Math.min(t / A, 1 - (t - A) / D));
+        return n => {
+          for (let j = 0; j < n; j++) {
+            const x = g[j], rise = x > 0.5 && gp <= 0.5 ? 1 : 0;
+            er = (er + 1) * (1 - rise); gp = x;
+            const t = er / sr;
+            o[j] = Math.max(0, Math.min(t / A, 1 - (t - A) / D));
+          }
         };
       }
-      case 'sine': { const f = pitched(), ph = phasor(); return (onset, gate, alive) => { v[a] = Math.sin(TAU * ph(f(), onset)) * (gen ? alive : 1); }; }
-      case 'triangle': { const f = pitched(), ph = phasor(); return (onset, gate, alive) => { v[a] = (1 - 4 * Math.abs(ph(f(), onset) - 0.5)) * (gen ? alive : 1); }; }
-      case 'saw': { const f = pitched(), ph = phasor(); return (onset, gate, alive) => { const hzNow = f(), p = ph(hzNow, onset); v[a] = (2 * p - 1 - blep(p, hzNow / sr)) * (gen ? alive : 1); }; }
+      case 'sine': { const f = pitched(), ph = phasor(); return n => { for (let j = 0; j < n; j++) o[j] = Math.sin(TAU * ph(f[j], onsetOf[j])) * level(j); }; }
+      case 'triangle': { const f = pitched(), ph = phasor(); return n => { for (let j = 0; j < n; j++) o[j] = (1 - 4 * Math.abs(ph(f[j], onsetOf[j]) - 0.5)) * level(j); }; }
+      case 'saw': { const f = pitched(), ph = phasor(); return n => { for (let j = 0; j < n; j++) { const p = ph(f[j], onsetOf[j]); o[j] = (2 * p - 1 - blep(p, f[j] / sr)) * level(j); } }; }
       case 'pulse': {
         const f = pitched(), w = param('width'), ph = phasor();
-        return (onset, gate, alive) => {
-          const hzNow = f(), width = w(), p = ph(hzNow, onset), dt = hzNow / sr;
-          v[a] = ((p < width ? 1 : -1) + blep(p, dt) - blep(frac(p + 1 - width), dt)) * (gen ? alive : 1);
+        return n => {
+          for (let j = 0; j < n; j++) {
+            const hzNow = f[j], width = w[j], p = ph(hzNow, onsetOf[j]), dt = hzNow / sr;
+            o[j] = ((p < width ? 1 : -1) + blep(p, dt) - blep(frac(p + 1 - width), dt)) * level(j);
+          }
         };
       }
-      case 'pm-sine': { const f = pitched(), index = param('index'), m = at('modulator'), ph = phasor(); return (onset, gate, alive) => { v[a] = Math.sin(TAU * ph(f(), onset) + index() * v[m]) * (gen ? alive : 1); }; }
+      case 'pm-sine': {
+        const f = pitched(), index = param('index'), m = left('modulator'), ph = phasor();
+        return n => { for (let j = 0; j < n; j++) o[j] = Math.sin(TAU * ph(f[j], onsetOf[j]) + index[j] * m[j]) * level(j); };
+      }
       case 'noise': {
         const seed = Math.trunc(P.seed);
         let state = 0;
-        return (onset, gate, alive) => {
-          state = onset ? (Math.imul(seed, 1103515245) + 12345) | 0 : (Math.imul(state, 1103515245) + 12345) | 0;
-          v[a] = state / 2147483647 * (gen ? alive : 1);
+        return n => {
+          for (let j = 0; j < n; j++) {
+            state = onsetOf[j] ? (Math.imul(seed, 1103515245) + 12345) | 0 : (Math.imul(state, 1103515245) + 12345) | 0;
+            o[j] = state / 2147483647 * level(j);
+          }
         };
       }
-      case 'lfo': { const rate = P.rate, ph = phasor(); return onset => { v[a] = Math.sin(TAU * ph(rate, onset)); }; }
-      case 'multiply': { const x = at('input'), l = at('level'); return () => { v[a] = v[x] * v[l]; }; }
-      case 'ring': { const l = at('left'), r = at('right'); return () => { v[a] = v[l] * v[r]; }; }
-      case 'amplitude': { const x = at('input'), level = param('level'); return () => { v[a] = v[x] * level(); }; }
-      case 'gain': { const x = at('input'), db = param('decibels'); return () => { v[a] = v[x] * 10 ** (db() / 20); }; }
-      case 'mix': { const l = at('left'), r = at('right'); return () => { v[a] = v[l] + v[r]; }; }
-      case 'soft-clip': { const x = at('input'), drive = param('drive'); return () => { v[a] = Math.tanh(v[x] * drive()) * 0.5; }; }
+      case 'lfo': { const rate = P.rate, ph = phasor(); return n => { for (let j = 0; j < n; j++) o[j] = Math.sin(TAU * ph(rate, onsetOf[j])); }; }
+      case 'multiply': { const x = left('input'), l = left('level'); return n => { for (let j = 0; j < n; j++) o[j] = x[j] * l[j]; }; }
+      case 'ring': { const l = left('left'), r = left('right'); return n => { for (let j = 0; j < n; j++) o[j] = l[j] * r[j]; }; }
+      case 'amplitude': { const x = left('input'), lv = param('level'); return n => { for (let j = 0; j < n; j++) o[j] = x[j] * lv[j]; }; }
+      case 'gain': {
+        const x = left('input'), db = param('decibels');
+        if (fixed('decibels')) { const k = 10 ** (P.decibels / 20); return n => { for (let j = 0; j < n; j++) o[j] = x[j] * k; }; }
+        return n => { for (let j = 0; j < n; j++) o[j] = x[j] * 10 ** (db[j] / 20); };
+      }
+      case 'mix': { const l = left('left'), r = left('right'); return n => { for (let j = 0; j < n; j++) o[j] = l[j] + r[j]; }; }
+      case 'soft-clip': { const x = left('input'), drive = param('drive'); return n => { for (let j = 0; j < n; j++) o[j] = Math.tanh(x[j] * drive[j]) * 0.5; }; }
       case 'one-pole-low': case 'one-pole-high': {
-        const x = at('input'), fc = param('cutoff'), f = onePole(node.op === 'one-pole-low' ? 0 : 1);
-        return onset => { v[a] = f(v[x], fc(), resets ? onset : 0); };
+        const x = left('input'), fc = param('cutoff'), f = onePole(node.op === 'one-pole-low' ? 0 : 1);
+        return n => { for (let j = 0; j < n; j++) o[j] = f(x[j], fc[j], reset(j)); };
       }
       case 'svf-low': case 'svf-high': case 'svf-band': {
-        const x = at('input'), fc = param('cutoff'), q = param('q'), f = svf({'svf-low': 0, 'svf-band': 1, 'svf-high': 2}[node.op]);
-        return onset => { v[a] = f(v[x], fc(), q(), resets ? onset : 0); };
+        const x = left('input'), fc = param('cutoff'), q = param('q'), f = svf({'svf-low': 0, 'svf-band': 1, 'svf-high': 2}[node.op]);
+        return n => { for (let j = 0; j < n; j++) o[j] = f(x[j], fc[j], q[j], reset(j)); };
       }
       case 'svf-tracked': {
-        const x = at('input'), p = at('pitch'), ratio = param('ratio'), oct = param('octaves'), q = param('q'), f = svf(0);
-        return onset => { v[a] = f(v[x], v[p] * ratio() * 2 ** oct(), q(), resets ? onset : 0); };
+        const x = left('input'), p = left('pitch'), ratio = param('ratio'), oct = param('octaves'), q = param('q'), f = svf(0);
+        if (fixed('octaves')) { const shift = 2 ** P.octaves; return n => { for (let j = 0; j < n; j++) o[j] = f(x[j], p[j] * ratio[j] * shift, q[j], reset(j)); }; }
+        return n => { for (let j = 0; j < n; j++) o[j] = f(x[j], p[j] * ratio[j] * 2 ** oct[j], q[j], reset(j)); };
       }
-      case 'pan': { const x = at('input'), pan = param('pan'); return () => { const angle = (pan() + 1) * Math.PI / 4; v[a] = v[x] * Math.cos(angle); v[a + 1] = v[x] * Math.sin(angle); }; }
-      case 'join': { const l = at('left'), r = at('right'); return () => { v[a] = v[l]; v[a + 1] = v[r]; }; }
-      case 'left': { const x = at('input'); return () => { v[a] = v[x]; }; }
-      case 'right': { const x = at('input'); return () => { v[a] = v[x + 1]; }; }
-      case 'to-mono': { const x = at('input'); return () => { v[a] = (v[x] + v[x + 1]) * 0.5; }; }
-      case 'stereo-mix': { const l = at('left'), r = at('right'); return () => { v[a] = v[l] + v[r]; v[a + 1] = v[l + 1] + v[r + 1]; }; }
-      case 'stereo-gain': { const x = at('input'), db = param('decibels'); return () => { const k = 10 ** (db() / 20); v[a] = v[x] * k; v[a + 1] = v[x + 1] * k; }; }
-      case 'balance': { const x = at('input'), b = param('balance'); return () => { const k = b(); v[a] = v[x] * Math.min(1, 1 - k); v[a + 1] = v[x + 1] * Math.min(1, 1 + k); }; }
-      case 'width': { const x = at('input'), w = param('width'); return () => { const mid = (v[x] + v[x + 1]) * 0.5, side = (v[x] - v[x + 1]) * 0.5 * w(); v[a] = mid + side; v[a + 1] = mid - side; }; }
+      case 'pan': {
+        const x = left('input'), pan = param('pan');
+        if (fixed('pan')) {
+          const angle = (P.pan + 1) * Math.PI / 4, l = Math.cos(angle), r = Math.sin(angle);
+          return n => { for (let j = 0; j < n; j++) { o[j] = x[j] * l; o2[j] = x[j] * r; } };
+        }
+        return n => { for (let j = 0; j < n; j++) { const angle = (pan[j] + 1) * Math.PI / 4; o[j] = x[j] * Math.cos(angle); o2[j] = x[j] * Math.sin(angle); } };
+      }
+      case 'join': { const l = left('left'), r = left('right'); return n => { for (let j = 0; j < n; j++) { o[j] = l[j]; o2[j] = r[j]; } }; }
+      case 'left': { const x = left('input'); return n => { for (let j = 0; j < n; j++) o[j] = x[j]; }; }
+      case 'right': { const x = right('input'); return n => { for (let j = 0; j < n; j++) o[j] = x[j]; }; }
+      case 'to-mono': { const x = left('input'), y = right('input'); return n => { for (let j = 0; j < n; j++) o[j] = (x[j] + y[j]) * 0.5; }; }
+      case 'stereo-mix': {
+        const l = left('left'), l2 = right('left'), r = left('right'), r2 = right('right');
+        return n => { for (let j = 0; j < n; j++) { o[j] = l[j] + r[j]; o2[j] = l2[j] + r2[j]; } };
+      }
+      case 'stereo-gain': {
+        const x = left('input'), y = right('input'), db = param('decibels');
+        if (fixed('decibels')) { const k = 10 ** (P.decibels / 20); return n => { for (let j = 0; j < n; j++) { o[j] = x[j] * k; o2[j] = y[j] * k; } }; }
+        return n => { for (let j = 0; j < n; j++) { const k = 10 ** (db[j] / 20); o[j] = x[j] * k; o2[j] = y[j] * k; } };
+      }
+      case 'balance': {
+        const x = left('input'), y = right('input'), b = param('balance');
+        return n => { for (let j = 0; j < n; j++) { const k = b[j]; o[j] = x[j] * Math.min(1, 1 - k); o2[j] = y[j] * Math.min(1, 1 + k); } };
+      }
+      case 'width': {
+        const x = left('input'), y = right('input'), w = param('width');
+        return n => { for (let j = 0; j < n; j++) { const mid = (x[j] + y[j]) * 0.5, side = (x[j] - y[j]) * 0.5 * w[j]; o[j] = mid + side; o2[j] = mid - side; } };
+      }
       case 'stereo-svf-low': {
-        const x = at('input'), fc = param('cutoff'), q = param('q'), fl = svf(0), fr = svf(0);
-        return onset => { const c = fc(), r = q(), reset = resets ? onset : 0; v[a] = fl(v[x], c, r, reset); v[a + 1] = fr(v[x + 1], c, r, reset); };
+        const x = left('input'), y = right('input'), fc = param('cutoff'), q = param('q'), fl = svf(0), fr = svf(0);
+        return n => { for (let j = 0; j < n; j++) { const c = fc[j], r = q[j], z = reset(j); o[j] = fl(x[j], c, r, z); o2[j] = fr(y[j], c, r, z); } };
       }
-      case 'pass': { const x = at('input'), stereo = node.channels === 2; return () => { v[a] = v[x]; if (stereo) v[a + 1] = v[x + 1]; }; }
+      case 'pass': {
+        const x = left('input'), y = right('input'), stereo = node.channels === 2;
+        return n => { for (let j = 0; j < n; j++) { o[j] = x[j]; if (stereo) o2[j] = y[j]; } };
+      }
       default: throw new RangeError(`${node.id} uses ${node.op}, which the interpreter does not implement`);
-    }
-  });
-  const o = 2 * program.output, stereo = program.channels === 2;
-  return {
-    out,
+    } })();
+    if (!kernel) return null;
+    return fills.length ? n => { for (const fill of fills) fill(n); kernel(n); } : kernel;
+  }).filter(Boolean);
+  const outLeft = L[program.output], outRight = program.channels === 2 ? R[program.output] : outLeft;
+  const out = new Float64Array(2), one = new Float64Array(1);
+  const voice = {
+    left: outLeft, right: outRight, out,
+    render(gv, n) {
+      if (!(n <= B)) throw new RangeError(`A voice renders at most ${B} frames at once`);
+      for (let j = 0; j < n; j++) {
+        const g = gv[j], gate = g > 0 ? 1 : 0;
+        const onset = gate > 0.5 && gatePrev <= 0.5 ? 1 : 0;
+        if (onset) held = g;
+        gatePrev = gate;
+        onsetOf[j] = onset; gateOf[j] = gate; aliveOf[j] = g !== 0 ? 1 : 0; heldOf[j] = held;
+      }
+      for (let k = 0; k < kernels.length; k++) kernels[k](n);
+      return voice;
+    },
     step(gv) {
-      const gate = gv > 0 ? 1 : 0, alive = gv !== 0 ? 1 : 0;
-      const onset = gate > 0.5 && gatePrev <= 0.5 ? 1 : 0;
-      if (onset) held = gv;
-      gatePrev = gate;
-      for (let k = 0; k < n; k++) ops[k](onset, gate, alive);
-      out[0] = v[o]; out[1] = stereo ? v[o + 1] : v[o];
+      one[0] = gv;
+      voice.render(one, 1);
+      out[0] = outLeft[0]; out[1] = outRight[0];
       return out;
     },
   };
+  return voice;
 }
 
 // The note signal of a voice through its life, as tools/native_voices.py slot_signals: velocity while the key is
