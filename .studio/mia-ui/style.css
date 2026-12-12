@@ -148,6 +148,8 @@ th { color:var(--text-3); font-weight:600; font-size:var(--text-sm) }
 .job-dot.running { background:var(--text); animation:pulse 1.4s ease-in-out infinite }
 .job-dot.failed { background:var(--state-error); border-radius:1px }
 .job-dot.review { background:var(--intent-mark) }
+.job-dot.queued { background:transparent; box-shadow:inset 0 0 0 1.5px var(--text) }
+.job-dot.cancelled { background:var(--border-strong) }
 @keyframes pulse { 50% { opacity:.35 } }
 @media (prefers-reduced-motion:reduce) { .job-dot.running { animation:none } }
 

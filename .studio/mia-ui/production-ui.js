@@ -10,7 +10,7 @@ const PROCESSOR_LABEL = {gain: "Gain", highpass: "High-pass", lowpass: "Low-pass
   delay: "Delay", "legacy.track_effects": "Legacy Track effects", "legacy.compressor": "Legacy master compressor"};
 const LOUDNESS = [["none", "None (unchanged)"], ["gain", "Static gain to target"], ["loudnorm-dynamic", "Dynamic loudnorm (explicit)"], ["legacy-loudnorm", "Legacy loudnorm"]];
 
-export function createProductionUI({escape, op, redraw, notice, listen = () => {}}) {
+export function createProductionUI({escape, op, redraw, notice, listen = () => {}, jobEvents = null}) {
   let registry = null, busy = false;
   const intelligence = createProductionIntelligence({escape, op, notice});
   const responses = new Map(), pending = new Set();
@@ -309,7 +309,8 @@ export function createProductionUI({escape, op, redraw, notice, listen = () => {
     const beats = detail.project.beats;
     const mine = audition && audition.project === detail.project.id ? audition : null;
     const fresh = mine && mine.revision === detail.revision;
-    const state = !mine ? "" : mine.state === "running" ? `<span class="badge">Rendering to the master stage…</span>`
+    const state = !mine ? "" : mine.state === "running" && mine.queued ? `<span class="badge">Queued${mine.position ? ` · position ${mine.position}` : ""}</span> <small class="quiet">Starts when the render before it is done.</small>`
+      : mine.state === "running" ? `<span class="badge">Rendering to the master stage…</span>`
       : mine.state === "failed" ? `<span class="badge error">Audition failed</span> <small>${escape(mine.error || "")}</small>`
       : `<span class="badge ${fresh ? "good" : "historical"}">${fresh ? "Exact master stage" : "Earlier revision"}</span>
          <small class="quiet">${mine.result.stage_reuse.reused} stages reused · ${mine.result.stage_reuse.computed} computed · ${mine.result.render_seconds.toFixed(1)} s · no loudness or delivery</small>
@@ -322,14 +323,37 @@ export function createProductionUI({escape, op, redraw, notice, listen = () => {
       ${state}</form>`;
   }
 
-  async function pollAudition() {
-    while (audition?.state === "running") {
-      await new Promise(resolve => setTimeout(resolve, 900));
-      const job = await op("job", {job: audition.job}).catch(error => ({state: "failed", error: error.message}));
-      if (job.state === "running" || job.state === "unknown" && !job.error) continue;
-      Object.assign(audition, job.state === "passed" ? {state: "passed", result: job.audition} : {state: "failed", error: job.error || job.state});
+  // The audition job's state, from the server's job events (#83) or, without them, from reading the job.
+  function follow(job) {
+    if (!audition || job.id !== audition.job) return false;
+    if (job.state === "queued" || job.state === "running" || job.state === "unknown" && !job.error) {
+      audition.position = job.state === "queued" ? job.position : null;
+      audition.queued = job.state === "queued";
+      return false;
+    }
+    Object.assign(audition, job.state === "passed" ? {state: "passed", result: job.audition, queued: false}
+      : {state: "failed", queued: false, error: job.state === "cancelled" ? "Cancelled before it started." : job.error || job.state});
+    return true;
+  }
+  jobEvents?.subscribe(jobs => {
+    if (audition?.state !== "running") return;
+    const job = jobs.find(item => item.id === audition.job);
+    const wasQueued = audition.queued, position = audition.position;
+    if (!job) return;
+    if (follow(job)) {
       paint();
       if (audition.state === "passed") playAudition();
+    } else if (wasQueued !== audition.queued || position !== audition.position) paint();
+  });
+  async function pollAudition() {
+    while (audition?.state === "running" && !jobEvents?.live) {
+      await new Promise(resolve => setTimeout(resolve, 900));
+      if (jobEvents?.live) return;
+      const job = await op("job", {job: audition.job}).catch(error => ({id: audition?.job, state: "failed", error: error.message}));
+      if (follow(job)) {
+        paint();
+        if (audition.state === "passed") playAudition();
+      } else if (audition?.queued) paint();
     }
   }
   function playAudition() {
@@ -504,9 +528,11 @@ export function createProductionUI({escape, op, redraw, notice, listen = () => {
         const start = Number(values.start), end = Number(values.end);
         if (!(start >= 0 && end > start)) throw new Error("Choose a passage with an end after its start.");
         const job = await op("production_audition", {project_id: p.id, start, end});
-        audition = {job: job.id, project: p.id, revision: detail.revision, number: p.revision, start, end, state: job.state === "failed" ? "failed" : "running", error: job.error};
+        audition = {job: job.id, project: p.id, revision: detail.revision, number: p.revision, start, end, state: "running", error: job.error};
+        follow(job);
         paint();
-        pollAudition();
+        if (audition.state === "passed") playAudition();
+        else if (!jobEvents?.live) pollAudition();
         return;
       }
       if (kind === "create") {

@@ -191,15 +191,27 @@ def identifier(value):
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*',value):raise ValueError('Unsafe identifier: '+value)
     return value
 
+# The id a project file declares, by the file's exact identity (path, inode, size, mtime): every writer replaces a
+# project file atomically or rewrites it, so a changed file is read again. Bounded by the number of project files.
+_DECLARED={}
+def _declared_id(f):
+    status=f.stat()
+    key=(status.st_ino,status.st_size,status.st_mtime_ns)
+    known=_DECLARED.get(f)
+    if known is None or known[0]!=key:
+        known=_DECLARED[f]=(key,identifier(json.loads(f.read_text())['id']))
+    return known[1]
+
 def discover():
     result={}
     if WORKSPACE is None:return result
     base=WORKSPACE.resolve()
     for f in sorted((WORKSPACE/'Projects').glob('*/Composition/project.json')):
         if not f.resolve().is_relative_to(base):raise ValueError('Project escapes the workspace: '+f.parent.parent.name)
-        id=identifier(json.loads(f.read_text())['id'])
+        id=_declared_id(f)
         if id in result:raise ValueError('Duplicate project identifier: '+id)
         result[id]=f
+    if len(_DECLARED)>4*len(result)+64:_DECLARED.clear()
     return result
 
 def locate(name):

@@ -142,6 +142,8 @@ def _declarations():
         o("render", "mia_core:run_job", "Start an isolated production render job for the current project revision, optionally of a named Performance or through a named Production (or legacy) without selecting it.", X),
         o("jobs", "mia_core:jobs", "List recent render jobs.", R),
         o("job", "mia_core:job_status", "Read one render job's state and result.", R),
+        o("job_cancel", "mia_core:job_cancel", "Cancel a queued render job before it starts; a running render is not stopped.", X,
+          arguments=contracts.JobArguments, result=contracts.JobState),
         o("masters", "workspace:list_masters", "List human-accepted masters with integrity checks.", R),
         o("production_review", "mia_review:production_review", "Read render evidence, analysis and retained performances for Review.", R),
         o("production_charts", "mia_review:production_charts", "Draw a render's Review charts when they are pending after an interruption or failed; reuses equal charts and never changes audio or measurements.", D,
@@ -409,6 +411,7 @@ RESOURCES = {
                      "method's maximum_seconds parameter (default 600 or 900 s, never above 3600 s) of decoded audio, "
                      "pitch tracking in 30 s blocks; the Observation records elapsed time and audio seconds"},
     "realization": {"cost": "large", "bound": "reads one existing render; never renders"},
+    "job_cancel": {"execution": "inline", "cost": "small", "bound": "one job record; stops at most one worker that has not started"},
     "transcription_proposal_generate": {"cost": "bounded", "bound": "one note-candidates Observation; one dry-run transaction per alternative"},
     "harmonization_proposal_generate": {"cost": "bounded", "bound": "beam search over at most 64 spans and the chosen chord vocabulary"},
     "bass_line_proposal_generate": {"cost": "bounded", "bound": "one alternative per style over at most 256 chord spans"},

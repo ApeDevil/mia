@@ -649,6 +649,20 @@ class PlaybackTiming(ResultModel):
     reason: StrictStr
 
 
+class JobArguments(Arguments):
+    job: Identifier = Field(description="A render job id, as `render`, `production_audition` or `jobs` returned it")
+
+
+class JobState(BaseModel):
+    """A render job record with its state; other fields (timings, analysis, the passage) depend on the kind."""
+    model_config = ConfigDict(extra="allow")
+    id: StrictStr
+    project: StrictStr
+    state: Literal["queued", "running", "passed", "review", "failed", "cancelled", "unknown"]
+    position: StrictInt | None = Field(default=None, description="1-based place in the queue while queued")
+    error: StrictStr | None = None
+
+
 class ChartsState(ResultModel):
     project_id: StrictStr
     run: StrictStr | None = None

@@ -3,7 +3,9 @@
 
 Each contract is a declaration next to the code and a check here that fails when the code stops honouring it:
 every cache area is declared and reported, and render workers are bounded and coalesced."""
+import os
 import re
+import signal
 import subprocess
 from pathlib import Path
 
@@ -45,43 +47,22 @@ def test_storage_reports_every_cache_area_and_undeclared_bytes(project):
     assert "cache:vocals" not in classes   # an empty area is not listed
 
 
-class Sleeper:
-    """A stand-in render worker: a real process that lives until it is stopped."""
-
-    def __init__(self):
-        self.started = []
-        self.popen = subprocess.Popen   # the real one; the test replaces the module attribute
-
-    def __call__(self, command, **options):
-        process = self.popen(["sleep", "60"], **options)
-        self.started.append(process)
-        return process
-
-    def stop(self):
-        for process in self.started:
-            process.kill()
-            process.wait()
-
-
-def test_render_jobs_coalesce_equal_requests_and_refuse_past_the_limit(project, monkeypatch):
-    sleeper = Sleeper()
-    monkeypatch.setattr(mia_core.subprocess, "Popen", sleeper)
-    monkeypatch.setenv("MIA_RENDER_JOBS", "2")
+def test_render_jobs_coalesce_equal_requests_and_queue_past_the_worker_limit(project, monkeypatch):
+    """A waiting job costs a record, not a process: workers stay within MIA_RENDER_JOBS (#46, #83)."""
+    started, popen = [], subprocess.Popen
+    monkeypatch.setattr(mia_core.subprocess, "Popen", lambda command, **options: started.append(command) or
+                        popen(["sleep", "60"], **options))
+    monkeypatch.setenv("MIA_RENDER_JOBS", "1")
     try:
         first = mia_core.run_job(PROJECT)
-        assert first["state"] == "running" and len(sleeper.started) == 1
-        again = mia_core.run_job(PROJECT)   # the same request while it runs joins it: no second worker
-        assert again["id"] == first["id"] and again["joined"] is True and len(sleeper.started) == 1
-        passage = mia_core.run_job(PROJECT, audition={"start": 0, "end": 4})   # a different request
-        assert passage["id"] != first["id"] and len(sleeper.started) == 2
-        with pytest.raises(ValueError, match="at most 2 run at once"):
-            mia_core.run_job(PROJECT, audition={"start": 4, "end": 8})
-        assert len(sleeper.started) == 2   # refused before any work
-        sleeper.stop()
-        after = mia_core.run_job(PROJECT)   # a finished worker frees its place and is never joined
-        assert after["id"] not in {first["id"], passage["id"]} and len(sleeper.started) == 3
+        again = mia_core.run_job(PROJECT)   # the same request while it is unfinished joins it: no second worker
+        assert again["id"] == first["id"] and again["joined"] is True and len(started) == 1
+        passage = mia_core.run_job(PROJECT, audition={"start": 0, "end": 4})   # a different request waits
+        assert passage["state"] == "queued" and len(started) == 1
+        assert len(mia_core._active_jobs()) == 1
     finally:
-        sleeper.stop()
+        for record in mia_core._active_jobs():
+            os.kill(record["worker_pid"], signal.SIGKILL)
 
 
 def test_render_job_limit_is_validated(monkeypatch):
