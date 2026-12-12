@@ -34,7 +34,8 @@ RUNTIME_PACKAGES = ("dawdreamer", "pedalboard", "numpy", "scipy", "soundfile")
 
 
 def digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+    from . import identity
+    return identity.digest(value, allow_nan=True, default=str)
 
 
 def code(*functions):

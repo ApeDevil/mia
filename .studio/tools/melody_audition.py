@@ -32,7 +32,8 @@ TRACK_ID = "lab-melody"
 
 
 def _digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    from . import identity
+    return identity.digest(value, allow_nan=True)
 
 
 def cache_root():

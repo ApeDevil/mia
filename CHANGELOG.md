@@ -2,6 +2,11 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Identity primitives in Rust (#85)
+
+- Mia now computes its content identities in its Rust core: project revision and resource digests (canonical JSON), SHA-256, the decoded PCM identity of audio, and WAV reading and writing for those identities. Every digest is byte for byte the one Python computed before, so existing projects, renders and caches keep their identities.
+- `MIA_NATIVE_IDENTITY=off` switches back to the Python implementations, which stay as the reference the Rust code is tested against.
+
 ## Rust workspace and build plumbing (#82)
 
 - Mia's image now contains its first Rust code, the `mia_core` module, built from `.studio/engine` with a pinned toolchain and locked crates. Nothing uses it yet, so Mia behaves exactly as before; later engine work builds on it.
