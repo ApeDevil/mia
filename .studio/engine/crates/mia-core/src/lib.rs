@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Mia's native core. This first slice only establishes the build: the crate, its Python binding and the
-//! container plumbing (docs/architecture/rust-core.md). It holds no behaviour Mia depends on yet.
+//! Mia's native core (docs/architecture/rust-core.md): the crate, its Python binding and the container plumbing,
+//! and the live graph DSP that the Keyboard's AudioWorklet runs as WebAssembly ([`live_graph`], #92).
+
+pub mod live_graph;
 
 /// The crate version, as built into the binary.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

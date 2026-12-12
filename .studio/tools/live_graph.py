@@ -5,9 +5,10 @@ A native Graph Instrument renders offline through generated Faust programs (tool
 which stay the reference. The browser cannot run Faust, and compiling authored text into code there would be
 arbitrary code execution. Instead the effective graph of the Instrument (its pinned revision with the Instrument's
 exposed assignments and macros applied, tools/native_instruments.effective_graph) becomes a *live program*: a typed
-list of nodes in topological order, each an operation from a fixed table that the page's AudioWorklet interpreter
-(mia-ui/live-graph-dsp.js) implements with the same per-sample arithmetic as the Faust helpers in
-tools/native_primitives.py. Nothing in the program is code; unknown operations are refused by both sides.
+list of nodes in topological order, each an operation from a fixed table that the page's AudioWorklet runs through
+the compiled live graph DSP (engine/crates/mia-core/src/live_graph as WebAssembly, driven by mia-ui/live-graph-dsp.js)
+with the same per-sample arithmetic as the Faust helpers in tools/native_primitives.py. Nothing in the program is
+code; unknown operations are refused by all sides.
 
 The qualified subset is what that interpreter can reproduce for one voice of one note on the Keyboard:
 
@@ -34,7 +35,7 @@ from .native_voices import FADE_FRAMES
 LIVE_GRAPH_VERSION = 1
 # Bounds of one live graph voice: interpreted node evaluations per sample (the voice program's cost).
 LIMITS = {"nodes": 32, "voices": 16}
-# Operations the interpreter implements (live-graph-dsp.js OPS): primitive -> operation.
+# Operations the interpreter implements (live-graph-dsp.js SPEC, live_graph/mod.rs OPERATIONS): primitive -> operation.
 VOICE_OPS = {
     "note-pitch": "pitch", "note-gate": "gate", "note-velocity": "velocity", "note-expression": "expression",
     "adsr": "adsr", "trigger-ad": "trigger-ad", "pitched-sine": "sine", "pitched-saw": "saw", "pitched-pulse": "pulse",
