@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {$, icon, preference, remember, token} from '/ui.js';
 import {createScrubber} from '/scrub.js';
+import {decodeShared, pageContext} from '/page-audio.js';
 
 // The decoded PCM budget of the stem monitor (tools/stem_monitor.py) also bounds the master's scrub buffer.
 export const PCM_BUDGET = 256 * 1024 * 1024;
@@ -147,7 +148,8 @@ export function createTransport(notice, follow, onMeters, onMediaChange) {
   function dropDecoded(){
     if(!decoded)return;
     decoded.abort?.abort();
-    if(decoded.context&&decoded.context.state!=='closed')void decoded.context.close();
+    decoded.output.disconnect();
+    decoded.held?.release();
     decoded=null;
   }
   async function masterVoices(){
@@ -158,17 +160,21 @@ export function createTransport(notice, follow, onMeters, onMediaChange) {
     // Estimated before fetching: stereo float PCM at the playback device rate.
     const estimate=(Number.isFinite(duration)?duration:0)*48000*2*4;
     if(estimate>PCM_BUDGET)throw new Error('This audio is too long to scrub within the decoded audio budget. Click the ruler to seek instead.');
-    const abort=new AbortController(), audio=new AudioContext(), output=audio.createGain();
+    // The page's one clock and one decoded copy (#88): a render the overdub or A/B already decoded is shared.
+    const abort=new AbortController(), audio=pageContext(), output=audio.createGain();
     output.gain.value=player.volume;
     output.connect(audio.destination);
-    const entry=decoded={url,context:audio,output,abort,bytes:0};
+    const entry=decoded={url,context:audio,output,abort,bytes:0,held:null};
     entry.ready=(async()=>{
       const response=await fetch(url,{signal:abort.signal});
       if(!response.ok)throw new Error('The audio for scrubbing is unavailable.');
       const size=Number(response.headers.get('Content-Length')||0);
       if(size>PCM_BUDGET)throw new Error('This audio is too large to scrub. Click the ruler to seek instead.');
-      const buffer=await audio.decodeAudioData(await response.arrayBuffer());
-      entry.bytes=buffer.length*buffer.numberOfChannels*4;
+      const held=await decodeShared(await response.arrayBuffer(),{signal:abort.signal,label:'This audio'});
+      if(decoded!==entry){held.release();throw new DOMException('Superseded','AbortError');}
+      entry.held=held;
+      const buffer=held.buffer;
+      entry.bytes=held.bytes;
       if(entry.bytes>PCM_BUDGET)throw new Error('This audio is too long to scrub within the decoded audio budget.');
       return {context:audio,voices:[{buffer,destination:output}],duration:buffer.duration};
     })();

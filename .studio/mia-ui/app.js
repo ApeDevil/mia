@@ -8,6 +8,7 @@ import {createCompositionEditor} from "/composition.js";
 import {createUnderstanding} from "/understanding.js";
 import {createPerformanceUI} from "/performance-ui.js";
 import {createProductionUI, createABGraph} from "/production-ui.js";
+import {decodeShared, pageContext, pageAudioReport} from "/page-audio.js";
 import {$,escape,button,iconButton,viewTabs,workspaceBar,options,json,icon,preference,remember,theme,setTheme,familyClass} from "/ui.js";
 import {createTransport} from "/transport.js";
 import {createProjectDialog} from "/new-project.js";
@@ -69,7 +70,7 @@ function envelope(buffer){
     for(let i=0;i<data.length;i++){const v=Math.abs(data[i]);const k=(i/step)|0;if(v>peaks[k])peaks[k]=v;}}
   return {peaks:peaks.map(v=>Math.min(1,v)),seconds:buffer.duration};
 }
-function closeAB(){ab.graph?.close();ab.graph=null;ab.context?.close();ab.context=null;}
+function closeAB(){ab.graph?.close();ab.graph=null;ab.context=null;for(const item of ab.held.splice(0))item.release();}
 async function op(operation, arguments_={}) {
   const {token}=await session;
   const response=await fetch('/api/operation',{method:'POST',headers:{'Content-Type':'application/json','X-Mia-Token':token},
@@ -140,7 +141,7 @@ function arrangementSelectionStart(detail){
 // Read-only transport diagnostics for the browser checks (tests/browser/verify-playhead.cjs); nothing writes here.
 globalThis.miaPlaybackProbe=Object.freeze({time:()=>transport.time(),active:()=>transport.active(),scrub:()=>transport.scrubState(),
   grains:()=>transport.scrubLog.length,log:()=>transport.scrubLog.slice(),decodedBytes:()=>transport.decodedBytes(),
-  alignment:()=>playhead.alignment(),following:()=>playhead.following(),context:()=>transport.context()&&{...transport.context()},deck:()=>transport.deckProbe()});
+  alignment:()=>playhead.alignment(),following:()=>playhead.following(),context:()=>transport.context()&&{...transport.context()},deck:()=>transport.deckProbe(),pageAudio:()=>pageAudioReport()});
 const audition=(name,url,take=null)=>transport.load(name,url,take);
 const graphLab=createSoundLab(op,notice,(name,take)=>audition(name,audioURL(take.audio),take.profile?take:null),chart,
   project=>{chooseProject(project);libraryCache.clear();}, async(project,id)=>{
@@ -313,7 +314,7 @@ const understanding=createUnderstanding({escape,op,notice,redraw:refreshStudio,e
 const performanceUI=createPerformanceUI({escape,op,notice,redraw:refreshStudio,editor:()=>composition});
 const productionUI=createProductionUI({escape,op,notice,redraw:refreshStudio,listen:(name,query,source)=>transport.load(name,audioURL(query),null,source)});
 // A/B listening state is temporary and local to this page.
-const ab={slots:[null,null],active:0,match:true,matchable:null,graph:null,context:null,buffers:[null,null]};
+const ab={slots:[null,null],active:0,match:true,matchable:null,graph:null,context:null,buffers:[null,null],held:[]};
 const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio,understanding,performance:performanceUI,production:productionUI,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,
   playhead,playbackBeat:detail=>playhead.beat(detail),draftLane:(detail,percent)=>dock.laneMarkup(detail,percent)});
 setupStudioGestures({composition,currentDetail:()=>state.tab==='Studio'?state.detail:null,notice});
@@ -934,14 +935,21 @@ const actions = {
   },
   'ab-play':async()=>{
     closeAB();
-    ab.context=new AudioContext();
+    // The page's one clock and decoded-audio budget (#88); a render decoded elsewhere on the page is shared.
+    ab.context=pageContext();
+    const held=ab.held;
     const decode=async item=>{
       const response=await fetch(audioURL({project:state.project,...(item.run?{archive:item.run}:{}),...item.file}));
       const size=Number(response.headers.get('Content-Length')||0);
       if(size>256*1024*1024)throw new Error('This render is too large to decode for A/B listening.');
-      return ab.context.decodeAudioData(await response.arrayBuffer());
+      const decoded=await decodeShared(await response.arrayBuffer(),{label:'This render'});
+      held.push(decoded);
+      return decoded.buffer;
     };
-    const [a,b]=await Promise.all(ab.slots.map(decode));
+    let a,b;
+    try{[a,b]=await Promise.all(ab.slots.map(decode));}
+    catch(error){if(ab.held===held)closeAB();throw error;}
+    if(ab.held!==held||ab.context===null){for(const item of held.splice(0))item.release();return;}
     ab.graph=createABGraph(ab.context,{buffer:a,lufs:ab.slots[0].lufs},{buffer:b,lufs:ab.slots[1].lufs});
     ab.graph.setMatching(ab.match);ab.graph.choose(ab.active);ab.graph.start(0);
     ab.waves=[a,b].map(envelope);

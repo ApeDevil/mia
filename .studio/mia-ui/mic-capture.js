@@ -2,9 +2,12 @@
 // Browser microphone capture and light, on-device take operations.
 //
 // This module knows nothing about the Mia interface or project storage. It opens one microphone input, records a
-// bounded mono take, reports levels while recording and always releases the device and audio context. The light
-// operations (selection, gain, fades, playback-rate preview, WAV encoding) run synchronously in the page. Pitch-
-// preserving pitch shift and time stretch stay with the existing Core recipes, which run only when requested.
+// bounded mono take in the page's one AudioContext (page-audio.js), reports levels while recording and always releases
+// the device and its own nodes. The light operations (selection, gain, fades, playback-rate preview, WAV encoding) run
+// synchronously in the page. Pitch-preserving pitch shift and time stretch stay with the existing Core recipes, which
+// run only when requested.
+
+import {pageContext} from '/page-audio.js';
 
 export const TAKE_LIMIT_SECONDS = 30;
 // A take sample at or above this magnitude is counted as clipped; a take whose peak stays below SILENCE is silent.
@@ -62,10 +65,9 @@ export async function startCapture({deviceId = '', limitSeconds = TAKE_LIMIT_SEC
     for (const item of stream.getTracks()) item.stop();
     if (node) { node.port.onmessage = null; try { node.disconnect(); } catch {} }
     if (source) { try { source.disconnect(); } catch {} }
-    if (!shared && context && context.state !== 'closed') void context.close().catch(() => {});
   };
   try {
-    context = shared || new AudioContext();
+    context = shared || pageContext();        // the page's one clock (#88); never closed here
     if (!prepared.has(context)) { await context.audioWorklet.addModule('/mic-worklet.js'); prepared.add(context); }
     source = context.createMediaStreamSource(stream);
     // No outputs: nothing is connected to the destination, so the microphone is never monitored.

@@ -14,6 +14,7 @@ import {escape, icon} from '/ui.js';
 import * as take from '/keyboard-take.js';
 import {renderPreview, referenceSound} from '/keyboard-audition.js';
 import {createLabDeck, MONITOR, bytesOf} from '/lab-monitor.js';
+import {pageContext, reserve} from '/page-audio.js';
 import {peaks, range as peakRange} from '/audio-edit.js';
 import {noteName, DYNAMICS} from '/keyboard-model.js';
 
@@ -328,7 +329,7 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     }
     const region = passage && t.range ? {...t.range} : null;
     let next;
-    try { next = createLabDeck(lanes, {controls: controls(), range: region, loop: Boolean(region) && loop, once: Boolean(region) && !loop}); }
+    try { next = createLabDeck(lanes, {controls: controls(), range: region, loop: Boolean(region) && loop, once: Boolean(region) && !loop, context: pageContext(), reserve}); }
     catch (error) { say(error.message); draw(); return false; }
     next.serial = ++stats.decks;
     deck = next;

@@ -10,6 +10,7 @@ import {escape, icon} from "/ui.js";
 import {describeTake, encodeWav} from "/mic-capture.js";
 import * as edit from "/audio-edit.js";
 import {MONITOR, audibility, createLabDeck} from "/lab-monitor.js";
+import {pageContext, reserve} from "/page-audio.js";
 
 const RULER = 22;
 export const HEIGHTS = Object.freeze({source: 88, sequence: 88, sound: 72, melody: 112, evidence: 96});
@@ -220,7 +221,7 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
     let next;
     try {
       next = createLabDeck(rows.map(row => ({id: row.id, name: row.name, channels: row.audio.channels, sampleRate: row.audio.sampleRate, offset: row.audio.offset || 0})),
-        {controls: only ? {} : draft.monitor.controls, range, loop, once});
+        {controls: only ? {} : draft.monitor.controls, range, loop, once, context: pageContext(), reserve});
     } catch (error) { say(error.message); return false; }
     deck = next;
     const heard = only ? laneName(only) : `All lanes (${rows.filter(row => row.audible).length} audible)`;

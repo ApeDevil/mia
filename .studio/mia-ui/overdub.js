@@ -27,14 +27,15 @@
 import {escape, icon, preference, remember} from '/ui.js';
 import {timeMap} from '/musical-time.js';
 import {PCM_BUDGET} from '/transport.js';
+import {decodeShared} from '/page-audio.js';
 import {createStemGraph} from '/stem-monitor.js';
 import {ceilingCurve, renderPreview} from '/keyboard-audition.js';
 import {timingKey} from '/keyboard-panel.js';
 import {OVERDUB, VOICE, passageOf, clickPlan, countInPlan, songSeconds, splitPasses, defaultPass, heardAt, spread, voiceCompensation} from '/overdub-model.js';
 import {TAKE_LIMIT_SECONDS, captureMessage, microphoneSupport, startCapture} from '/mic-capture.js';
 
-const SCHEDULE = Object.freeze({every: 25, ahead: 0.2});     // metronome lookahead (ms timer, seconds ahead)
-const CLICK = Object.freeze({hz: 1000, accent: 1500, seconds: 0.03, level: 0.32});
+const SCHEDULE = Object.freeze({every: 25});                  // end-of-song watch (ms timer); clicks run in click-worklet.js
+const CLICK = Object.freeze({level: 0.32});                   // metronome level on the bus (the click itself: click-worklet.js)
 const round = value => Math.round(value * 1000) / 1000;
 const ms = value => value == null ? '—' : `${value.toFixed(1)} ms`;
 const clock = seconds => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(2).padStart(5, '0')}`;
@@ -42,7 +43,7 @@ const clock = seconds => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(2
 // The player: song buffers (or stems through the stem monitor's own graph), the metronome and a safety limiter on one
 // bus, in `ctx`. Positions are seconds of the render (the song); while playing, origin = {at: context time at which
 // song position `song` is rendered}. A loop repeats [start, end) sample-accurately (AudioBufferSourceNode loop).
-function createPlayer(ctx, {buffer = null, tracks = null, settings = {}, duration, clicks, volume, onEnded}) {
+export function createPlayer(ctx, {buffer = null, tracks = null, settings = {}, duration, clicks, volume, onEnded, held = null}) {
   const bus = ctx.createGain();
   bus.gain.value = volume;
   // A safety ceiling without delay: a compressor would hold the song back by its look-ahead (6 ms in Chromium) and so
@@ -58,15 +59,16 @@ function createPlayer(ctx, {buffer = null, tracks = null, settings = {}, duratio
   const metronome = ctx.createGain();
   metronome.gain.value = CLICK.level;
   metronome.connect(bus);
+  const click = new AudioWorkletNode(ctx, 'mia-click', {numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1]});
+  click.connect(metronome);
   let graph = null;
   if (tracks) {
     graph = createStemGraph(ctx, tracks, bus);
     graph.volume(1);
     for (const [id, value] of Object.entries(settings)) graph.controls(id, value);
   }
-  let sources = [], origin = null, position = 0, loop = null, extra = [], timer = 0, scheduledUntil = 0, closed = false;
-  let clicking = true, countIn = [], stopAt = Infinity;
-  const nodes = new Set();
+  let sources = [], origin = null, position = 0, loop = null, extra = [], timer = 0, closed = false;
+  let stopAt = Infinity;
   const readings = new Float32Array(meter.fftSize);
 
   // The song position rendered at context time `c` (position before the start while counting in).
@@ -78,40 +80,15 @@ function createPlayer(ctx, {buffer = null, tracks = null, settings = {}, duratio
     const length = loop.end - loop.start, into = origin.song - loop.start + elapsed;
     return loop.start + (into % length);
   }
-  // Context-time intervals of [c0, c1) mapped to song intervals [s0, s1), split where a loop wraps.
-  function intervals(c0, c1) {
-    const out = [];
-    let c = Math.max(c0, origin.at);
-    while (c < c1 - 1e-9) {
-      const s = songAt(c);
-      const room = loop ? loop.end - s : duration - s;
-      if (room <= 1e-9) { if (!loop) break; c += 1e-6; continue; }
-      const span = Math.min(c1 - c, room);
-      out.push({c, s0: s, s1: s + span});
-      c += span;
-    }
-    return out;
+  // The clicks run on the audio thread (click-worklet.js), so a busy main thread cannot delay or drop them; this timer
+  // only notices the end of the song or of a preview.
+  function plan(start, count) {
+    click.port.postMessage({type: 'play', plan: {at: start, song: position, loop, duration, clicks,
+      countIn: (count?.clicks || []).map(k => ({at: start + k.offset, accent: k.accent}))}});
   }
-  function click(at, accent) {
-    const osc = ctx.createOscillator(), env = ctx.createGain();
-    osc.frequency.value = accent ? CLICK.accent : CLICK.hz;
-    // The click starts at full level on its exact time (no attack ramp), then decays.
-    env.gain.setValueAtTime(accent ? 1 : 0.6, at);
-    env.gain.exponentialRampToValueAtTime(0.0001, at + CLICK.seconds);
-    osc.connect(env).connect(metronome);
-    osc.start(at); osc.stop(at + CLICK.seconds + 0.01);
-    nodes.add(osc);
-    osc.onended = () => { nodes.delete(osc); osc.disconnect(); env.disconnect(); };
-  }
-  function schedule() {
+  function watch() {
     if (!origin || closed) return;
-    const now = ctx.currentTime, until = now + SCHEDULE.ahead;
-    if (until > scheduledUntil) {
-      for (const tick of countIn) if (tick.at >= scheduledUntil && tick.at < until && clicking) click(tick.at, tick.accent);
-      if (clicking) for (const {c, s0, s1} of intervals(Math.max(scheduledUntil, now), until))
-        for (const k of clicks) if (k.seconds >= s0 - 1e-9 && k.seconds < s1 - 1e-9) click(c + k.seconds - s0, k.accent);
-      scheduledUntil = until;
-    }
+    const now = ctx.currentTime;
     // The end of the song (without a loop) or of a preview stops playback.
     if ((!loop && songAt(now) >= duration - 1e-6) || now >= stopAt) { pause(); onEnded?.(); }
   }
@@ -150,22 +127,21 @@ function createPlayer(ctx, {buffer = null, tracks = null, settings = {}, duratio
     extra = withExtra;
     const start = ctx.currentTime + OVERDUB.lead + (count?.seconds || 0);
     origin = {at: start, song: position};
-    countIn = (count?.clicks || []).map(k => ({at: start + k.offset, accent: k.accent}));
     stopAt = until;
-    scheduledUntil = ctx.currentTime;
     startSources(start, position);
+    plan(start, count);
     clearInterval(timer);
-    timer = setInterval(schedule, SCHEDULE.every);
-    schedule();
+    timer = setInterval(watch, SCHEDULE.every);
+    watch();
     return start;
   }
   function pause() {
     if (!origin) return;
     position = songAt(ctx.currentTime);
-    origin = null; countIn = []; extra = []; stopAt = Infinity;
+    origin = null; extra = []; stopAt = Infinity;
     clearInterval(timer);
     stopSources();
-    for (const osc of nodes) { try { osc.stop(); } catch { /* done */ } }
+    click.port.postMessage({type: 'stop'});
   }
   function level() {
     meter.getFloatTimeDomainData(readings);
@@ -179,7 +155,7 @@ function createPlayer(ctx, {buffer = null, tracks = null, settings = {}, duratio
     seek(value) { const playing = Boolean(origin); pause(); position = Math.max(0, Math.min(value, duration)); if (playing) play(); },
     setLoop(range) { const playing = Boolean(origin), at = playing ? songAt(ctx.currentTime) : position; pause(); loop = range; position = at; if (playing) play(); },
     get loop() { return loop; },
-    setClicks(on) { clicking = on; },
+    setClicks(on) { click.port.postMessage({type: 'enabled', on: Boolean(on)}); },
     volume(value) { bus.gain.setTargetAtTime(value, ctx.currentTime, 0.008); },
     controls: (id, changes) => graph?.controls(id, changes),
     level,
@@ -187,9 +163,22 @@ function createPlayer(ctx, {buffer = null, tracks = null, settings = {}, duratio
       if (closed) return;
       pause(); closed = true;
       graph?.close();
-      for (const node of [bus, limiter, meter, metronome]) node.disconnect();
+      click.port.postMessage({type: 'close'});
+      for (const node of [click, bus, limiter, meter, metronome]) node.disconnect();
+      held?.release();                       // the decoded song is freed at once (shared copies stay with their holders)
     },
   };
+}
+
+// The click processor, loaded once per context.
+const clickContexts = new WeakMap();
+function clickReady(ctx) {
+  if (!clickContexts.has(ctx)) {
+    const ready = ctx.audioWorklet.addModule('/click-worklet.js');
+    clickContexts.set(ctx, ready);
+    ready.catch(() => clickContexts.delete(ctx));
+  }
+  return clickContexts.get(ctx);
 }
 
 // op: Core operations. keyboard: the Keyboard panel (its AudioContext, taps and capture). transport: the shared
@@ -242,10 +231,10 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     const size = Number(response.headers.get('Content-Length') || 0);
     if (size > PCM_BUDGET) throw new Error('the render is too long for the decoded audio budget');
     const bytes = await response.arrayBuffer();
-    const buffer = await audio.context().decodeAudioData(bytes);
-    const decoded = buffer.length * buffer.numberOfChannels * 4;
-    if (decoded > PCM_BUDGET) throw new Error('the render is too long for the decoded audio budget');
-    return {buffer, bytes: decoded};
+    // One decoded copy per page: the transport's scrubbing and A/B share it when they play the same render.
+    const held = await decodeShared(bytes, {signal, label: 'The render'});
+    if (held.bytes > PCM_BUDGET) { held.release(); throw new Error('the render is too long for the decoded audio budget'); }
+    return {buffer: held.buffer, bytes: held.bytes, held};
   }
   // Loads the chosen source into a player on the Keyboard's AudioContext and into the transport (an explicit action).
   async function load() {
@@ -258,16 +247,16 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     const promise = (async () => {
       const ctx = audio.context();
       if (ctx.state !== 'running') await ctx.resume().catch(() => {});
-      let buffer = null, tracks = null, mix = {}, source = revision, label = '', bytes = 0, status = 'exact', renderRevision = p.revision;
+      let buffer = null, tracks = null, mix = {}, source = revision, label = '', bytes = 0, status = 'exact', renderRevision = p.revision, held = null;
       if (id === 'render') {
-        ({buffer, bytes} = await fetchRender(detail.current_candidate, controller.signal));
+        ({buffer, bytes, held} = await fetchRender(detail.current_candidate, controller.signal));
         label = 'Current render';
       } else if (id === 'outdated') {
         const newest = detail.newest_render;
         const timing = await op('playback_timing', {project_id: project, source: newest.source});
         if (timing.status !== 'compatible' && timing.status !== 'exact')
           throw new Error(timing.status === 'differs' ? `render r${newest.revision} has different timing from this composition; render the project to play along` : `the timing of render r${newest.revision} is unverified (${timing.reason || 'no reason given'}); render the project to play along`);
-        ({buffer, bytes} = await fetchRender(newest, controller.signal));
+        ({buffer, bytes, held} = await fetchRender(newest, controller.signal));
         source = newest.source; status = timing.status; renderRevision = newest.revision;
         label = `Render r${newest.revision} · outdated, same timing`;
       } else if (id === 'stems') {
@@ -277,14 +266,15 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
         bytes = taken.bytes || 0; renderRevision = taken.revision;
         label = `Stem mix · ${taken.name}`;
       } else label = 'Click only';
-      if (controller.signal.aborted || projectId() !== project) throw new DOMException('Superseded', 'AbortError');
+      if (controller.signal.aborted || projectId() !== project) { held?.release(); throw new DOMException('Superseded', 'AbortError'); }
+      try { await clickReady(ctx); } catch (error) { held?.release(); throw error; }
       const songEnd = map().seconds(Math.max(p.beats, 1));
       // The click alone runs a bar past the arrangement; for a voice take it also covers a whole take from the insertion
       // point, so an empty or short project still has a click to sing against.
       const clickEnd = Math.max(songEnd + 60 / map().tempoAt(p.beats) * 4, voice ? map().seconds(anchor()) + TAKE_LIMIT_SECONDS + 1 : 0);
       const duration = buffer ? buffer.duration : tracks ? Math.min(...tracks.map(t => t.buffer.duration)) : clickEnd;
       const clicks = clickPlan(map(), 0, map().beats(duration));
-      player = createPlayer(ctx, {buffer, tracks, settings: mix, duration, clicks, volume: Number(document.getElementById('volume')?.value ?? 0.18), onEnded: ended});
+      player = createPlayer(ctx, {buffer, tracks, settings: mix, duration, clicks, volume: Number(document.getElementById('volume')?.value ?? 0.18), onEnded: ended, held});
       player.setClicks(settings.metronome || id === 'click');
       loaded = {key, id, label, source, revision, status, renderRevision, bytes, duration, project, timing: timingKey(p)};
       ensureInTransport();
