@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 from . import mia_core as core, mia_sound as sound, mia_review, paths, studio
+from .engine_executor import EngineRefusal
 
 # Microphone takes are auditioned from in-page blob: URLs before anything is kept (recorded-audio.md).
 CSP = "default-src 'self'; media-src 'self' blob:; connect-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
@@ -137,6 +138,13 @@ def source_identity():
 
 
 def serve(port):
+    with make_server(port) as server:
+        print(f"Mia · Open http://127.0.0.1:{port}", flush=True)
+        server.serve_forever()
+
+
+def make_server(port):
+    """The loopback server, bound and ready to serve (tests drive it directly and shut it down)."""
     if not 1024 <= port <= 65535:
         raise ValueError("Use a port between 1024 and 65535")
     host = f"127.0.0.1:{port}"
@@ -288,6 +296,9 @@ def serve(port):
                 finally:
                     TRANSPORT.reset(transport)
                 self.response(200, {"result": result})
+            except EngineRefusal as error:
+                # The engine owner thread did not take or finish the call; the rest of the API keeps answering.
+                self.response(503, {"error": str(error), "refusal": error.reason})
             except (ValueError, TypeError, KeyError, FileNotFoundError, FileExistsError) as error:
                 self.response(400, {"error": str(error)})
             except TimeoutError:
@@ -298,7 +309,8 @@ def serve(port):
                 self.log_error("%s", error)
                 self.response(500, {"error": "Operation failed. See the Mia terminal."})
 
-    # Audio streaming runs concurrently with UI calls. Serialize Faust compilation and edits.
+    # Audio streaming runs concurrently with UI calls. Serialize Faust compilation and edits. Native engine calls
+    # themselves run on the engine owner thread with a deadline (engine_executor.py), never on this request thread.
     from threading import Lock
     dispatch_lock = Lock()
     upload_lock = Lock()
@@ -313,6 +325,4 @@ def serve(port):
     Handler.do_POST = serialized
     # Requests must still name 127.0.0.1:port (Host and Origin checks above). Inside the container the server
     # listens on the container's own interface, published only to the host's loopback by the launcher.
-    with ThreadingHTTPServer((os.environ.get("MIA_BIND_ADDRESS", "127.0.0.1"), port), Handler) as server:
-        print(f"Mia · Open {origin}", flush=True)
-        server.serve_forever()
+    return ThreadingHTTPServer((os.environ.get("MIA_BIND_ADDRESS", "127.0.0.1"), port), Handler)

@@ -10,6 +10,7 @@ from .composition import execution, read_project
 from .timemap import TimeMap
 from .vocal import VocalTrack
 from . import paths
+from .engine_executor import owned
 from .evidence_store import Ledger as EvidenceLedger
 from .paths import STUDIO, locate, outdir, repdir, midi_dir, audio_path, audio_files, project_dir, registry
 safe_path=paths.resolve
@@ -338,6 +339,10 @@ def realize_track(p,t,duration, **kwargs):
             return x
     return raw_track(p,t,duration, **kwargs)
 
+# Engine calls from a server request thread run on the engine owner thread (engine_executor.py). Wrapped by
+# assignment so the hashed source of the function itself is unchanged.
+realize_track=owned('audition')(realize_track)
+
 def apply_gain_curve(x,curve,tempo,rate):
     """A Performance level curve: breakpoints (beat, dB), linear in dB, applied before Track effects."""
     if not curve:return x
@@ -622,6 +627,8 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
     if lane_evidence:
         manifest['execution_lanes'] = lane_evidence
     dump(repdir(p)/'render.json',manifest);return manifest
+
+render_project=owned('render')(render_project)
 
 DELIVERY_FILES=('master.wav','master.flac','preview.mp3')
 
