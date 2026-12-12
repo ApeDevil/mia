@@ -45,14 +45,15 @@ def review(p, label, name):
 
 def test_equal_requests_reuse_every_evidence_entry_with_identical_results(project, monkeypatch):
     p, first, a = run("first", monkeypatch)
-    assert a["evidence_reuse"]["reused"] == [] and "loudness:master.wav" in a["evidence_reuse"]["computed"]
+    # Analysis reuses the render's master measurement instead of measuring the master again (#84).
+    assert a["evidence_reuse"]["reused"] == ["master-measurement"] and "measure:premaster.wav" in a["evidence_reuse"]["computed"]
     assert first["evidence_reuse"]["computed"] == ["master-measurement"]
     assert {"loudness", "delivery:flac", "delivery:mp3"} <= set(first["stage_reuse"]["computed"])
     charts = json.loads(review(p, "first", "charts.json").read_text())
     assert charts["state"] == "available" and set(charts["evidence_reuse"]["computed"]) == {"chart:overview.png", "chart:piano-roll.png"}
 
     p, second, b = run("second", monkeypatch)
-    assert b["evidence_reuse"]["computed"] == [] and len(b["evidence_reuse"]["reused"]) == len(a["evidence_reuse"]["computed"])
+    assert b["evidence_reuse"]["computed"] == [] and b["evidence_reuse"]["reused"] == a["evidence_reuse"]["computed"] + ["master-measurement"]
     assert second["evidence_reuse"]["reused"] == ["master-measurement"]
     assert {"loudness", "delivery:flac", "delivery:mp3"} <= set(second["stage_reuse"]["reused"])
     assert json.loads(review(p, "second", "charts.json").read_text())["evidence_reuse"]["computed"] == []
@@ -77,7 +78,7 @@ def test_changed_audio_method_and_presentation_invalidate_only_what_they_change(
     act("track_mix_edit", track_id="kit", changes={"gain_db": -3})
     p, second, b = run("mix", monkeypatch)
     computed = set(b["evidence_reuse"]["computed"])
-    assert "measure:kit.wav" in computed and "loudness:master.wav" in computed
+    assert "measure:kit.wav" in computed and "measure:premaster.wav" in computed and "master-measurement" in b["evidence_reuse"]["reused"]
     assert "measure:lead.wav" in b["evidence_reuse"]["reused"]                    # an unchanged stem is reused
     assert second["evidence_reuse"]["computed"] == ["master-measurement"]
     assert "delivery:mp3" in second["stage_reuse"]["computed"]
@@ -87,7 +88,7 @@ def test_changed_audio_method_and_presentation_invalidate_only_what_they_change(
     # A method change misses every measurement and the master measurement.
     monkeypatch.setattr(studio, "ANALYSIS_METHOD", "test-changed")
     p, third, c = run("method", monkeypatch)
-    assert c["evidence_reuse"]["reused"] == [] and third["evidence_reuse"]["computed"] == ["master-measurement"]
+    assert c["evidence_reuse"]["reused"] == ["master-measurement"] and third["evidence_reuse"]["computed"] == ["master-measurement"]
 
 
 def test_corrupt_entries_are_reported_and_recomputed(project, monkeypatch):

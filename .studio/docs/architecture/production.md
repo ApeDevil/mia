@@ -190,7 +190,8 @@ oversampled true peak of every unchanged file, an FFmpeg loudness pass and about
   ones `render.json` records, it is the identity the render recorded and the file is decoded only if the
   measurement has to be computed; any other file is decoded and identified here. Alignment and expected silence
   are judged outside the entry, so they always follow the current render.
-- **Analysis loudness** (FFmpeg `loudnorm` print): the master's decoded PCM and the filter.
+- **Analysis loudness**: since analysis method 2 (P2), the master measurement's `delivery` record of the same
+  decoded master, reused; method 1 ran a separate FFmpeg `loudnorm` print keyed by the master's PCM and the filter.
 - **Master measurement** (`render.json` `master_measurement`): the decoded master stage and delivery, the
   declared loudness and the code of `tools/mastering.py`.
 - **Loudness and delivery** (`master.wav`, `master.flac`, `preview.mp3` and the loudness record): the loudness
@@ -252,6 +253,39 @@ written, and wrote the complete output set again (710 MiB for a 130 s, 10-track 
 
 Synthetic PB-8X5 (130 s, 10 Faust tracks, 4 vCPU, measured on the issue): see the issue report for the method
 and numbers.
+
+### P2 · Measure once (Mia Engine, done)
+
+Measured in [issue #72](https://github.com/ApeDevil/mia/issues/72): the master was measured up to four times
+(FFmpeg passes in `normalize`, `mastering.measure` in the master measurement, a separate FFmpeg `loudnorm` in
+`analyze`, and a chunked 4x true peak in each file measurement), and the 4x true peak of every stem dominated the
+analysis phase. [Issue #84](https://github.com/ApeDevil/mia/issues/84) applies owner decision D1 as **analysis
+method 2** (`ANALYSIS_METHOD = '2'`):
+
+- **Stems report sample peak only.** Every file measurement (stems, bus stems, unmastered, premaster, master)
+  keeps sample peak, RMS, clipped samples, alignment, finiteness and tail level, and no longer computes a true
+  peak. A stem's true peak decided nothing about a delivery.
+- **True peak and loudness once per deliverable.** The deliverables are `premaster.wav` and `master.wav`. Their
+  loudness and 4x true peak come from one `tools/mastering.py` measurement each (the master measurement, BS.1770-4),
+  keyed by the decoded PCM identity, the declared loudness and the method. The render computes it once and records
+  it in `render.json` `master_measurement`; `analyze` reuses that evidence entry (`master-measurement` in its
+  `evidence_reuse`), adds `true_peak_dbtp` to the two deliverables' file results and reports the master's
+  `loudness` from its `delivery` record (`integrated_lufs`, `true_peak_dbtp`, `loudness_range_lu`, with the
+  method-1 names `input_i`, `input_tp`, `input_lra` kept for their readers). Gain normalization reports its
+  output from the same record instead of a second FFmpeg pass.
+- **What still runs FFmpeg.** The first loudnorm pass of `normalize` decides the signal (gain or loudnorm
+  parameters), so it is unchanged and masters stay sample-identical. `studio.loudness` stays as an independent
+  test oracle: the BS.1770 measurement agrees with it within 0.1 LU and 0.2 dB.
+- **In parallel and bounded.** File measurements run on a bounded thread pool (at most 4 and the machine's cores)
+  and are reported in file order; the master measurement measures premaster and delivery side by side, and runs
+  while FFmpeg encodes the FLAC and MP3 deliveries. The true peak is oversampled in blocks of 64k frames with 64
+  frames of context on each side, so each oversampled value equals the whole-signal computation
+  (`mastering.true_peak_whole`, the test oracle) without four float64 copies of the program in memory.
+- **Measured** on PB-8X5 (130 s, 10 Faust tracks, 4 vCPU): analysis 20.8–23.7 s → 1.6–2.5 s cold; a one-gain
+  partial job 37–42 s → 28–30 s, where the rest is the master inserts, stage reloads, FFmpeg loudnorm and
+  encodes, and charts drawn after the result.
+- **Earlier evidence stays readable.** Method-1 `analysis.json` files keep `true_peak_4x_dbtp` for every file and
+  an FFmpeg `loudness` print; nothing rewrites them. Method-1 evidence entries are simply not reused by method 2.
 
 ### M6 · Mixer and Review (done)
 

@@ -2,6 +2,12 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Measuring loudness and true peak once (#84)
+
+- A render's analysis is much faster: about 2 s instead of about 21 s for a 2-minute, 10-track song, because the master is measured once and stems no longer get a true-peak measurement.
+- Stems now show their sample peak only; true peak is reported for the premaster and the master, the files that are delivered. The master's loudness in Review now comes from the same measurement as the master report (it can differ from the earlier FFmpeg figure by up to about 0.3 LU on very short songs).
+- Masters sound exactly as before.
+
 ## Fast command line and a lean server (#94)
 
 - `./music mia …` answers in about 40 ms instead of about 0.8 s while Mia is running, with the same output; without a running Mia it starts about a third faster and smaller.
