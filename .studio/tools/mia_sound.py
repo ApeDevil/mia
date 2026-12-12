@@ -13,7 +13,7 @@ import numpy as np
 import soundfile as sf
 from pydantic import Field
 
-from . import paths
+from . import identity, paths
 from .engine_executor import owned
 from .model import Strict
 
@@ -37,11 +37,12 @@ class Sound(Strict):
 
 
 def canonical(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    """Canonical JSON (sorted keys, compact, no NaN), native or Python behind MIA_NATIVE_IDENTITY."""
+    return identity.canonical(value)
 
 
 def digest(value):
-    return hashlib.sha256(canonical(value)).hexdigest()
+    return identity.digest(value)
 
 
 def primitives():

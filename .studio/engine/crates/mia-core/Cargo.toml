@@ -19,3 +19,5 @@ python = ["dep:pyo3"]
 
 [dependencies]
 pyo3 = { version = "0.30.1", optional = true, default-features = false, features = ["macros", "abi3-py312"] }
+# SHA-256 for content identities (RustCrypto; uses the CPU's SHA extensions when present).
+sha2 = { version = "0.11.3", default-features = false }

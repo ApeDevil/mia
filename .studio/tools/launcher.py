@@ -506,6 +506,9 @@ def run_in_container(config, arguments, *, interactive=None, workdir=None, envir
     image (ordinary operation only), otherwise in a one-off container without network access. Returns the exit
     status. Development commands (tests, shell) always use their own container, with .studio writable."""
     digest, image = required_image(config)
+    # The native identity switch (tools/identity.py) reaches commands and tests when set on the host.
+    if os.environ.get("MIA_NATIVE_IDENTITY"):
+        environment = (*environment, ("MIA_NATIVE_IDENTITY", os.environ["MIA_NATIVE_IDENTITY"]))
     tty = sys.stdin.isatty() and sys.stdout.isatty() if interactive is None else interactive
     flags = ["--interactive"] + (["--tty"] if tty else [])
     cwd = Path(workdir or os.getcwd()).resolve()
