@@ -186,15 +186,17 @@ oversampled true peak of every unchanged file, an FFmpeg loudness pass and about
 (`stages/evidence`), each under a key that digests its kind, method (version and code digest), runtime
 (numeric packages, CPU class, FFmpeg binary) and inputs:
 
-- **Per-file measurements** (`analyze`): the decoded PCM identity of the file read in this analysis. Alignment
-  and expected silence are judged outside the entry, so they always follow the current render.
+- **Per-file measurements** (`analyze`): the decoded PCM identity of the file. When the file's bytes are the
+  ones `render.json` records, it is the identity the render recorded and the file is decoded only if the
+  measurement has to be computed; any other file is decoded and identified here. Alignment and expected silence
+  are judged outside the entry, so they always follow the current render.
 - **Analysis loudness** (FFmpeg `loudnorm` print): the master's decoded PCM and the filter.
 - **Master measurement** (`render.json` `master_measurement`): the decoded master stage and delivery, the
   declared loudness and the code of `tools/mastering.py`.
 - **Loudness and delivery** (`master.wav`, `master.flac`, `preview.mp3` and the loudness record): the loudness
   stage request (master-stage artifact, parameters, implementation, runtime) and the code of `normalize`.
-  Reused deliveries are byte-identical copies, verified first; `stage_reuse` lists `loudness` and `delivery:*`
-  as reused or computed. `render_project(..., reuse=False)` disables this reuse too.
+  Reused deliveries are the same files placed from the project's output pool (see P1), verified first;
+  `stage_reuse` lists `loudness` and `delivery:*` as reused or computed. `render_project(..., reuse=False)` disables this reuse too.
 - **Charts**: the overview chart keys on the master PCM and the plain presentation data it draws (title, Track
   names, active sections); the piano roll keys on the Track material, sections and length only, so a mix
   change redraws the overview and reuses the piano roll. Both key on the chart code and matplotlib version.
@@ -213,6 +215,43 @@ verifies the master audio against the analyzed PCM first. Review shows *being dr
 be drawn*; a pending record whose worker is gone is reported as an error, and `production_charts` (Review:
 **Draw charts**) draws them again. A historical render without `charts.json` keeps its images. A Proposal
 preview, which is heard and never reviewed, draws no charts.
+
+### P1 · Mix-stage reuse and pooled outputs (Mia Engine, done)
+
+Measured in [issue #72](https://github.com/ApeDevil/mia/issues/72): a render whose realizations and channels were
+all reused still ran every bus, the mix and the master inserts again, decoded and hashed every file it had just
+written, and wrote the complete output set again (710 MiB for a 130 s, 10-track song).
+[Issue #81](https://github.com/ApeDevil/mia/issues/81) removes that work:
+
+- **Bus, mix and master stages** are stored and reused by request key like realizations and channels. A stage
+  is stored only when every realization under it is reusable (a synthesized vocal on a bus makes that bus, the
+  mix and the master computed every time). The mix record keeps the mix gain and measured headroom it applied,
+  so a reused legacy-peak headroom is the one computed from the same inputs. Their implementation identity now
+  covers the processor registry and the automation module as well.
+- **Audio is read only when needed.** A stored stage's record names the artifact its consumers' request keys
+  need, so its audio is read (and verified) only when a consumer has to be computed: a stored channel stage
+  never reads its realization, and a fully stored render reads no stage audio at all. When stored audio turns
+  out to be missing or corrupt at that point, the stage is computed from its inputs and must equal its record.
+  Strip meters are evidence keyed by the stage artifact. A bus releases its inputs' audio once summed.
+- **Identities are carried forward.** A float stem or premaster is the stage's samples, so its decoded identity
+  is the stage artifact; a fixed-point file's identity and every file's byte digest are recorded once, when it is
+  written. `render.json` `outputs` and `output_pcm`, the master measurement and analysis use them instead of
+  reading the files again.
+- **Pooled outputs.** Each distinct output file (stems, bus stems, unmastered, premaster and the deliveries) is
+  kept once in the project's pool `Renders/.objects`, named by the SHA-256 of its bytes, and placed into each
+  output folder as a hard link (a reflink, or a copy where neither is possible). The pool sits beside the
+  outputs because a hard link cannot cross the mount boundary between the workspace and the machine cache; the
+  record that maps an output request (stage artifact, encoding, writer version) to its bytes digest is an entry
+  in `stages/evidence`. A pooled file is verified against its digest before it is placed; an altered one is
+  removed and the output written again from its stage. Outputs are always placed or written as new files (an
+  atomic rename, or the old name removed before an encoder writes), never written into, so one render folder
+  never changes another that shares its files. `render.json` `output_placement` reports placed and written
+  files, the link method and the bytes written. A Proposal preview, rendered once in a detached workspace and
+  compacted later, writes its outputs without pooling. Storage counts a shared file once; files no render folder links
+  any more are named in the `render` class.
+
+Synthetic PB-8X5 (130 s, 10 Faust tracks, 4 vCPU, measured on the issue): see the issue report for the method
+and numbers.
 
 ### M6 · Mixer and Review (done)
 

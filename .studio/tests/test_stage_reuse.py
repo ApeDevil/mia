@@ -62,11 +62,14 @@ def test_corrupt_missing_and_interrupted_artifacts_are_never_used(project):
     first, _ = render()
     store = stage_store.root()
     records = {json.loads(f.read_text())["artifact"]["sha256"]: f for f in (store / "records").glob("*.json")}
-    victim = next(iter(sorted(store.glob("pcm/*.f32"))))
+    # Channel stages are read when reused (a stored channel stage spares reading its realization, #81).
+    read = sorted({json.loads(f.read_text())["artifact"]["sha256"] for f in (store / "records").glob("*.json")
+                   if json.loads(f.read_text())["stage"] == "channel"})
+    victim = store / "pcm" / f"{read[0]}.f32"
     data = bytearray(victim.read_bytes())
     data[100] ^= 0xFF
     victim.write_bytes(bytes(data))
-    missing = next(f for f in sorted(store.glob("pcm/*.f32")) if f != victim)
+    missing = store / "pcm" / f"{read[1]}.f32"
     missing.unlink()
     (store / "pcm" / ".partial-interrupted").write_bytes(b"half")
     (store / "records" / ".partial-x").write_bytes(b"{")
