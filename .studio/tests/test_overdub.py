@@ -44,6 +44,8 @@ def test_playing_along_reads_only_the_render_and_its_timing():
     assert not re.search(r"XMLHttpRequest|WebSocket|sendBeacon|EventSource|composition_apply|analysis_run|getUserMedia", overdub)
     # The song, the metronome and the live notes share the Keyboard's AudioContext; there is no second clock.
     assert "new AudioContext" not in overdub and "keyboard.audioContext()" in overdub
+    # The clicks and the count-in are synthesized on the audio thread (#88): no main-thread click scheduling.
+    assert "new AudioWorkletNode(ctx, 'mia-click'" in overdub and "createOscillator" not in overdub
     # Bounded: the decoded audio budget of the transport, and the pass, event and length limits of the model.
     assert "PCM_BUDGET" in overdub
     model = (UI / "overdub-model.js").read_text()

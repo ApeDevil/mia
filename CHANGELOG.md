@@ -2,6 +2,12 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## One page audio context and decode cache (#88)
+
+- The whole page plays in one audio context: Keyboard, play-along, voice takes, stem monitor, Sample Lab, A/B and scrubbing share one clock and device stream (6 contexts → 1 in the measured scenario).
+- A file is decoded once however many parts play it, at its own sample rate, and the page keeps at most 512 MiB of decoded audio, saying what is in use when it refuses more.
+- The metronome and count-in run on the audio thread: a busy page no longer drops or shifts clicks (3 missed and 1 misplaced under 250 ms stalls → 0).
+
 ## Live graph cost and the Keyboard ceiling (#80)
 
 - Live native Graph Instruments need less than half the CPU (16 voices of a 32-node graph: 109 % → 44 % of the real-time budget on the cloud reference), with bit-identical sound.

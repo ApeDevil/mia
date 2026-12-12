@@ -50,7 +50,7 @@ def test_lanes_and_editing_never_reach_the_core():
     # The timeline imports only the shared UI helpers, the WAV encoder, the edit model and the monitor; the monitor imports
     # nothing.
     imports = set(re.findall(r'^import .* from "(.*)";', code("lab-timeline.js"), re.M))
-    assert imports <= {"/ui.js", "/mic-capture.js", "/audio-edit.js", "/lab-lanes.js", "/lab-monitor.js"}, imports
+    assert imports <= {"/ui.js", "/mic-capture.js", "/audio-edit.js", "/lab-lanes.js", "/lab-monitor.js", "/page-audio.js"}, imports
     assert not re.search(r"^\s*import\b", code("lab-monitor.js"), re.M)
 
 

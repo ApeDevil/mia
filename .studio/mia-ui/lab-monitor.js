@@ -81,12 +81,16 @@ export const bytesOf = lanes => lanes.reduce((sum, lane) => sum + lane.channels.
 
 // lanes: [{id, name, channels: [Float32Array], sampleRate, offset}] (only lanes with audio; their audibility comes from
 // `controls`). range: {start, end} on the ruler, or null for everything. Returns a transport deck.
-export function createLabDeck(lanes, {controls = {}, range = null, loop = false, once = false, Context = globalThis.AudioContext} = {}) {
+// context: play in this AudioContext (the page's one clock, page-audio.js), which close() leaves open; without it the
+// deck opens its own with `Context`. reserve(bytes, label) → {release()}: hold the deck's buffers in the page's
+// decoded-audio budget (page-audio.js reserve), which may refuse them.
+export function createLabDeck(lanes, {controls = {}, range = null, loop = false, once = false, Context = globalThis.AudioContext, context: shared = null, reserve = null} = {}) {
   if (!lanes.length) throw new Error('No lane has audio to play.');
   if (lanes.length > MONITOR.lanes) throw new Error(`Sample Lab plays at most ${MONITOR.lanes} lanes together.`);
   const bytes = bytesOf(lanes);
   if (bytes > MONITOR.bytes) throw new Error(`These lanes need ${(bytes / 1048576).toFixed(1)} MiB of decoded audio; the monitor's limit is ${MONITOR.bytes / 1048576} MiB. Mute and remove lanes, or play one lane.`);
-  const context = new Context({sampleRate: lanes[0].sampleRate, latencyHint: 'interactive'});
+  let held = reserve ? reserve(bytes, 'These lanes') : null;
+  const context = shared || new Context({sampleRate: lanes[0].sampleRate, latencyHint: 'interactive'});
   const factor = headroom(lanes.map(lane => peakOf(lane.channels)));
   const sum = context.createGain(), master = context.createGain(), masterMeter = context.createAnalyser();
   sum.gain.value = factor;
@@ -208,6 +212,7 @@ export function createLabDeck(lanes, {controls = {}, range = null, loop = false,
     channels.forEach((data, i) => next.copyToChannel(data, i));
     const extra = (next.length * next.numberOfChannels - strip.buffer.length * strip.buffer.numberOfChannels) * 4;
     if (bytesOf(lanes) + extra > MONITOR.bytes) throw new Error('The changed lane would exceed the monitor’s decoded audio limit.');
+    if (held && extra > 0) { const more = reserve(bytesOf(lanes) + extra, 'The changed lane'); held.release(); held = more; }
     stopSources(id);
     const lane = lanes.find(item => item.id === id);
     if (lane) { lane.channels = channels; lane.sampleRate = sampleRate; }
@@ -249,7 +254,8 @@ export function createLabDeck(lanes, {controls = {}, range = null, loop = false,
     for (const strip of strips.values()) { strip.gain.disconnect(); strip.meter.disconnect(); }
     sum.disconnect(); master.disconnect(); masterMeter.disconnect();
     strips.clear();
-    if (context.state !== 'closed') void context.close();
+    held?.release(); held = null;
+    if (!shared && context.state !== 'closed') void context.close();
   }
   return {
     duration, bytes, headroom: factor, stems: lanes.map(lane => ({id: lane.id, name: lane.name})),

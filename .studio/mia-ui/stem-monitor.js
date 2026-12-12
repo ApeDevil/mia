@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {button, escape, icon} from '/ui.js';
+import {decodeShared, pageContext} from '/page-audio.js';
 
 const MAX_TRIM = 2;
 const rampSeconds = .008;
-const hex = array => [...new Uint8Array(array)].map(value=>value.toString(16).padStart(2,'0')).join('');
 
 function peak(buffer) {
   let maximum=0;
@@ -99,9 +99,10 @@ export async function loadStemSet(manifest, selected, signal) {
   if(bytes>manifest.pcm_budget)
     throw new Error(`The selected stems need ${size(bytes)} of decoded audio. The limit is ${size(manifest.pcm_budget)}. Uncheck stems or play the master from Review.`);
   signal.throwIfAborted();
-  const context=new AudioContext({sampleRate:manifest.sample_rate});
-  const closeContext=()=>{if(context.state!=='closed')void context.close();};
-  signal.addEventListener('abort',closeContext,{once:true});
+  // The page's one clock (#88). Stems decode at the render's own rate (no decode-time resampling), once per page: the
+  // same verified PCM serves the monitor, scrubbing and play-along. Each held decode is released with the deck.
+  const context=pageContext(), held=[];
+  const releaseAll=()=>{for(const item of held.splice(0))item.release();};
   try {
     await context.resume();
     signal.throwIfAborted();
@@ -111,9 +112,11 @@ export async function loadStemSet(manifest, selected, signal) {
       const response=await fetch('/audio?'+new URLSearchParams(stem.audio),{signal});
       if(!response.ok)throw new Error(`${stem.name} is unavailable. Try a different render.`);
       const wav=await response.arrayBuffer();
-      const digest=hex(await crypto.subtle.digest('SHA-256',wav));
-      if(digest!==stem.sha256)throw new Error(`${stem.name} differs from its manifest. Choose a verified render.`);
-      const buffer=await context.decodeAudioData(wav);
+      let decoded;
+      try{decoded=await decodeShared(wav,{sha256:stem.sha256,label:stem.name,signal});}
+      catch(error){throw error.code==='checksum'?new Error(`${stem.name} differs from its manifest. Choose a verified render.`):error;}
+      held.push(decoded);
+      const buffer=decoded.buffer;
       signal.throwIfAborted();
       if(buffer.sampleRate!==manifest.sample_rate||buffer.length!==manifest.frames||buffer.numberOfChannels!==manifest.channels)
         throw new Error(`${stem.name} decoded with an incompatible sample origin or format.`);
@@ -160,7 +163,7 @@ export async function loadStemSet(manifest, selected, signal) {
       pause();
       closed=true;
       graph.close();
-      closeContext();
+      releaseAll();
     }
     // `tracks`: the verified, decoded stems with their peaks; synchronized overdubbing (#66) plays them on the
     // Keyboard's clock through its own stem graph, with this deck's Mute, Solo and levels.
@@ -170,10 +173,8 @@ export async function loadStemSet(manifest, selected, signal) {
       scrubVoices:()=>({context,duration,voices:[...graph.channels.values()].map(entry=>({buffer:entry.buffer,destination:entry.pan.input}))}),
       audible:id=>graph.channels.get(id)?.audible??true,playing:()=>started!==null};
   }catch(error){
-    closeContext();
+    releaseAll();
     throw error;
-  }finally{
-    signal.removeEventListener('abort',closeContext);
   }
 }
 
