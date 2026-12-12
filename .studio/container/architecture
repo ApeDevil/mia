@@ -1,0 +1,44 @@
+# Sourced by the architecture-specific steps of the image build. Derives every architecture name a step needs
+# from TARGETARCH (set by `podman build --platform`) or, when the builder does not set it, from `uname -m`.
+# Supported image architectures: amd64 and arm64. Anything else stops the build with a clear message.
+#
+#   MIA_ARCH          amd64 | arm64              (OCI / Debian architecture)
+#   MIA_GNU_ARCH      x86_64 | aarch64           (uname -m, GNU CPU name)
+#   MIA_GNU_TRIPLE    x86_64-linux-gnu | ...     (Debian multiarch library directory)
+#   MIA_RUST_TARGET   x86_64-unknown-linux-gnu | aarch64-unknown-linux-gnu
+#   MIA_DOTNET_RID    linux-x64 | linux-arm64
+#
+# A stage that runs on the build machine but produces output for the target (MIA_ARCH_CROSS=1, the .NET runner
+# stage) skips the check that the stage itself executes on the target architecture.
+# `mia_pin NAME` prints the per-architecture pin NAME_AMD64 or NAME_ARM64 and fails when it is missing.
+mia_machine="$(uname -m)"
+case "$mia_machine" in
+  x86_64) mia_native=amd64 ;;
+  aarch64|arm64) mia_native=arm64 ;;
+  *) mia_native="" ;;
+esac
+MIA_ARCH="${TARGETARCH:-$mia_native}"
+case "$MIA_ARCH" in
+  amd64) MIA_GNU_ARCH=x86_64 MIA_DOTNET_RID=linux-x64 ;;
+  arm64) MIA_GNU_ARCH=aarch64 MIA_DOTNET_RID=linux-arm64 ;;
+  *) echo "architecture: unsupported image architecture '${MIA_ARCH:-$mia_machine}' (supported: amd64, arm64)" >&2
+     exit 1 ;;
+esac
+if [ "${MIA_ARCH_CROSS:-0}" != 1 ] && [ "$MIA_ARCH" != "$mia_native" ]; then
+  echo "architecture: this step builds for $MIA_ARCH but runs on $mia_machine; build with --platform linux/$MIA_ARCH" >&2
+  exit 1
+fi
+MIA_GNU_TRIPLE="$MIA_GNU_ARCH-linux-gnu"
+MIA_RUST_TARGET="$MIA_GNU_ARCH-unknown-linux-gnu"
+export MIA_ARCH MIA_GNU_ARCH MIA_GNU_TRIPLE MIA_RUST_TARGET MIA_DOTNET_RID
+unset mia_machine mia_native
+
+mia_pin() {
+  mia_suffix="$(printf '%s' "$MIA_ARCH" | tr '[:lower:]' '[:upper:]')"
+  eval "mia_value=\${${1}_${mia_suffix}:-}"
+  if [ -z "$mia_value" ]; then
+    echo "architecture: no pin ${1}_${mia_suffix} for $MIA_ARCH" >&2
+    return 1
+  fi
+  printf '%s\n' "$mia_value"
+}

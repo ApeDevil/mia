@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
 runtime="${MIA_RUNTIME_ROOT:-$PWD/.local}"
-export LD_LIBRARY_PATH="$runtime/root/usr/lib/ardour9:$runtime/root/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH:-}"
+export LD_LIBRARY_PATH="$runtime/root/usr/lib/ardour9:$runtime/root/usr/lib/$(uname -m)-linux-gnu:${LD_LIBRARY_PATH:-}"
 export ARDOUR_DATA_PATH="$runtime/root/usr/share/ardour9"
 export ARDOUR_CONFIG_PATH="$runtime/root/etc/ardour9"
 export ARDOUR_DLL_PATH="$runtime/root/usr/lib/ardour9"

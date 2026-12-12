@@ -20,7 +20,7 @@ The Python binding sits behind the crate feature `python` (PyO3), which maturin 
 
 ## Pinned toolchain and dependencies
 
-- **Rust 1.100.1** (`rust-toolchain.toml`). The container installs `rustc`, `cargo` and `rust-std` for `x86_64-unknown-linux-gnu` from the official archives on `static.rust-lang.org`. Each archive is checked against the SHA-256 pinned in the [Containerfile](../../container/Containerfile) ([install-rust-toolchain](../../container/install-rust-toolchain)). rustup is not used in the image. For local development, rustup picks the pinned version from `rust-toolchain.toml`.
+- **Rust 1.100.1** (`rust-toolchain.toml`). The container installs `rustc`, `cargo` and `rust-std` for the image architecture's host triple (`x86_64-unknown-linux-gnu` or `aarch64-unknown-linux-gnu`) from the official archives on `static.rust-lang.org`. Each archive is checked against the SHA-256 pinned per architecture in the [Containerfile](../../container/Containerfile) ([install-rust-toolchain](../../container/install-rust-toolchain), [architecture](../../container/architecture)). rustup is not used in the image. For local development, rustup picks the pinned version from `rust-toolchain.toml`.
 - **Crates** come from `Cargo.lock`, which records a checksum for every crate. The build uses `--locked`: the image build fails if a manifest needs a lock change, and cargo verifies each downloaded crate against its checksum. Updating the lock is a deliberate change, like `uv.lock`.
 - **maturin 1.16.0**, hash-pinned in [engine-build-requirements.txt](../../container/engine-build-requirements.txt) and installed with `--require-hashes`.
 - **PyO3 0.30.1** with `abi3-py312`.
@@ -64,4 +64,4 @@ Where no container runtime exists, [fallback-setup.sh](../../container/fallback-
 
 ## Not yet covered
 
-x86_64 only. Architecture-neutral archives and pins come in a later piece (X1). Byte-exact identity primitives (R2) are the first behaviour to move into the crate.
+The archives and pins are architecture-neutral since X1 ([container](container.md#architectures)); hosted CI builds amd64 only. Byte-exact identity primitives (R2) are the first behaviour to move into the crate.
