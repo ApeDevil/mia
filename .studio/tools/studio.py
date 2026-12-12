@@ -9,7 +9,7 @@ from .audio_tracks import AudioExecutionTrack, dependencies
 from .composition import execution, read_project
 from .timemap import TimeMap
 from .vocal import VocalTrack
-from . import paths
+from . import paths, output_pool
 from .evidence_store import Ledger as EvidenceLedger
 from .paths import STUDIO, locate, outdir, repdir, midi_dir, audio_path, audio_files, project_dir, registry
 safe_path=paths.resolve
@@ -346,16 +346,44 @@ def apply_gain_curve(x,curve,tempo,rate):
     db=np.interp(beats,[b for b,_ in curve],[d for _,d in curve],left=0.0,right=0.0)
     return (x*(10**(db/20)).astype(np.float32)).astype(x.dtype,copy=False)
 
-def processed_track(p,t,duration, *, recorder=None, channel=None, on_pre_fader=None, lanes=None, **kwargs):
+def processed_track(p,t,duration, *, recorder=None, channel=None, on_pre_fader=None, lanes=None, lazy=False, **kwargs):
     """One Track through its Production channel (the Legacy channel by default): realization, Performance level
-    curve, inserts, fader and edge fade. See tools/production.py for tap positions."""
+    curve, inserts, fader and edge fade. See tools/production.py for tap positions.
+
+    lazy: a stored channel stage is returned as a function that reads (and verifies) its audio when called, so a
+    render whose downstream stages are stored too never reads it (#81)."""
     from .production import channel_signal, legacy_channel
     channel=channel or legacy_channel(t)
-    request=None;store=getattr(recorder,'store',None);hit=None
+    request=None;store=getattr(recorder,'store',None);hit=None;checked=False
     if recorder is not None:
-        from .stages import realization_class, realization_request
+        from .stages import realization_class, realization_request, channel_parameters
         request=realization_request(p,t,duration,recorder.implementation('realize'),recorder.runtime)
         predicted=realization_class(t,None,p)
+        parameters=channel_parameters(t,channel)
+        automated=[lane.model_dump(mode='json') for key,lane in sorted((lanes or {}).items(),key=lambda kv:kv[1].id)
+                   if (key[0]=='channel' and key[1]==t.id) or (key[0]=='insert' and key[4] in {i.id for i in channel.inserts})]
+        if automated:parameters['automation']=automated   # absent without lanes: earlier request keys are unchanged
+        known=store.peek('realize:'+t.id,request,expected_class=predicted) if store is not None and on_pre_fader is None else None
+        if known is not None:
+            # A stored channel stage needs only the realization's artifact: its audio is not read (#81).
+            provisional=recorder.add('realize:'+t.id,'realize',known['artifact'],request=request,realization=known['realization'],reused=True)
+            channel_request=recorder.request('channel',parameters,['realize:'+t.id])
+            if lazy:
+                stored=store.peek('channel:'+t.id,channel_request,expected_class=known['realization'])
+                cached=None if stored is None else (_channel_loader(p,t,duration,store,channel_request,known['realization'],stored['artifact'],
+                                                                     channel=channel,lanes=lanes),stored)
+                if cached is not None:store.reused.append('channel:'+t.id)
+            else:
+                cached=store.lookup('channel:'+t.id,channel_request,expected_class=known['realization'])
+            if cached is not None:
+                evidence=known.get('evidence') or {}
+                if evidence.get('vocals') is not None and kwargs.get('vocal_evidence') is not None:kwargs['vocal_evidence'][t.id]=evidence['vocals']
+                if evidence.get('lanes') is not None and kwargs.get('lane_evidence') is not None:kwargs['lane_evidence'][t.id]=evidence['lanes']
+                store.reused.insert(len(store.reused)-1,'realize:'+t.id)
+                recorder.add('channel:'+t.id,'channel',cached[1]['artifact'],request=channel_request,parameters=parameters,
+                             inputs=['realize:'+t.id],reused=True)
+                return cached[0]
+            recorder.stages.remove(provisional);checked=True
         if store is not None:hit=store.lookup('realize:'+t.id,request,expected_class=predicted)
     if hit is not None:
         # Verified reuse of a deterministic, recorded or retained realization, with its evidence.
@@ -373,14 +401,9 @@ def processed_track(p,t,duration, *, recorder=None, channel=None, on_pre_fader=N
                 evidence={k:v for k,v in (('vocals',records),('lanes',(kwargs.get('lane_evidence') or {}).get(t.id))) if v is not None}
                 store.save('realize:'+t.id,request,x,stage['artifact'],realization=realized,evidence=evidence or None)
     if recorder is not None:
-        from .stages import channel_parameters
-        parameters=channel_parameters(t,channel)
-        automated=[lane.model_dump(mode='json') for key,lane in sorted((lanes or {}).items(),key=lambda kv:kv[1].id)
-                   if (key[0]=='channel' and key[1]==t.id) or (key[0]=='insert' and key[4] in {i.id for i in channel.inserts})]
-        if automated:parameters['automation']=automated   # absent without lanes: earlier request keys are unchanged
         channel_request=recorder.request('channel',parameters,['realize:'+t.id])
         reusable=next(s for s in recorder.stages if s['id']=='realize:'+t.id)['realization']
-        if store is not None and on_pre_fader is None:
+        if store is not None and on_pre_fader is None and not checked:
             cached=store.lookup('channel:'+t.id,channel_request,expected_class=reusable)
             if cached is not None:
                 recorder.add('channel:'+t.id,'channel',cached[1]['artifact'],request=channel_request,parameters=parameters,
@@ -395,6 +418,23 @@ def processed_track(p,t,duration, *, recorder=None, channel=None, on_pre_fader=N
         stage=recorder.add('channel:'+t.id,'channel',x,request=channel_request,parameters=parameters,inputs=['realize:'+t.id],reused=False)
         if store is not None:store.save('channel:'+t.id,channel_request,x,stage['artifact'],realization=reusable)
     return x
+
+def _channel_loader(p,t,duration,store,request,realization,artifact,**options):
+    """Reads a stored channel stage when called; recomputes it (it must equal its record) when the stored audio is
+    missing or corrupt."""
+    memo={}
+    def get():
+        if 'x' not in memo:
+            hit=store.lookup('channel:'+t.id,request,expected_class=realization,count=False)
+            if hit is not None:memo['x']=hit[0]
+            else:
+                from .pcm import identity
+                x=processed_track(p,t,duration,vocal_evidence={},lane_evidence={},**options)
+                if identity(x.T,p.sample_rate)['sha256']!=artifact['sha256']:
+                    raise ValueError(f'The stored channel stage of {t.id} cannot be reproduced; render again')
+                store.save('channel:'+t.id,request,x,artifact,realization=realization);memo['x']=x
+        return memo['x']
+    return get
 
 def ffmpeg():
     if shutil.which('ffmpeg'):return shutil.which('ffmpeg')
@@ -453,7 +493,7 @@ def normalize(p,loudness):
             'output':{'integrated_lufs':float(after['input_i']),'true_peak_dbtp':float(after['input_tp'])}}
 
 
-def render_project(p,stems=True,performance=None,production=None,reuse=True,until=None,capture=None):
+def render_project(p,stems=True,performance=None,production=None,reuse=True,until=None,capture=None,pool=True):
     """Render through a Production: the selected (or named) one, or Legacy when none is selected.
 
     until='master' is an audition: the same stages, reuse and code up to the master stage (after master inserts),
@@ -467,103 +507,188 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
     from . import production as productions
     validation=validate(p);compile_project(p);dest=outdir(p);dest.mkdir(parents=True,exist_ok=True)
     # Files left in the output folder by earlier renders stay listed in 'outputs' (acceptance compares the folder),
-    # but only the files this render wrote are its own; 'written' names them so analysis never reads a leftover.
-    before={f:(f.stat().st_ino,f.stat().st_mtime_ns,f.stat().st_size) for f in audio_files(p)}
+    # but only the files this render placed are its own; 'written' names them so analysis never reads a leftover.
     for part in ['Stems','Mixes','Masters']:(dest/part).mkdir(exist_ok=True)
     source_paths=[locate(p.id),STUDIO/'uv.lock',*sorted((STUDIO/'tools').glob('*.py')),*paths.shared_listing('shared:Synthesis','*.dsp')]
     source_snapshot={**validation['source_checksums'],**{paths.key(f):sha(f) for f in source_paths}}
 
     time_map=TimeMap.of(p)
-    duration=time_map.seconds(p.beats)+p.tail_seconds;start=time.monotonic();mix=np.zeros((2,round(duration*p.sample_rate)),np.float32)
+    duration=time_map.seconds(p.beats)+p.tail_seconds;start=time.monotonic();frames=round(duration*p.sample_rate)
     authored=productions.find(load_source(p.id),production)
     chosen=authored or productions.legacy(p)
-    buses={b.id:np.zeros_like(mix) for b in chosen.buses}
+    bus_ids=[b.id for b in chosen.buses]
     vocal_evidence = {}
     lane_evidence = {}
     identity = render_identity(p, performance, production)
     from . import stages as stage_ids
-    from . import vocal as vocal_module, audio_tracks as audio_module, stage_store
+    from . import vocal as vocal_module, audio_tracks as audio_module, stage_store, output_pool
+    from . import automation as automation_module
     from . import sfizz as sfizz_module, timemap as timemap_module, vocal_takes as takes_module, processors as processor_module
     # Implementation identity: the realization and channel code and every helper module they execute, so a change
     # to an engine adapter, the time map, take replay, clip rendering or a processor invalidates reuse.
     recorder=stage_ids.Recorder(p,{
         'realize':realization_code(),
         'channel':stage_ids.code(processed_track,apply_gain_curve,productions.channel_signal,productions.run_inserts,processor_module),
-        **{kind:stage_ids.code(render_project,productions.run_inserts) for kind in ('send','bus','mix','master','loudness','delivery')}},
+        **{kind:stage_ids.code(render_project,productions.run_inserts,processor_module,automation_module) for kind in ('send','bus','mix','master')},
+        **{kind:stage_ids.code(render_project,productions.run_inserts) for kind in ('loudness','delivery')}},
         stage_ids.runtime(ffmpeg()),store=stage_store.Store(enabled=reuse))
-    from . import automation as automation_module
+    store=recorder.store
+    # Reuse class of every stage's output: a mix stage is stored only when every realization under it is (#81).
+    klass={}
+    def class_of(inputs):
+        return next((klass[i] for i in inputs if klass.get(i) not in stage_store.REUSABLE),'deterministic')
+    placement=output_pool.Placement(enabled=reuse and pool);placed={}   # pool=False: write every output, share none
+    def place(name,inputs,signal,subtype,pcm=None):
+        placed[audio_path(p,name)]=_place_output(p,placement,name,inputs,signal,subtype,pcm)
     lanes=automation_module.index(chosen)
-    members={b:[] for b in buses}
+    members={b:[] for b in bus_ids}
+    feeds={b:[] for b in bus_ids}   # signal getters summed into each bus, in member order
     outputs={}
     from . import mastering as mastering_module
-    meters={}
+    from .evidence_store import key as evidence_key
+    from .pcm import identity as pcm_identity
+    meters={};meter_ledger=EvidenceLedger(enabled=reuse);meter_method={'code':_code(mastering_module.meter)}
+    def meter(stage_id,get):
+        # A strip meter is a function of the stage's samples: reused by artifact, measured only when new (#81).
+        entry=evidence_key('strip-meter',meter_method,{'pcm':recorder.artifact(stage_id)['sha256'],'sample_rate':p.sample_rate})
+        meters[stage_id]=_reuse(meter_ledger,'meter:'+stage_id,entry,lambda:mastering_module.meter(get(),p.sample_rate))
+    def lazy(stage_id,request,cls,artifact,compute):
+        """The audio of a stage known by its stored record: read (verified) only when a consumer needs it. When the
+        stored audio is missing or corrupt the stage is computed from its inputs and must equal its record."""
+        memo={}
+        def get():
+            if 'x' not in memo:
+                hit=store.lookup(stage_id,request,expected_class=cls,count=False)
+                if hit is not None:memo['x']=hit[0]
+                else:
+                    x=compute()
+                    if pcm_identity(x.T,p.sample_rate)['sha256']!=artifact['sha256']:
+                        raise ValueError(f'The stored {stage_id} stage cannot be reproduced; render again')
+                    store.save(stage_id,request,x,artifact,realization=cls);memo['x']=x
+            return memo['x']
+        return get
+    def fixed(x):return lambda:x
     for t in productions.summation_order(chosen,p.tracks):
         channel=productions.channel_for(chosen,t);outputs[t.id]=channel.output
         taps={}
         def pre_fader(signal,taps=taps):taps['pre-fader']=signal
         print('Rendering',t.name,flush=True)
         x=processed_track(p,t,duration,vocal_evidence=vocal_evidence,lane_evidence=lane_evidence,recorder=recorder,channel=channel,lanes=lanes,
-                          on_pre_fader=pre_fader if any(send.tap=='pre-fader' for send in channel.sends) else None)
-        buses[channel.output]+=x;members[channel.output].append('channel:'+t.id)
-        meters['channel:'+t.id]=mastering_module.meter(x,p.sample_rate)
+                          on_pre_fader=pre_fader if any(send.tap=='pre-fader' for send in channel.sends) else None,
+                          lazy=capture is None and not channel.sends)
+        get=x if callable(x) else fixed(x)
+        feeds[channel.output].append(get);members[channel.output].append('channel:'+t.id)
+        klass['channel:'+t.id]=next(s for s in recorder.stages if s['id']=='realize:'+t.id)['realization']
+        meter('channel:'+t.id,get)
         for send in channel.sends:
             source_signal=taps['pre-fader'] if send.tap=='pre-fader' else x
             level=lanes.get(('send',t.id,send.id,None,None,'level_db'))
             sent=productions.gain(source_signal.copy(),send.level_db) if level is None else \
                 source_signal*automation_module.gain_envelope(level,source_signal.shape[1],p.sample_rate,time_map)
-            buses[send.target]+=sent;members[send.target].append(f'send:{t.id}:{send.id}')
+            feeds[send.target].append(fixed(sent));members[send.target].append(f'send:{t.id}:{send.id}');klass[f'send:{t.id}:{send.id}']=klass['channel:'+t.id]
             recorder.add(f'send:{t.id}:{send.id}','send',sent,parameters={**send.model_dump(mode='json'),**({'automation':level.model_dump(mode='json')} if level else {})},inputs=['channel:'+t.id])
         if capture is not None:capture.setdefault('channels',{})[t.id]=x.copy()
-        if stems:sf.write(audio_path(p,t.id+'.wav'),x.T,p.sample_rate,subtype='FLOAT')
+        if stems:
+            # A float stem is the channel stage's samples: its decoded identity is the stage artifact.
+            artifact=recorder.artifact('channel:'+t.id)
+            place(t.id+'.wav',{'stage':artifact['sha256']},get,'FLOAT',pcm=artifact)
     # Buses in routing order: inserts and gain, then into the parent group; master inputs keep authored bus order.
+    # Bus, mix and master stages are reused by request key like realizations and channels (#81); a reused stage's
+    # audio, and the audio feeding it, is read only when something downstream has to be computed.
+    buses={}
+    def bus_signal(bus,level,feed):
+        total=np.zeros((2,frames),np.float32)
+        for get in feed:total+=get()
+        processed=productions.run_inserts(bus.inserts,total,p.sample_rate,lanes,time_map)
+        return productions.gain(processed,bus.gain_db) if level is None else \
+            processed*automation_module.gain_envelope(level,processed.shape[1],p.sample_rate,time_map)
     for bus in productions.bus_order(chosen):
         level=lanes.get(('bus',None,None,bus.id,None,'gain_db'))
-        processed=productions.run_inserts(bus.inserts,buses[bus.id],p.sample_rate,lanes,time_map)
-        signal=productions.gain(processed,bus.gain_db) if level is None else \
-            processed*automation_module.gain_envelope(level,processed.shape[1],p.sample_rate,time_map)
-        buses[bus.id]=signal
-        meters['bus:'+bus.id]=mastering_module.meter(signal,p.sample_rate)
         bus_lanes=[l.model_dump(mode='json') for k,l in lanes.items() if (k[0]=='bus' and k[3]==bus.id) or (k[0]=='insert' and k[4] in {i.id for i in bus.inserts})]
-        recorder.add('bus:'+bus.id,'bus',signal,parameters={'summation':'channel order','bus':bus.model_dump(mode='json'),**({'automation':bus_lanes} if bus_lanes else {})},inputs=members[bus.id])
+        parameters={'summation':'channel order','bus':bus.model_dump(mode='json'),**({'automation':bus_lanes} if bus_lanes else {})}
+        request=recorder.request('bus',parameters,members[bus.id]);klass['bus:'+bus.id]=class_of(members[bus.id])
+        compute=lambda bus=bus,level=level,feed=list(feeds[bus.id]):bus_signal(bus,level,feed)
+        known=store.peek('bus:'+bus.id,request,expected_class=klass['bus:'+bus.id])
+        if known is not None:
+            store.reused.append('bus:'+bus.id)
+            recorder.add('bus:'+bus.id,'bus',known['artifact'],request=request,parameters=parameters,inputs=members[bus.id])
+            get=lazy('bus:'+bus.id,request,klass['bus:'+bus.id],known['artifact'],compute)
+        else:
+            signal=compute();feeds[bus.id].clear();compute=None   # summed: its inputs' audio is released
+            stage=recorder.add('bus:'+bus.id,'bus',signal,request=request,parameters=parameters,inputs=members[bus.id])
+            store.save('bus:'+bus.id,request,signal,stage['artifact'],realization=klass['bus:'+bus.id])
+            get=fixed(signal)
+        buses[bus.id]=get
+        meter('bus:'+bus.id,get)
         if bus.output!=productions.MASTER:
-            buses[bus.output]+=signal;members[bus.output].append('bus:'+bus.id)
-    if capture is not None:capture['buses']={b:x.copy() for b,x in buses.items()}
+            feeds[bus.output].append(get);members[bus.output].append('bus:'+bus.id)
+    if capture is not None:capture['buses']={b:get().copy() for b,get in buses.items()}
     to_master=[b.id for b in chosen.buses if b.output==productions.MASTER]
-    # DawDreamer is the explicit final bus graph (the 0.9 summation); sums are memory-bounded above.
-    e=daw.RenderEngine(p.sample_rate,512);players=[e.make_playback_processor(b,buses[b]) for b in to_master];bus=e.make_add_processor('master',[1.]*len(to_master))
-    e.load_graph([*[(player,[]) for player in players],(bus,to_master)])
-    mix=render_frames(e, duration, p.sample_rate)
     master=chosen.master
-    if master.headroom=='legacy-peak':
-        peak=float(np.max(np.abs(mix)));headroom=min(1.,10**(-6/20)/max(peak,1e-9));mix*=headroom
-    else:
-        headroom=10**(master.trim_db/20)
-        trim=lanes.get(('master',None,None,None,None,'trim_db'))
-        if trim is not None:mix*=automation_module.gain_envelope(trim,mix.shape[1],p.sample_rate,time_map)
-        elif master.trim_db:mix*=headroom
-    measured=float(np.max(np.abs(mix)))
-    measured_headroom={'peak_dbfs':20*np.log10(max(measured,1e-12)),'clipping':measured>1}
     trim_lane=lanes.get(('master',None,None,None,None,'trim_db')) if master.headroom!='legacy-peak' else None
-    recorder.add('mix','mix',mix,parameters={'headroom':master.headroom,'trim_db':master.trim_db,'summation':master.summation,
-                                             **({'automation':trim_lane.model_dump(mode='json')} if trim_lane else {})},
-                 inputs=['bus:'+b for b in to_master],mix_gain=headroom,measured=measured_headroom)
+    parameters={'headroom':master.headroom,'trim_db':master.trim_db,'summation':master.summation,
+                **({'automation':trim_lane.model_dump(mode='json')} if trim_lane else {})}
+    inputs=['bus:'+b for b in to_master];klass['mix']=class_of(inputs)
+    request=recorder.request('mix',parameters,inputs)
+    def mix_signal():
+        # DawDreamer is the explicit final bus graph (the 0.9 summation); sums are memory-bounded above.
+        e=daw.RenderEngine(p.sample_rate,512);players=[e.make_playback_processor(b,buses[b]()) for b in to_master];bus=e.make_add_processor('master',[1.]*len(to_master))
+        e.load_graph([*[(player,[]) for player in players],(bus,to_master)])
+        mix=render_frames(e, duration, p.sample_rate)
+        if master.headroom=='legacy-peak':
+            peak=float(np.max(np.abs(mix)));headroom=min(1.,10**(-6/20)/max(peak,1e-9));mix*=headroom
+        else:
+            headroom=10**(master.trim_db/20)
+            trim=lanes.get(('master',None,None,None,None,'trim_db'))
+            if trim is not None:mix*=automation_module.gain_envelope(trim,mix.shape[1],p.sample_rate,time_map)
+            elif master.trim_db:mix*=headroom
+        return mix,headroom
+    known=store.peek('mix',request,expected_class=klass['mix'])
+    if known is not None and isinstance((known.get('evidence') or {}).get('mix_gain'),float):
+        headroom=known['evidence']['mix_gain'];measured_headroom=known['evidence']['measured']
+        store.reused.append('mix')
+        recorder.add('mix','mix',known['artifact'],request=request,parameters=parameters,inputs=inputs,mix_gain=headroom,measured=measured_headroom)
+        get_mix=lazy('mix',request,klass['mix'],known['artifact'],lambda:mix_signal()[0])
+    else:
+        mix,headroom=mix_signal()
+        measured=float(np.max(np.abs(mix)))
+        measured_headroom={'peak_dbfs':20*np.log10(max(measured,1e-12)),'clipping':measured>1}
+        stage=recorder.add('mix','mix',mix,request=request,parameters=parameters,inputs=inputs,mix_gain=headroom,measured=measured_headroom)
+        store.save('mix',request,mix,stage['artifact'],realization=klass['mix'],evidence={'mix_gain':float(headroom),'measured':measured_headroom})
+        get_mix=fixed(mix)
     if capture is not None:
-        capture.update(production=chosen,mix=mix.copy(),mix_gain=headroom,
-                       trim_envelope=automation_module.gain_envelope(trim_lane,mix.shape[1],p.sample_rate,time_map) if trim_lane else None)
-    if not until:sf.write(audio_path(p,'unmastered.wav'),mix.T,p.sample_rate,subtype='PCM_24')
+        capture.update(production=chosen,mix=get_mix().copy(),mix_gain=headroom,
+                       trim_envelope=automation_module.gain_envelope(trim_lane,recorder.artifact('mix')['frames'],p.sample_rate,time_map) if trim_lane else None)
+    if not until:place('unmastered.wav',{'stage':recorder.artifact('mix')['sha256']},get_mix,'PCM_24')
     if stems:
         # Bus stems belong to the Production rendered: drop those of another Production's buses from this output.
         for stale in audio_path(p,'bus-x.wav').parent.glob('bus-*.wav'):
             if stale.name[4:-4] not in buses:stale.unlink()
-        stem_gain=automation_module.gain_envelope(trim_lane,mix.shape[1],p.sample_rate,time_map) if trim_lane else headroom
-        for g,x in buses.items():sf.write(audio_path(p,'bus-'+g+'.wav'),(x*stem_gain).T,p.sample_rate,subtype='FLOAT')
-    compressed=productions.run_inserts(master.inserts,mix,p.sample_rate,lanes,time_map)
-    if compressed is mix:compressed=mix.copy()
-    meters['mix']=mastering_module.meter(mix,p.sample_rate);meters['master']=mastering_module.meter(compressed,p.sample_rate)
-    sf.write(audio_path(p,'premaster.wav'),compressed.T,p.sample_rate,subtype='FLOAT')
+        # A bus stem includes the mix gain: the mix stage request names it (the headroom follows from its inputs).
+        stem_gain=lambda:automation_module.gain_envelope(trim_lane,recorder.artifact('mix')['frames'],p.sample_rate,time_map) if trim_lane else headroom
+        gain_key={'mix_request':request,'tempo':p.tempo,'tempo_map':time_map.tempo_identity()}
+        for g,get in buses.items():
+            place('bus-'+g+'.wav',{'stage':recorder.artifact('bus:'+g)['sha256'],'gain':gain_key},lambda get=get:get()*stem_gain(),'FLOAT')
     master_lanes=[l.model_dump(mode='json') for k,l in lanes.items() if k[0]=='insert' and k[4] in {i.id for i in master.inserts}]
-    recorder.add('master','master',compressed,parameters={'inserts':[i.model_dump(mode='json') for i in master.inserts],
-                                                          **({'automation':master_lanes} if master_lanes else {})},inputs=['mix'])
+    parameters={'inserts':[i.model_dump(mode='json') for i in master.inserts],**({'automation':master_lanes} if master_lanes else {})}
+    request=recorder.request('master',parameters,['mix'])
+    def master_signal():
+        mix=get_mix()
+        compressed=productions.run_inserts(master.inserts,mix,p.sample_rate,lanes,time_map)
+        return mix.copy() if compressed is mix else compressed
+    known=store.peek('master',request,expected_class=klass['mix'])
+    if known is not None:
+        store.reused.append('master')
+        recorder.add('master','master',known['artifact'],request=request,parameters=parameters,inputs=['mix'])
+        get_master=lazy('master',request,klass['mix'],known['artifact'],master_signal)
+    else:
+        compressed=master_signal()
+        stage=recorder.add('master','master',compressed,request=request,parameters=parameters,inputs=['mix'])
+        store.save('master',request,compressed,stage['artifact'],realization=klass['mix'])
+        get_master=fixed(compressed)
+    meter('mix',get_mix);meter('master',get_master)
+    artifact=recorder.artifact('master')
+    place('premaster.wav',{'stage':artifact['sha256']},get_master,'FLOAT',pcm=artifact)
     if until=='master':
         return {'audition':True,'project':p.id,'project_revision':p.revision,'duration':duration,'render_seconds':time.monotonic()-start,
                 'production':{'id':authored.id if authored else productions.LEGACY,'name':chosen.name},
@@ -572,29 +697,31 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
     # delivered files and the loudness record instead of running FFmpeg again.
     delivery=EvidenceLedger(enabled=reuse)
     delivery_request=recorder.request('loudness',{'loudness':master.loudness.model_dump(mode='json'),'encoding':'pcm_s24le'},['master'])
-    loudness_stage=_reused_delivery(p,delivery,delivery_request)
+    loudness_stage,files=_reused_delivery(p,delivery,placement,delivery_request)
     if loudness_stage is None:
+        for name in DELIVERY_FILES:output_pool.fresh(audio_path(p,name))   # never encode into a pooled file
         loudness_stage=normalize(p,master.loudness)
         ff(['-i',audio_path(p,'master.wav'),'-c:a','flac',audio_path(p,'master.flac')]);ff(['-i',audio_path(p,'master.wav'),'-c:a','libmp3lame','-b:a','256k',audio_path(p,'preview.mp3')])
-        _store_delivery(p,delivery,delivery_request,loudness_stage)
+        files=_store_delivery(p,delivery,placement,delivery_request,loudness_stage)
+    placed.update({audio_path(p,name):value for name,value in files.items()})
     for stage_id in ('loudness','delivery:flac','delivery:mp3'):
         (recorder.store.reused if delivery.reused else recorder.store.computed).append(stage_id)
-    from .pcm import identity as pcm_identity
-    recorder.add('loudness','loudness',pcm_identity(audio_path(p,'master.wav')),
+    recorder.add('loudness','loudness',files['master.wav']['pcm'],
                  parameters={'loudness':master.loudness.model_dump(mode='json'),'encoding':'pcm_s24le'},inputs=['master'],
                  actual_mode=loudness_stage['actual_mode'])
-    recorder.add('delivery:flac','delivery',pcm_identity(audio_path(p,'master.flac')),parameters={'codec':'flac'},inputs=['loudness'])
+    recorder.add('delivery:flac','delivery',files['master.flac']['pcm'],parameters={'codec':'flac'},inputs=['loudness'])
     recorder.add('delivery:mp3','delivery',recorder.artifact('loudness'),parameters={'codec':'libmp3lame','bitrate':'256k'},inputs=['loudness'],
-                 container_sha256=sha(audio_path(p,'preview.mp3')),lossy=True)
+                 container_sha256=files['preview.mp3']['sha256'],lossy=True)
     versions={d.metadata['Name']:d.version for d in importlib.metadata.distributions()}
     source_paths=[locate(p.id),STUDIO/'uv.lock',*sorted((STUDIO/'tools').glob('*.py')),*paths.shared_listing('shared:Synthesis','*.dsp')]
     from .runtime_identity import source_revision, environment
     revision,dirty=source_revision()
-    manifest={'project':p.id,'project_revision':p.revision,'git_revision':revision,'git_dirty':dirty,'runtime_environment':environment(),'source_checksums':source_snapshot,'versions':versions,'platform':platform.platform(),'seed':p.seed,'sample_rate':p.sample_rate,'block_size':512,'native_engines':{'sfizz':'1.2.3','surge_xt':'1.3.4','faust_cli':'2.81.10','ardour':'9.0.0+ds-1ubuntu2'},'duration':duration,'render_seconds':time.monotonic()-start,'mix_gain':headroom,'stems':'post-track-effects, post-pan/expression; pre-global-headroom and pre-master; bus stems include headroom','outputs':{str(f.relative_to(dest)):sha(f) for f in audio_files(p)},
-             'written':sorted(str(f.relative_to(dest)) for f in audio_files(p) if before.get(f)!=(f.stat().st_ino,f.stat().st_mtime_ns,f.stat().st_size))}
+    manifest={'project':p.id,'project_revision':p.revision,'git_revision':revision,'git_dirty':dirty,'runtime_environment':environment(),'source_checksums':source_snapshot,'versions':versions,'platform':platform.platform(),'seed':p.seed,'sample_rate':p.sample_rate,'block_size':512,'native_engines':{'sfizz':'1.2.3','surge_xt':'1.3.4','faust_cli':'2.81.10','ardour':'9.0.0+ds-1ubuntu2'},'duration':duration,'render_seconds':time.monotonic()-start,'mix_gain':headroom,'stems':'post-track-effects, post-pan/expression; pre-global-headroom and pre-master; bus stems include headroom','outputs':{str(f.relative_to(dest)):placed[f]['sha256'] if f in placed else sha(f) for f in audio_files(p)},
+             'written':sorted(str(f.relative_to(dest)) for f in audio_files(p) if f in placed)}
     manifest['loudness_stage']=loudness_stage
     evidence=EvidenceLedger()
-    manifest['master_measurement']=master_measurement(p,master.loudness,evidence)
+    manifest['master_measurement']=master_measurement(p,master.loudness,evidence,
+                                                      identities=(placed[audio_path(p,'premaster.wav')]['pcm'],files['master.wav']['pcm']))
     manifest['evidence_reuse']=evidence.report()
     # Strip meters (0.10 Mixer): each channel and bus at its output, the mix after trim and the master stage.
     manifest['meters']={'basis':'channel and bus outputs before master trim; mix after trim; master after master inserts','strips':meters}
@@ -603,7 +730,12 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
     manifest['production']={'id':authored.id if authored else productions.LEGACY,'name':chosen.name,'measured_headroom':measured_headroom,
                             'configuration':productions.describe(chosen)}
     # Decoded PCM identity of every lossless output; container checksums stay in 'outputs'.
-    manifest['output_pcm']={str(f.relative_to(dest)):pcm_identity(f) for f in audio_files(p) if f.suffix in ('.wav','.flac')}
+    # Carried from the stages and the pool record of each placed file (#81); a leftover file is decoded.
+    from .pcm import identity as pcm_identity
+    manifest['output_pcm']={str(f.relative_to(dest)):placed[f]['pcm'] if f in placed else pcm_identity(f)
+                            for f in audio_files(p) if f.suffix in ('.wav','.flac')}
+    manifest['output_placement']=placement.report()
+    manifest['meter_reuse']=meter_ledger.report()
     if stems:
         manifest["monitor_layout"] = {
             "origin_frames": 0,
@@ -624,47 +756,89 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
     dump(repdir(p)/'render.json',manifest);return manifest
 
 DELIVERY_FILES=('master.wav','master.flac','preview.mp3')
+OUTPUT_FILE_METHOD='1'
 
-def _delivery_keys(request):
+def _output_key(subtype,inputs):
+    """Pool record key of an output file: the stage audio it encodes, the encoding and the writer (#81)."""
     from .evidence_store import key
-    method={'code':_code(normalize,ff,loudness)}
-    return {name:key('delivery',method,{'loudness_request':request,'file':name}) for name in ('record',*DELIVERY_FILES)}
+    method={'version':OUTPUT_FILE_METHOD,'code':_code(_place_output),
+            'writer':{'soundfile':sf.__version__,'libsndfile':sf.__libsndfile_version__}}
+    return key('output-file',method,{'subtype':subtype,**inputs})
 
-def _reused_delivery(p,ledger,request):
-    """The stored loudness record with its delivered files copied into place (each verified), or None."""
-    keys=_delivery_keys(request)
-    record=ledger.value('delivery:record',keys['record'])
-    if record is None:return None
+def _place_output(p,placement,name,inputs,signal,subtype,pcm=None):
+    """Put output `name` in place: a verified pooled file of an equal earlier output (hard link) or a new file
+    written from signal() and pooled. Returns its bytes digest and decoded identity, without reading it again."""
+    from .evidence_store import Ledger
+    target=audio_path(p,name)
+    ledger=Ledger(enabled=placement.enabled);entry=_output_key(subtype,inputs)
+    known=ledger.value('output:'+name,entry);placement.corrupt+=ledger.corrupt
+    if known is not None and placement.place(p,known['sha256'],target.suffix,target):
+        return known
+    output_pool.fresh(target)
+    x=signal()
+    sf.write(target,x.T,p.sample_rate,subtype=subtype)
+    from .pcm import identity as pcm_identity
+    if pcm is None:pcm=pcm_identity(x.T,p.sample_rate) if subtype=='FLOAT' else pcm_identity(target)   # float round-trips exactly
+    value={'sha256':placement.adopt(p,target),'pcm':pcm}
+    ledger.save_value('output:'+name,entry,value)
+    return value
+
+def _delivery_key(request):
+    from .evidence_store import key
+    method={'code':_code(normalize,ff,loudness),'files':'pooled'}
+    return key('delivery',method,{'loudness_request':request,'file':'record'})
+
+def _reused_delivery(p,ledger,placement,request):
+    """The stored loudness record and its delivered files placed from the project pool (each verified), or
+    (None, None)."""
+    stored=ledger.value('delivery:record',_delivery_key(request))
+    if stored is None or not isinstance(stored.get('files'),dict):return None,None
     for name in DELIVERY_FILES:
-        if not ledger.file('delivery:'+name,keys[name],Path(name).suffix,audio_path(p,name)):
+        if not placement.place(p,(stored['files'].get(name) or {}).get('sha256'),Path(name).suffix,audio_path(p,name)):
             ledger.reused.clear()
-            return None
+            return None,None
     ledger.reused[:]=['delivery']
-    return record
+    return stored['record'],stored['files']
 
-def _store_delivery(p,ledger,request,record):
-    keys=_delivery_keys(request)
-    for name in DELIVERY_FILES:ledger.save_file('delivery:'+name,keys[name],Path(name).suffix,audio_path(p,name))
-    ledger.save_value('delivery:record',keys['record'],record)
+def _store_delivery(p,ledger,placement,request,record):
+    from .pcm import identity as pcm_identity
+    files={}
+    for name in DELIVERY_FILES:
+        target=audio_path(p,name)
+        files[name]={'sha256':placement.adopt(p,target),'pcm':pcm_identity(target) if target.suffix in ('.wav','.flac') else None}
+    ledger.save_value('delivery:record',_delivery_key(request),{'record':record,'files':files})
+    return files
 
-def master_measurement(p, loudness, ledger=None):
+def master_measurement(p, loudness, ledger=None, identities=None):
     """T2 measurements of the float master stage and the fixed-point delivery: loudness, true peak, PLR,
     correlation and the five signal-integrity conditions, plus gain-only feasibility and target compliance.
     Evidence only; nothing here changes the signal. Reused (tools.evidence_store) when both decoded signals, the
-    declared loudness, the measurement code and the runtime are equal."""
+    declared loudness, the measurement code and the runtime are equal. `identities` (premaster, delivery), when the
+    render already knows them, spare decoding both files unless the measurement has to be computed."""
     from . import mastering
     from .evidence_store import Ledger, key
-    premaster,rate=sf.read(audio_path(p,'premaster.wav'),dtype='float32',always_2d=True)
-    delivered,_=sf.read(audio_path(p,'master.wav'),dtype='float32',always_2d=True)
+    from .pcm import identity as pcm_identity
     declared=loudness.model_dump(mode='json')
+    signals={}
+    def read():
+        if not signals:
+            signals['premaster'],signals['rate']=sf.read(audio_path(p,'premaster.wav'),dtype='float32',always_2d=True)
+            signals['delivered'],_=sf.read(audio_path(p,'master.wav'),dtype='float32',always_2d=True)
+        return signals['premaster'],signals['delivered'],signals['rate']
     def measure():
+        premaster,delivered,rate=read()
         before=mastering.measure(premaster.T,rate,ceiling_dbtp=loudness.max_true_peak)
         after=mastering.measure(delivered.T,rate,ceiling_dbtp=loudness.max_true_peak,fixed_point=True)
         return {'declared':declared,'premaster':before,'delivery':after,
                 'feasibility':mastering.feasibility(before,declared) if loudness.mode!='none' else {'status':'not-requested'},
                 'compliance':mastering.compliance(after,declared)}
     method={'version':ANALYSIS_METHOD,'code':_code(mastering),'runtime':_evidence_runtime()}
-    inputs={'premaster':_pcm(premaster,rate),'delivery':_pcm(delivered,rate),'declared':declared}
+    if identities is not None:
+        layout=lambda pcm:{k:pcm[k] for k in ('format','channels','sample_rate','frames','sha256')}
+        inputs={'premaster':layout(identities[0]),'delivery':layout(identities[1]),'declared':declared}
+    else:
+        premaster,delivered,rate=read()
+        inputs={'premaster':_pcm(premaster,rate),'delivery':_pcm(delivered,rate),'declared':declared}
     return _reuse(ledger if ledger is not None else Ledger(),'master-measurement',key('master-measurement',method,inputs),measure)
 
 
@@ -754,13 +928,23 @@ def analyze(p, charts=True):
     method={'version':ANALYSIS_METHOD,'code':_code(_file_measure),'runtime':runtime}
     identities={}
     master=None
+    checksums={str(f.relative_to(dest)):sha(f) for f in audio_files(p)}
+    carried=rendered.get('output_pcm') or {}
     for f in [f for f in audio_files(p) if f.suffix=='.wav']:
-        x,sr=sf.read(f,dtype='float32',always_2d=True)
-        identities[f.name]=pcm=_pcm(x,sr)
-        measured=_reuse(ledger,'measure:'+f.name,key('file-measure',method,pcm),lambda:_file_measure(x,sr))
-        results[f.name]={**{k:measured[k] for k in ('sample_rate','channels','frames','seconds','finite')},'aligned':len(x)==expected,
+        name=str(f.relative_to(dest))
+        # A file whose bytes are the ones the render recorded has the decoded identity the render recorded: it is
+        # decoded only when its measurement has to be computed (#81). Any other file is decoded and identified.
+        known=carried.get(name) if checksums[name]==rendered['outputs'].get(name) else None
+        decoded={}
+        def samples(f=f,decoded=decoded):
+            if not decoded:decoded['x'],decoded['sr']=sf.read(f,dtype='float32',always_2d=True)
+            return decoded['x'],decoded['sr']
+        pcm={k:known[k] for k in ('format','channels','sample_rate','frames','sha256')} if known else _pcm(*samples())
+        identities[f.name]=pcm
+        measured=_reuse(ledger,'measure:'+f.name,key('file-measure',method,pcm),lambda samples=samples:_file_measure(*samples()))
+        results[f.name]={**{k:measured[k] for k in ('sample_rate','channels','frames','seconds','finite')},'aligned':pcm['frames']==expected,
                          **{k:v for k,v in measured.items() if k not in ('sample_rate','channels','frames','seconds','finite')}}
-        if f==audio_path(p,'master.wav'):master,master_pcm=x,pcm
+        if f==audio_path(p,'master.wav'):master_pcm=pcm;master=samples()[0]
     if master is None:
         master,sr=sf.read(audio_path(p,'master.wav'),dtype='float32',always_2d=True);master_pcm=_pcm(master,sr)
     sr=master_pcm['sample_rate']
@@ -801,7 +985,7 @@ def analyze(p, charts=True):
     ) and (loudness_target is None or (float(measured["input_tp"]) <= loudness_target["max_true_peak"] + .1 and abs(
         float(measured["input_i"]) - loudness_target["target_lufs"]
     ) < 1))
-    report={'passed':passed,'loudness_target':loudness_target,'output_checksums':{str(f.relative_to(outdir(p))):sha(f) for f in audio_files(p)},'files':results,'loudness':measured,'sections':sections,'musical':musical,'stereo_correlation':float(np.corrcoef(master.T)[0,1]),'human_listening':'pending; agent has not listened','loudness_stage':rendered.get('loudness_stage'),'limitations':['Initial-sample peak is a diagnostic, not a universal corruption detector.','Musical metrics do not establish aesthetic quality.']}
+    report={'passed':passed,'loudness_target':loudness_target,'output_checksums':checksums,'files':results,'loudness':measured,'sections':sections,'musical':musical,'stereo_correlation':float(np.corrcoef(master.T)[0,1]),'human_listening':'pending; agent has not listened','loudness_stage':rendered.get('loudness_stage'),'limitations':['Initial-sample peak is a diagnostic, not a universal corruption detector.','Musical metrics do not establish aesthetic quality.']}
     report['analyzed_pcm']=identities
     report['evidence_reuse']=ledger.report()
     dump(repdir(p)/'analysis.json',report)

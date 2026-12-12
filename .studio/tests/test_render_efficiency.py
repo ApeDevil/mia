@@ -101,7 +101,8 @@ def test_corrupt_entries_are_reported_and_recomputed(project, monkeypatch):
     png.write_bytes(png.read_bytes()[:-10])
     p, second, b = run("second", monkeypatch)
     charts = json.loads(review(p, "second", "charts.json").read_text())["evidence_reuse"]
-    reasons = {c["reason"] for c in b["evidence_reuse"]["corrupt"] + second["evidence_reuse"]["corrupt"] + charts["corrupt"]}
+    reasons = {c["reason"] for c in b["evidence_reuse"]["corrupt"] + second["evidence_reuse"]["corrupt"] + charts["corrupt"]
+               + second["output_placement"]["corrupt"] + second["meter_reuse"]["corrupt"]}   # evidence values too (#81)
     assert "value does not match its digest" in reasons and "payload does not match its digest" in reasons
     assert {k: b[k] for k in STABLE} == {k: a[k] for k in STABLE} and second["master_measurement"] == first["master_measurement"]
     p, _, c = run("third", monkeypatch)
