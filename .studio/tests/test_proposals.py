@@ -304,7 +304,7 @@ def test_detached_preview_includes_retained_vocal_takes(workspace, monkeypatch):
     result = generate(transformations=[{"kind": "diatonic-transposition", "steps": 1}])
     seen = {}
 
-    def render(project):
+    def render(project, **options):   # options: production, pool (#81)
         seen["take"] = (paths.project_dir(PROJECT) / "History/VocalTakes" / ("a" * 64 + ".wav")).exists()
         raise RuntimeError("stop after inspecting the detached copy")
 

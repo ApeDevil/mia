@@ -18,7 +18,6 @@ Signal integrity separates five conditions that are often conflated:
 import math
 
 import numpy as np
-from scipy import signal as sps
 
 ABSOLUTE_GATE = -70.0
 RELATIVE_GATE = -10.0
@@ -48,6 +47,7 @@ def _k_weighting(rate):
 
 def _weighted(x, rate):
     (b1, a1), (b2, a2) = _k_weighting(rate)
+    from scipy import signal as sps   # imported when measuring: strip meters and reused measurements need no SciPy
     return sps.lfilter(b2, a2, sps.lfilter(b1, a1, x, axis=-1), axis=-1)
 
 
@@ -104,6 +104,7 @@ def true_peak(x):
     x = np.asarray(x, dtype=np.float64)
     if not x.size:
         return None
+    from scipy import signal as sps
     up = sps.resample_poly(x, 4, 1, axis=-1, window=("kaiser", 8.0))
     peak = max(float(np.max(np.abs(up))), float(np.max(np.abs(x))))
     return _finite(20 * math.log10(peak)) if peak > 0 else None

@@ -124,8 +124,23 @@ class Store:
         self.reused, self.computed, self.corrupt = [], [], []
         self.bytes_reused = 0
 
-    def lookup(self, stage_id, request, *, expected_class=None):
-        """Verified (signal, record) for a request key, or None (miss, not reusable, or corrupt)."""
+    def peek(self, stage_id, request, *, expected_class=None):
+        """The stored record of a request without reading its audio, or None. Its artifact names the stage's
+        output for downstream request keys only; any use of the audio itself goes through ``lookup``, which
+        verifies it."""
+        if not self.enabled or (expected_class is not None and expected_class not in REUSABLE):
+            return None
+        try:
+            record = json.loads(_record_file(request).read_text())
+            if record.get("request") != request or not isinstance(record["artifact"]["sha256"], str):
+                return None
+        except (FileNotFoundError, ValueError, KeyError, TypeError, OSError):
+            return None   # lookup reports a corrupt record when the stage is used
+        return record
+
+    def lookup(self, stage_id, request, *, expected_class=None, count=True):
+        """Verified (signal, record) for a request key, or None (miss, not reusable, or corrupt). `count=False`
+        reads a stage already reported as reused (its record was used first, its audio only now)."""
         if not self.enabled or (expected_class is not None and expected_class not in REUSABLE):
             return None
         file = _record_file(request)
@@ -153,7 +168,8 @@ class Store:
             return None
         frames = np.frombuffer(raw, dtype="<f4").reshape(artifact["frames"], artifact["channels"])
         os.utime(file)   # recency for budget pruning
-        self.reused.append(stage_id)
+        if count:
+            self.reused.append(stage_id)
         self.bytes_reused += len(raw)
         return np.ascontiguousarray(frames.T, dtype=np.float32), record
 
@@ -180,14 +196,20 @@ class Store:
 
 # ---------------------------------------------------------------------------------------------- storage
 
-def _size(folder):
+def _size(folder, seen=None):
+    """Bytes and files under `folder`. A file reached by several hard links (pooled render outputs) is counted
+    once, across every call that shares `seen`."""
     total, count = 0, 0
+    seen = set() if seen is None else seen
     if folder.exists():
         for file in folder.rglob("*"):
             try:
                 if file.is_file():
-                    total += file.stat().st_size
+                    status = file.stat()
                     count += 1
+                    if (status.st_dev, status.st_ino) not in seen:
+                        seen.add((status.st_dev, status.st_ino))
+                        total += status.st_size
             except FileNotFoundError:   # removed by a concurrent prune
                 continue
     return total, count
@@ -223,8 +245,14 @@ def inventory(project_id=None):
         spec = paths.locate(project_id)
         folder = paths.project_dir(spec)
         outputs = paths.outdir(spec)
-        renders = _size(folder / "Review")[0] + (0 if str(outputs).startswith(str(folder / "Review")) else _size(outputs)[0])
-        result["classes"]["render"] = {"bytes": renders, "removable": False, "meaning": "render outputs and review records"}
+        seen = set()
+        renders = _size(folder / "Review", seen)[0] + (0 if str(outputs).startswith(str(folder / "Review")) else _size(outputs, seen)[0])
+        from .output_pool import unreferenced
+        files, size = unreferenced(folder / "Renders" / ".objects")
+        meaning = "render outputs and review records; a pooled output shared by several renders counts once"
+        if files:
+            meaning += f"; {files} pooled outputs ({size} bytes) are no longer linked by any render folder"
+        result["classes"]["render"] = {"bytes": renders, "removable": False, "meaning": meaning}
         result["classes"]["retained"] = {"bytes": _size(folder / "History")[0], "removable": False,
                                          "meaning": "retained takes and History snapshots; never removed here"}
         result["project_id"] = project_id
