@@ -276,8 +276,14 @@ method 2** (`ANALYSIS_METHOD = '2'`):
 - **What still runs FFmpeg.** The first loudnorm pass of `normalize` decides the signal (gain or loudnorm
   parameters), so it is unchanged and masters stay sample-identical. `studio.loudness` stays as an independent
   test oracle: the BS.1770 measurement agrees with it within 0.1 LU and 0.2 dB.
-- **In parallel.** File measurements run on a bounded thread pool (at most 4 and the machine's cores) and are
-  reported in file order; the master measurement measures premaster and delivery side by side.
+- **In parallel and bounded.** File measurements run on a bounded thread pool (at most 4 and the machine's cores)
+  and are reported in file order; the master measurement measures premaster and delivery side by side, and runs
+  while FFmpeg encodes the FLAC and MP3 deliveries. The true peak is oversampled in blocks of 64k frames with 64
+  frames of context on each side, so each oversampled value equals the whole-signal computation
+  (`mastering.true_peak_whole`, the test oracle) without four float64 copies of the program in memory.
+- **Measured** on PB-8X5 (130 s, 10 Faust tracks, 4 vCPU): analysis 20.8–23.7 s → 1.6–2.5 s cold; a one-gain
+  partial job 37–42 s → 28–30 s, where the rest is the master inserts, stage reloads, FFmpeg loudnorm and
+  encodes, and charts drawn after the result.
 - **Earlier evidence stays readable.** Method-1 `analysis.json` files keep `true_peak_4x_dbtp` for every file and
   an FFmpeg `loudness` print; nothing rewrites them. Method-1 evidence entries are simply not reused by method 2.
 
