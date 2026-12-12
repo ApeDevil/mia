@@ -386,10 +386,14 @@ def job_root():
 
 
 # Resource contract (Cost-Efficient Design, see docs/architecture/cost-efficient-design.md): a render worker is a
-# whole Python process holding a project's stems in memory and one CPU core. At most this many run at once, and
-# an equal request (same project, source, Performance, Production and passage) while one runs joins the running
-# job instead of starting another worker. Past the limit a new render is refused before any work, never queued.
+# whole Python process holding a project's stems in memory and one CPU core. Admitted jobs wait in one FIFO queue
+# of at most JOB_QUEUE_LIMIT unfinished jobs (queued and running together); an equal request (same project, source,
+# Performance, Production and passage) joins the unfinished job instead of adding another. At most
+# MIA_RENDER_JOBS worker processes are alive at once (one renders, one may still draw charts), and a worker is
+# started only when no other worker is still waiting for the render lock, so a waiting job costs a file, not a
+# process. Past the queue bound a new request is refused before any work.
 DEFAULT_RENDER_JOBS = 2
+JOB_QUEUE_LIMIT = 8
 
 
 def render_job_limit():
@@ -408,6 +412,34 @@ def _request_identity(record):
     return {key: record.get(key) for key in ("project", "source", "performance", "production", "audition")}
 
 
+def _alive(record):
+    return bool(record.get("worker_start")) and process_start(record.get("worker_pid")) == record["worker_start"]
+
+
+def _unfinished():
+    """Admitted job records without a result, oldest admission first: each with `phase` waiting (no worker yet),
+    starting (a worker waits for the render lock), running (it holds the lock) or lost (its worker is gone)."""
+    found = []
+    for file in job_root().glob("*/job.json") if job_root().exists() else []:
+        if (file.parent / "result.json").exists():
+            continue
+        try:
+            record = json.loads(file.read_text())
+        except (OSError, ValueError):
+            continue
+        alive = _alive(record)   # before the result is looked at again: a worker writes its result, then exits
+        if (file.parent / "result.json").exists():
+            continue
+        if not record.get("worker_start"):
+            phase = "waiting" if "admitted" in record else "lost"
+        elif not alive:
+            phase = "lost"
+        else:
+            phase = "running" if (file.parent / "started.json").exists() or "admitted" not in record else "starting"
+        found.append({**record, "phase": phase})
+    return sorted(found, key=lambda r: (r.get("admitted", 0), r.get("id", "")))
+
+
 def _active_jobs():
     """Job records whose worker process is still alive (rendering, or drawing charts after its result)."""
     active = []
@@ -416,9 +448,78 @@ def _active_jobs():
             record = json.loads(file.read_text())
         except (OSError, ValueError):
             continue
-        if record.get("worker_start") and process_start(record.get("worker_pid")) == record["worker_start"]:
+        if _alive(record):
             active.append(record)
     return active
+
+
+class _Admission:
+    """The cross-process admission lock: every caller (Studio, CLI, a worker, another server) admits, starts and
+    cancels jobs under it."""
+
+    def __enter__(self):
+        job_root().mkdir(parents=True, exist_ok=True)
+        self.file = open(job_root() / ".admission", "a+b")
+        fcntl.flock(self.file, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *_):
+        self.file.close()
+
+
+def _spawn(record):
+    """Start the worker of one waiting job (under the admission lock). Returns the process, or None."""
+    folder = job_root() / record["id"]
+    stored = {key: value for key, value in record.items() if key != "phase"}
+    with (folder / "output.log").open("ab") as fd:
+        try:
+            process = subprocess.Popen([str(paths.APP / "music"), "mia-worker", record["project"], record["id"],
+                                        *([record["performance"]] if record.get("performance") else [])],
+                                       stdin=subprocess.DEVNULL, stdout=fd, stderr=fd, start_new_session=True)
+        except OSError as error:
+            sound.atomic_json(folder / "result.json", {"state": "failed", "error": str(error)})
+            return None
+    started = process_start(process.pid)
+    if started is not None:
+        sound.atomic_json(folder / "job.json", {**stored, "worker_pid": process.pid, "worker_start": started}, replace=True)
+    return process
+
+
+def _reaper(process, job):
+    def reap():
+        code = process.wait()
+        outcome = job_root() / job / "result.json"
+        try:
+            sound.atomic_json(outcome, {"state": "failed", "error": f"Worker exited ({code})"})
+        except FileExistsError:   # the worker (or a reconciliation) wrote the result
+            pass
+        start_queued()
+    return reap
+
+
+def start_queued(reap=True):
+    """Start the oldest waiting job when a worker place is free and no other worker still waits for the render
+    lock. Every admission, every finishing worker and the server's event stream call this; it is cheap when
+    nothing waits. Returns the job id started, or None."""
+    if not job_root().exists():
+        return None
+    with _Admission():
+        pending = _unfinished()
+        for record in pending:
+            if record["phase"] == "lost" and record.get("worker_start"):   # its worker ended without a result
+                try:
+                    sound.atomic_json(job_root() / record["id"] / "result.json", {
+                        "state": "failed", "error": "Worker stopped without writing a result. Check the job log and retry."})
+                except FileExistsError:
+                    pass
+        alive = len(_active_jobs())
+        waiting = [r for r in pending if r["phase"] == "waiting"]
+        if not waiting or alive >= render_job_limit() or any(r["phase"] == "starting" for r in pending):
+            return None
+        process = _spawn(waiting[0])
+    if process is not None and reap:
+        Thread(target=_reaper(process, waiting[0]["id"]), daemon=True).start()
+    return waiting[0]["id"]
 
 
 def run_job(project_id, wait=False, performance=None, production=None, audition=None):
@@ -426,8 +527,9 @@ def run_job(project_id, wait=False, performance=None, production=None, audition=
     `audition` ({start, end} beats) renders only up to the master stage into a disposable folder and returns
     that passage: the edited Production heard exactly, before whole-program loudness and delivery.
 
-    Admission is bounded (`render_job_limit`): an equal running job is returned with `joined` set, and a new
-    worker past the limit is refused."""
+    Admission is bounded: an equal unfinished job is returned with `joined` set, a new one waits in the FIFO
+    queue (`queued`, with its `position`) until a worker can run it, and past JOB_QUEUE_LIMIT a request is
+    refused."""
     if performance is not None:
         paths.identifier(performance)
     if production is not None:
@@ -436,7 +538,7 @@ def run_job(project_id, wait=False, performance=None, production=None, audition=
         find(studio.load_source(project_id), production)   # refuse an unknown Production before starting
     p = studio.load(project_id, performance)
     studio.validate(p)
-    limit = render_job_limit()
+    render_job_limit()   # refuse a malformed MIA_RENDER_JOBS before admitting anything
     record = {"project": p.id, "revision": p.revision, "source": studio.sha(paths.locate(p.id))}
     if performance is not None:
         record["performance"] = performance
@@ -446,47 +548,23 @@ def run_job(project_id, wait=False, performance=None, production=None, audition=
         if not (0 <= audition["start"] < audition["end"]):
             raise ValueError("A passage needs 0 <= start < end (beats)")
         record["audition"] = {"start": audition["start"], "end": audition["end"]}
-    job_root().mkdir(parents=True, exist_ok=True)
-    # Admission and the worker's start are one step for every caller (Studio, CLI, another server process).
-    with open(job_root() / ".admission", "a+b") as admission:
-        fcntl.flock(admission, fcntl.LOCK_EX)
-        active = _active_jobs()
-        equal = next((r for r in active if _request_identity(r) == _request_identity(record)), None)
-        if equal is not None:
-            fcntl.flock(admission, fcntl.LOCK_UN)
-            if wait:
-                _wait_for(equal)
-            return {**job_status(equal["id"]), "joined": True}
-        if len(active) >= limit:
-            names = ", ".join(sorted(f"{r['id']} ({r['project']})" for r in active))
-            raise ValueError(f"{len(active)} render jobs are running ({names}); at most {limit} run at once "
-                             "(MIA_RENDER_JOBS). Wait for one to finish, then render again.")
-        job = "mia-" + uuid.uuid4().hex[:16]
-        record = {"id": job, **record}
-        folder = job_root() / job
-        folder.mkdir(parents=True)
-        sound.atomic_json(folder / "job.json", record)
-        with (folder / "output.log").open("wb") as fd:
-            try:
-                process = subprocess.Popen([str(paths.APP / "music"), "mia-worker", p.id, job, *([performance] if performance else [])],
-                                           stdin=subprocess.DEVNULL, stdout=fd, stderr=fd, start_new_session=True)
-            except OSError as error:
-                sound.atomic_json(folder / "result.json", {"state": "failed", "error": str(error)})
-                return job_status(job)
-        started = process_start(process.pid)
-        if started is not None:
-            sound.atomic_json(folder / "job.json", {**record, "worker_pid": process.pid, "worker_start": started},
-                              replace=True)
-    def reap():
-        code = process.wait()
-        outcome = folder / "result.json"
-        if not outcome.exists():
-            sound.atomic_json(outcome, {"state": "failed", "error": f"Worker exited ({code})"})
-
+    with _Admission():
+        pending = [r for r in _unfinished() if r["phase"] != "lost"]
+        equal = next((r for r in pending if _request_identity(r) == _request_identity(record)), None)
+        if equal is None and len(pending) >= JOB_QUEUE_LIMIT:
+            raise ValueError(f"{len(pending)} render jobs are queued or running; at most {JOB_QUEUE_LIMIT} wait at "
+                             "once. Wait for one to finish or cancel a queued one, then render again.")
+        if equal is None:
+            job = "mia-" + uuid.uuid4().hex[:16]
+            (job_root() / job).mkdir(parents=True)
+            sound.atomic_json(job_root() / job / "job.json", {"id": job, **record, "admitted": time.time()})
+    if equal is not None:
+        if wait:
+            _wait_for(equal["id"])
+        return {**job_status(equal["id"]), "joined": True}
+    start_queued()
     if wait:
-        reap()
-    else:
-        Thread(target=reap, daemon=True).start()
+        _wait_for(job)
     return job_status(job)
 
 
@@ -502,33 +580,79 @@ def process_start(pid):
         return None
 
 
-def _wait_for(record, interval=0.2):
-    """Wait for a joined job's worker (not a child of this process) to exit."""
-    while process_start(record.get("worker_pid")) == record.get("worker_start"):
+def _wait_for(job, interval=0.2):
+    """Wait until a job has its result (its worker may be another process's child), starting queued work and
+    recording a lost worker on the way."""
+    while True:
+        status = job_status(job)
+        # Finished means the worker is done too: a render's charts are drawn after its result is written.
+        if status["state"] not in {"queued", "running"} and not (status.get("charts") == "pending" and _alive(status)):
+            return status
+        if status["state"] == "queued":
+            start_queued(reap=False)
         time.sleep(interval)
 
 
 def job_status(job):
+    """One job's state: queued (with its 1-based `position`), running, passed, review, failed or cancelled."""
+    return _job_state(job)
+
+
+def _job_state(job, order=None):
     folder = job_root() / paths.identifier(job)
     result = json.loads((folder / "job.json").read_text())
     outcome = folder / "result.json"
     if outcome.exists():
         result.update(json.loads(outcome.read_text()))
-        if result.get("charts") == "pending" and result.get("worker_start") \
-                and process_start(result.get("worker_pid")) != result["worker_start"]:
+        if result.get("charts") == "pending" and result.get("worker_start") and not _alive(result):
             result.update(charts="error", charts_error="Chart drawing stopped before it finished. Retry with Draw charts in Review.")
-    elif result.get("worker_start") and process_start(result.get("worker_pid")) == result["worker_start"]:
-        result["state"] = "running"
+    elif _alive(result):
+        # A record from before the queue (no `admitted`) cannot tell waiting from rendering: it says running.
+        if (folder / "started.json").exists() or "admitted" not in result:
+            result["state"] = "running"
+        else:
+            result["state"] = "queued"
     elif result.get("worker_start"):
         result.update(state="failed", error="Worker stopped without writing a result. Check the job log and retry.")
+    elif "admitted" in result:
+        result["state"] = "queued"
     else:
         result.update(state="unknown", error="No completed result or verifiable worker record.")
+    if result["state"] == "queued":
+        queue = order if order is not None else [r["id"] for r in _unfinished() if r["phase"] in {"waiting", "starting"}]
+        result["position"] = queue.index(result["id"]) + 1 if result["id"] in queue else None
     return result
 
 
 def jobs():
-    return [job_status(f.parent.name) for f in sorted(job_root().glob("*/job.json"),
-            key=lambda f: f.stat().st_mtime, reverse=True)][:25]
+    files = sorted(job_root().glob("*/job.json"), key=lambda f: f.stat().st_mtime, reverse=True)[:25] \
+        if job_root().exists() else []
+    order = [r["id"] for r in _unfinished() if r["phase"] in {"waiting", "starting"}]
+    return [_job_state(f.parent.name, order) for f in files]
+
+
+def job_cancel(job):
+    """Cancel a queued job: it never starts, or its worker, still waiting for the render lock, is stopped before it
+    reads anything. A running render is not stopped: its partial run would look like a render."""
+    folder = job_root() / paths.identifier(job)
+    if not (folder / "job.json").exists():
+        raise ValueError(f"Unknown render job {job}")
+    with _Admission():
+        status = job_status(job)
+        if status["state"] == "cancelled":
+            return status
+        if status["state"] != "queued":
+            raise ValueError(f"Only a queued job can be cancelled; {job} is {status['state']}."
+                             + (" A running render finishes; render again after it." if status["state"] == "running" else ""))
+        sound.atomic_json(folder / "result.json", {"state": "cancelled", "error": "Cancelled before it started."})
+        if _alive(status):
+            import signal
+            try:
+                os.killpg(status["worker_pid"], signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+    start_queued()
+    return job_status(job)
 
 
 def audition(p, record, performance):
@@ -588,33 +712,41 @@ def worker(project_id, job, performance=None):
             fcntl.flock(queue, fcntl.LOCK_EX)
             fcntl.flock(lock, fcntl.LOCK_SH)
             lap("queue")
+            with _Admission():
+                if (job_root() / job / "result.json").exists():   # cancelled while it waited for the lock
+                    return json.loads((job_root() / job / "result.json").read_text())
+                sound.atomic_json(job_root() / job / "started.json", {"started": time.time()})
             p = studio.load(project_id, performance)
             if record["source"] != studio.sha(paths.locate(p.id)) or record["project"] != p.id:
                 raise ValueError("Project changed before render")
             if record.get("audition"):
                 result = audition(p, record, performance)
-                sound.atomic_json(job_root() / job / "result.json", result, replace=True)
-                return result
-            studio.render_project(p, performance=performance, production=record.get("production"))
-            lap("render")
-            analysis = studio.analyze(p, charts="defer")
-            lap("analysis")
-            studio.report(p)
-            lap("report")
-            result = {"state": "passed" if analysis["passed"] else "review",
-                      "analysis": {"passed": analysis["passed"], "loudness": analysis["loudness"]},
-                      "candidate": studio.audio_path(p, "preview.mp3").name,
-                      "review": str(studio.repdir(p) / "index.html"),
-                      "charts": "pending", "timings": dict(timings)}
+            else:
+                studio.render_project(p, performance=performance, production=record.get("production"))
+                lap("render")
+                analysis = studio.analyze(p, charts="defer")
+                lap("analysis")
+                studio.report(p)
+                lap("report")
+                result = {"state": "passed" if analysis["passed"] else "review",
+                          "analysis": {"passed": analysis["passed"], "loudness": analysis["loudness"]},
+                          "candidate": studio.audio_path(p, "preview.mp3").name,
+                          "review": str(studio.repdir(p) / "index.html"),
+                          "charts": "pending", "timings": dict(timings)}
             sound.atomic_json(job_root() / job / "result.json", result, replace=True)
     except Exception as error:
         result = {"state": "failed", "error": str(error), "timings": timings}
         sound.atomic_json(job_root() / job / "result.json", result, replace=True)
+        start_queued()
+        return result
+    start_queued()   # the render lock is free: the next queued job may start while charts are drawn
+    if record.get("audition"):
         return result
     charts = studio.draw_charts(p)
     lap("charts")
     result.update(charts=charts["state"], timings=timings, **({"charts_error": charts["error"]} if charts.get("error") else {}))
     sound.atomic_json(job_root() / job / "result.json", result, replace=True)
+    start_queued()
     return result
 
 

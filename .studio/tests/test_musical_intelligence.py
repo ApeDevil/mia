@@ -334,11 +334,13 @@ NEW |= {"knowledge_scales"}
 NEW |= {"melody_instruments", "melody_audition"}
 # Live Instruments in the Keyboard (#58): the live capability of pitched Instruments and a prepared sampled program.
 NEW |= {"live_instruments", "live_instrument_prepare"}
+# Honest job states (#83): cancel a queued render.
+NEW |= {"job_cancel"}
 
 
 def test_every_new_operation_has_a_complete_contract():
     """Incremental typing: every operation added since 0.6.0-alpha declares arguments and results."""
-    assert len(NEW) == 91 and not (NEW & LEGACY)
+    assert len(NEW) == 92 and not (NEW & LEGACY)
     assert {name for name in NEW if operations.get(name).contract != "complete"} == set()
     assert set(operations.registry()) == LEGACY | NEW
 

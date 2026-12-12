@@ -12,6 +12,8 @@ Mia is migrating parts of its engine to Rust in measured steps, with Python kept
 | Wheel metadata | `.studio/engine/crates/mia-core/pyproject.toml` (maturin backend; read only by the image build) |
 | Build output | `.studio/engine/target/`, ignored by Git, the image build context and the environment digest |
 
+The top-level module `mia_core` is distinct from the Python source module `tools.mia_core` (Core operation dispatch); only the package-qualified name refers to the latter.
+
 The Python binding sits behind the crate feature `python` (PyO3), which maturin enables. Without that feature the crate has no Python dependency, so the same code can later build for other targets, such as WebAssembly for the live worklet. Later crates join the same workspace under `crates/`.
 
 `mia-core` is not part of Mia's uv environment definition. `pyproject.toml` and `uv.lock` are unchanged, and uv does not resolve or lock the module. The image installs the wheel into the runtime environment's `site-packages` next to the locked packages.

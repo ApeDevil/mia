@@ -9,7 +9,10 @@ import os
 import re
 import secrets
 import tomllib
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import queue
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Lock, Thread
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 from . import mia_core as core, mia_sound as sound, mia_review, paths, studio
@@ -22,7 +25,7 @@ STATIC = {"/sample-lab.js": "sample-lab.js", "/lab-timeline.js": "lab-timeline.j
           "/keyboard-model.js": "keyboard-model.js", "/keyboard-audition.js": "keyboard-audition.js", "/live-instrument.js": "live-instrument.js", "/live-graph-dsp.js": "live-graph-dsp.js", "/live-graph-worklet.js": "live-graph-worklet.js", "/keyboard-capture.js": "keyboard-capture.js", "/keyboard-take.js": "keyboard-take.js", "/keyboard-take-view.js": "keyboard-take-view.js", "/keyboard-panel.js": "keyboard-panel.js", "/lynx-v4-layout.js": "lynx-v4-layout.js",
           "/creative-dock.js": "creative-dock.js", "/overdub.js": "overdub.js", "/overdub-model.js": "overdub-model.js", "/overdub-probe-worklet.js": "overdub-probe-worklet.js",
           "/page-audio.js": "page-audio.js", "/click-worklet.js": "click-worklet.js",
-          "/capture-placement.js": "capture-placement.js"}
+          "/capture-placement.js": "capture-placement.js", "/job-events.js": "job-events.js"}
 EVIDENCE = {"overview.png", "piano-roll.png", "analysis.json", "rights.json",
             "render.json", "reproducibility.json"}
 
@@ -219,6 +222,36 @@ def make_server(port):
                     self.wfile.write(block)
                     remaining -= len(block)
 
+        def events(self):
+            """Server-Sent Events: `jobs` with the current job list whenever a job's state changes (#83)."""
+            client = self.server.events.subscribe() if hasattr(self.server, "events") else None
+            if client is None:
+                self.response(503, {"error": "busy: too many event streams are open. Close a Mia tab.", "refusal": "busy"})
+                return
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Security-Policy", CSP)
+                self.end_headers()
+                self.wfile.write(b"retry: 2000\n\n")
+                self.wfile.flush()
+                while True:
+                    try:
+                        item = client.get(timeout=EVENT_KEEPALIVE)
+                    except queue.Empty:
+                        self.wfile.write(b": keepalive\n\n")
+                        self.wfile.flush()
+                        continue
+                    if item is None:
+                        return
+                    sequence, payload = item
+                    self.wfile.write(f"id: {sequence}\nevent: jobs\ndata: {payload}\n\n".encode())
+                    self.wfile.flush()
+            finally:
+                self.server.events.unsubscribe(client)
+
         def do_GET(self):
             if not self.valid_host():
                 return
@@ -230,6 +263,8 @@ def make_server(port):
                     self.file(paths.resolve("studio:docs/brand/mia-harmonic-ribbon.svg"))
                 elif url.path == "/api/session":
                     self.response(200, {"token": token, "version": version, "build": build, "runtime": runtime, "workspace": workspace, "location": location, "pid": os.getpid()})
+                elif url.path == "/api/events":
+                    self.events()
                 elif url.path == "/audio":
                     self.file(media(parse_qs(url.query)))
                 elif url.path in {"/review", "/evidence"}:
@@ -290,11 +325,19 @@ def make_server(port):
                     raise ValueError("Expected a bounded JSON request")
                 value = json.loads(self.rfile.read(count))
                 from .operations import TRANSPORT
+                key = lock_key(value["operation"], value["arguments"])
+                lock = locks.get(key) if key else None
+                if lock is not None and not lock.acquire(timeout=LOCK_WAIT):
+                    self.response(503, {"error": f"busy: another change to {key[1] or 'the workspace'} is still "
+                                                 f"running after {LOCK_WAIT:g} s. Try again in a moment.", "refusal": "busy"})
+                    return
                 transport = TRANSPORT.set("browser")
                 try:
                     result = core.dispatch(value["operation"], value["arguments"])
                 finally:
                     TRANSPORT.reset(transport)
+                    if lock is not None:
+                        lock.release()
                 self.response(200, {"result": result})
             except EngineRefusal as error:
                 # The engine owner thread did not take or finish the call; the rest of the API keeps answering.
@@ -309,20 +352,245 @@ def make_server(port):
                 self.log_error("%s", error)
                 self.response(500, {"error": "Operation failed. See the Mia terminal."})
 
-    # Audio streaming runs concurrently with UI calls. Serialize Faust compilation and edits. Native engine calls
-    # themselves run on the engine owner thread with a deadline (engine_executor.py), never on this request thread.
-    from threading import Lock
-    dispatch_lock = Lock()
     upload_lock = Lock()
-    original = Handler.do_POST
-
-    def serialized(self):
-        if urlsplit(self.path).path=="/api/audio-import":
-            return original(self)
-        with dispatch_lock:
-            original(self)
-
-    Handler.do_POST = serialized
+    locks = ResourceLocks()
     # Requests must still name 127.0.0.1:port (Host and Origin checks above). Inside the container the server
     # listens on the container's own interface, published only to the host's loopback by the launcher.
-    return ThreadingHTTPServer((os.environ.get("MIA_BIND_ADDRESS", "127.0.0.1"), port), Handler)
+    return PooledServer((os.environ.get("MIA_BIND_ADDRESS", "127.0.0.1"), port), Handler)
+
+
+# Per-resource locking (#83, replaces the single dispatch lock). Reads (effect `read`) take no lock: they read
+# files that every writer replaces atomically, as they always have against the CLI and render workers. Every other
+# operation holds the lock of the project it names (`project_id`), or the workspace lock when it names none, so
+# edits of one project stay serialized while other projects, reads, media and jobs keep answering. Native engine
+# work runs on the engine owner thread (engine_executor.py) whatever lock its operation holds.
+LOCK_WAIT = 30.0
+
+
+def lock_key(operation, arguments):
+    from .operations import Effect, registry
+    declared = registry().get(operation) if isinstance(operation, str) else None
+    if declared is None or declared.effect is Effect.READ:
+        return None
+    project = arguments.get("project_id") if isinstance(arguments, dict) else None
+    return ("project", project) if isinstance(project, str) else ("workspace", None)
+
+
+class ResourceLocks:
+    def __init__(self):
+        self._guard = Lock()
+        self._locks = {}
+
+    def get(self, key):
+        with self._guard:
+            return self._locks.setdefault(key, Lock())
+
+
+# The request pool (#83): a bounded set of reused handler threads and a bounded queue in front of them, with a
+# listen backlog of 64. Past the queue a connection gets an immediate 503 `busy` instead of a stall or a reset.
+POOL_THREADS = 24
+POOL_QUEUE = 48
+BACKLOG = 64
+BUSY = (b"HTTP/1.0 503 Service Unavailable\r\nContent-Type: application/json\r\nRetry-After: 1\r\n"
+        b"Cache-Control: no-store\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s")
+
+
+class PooledServer(HTTPServer):
+    request_queue_size = BACKLOG
+    daemon_threads = True
+
+    def __init__(self, address, handler, threads=POOL_THREADS, queued=POOL_QUEUE):
+        self._work = queue.Queue(maxsize=queued)
+        self._limit = threads
+        self._threads = []
+        self._idle = 0
+        self._count = Lock()
+        self.events = Events()
+        super().__init__(address, handler)
+
+    def _serve(self):
+        while True:
+            with self._count:
+                self._idle += 1
+            item = self._work.get()
+            with self._count:
+                self._idle -= 1
+            if item is None:
+                return
+            request, address = item
+            try:
+                self.finish_request(request, address)
+            except Exception:
+                self.handle_error(request, address)
+            finally:
+                self.shutdown_request(request)
+
+    def process_request(self, request, client_address):
+        try:
+            self._work.put_nowait((request, client_address))
+        except queue.Full:
+            self._refuse(request)
+            return
+        with self._count:
+            grow = self._idle < self._work.qsize() and len(self._threads) < self._limit
+            if grow:
+                thread = Thread(target=self._serve, name=f"mia-request-{len(self._threads) + 1}", daemon=True)
+                self._threads.append(thread)
+        if grow:
+            thread.start()
+
+    def _refuse(self, request):
+        body = json.dumps({"error": "busy: Mia is answering too many requests at once. Try again in a moment.",
+                           "refusal": "busy"}).encode()
+        try:
+            request.settimeout(0.05)
+            try:
+                request.recv(65536)   # read what has arrived, so closing does not reset the connection
+            except OSError:
+                pass
+            request.sendall(BUSY % (len(body), body))
+        except OSError:
+            pass
+        finally:
+            self.shutdown_request(request)
+
+    def server_close(self):
+        super().server_close()
+        self.events.close()
+        for _ in self._threads:
+            try:
+                self._work.put_nowait(None)
+            except queue.Full:
+                break
+
+
+# The event stream (#83): `GET /api/events` sends Server-Sent Events for job and chart state, so the UI no longer
+# polls. One watcher thread runs only while a client listens; it compares a cheap fingerprint of the job folder
+# (file times and worker liveness) every EVENT_INTERVAL while a job is unfinished, else every
+# EVENT_IDLE_INTERVAL, and sends the `jobs` list only when it changed.
+EVENT_INTERVAL = 0.5
+EVENT_IDLE_INTERVAL = 2.0   # while no job is unfinished; the page reads jobs itself after it starts one
+EVENT_KEEPALIVE = 15.0
+EVENT_CLIENTS = 8
+
+
+class Events:
+    def __init__(self):
+        self._lock = Lock()
+        self._clients = []
+        self._closed = False
+        self._watcher = None
+        self.latest = None     # (sequence, payload) of the last jobs event
+
+    def subscribe(self):
+        with self._lock:
+            if self._closed or len(self._clients) >= EVENT_CLIENTS:
+                return None
+            client = queue.Queue(maxsize=8)
+            self._clients.append(client)
+            if self._watcher is None:
+                self._watcher = Thread(target=self._watch, name="mia-events", daemon=True)
+                self._watcher.start()
+            if self.latest is not None:
+                client.put_nowait(self.latest)
+            return client
+
+    def unsubscribe(self, client):
+        with self._lock:
+            if client in self._clients:
+                self._clients.remove(client)
+
+    def close(self):
+        with self._lock:
+            self._closed = True
+            for client in self._clients:
+                try:
+                    client.put_nowait(None)
+                except queue.Full:
+                    pass
+
+    def _publish(self, payload):
+        with self._lock:
+            sequence = (self.latest[0] + 1) if self.latest else 1
+            self.latest = (sequence, payload)
+            for client in list(self._clients):
+                try:
+                    client.put_nowait(self.latest)
+                except queue.Full:   # a client that stopped reading is dropped, never waited for
+                    self._clients.remove(client)
+                    try:
+                        client.get_nowait()
+                        client.put_nowait(None)
+                    except (queue.Empty, queue.Full):
+                        pass
+
+    def _watch(self):
+        previous, fingerprint = None, JobWatch()
+        while True:
+            with self._lock:
+                if self._closed or not self._clients:
+                    self._watcher = None
+                    self.latest = None
+                    return
+            try:
+                current = fingerprint()
+                if current != previous:
+                    if current[1]:
+                        core.start_queued()       # a worker that ended without starting the next job
+                        current = fingerprint()
+                    previous = current
+                    self._publish(json.dumps(core.jobs(), allow_nan=False))
+            except Exception as error:   # the stream reports; it never stops the server
+                print(f"Mia events: {error}", flush=True)
+            busy = fingerprint.last is None or fingerprint.last[2]
+            time.sleep(EVENT_INTERVAL if busy else EVENT_IDLE_INTERVAL)
+
+
+class JobWatch:
+    """A cheap fingerprint of the job folder for the event stream: a finished job (result written, worker gone) is
+    remembered and only its presence is checked again; unfinished ones are compared by file times and worker
+    liveness. `waiting` says whether a job waits for a worker, so the queue may need starting."""
+
+    def __init__(self):
+        self.final = set()
+        self.last = None    # (folder time, fingerprint, whether any job was unfinished)
+
+    def __call__(self):
+        root = core.job_root()
+        try:
+            folder_time = root.stat().st_mtime_ns
+        except OSError:
+            return ((), False)
+        # Nothing unfinished and no job folder added or removed: nothing can have changed (one stat per check).
+        if self.last and self.last[0] == folder_time and not self.last[2]:
+            return self.last[1]
+        items, waiting, unfinished = [], False, False
+        for folder in sorted(root.iterdir()):
+            if folder.name in self.final:
+                items.append((folder.name, "final"))
+                continue
+            if not folder.is_dir():
+                continue
+            stamps = []
+            for name in ("job.json", "started.json", "result.json"):
+                try:
+                    stamps.append((folder / name).stat().st_mtime_ns)
+                except OSError:
+                    stamps.append(None)
+            if stamps[0] is not None:
+                try:
+                    record = json.loads((folder / "job.json").read_text())
+                except (OSError, ValueError):
+                    record = {}
+                alive = core._alive(record)
+                stamps.append(alive)
+                if stamps[2] is None:
+                    waiting = waiting or not alive
+                    unfinished = True
+                elif not alive:
+                    self.final.add(folder.name)
+                else:
+                    unfinished = True   # charts may still be drawn
+            items.append((folder.name, tuple(stamps)))
+        self.last = (folder_time, (tuple(items), waiting), unfinished)
+        return self.last[1]

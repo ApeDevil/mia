@@ -22,7 +22,7 @@ spending cap. The resources that count are those of the workstation and the CI r
 | Resource | Unit | Where it is spent |
 |---|---|---|
 | CPU | core-seconds | render workers, analysis, previews, tests |
-| Memory | resident MiB per process | a render worker holds a project's stems; the server holds one dispatch at a time |
+| Memory | resident MiB per process | a render worker holds a project's stems; the server answers from a bounded request pool |
 | Disk | bytes under `studio:.cache/mia`, a project's `Renders`, `Review` and `History` | caches, renders, retained evidence |
 | CI time | runner minutes per push | `.github/workflows/validate.yml` |
 
@@ -37,7 +37,10 @@ A limit is a declaration next to the code and a test that fails when the code st
 
 | Declared | Where | Held by |
 |---|---|---|
-| Concurrent render workers; an equal request joins the running job | `DEFAULT_RENDER_JOBS`, `MIA_RENDER_JOBS` in `tools/mia_core.py` | `tests/test_resource_contracts.py` |
+| Concurrent render workers; an equal request joins the unfinished job | `DEFAULT_RENDER_JOBS`, `MIA_RENDER_JOBS` in `tools/mia_core.py` | `tests/test_resource_contracts.py` |
+| Render job queue (queued and running) and cancel before start | `JOB_QUEUE_LIMIT` (8) in `tools/mia_core.py` | `tests/test_job_queue.py` |
+| Request pool, listen backlog and `busy` refusal; per-project lock wait | `POOL_THREADS`, `POOL_QUEUE`, `BACKLOG`, `LOCK_WAIT` in `tools/mia_http.py` | `tests/test_server_concurrency.py` |
+| Open job event streams | `EVENT_CLIENTS` (8) in `tools/mia_http.py` | `tests/test_server_concurrency.py` |
 | Every cache area, its owner and what may remove it | `CACHE_AREAS` in `tools/stage_store.py`; reported by `production_storage` | `tests/test_resource_contracts.py` |
 | Stage store size target (explicit prune only) | `MIA_STAGE_BUDGET_MIB` in `tools/stage_store.py` | `tests/test_stage_reuse.py`, `tests/test_stage_dependencies.py` |
 | Proposal preview cache: new previews refused past the budget | `MIA_PREVIEW_BUDGET_MIB` in `tools/preview_storage.py` | `tests/test_preview_storage.py` |
@@ -58,17 +61,17 @@ the ones a later change should close; they are kept here rather than hidden.
 
 | Workload | Trigger | Amplification | Bound | Verdict |
 |---|---|---|---|---|
-| Render job | Studio Render, `render` op, CLI | one worker process per job | `MIA_RENDER_JOBS` (2); equal running request joins | bounded (#46) |
+| Render job | Studio Render, `render` op, CLI | one worker process per started job; a queued job is a record | queue of 8 (`JOB_QUEUE_LIMIT`), `MIA_RENDER_JOBS` (2) workers; equal unfinished request joins | bounded (#46, #83) |
 | Production audition | Mixer passage | one worker, up to the master stage | same as render jobs | bounded (#46) |
 | Full render, CLI `render --run` | person at the terminal | one in-process render | none beyond the container | accepted: explicit and foreground |
 | Stage and analysis reuse | every render | O(stages) verified reads | exact request keys; corrupt entries recomputed | bounded |
 | Proposal preview | Understanding panel | one worker per alternative, once | budget refusal, `started` marker | bounded |
 | Sound and graph previews | Library, Lab | one render per exact request | content key; graph compile timeout | reused; cache grows, reported |
 | Vocal phrases | Studio vocal render | one synthesis per request | subprocess timeouts | reused; cache grows, reported, never pruned here (may hold unretained takes) |
-| Melody Instrument audition | Sample Lab | one in-process realization per exact request | content key; browser dispatch serialized | reused; cache grows, reported |
+| Melody Instrument audition | Sample Lab | one in-process realization per exact request | content key; engine owner thread, project lock | reused; cache grows, reported |
 | Analysis Observations | `analysis_run` | one per input and method | content key | reused; cache grows, reported |
-| Browser operations | UI | one Core dispatch | 64 KiB body; dispatch serialized | bounded |
-| Job polling | UI while a job runs | one `jobs` read per 1.8 s, only while one runs | stops when none runs | bounded |
+| Browser operations | UI | one Core dispatch | 64 KiB body; 24 handler threads and a queue of 48, then 503 `busy`; changes locked per project | bounded (#83) |
+| Job events | UI page open | one event stream per page; the server checks the job folder every 0.5 s while a stream is open | 8 streams; finished jobs not read again; polling only without the stream | bounded (#83) |
 | Audio import | Lab | one upload | size, length, one at a time | bounded |
 | Hosted CPU check | every push and pull request | image restore, then tests | 90 min timeout; image cached by digest | see Deferred |
 
