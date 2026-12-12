@@ -16,6 +16,7 @@ import {timeMap} from "/musical-time.js";
 import {createKeyboardPanel} from "/keyboard-panel.js";
 import {createCreativeDock, DOCK_LIMITS} from "/creative-dock.js";
 import {continueStrip,projectDirectory,projectDetails,projectSelect,mixer,reviewMarkup} from "/workspace.js";
+import {createJobEvents} from "/job-events.js";
 // SPDX-License-Identifier: GPL-3.0-or-later
 const view=$('view'), inspector=$('inspector');
 // Projects is the starting workspace; the former Home route resolves to it.
@@ -78,6 +79,8 @@ async function op(operation, arguments_={}) {
   if(!response.ok) throw Error(data.error);
   return data.result;
 }
+// Job state is pushed by the server (#83); a page that cannot open the stream reads it while a job is unfinished.
+const jobEvents=createJobEvents(()=>op('jobs'));
 function notice(text,error=false) {
   const box=$('notice')||view;
   const message=document.createElement('p'); message.className=error?'error':'muted';
@@ -311,7 +314,7 @@ const refreshStudio=kind=>{
 };
 const understanding=createUnderstanding({escape,op,notice,redraw:refreshStudio,editor:()=>composition});
 const performanceUI=createPerformanceUI({escape,op,notice,redraw:refreshStudio,editor:()=>composition});
-const productionUI=createProductionUI({escape,op,notice,redraw:refreshStudio,listen:(name,query,source)=>transport.load(name,audioURL(query),null,source)});
+const productionUI=createProductionUI({escape,op,notice,redraw:refreshStudio,listen:(name,query,source)=>transport.load(name,audioURL(query),null,source),jobEvents});
 // A/B listening state is temporary and local to this page.
 const ab={slots:[null,null],active:0,match:true,matchable:null,graph:null,context:null,buffers:[null,null]};
 const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio,understanding,performance:performanceUI,production:productionUI,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,
@@ -438,7 +441,7 @@ function contextBar(){
   $('context').innerHTML=title&&['Studio','Projects'].includes(parent)?`<span class="context-label">Project</span><strong title="${escape(title)}">${escape(title)}</strong>`:'';
   $('context-actions').innerHTML=state.tab==='Studio'&&state.detail?`<span class="context-revision">Creative r${state.detail.project.revision}</span>
     ${renderBadge(state.detail)}
-    ${state.jobs?.some(job=>job.project===state.project&&job.state==='running')?'<span class="badge warning">Rendering</span>':''}
+    ${state.jobs?.some(job=>job.project===state.project&&job.state==='running')?'<span class="badge warning">Rendering</span>':state.jobs?.some(job=>job.project===state.project&&job.state==='queued')?'<span class="badge">Render queued</span>':''}
     ${state.detail.renderable?(state.detail.current_candidate
       ?`<span title="A render of exactly this revision, Performance and Production exists; rendering again produces the same result.">${iconButton('render','Render again','render-project')}</span>`
       :iconButton('render','Render','render-project','','primary')):''}`:'';
@@ -454,8 +457,8 @@ function renderBadge(detail){
 function jobRows(jobs,projects=[]){
   const names=new Map(projects.map(p=>[p.id,p.title]));
   return jobs.length?jobs.map(job=>`<div class="record job-row"><div><span class="job-dot ${escape(job.state)}"></span><span><strong>${escape(names.get(job.project)||job.project)}</strong>
-    <small>r${job.revision} · ${escape(job.state)}${job.charts==='pending'?' · charts being drawn':job.charts==='error'?' · charts not drawn':''}${job.error?' · '+escape(job.error):''}</small></span></div>
-    ${job.candidate?iconButton('play','Audition','play-job',job.id):''}</div>`).join(''):'<p class="empty">No production jobs yet.</p>';
+    <small>r${job.revision} · ${job.state==='queued'?`queued${job.position?' · position '+job.position:''}`:escape(job.state)}${job.audition?' · passage':''}${job.charts==='pending'?' · charts being drawn':job.charts==='error'?' · charts not drawn':''}${job.error?' · '+escape(job.error):''}</small></span></div>
+    ${job.candidate?iconButton('play','Audition','play-job',job.id):''}${job.state==='queued'?iconButton('stop','Cancel queued render','cancel-job',job.id):''}</div>`).join(''):'<p class="empty">No production jobs yet.</p>';
 }
 function projectFilter(){
   if($('project-results'))$('project-results').innerHTML=projectDirectory(state.projects,state.projectQuery||'',state.projectSort,state.directoryFormat,state.project);
@@ -585,7 +588,7 @@ async function renderWorkspace(tab) {
           <label>Values <input name="values" value="700,1600,2400" required></label><button ${state.selected?.preview?'':'disabled'}>${icon('sweep')}<span class="label-text">Run sweep</span></button></form>`+experimentCards(state.experiments);
       }
     }else if(tab==='Projects'){
-      const [projects,jobs]=await Promise.all([op('project_catalog'),op('jobs')]);if(turn!==state.turn)return;state.projects=projects;state.jobs=jobs;
+      const [projects,jobs]=await Promise.all([op('project_catalog'),op('jobs')]);if(turn!==state.turn)return;state.projects=projects;state.jobs=jobs;jobEvents.watch(jobs);
       const detail=projects.some(p=>p.id===state.project)?await op('project',{project_id:state.project}):null;
       if(turn!==state.turn)return;
       state.detail=detail;
@@ -596,7 +599,7 @@ async function renderWorkspace(tab) {
         ${viewTabs([['grid','Grid','grid'],['list','List','list']],state.directoryFormat,'project-format','Project layout')}`:'',actions:continueStrip(projects,state.recent)})+(located?.workspace?'':workspaceNote(located))+
         (projects.length?'<div id="project-results"></div>':located&&!located.workspace?`<section class="empty projects-empty">${icon('folder')}<h2>No workspace yet</h2><p>Create a creative workspace outside the application, for example with <code>mia workspace init ~/Music/Mia</code>, then restart Mia.</p></section>`:`<section class="empty projects-empty">${icon('folder')}<h2>No projects yet</h2><p>Give a project a title and start composing.</p>${iconButton('add','New Project','new-project','','primary')}</section>`)+
         (detail?projectDetails(detail,'selected-project'): '')+(located?.workspace?workspaceNote(located):'')+
-        (jobs.length?`<details class="surface production-activity"><summary>Production activity <small class="quiet">${jobs.filter(j=>j.state==='running').length?jobs.filter(j=>j.state==='running').length+' running':jobs.length+' recent'}</small></summary><div id="jobs">${jobRows(jobs.slice(0,5),projects)}</div></details>`:'');
+        (jobs.length?`<details class="surface production-activity"><summary>Production activity <small class="quiet" id="jobs-summary">${activitySummary(jobs)}</small></summary><div id="jobs">${jobRows(jobs.slice(0,5),projects)}</div></details>`:'');
       projectFilter();
       if(detail)inspector.innerHTML='<div class="resize-handle" data-resize="inspector" title="Drag to resize inspector"></div>'+composition.inspector(detail);
       if(state.scrollToProject){area.querySelector('.selected-project')?.scrollIntoView({block:'start'});state.scrollToProject=false;}
@@ -616,7 +619,7 @@ async function renderWorkspace(tab) {
         op('presentation_inspect',{project_id:state.project}).catch(()=>null)]);
       if(turn!==state.turn)return;
       detail.presentation=presentation;
-      state.detail=detail;state.production=production;state.jobs=jobs;
+      state.detail=detail;state.production=production;state.jobs=jobs;jobEvents.watch(jobs);
       area.innerHTML=studioFrame(projects,detail,production);
       if(state.mode==='Keyboard')void keyboardPanel.mount($('keyboard-panel'),detail,{inspector,revealInspector:()=>{if(panels.inspector)togglePanel('inspector');}});
       if(state.mode==='Arrangement')void dock.attach($('creative-dock-slot'),detail);
@@ -635,15 +638,29 @@ async function renderWorkspace(tab) {
     contextBar();renderPanels();
   } catch(error){if(turn===state.turn){area.innerHTML=title(parent);notice(error.message,true);}}
 }
-async function updateJobs(){
-  const running=new Set((state.jobs||[]).filter(job=>job.state==='running').map(job=>job.id));
+function activitySummary(jobs){
+  const running=jobs.filter(j=>j.state==='running').length, queued=jobs.filter(j=>j.state==='queued').length;
+  return running||queued?[running?running+' running':'',queued?queued+' queued':''].filter(Boolean).join(' · '):jobs.length+' recent';
+}
+jobEvents.subscribe(jobs=>{
+  if(!state.jobs){state.jobs=jobs;return;}   // the page has not drawn yet; it reads jobs itself
+  if(['Projects','Studio'].includes(state.tab))updateJobs(jobs).catch(()=>{});else state.jobs=jobs;
+});
+async function updateJobs(next){
+  const running=new Set((state.jobs||[]).filter(job=>job.state==='running'||job.state==='queued').map(job=>job.id));
   const drawing=new Set((state.jobs||[]).filter(job=>job.charts==='pending').map(job=>job.id));
-  const jobs=await op('jobs');
+  const jobs=next||await op('jobs');
   state.jobs=jobs;
+  if(!next)jobEvents.watch(jobs);
   const target=$('jobs');
   if(target)target.innerHTML=jobRows(state.tab==='Studio'?jobs.filter(j=>j.project===state.project):jobs.slice(0,5),state.projects);
+  const summary=$('jobs-summary');if(summary)summary.textContent=activitySummary(jobs);
   // A render of the open project finished (0.14): say how it ended and show its evidence without a reload.
-  const finished=jobs.find(job=>running.has(job.id)&&job.state!=='running'&&job.project===state.project&&!job.audition);
+  const finished=jobs.find(job=>running.has(job.id)&&!['running','queued'].includes(job.state)&&job.project===state.project&&!job.audition);
+  if(finished?.state==='cancelled'){
+    if(state.tab==='Studio')notice('Queued render cancelled. Nothing was rendered.');
+    return contextBar();
+  }
   if(finished&&state.tab==='Studio'&&state.detail?.project.id===finished.project){
     notice(finished.state==='failed'?`Render failed: ${finished.error||'see Production activity'}`
       :`Render finished (${finished.state==='passed'?'technical checks passed':'needs review'}).`,finished.state==='failed');
@@ -918,7 +935,9 @@ const actions = {
   'project-play':value=>{const [group,name]=value.split('|'), detail=state.detail;
     transport.load(detail.project.title,audioURL({project:state.project,group,name}),null,{kind:group==='Masters'?'Arrangement':'Audition',
       project:state.project,revision:detail.rendered_revision,source:detail.rendered_source??null});},
-  'render-project':async()=>{await op('render',{project_id:state.project});await updateJobs();},
+  'render-project':async()=>{const job=await op('render',{project_id:state.project});await updateJobs();
+    if(job.state==='queued')notice(`Render queued${job.position?` (position ${job.position})`:''}. It starts when the render before it is done.`);},
+  'cancel-job':async id=>{try{await op('job_cancel',{job:id});}catch(error){notice(error.message,true);}await updateJobs();},
   'draw-charts':async run=>{
     const drawn=await op('production_charts',{project_id:state.project,...(run==='base'?{}:{run})});
     notice(drawn.state==='available'?'The charts are drawn.':`The charts could not be drawn: ${drawn.error||drawn.state}`,drawn.state!=='available');
@@ -1199,7 +1218,6 @@ function openShortcuts(){
   $('shortcut-close').focus();
 }
 function closeShortcuts(){$('shortcut-sheet')?.remove();shortcutReturn?.focus?.();}
-setInterval(()=>{if(['Projects','Studio'].includes(state.tab)&&state.jobs?.some(j=>j.state==='running'||j.charts==='pending'))updateJobs().catch(()=>{});},1800);
 $('nav-toggle').innerHTML=icon('menu');$('inspector-toggle').innerHTML=icon('inspect');
 function showTheme(){const next=theme()==='dark'?'light':'dark';$('theme-toggle').innerHTML=icon(next==='light'?'sun':'moon');
   $('theme-toggle').title=$('theme-toggle').ariaLabel=`Switch to ${next} appearance`;}

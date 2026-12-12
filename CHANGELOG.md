@@ -2,6 +2,12 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Honest job states, job events and no global lock (#83)
+
+- A render that waits for another one now says **queued** with its place in line (Production activity, the render badge and Mixer passage auditions) and can be cancelled before it starts; up to 8 renders can wait instead of the third being refused.
+- Production activity and passage auditions follow job and chart state from a server event stream instead of polling every 1.8 s.
+- A slow change, preview or render no longer holds up reads and other projects: the server keeps answering while one project is being edited, and many parallel requests get answers (or a clear `busy`) instead of 1 s stalls and resets.
+
 ## Live graph cost and the Keyboard ceiling (#80)
 
 - Live native Graph Instruments need less than half the CPU (16 voices of a 32-node graph: 109 % → 44 % of the real-time budget on the cloud reference), with bit-identical sound.

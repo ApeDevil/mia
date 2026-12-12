@@ -6,6 +6,7 @@ import json
 import os
 import re
 import tempfile
+import threading
 from contextvars import ContextVar
 from uuid import UUID, uuid4, uuid5
 
@@ -121,12 +122,50 @@ def anchor(value):
     return mia_sound.digest(authored(value))
 
 
+# Inspection is a pure function of the project file's bytes: the result is kept, as JSON, for the last few exact
+# revisions, so repeated and parallel reads of an unchanged project skip validation and projection, and parallel
+# first reads of a new revision compute it once (#83).
+_INSPECTED = {}
+_INSPECTED_LIMIT = 16
+_INSPECTED_LOCK = threading.Lock()
+_INSPECTING = {}
+
+
 def inspect(project_id):
     raw = paths.locate(project_id).read_bytes()
+    revision = checksum(raw)
+    with _INSPECTED_LOCK:
+        kept = _INSPECTED.get(revision)
+        computing = None if kept is not None else _INSPECTING.get(revision)
+        owner = kept is None and computing is None
+        if owner:
+            computing = _INSPECTING[revision] = threading.Event()
+    if computing is not None and not owner:
+        computing.wait(30)
+        with _INSPECTED_LOCK:
+            kept = _INSPECTED.get(revision)
+    if kept is not None:
+        return json.loads(kept)
+    try:
+        result = _inspect(raw, revision)
+        kept = json.dumps(result, allow_nan=False)
+        with _INSPECTED_LOCK:
+            while len(_INSPECTED) >= _INSPECTED_LIMIT:
+                _INSPECTED.pop(next(iter(_INSPECTED)))
+            _INSPECTED[revision] = kept
+        return result
+    finally:
+        if owner:
+            with _INSPECTED_LOCK:
+                _INSPECTING.pop(revision, None)
+            computing.set()
+
+
+def _inspect(raw, revision):
     project = read_project(raw)
     data = project.model_dump()
     valid_history = isinstance(project, ProjectV2) and project.journal.anchor == anchor(data)
-    return {"project": data, "revision": checksum(raw), "renderable": bool(execution(project).tracks),
+    return {"project": data, "revision": revision, "renderable": bool(execution(project).tracks),
             "can_undo": bool(valid_history and project.journal.undo),
             "can_redo": bool(valid_history and project.journal.redo),
             "protected": project.id in {"MP-001", "MP-002"}}
