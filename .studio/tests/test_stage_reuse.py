@@ -62,9 +62,12 @@ def test_corrupt_missing_and_interrupted_artifacts_are_never_used(project):
     first, _ = render()
     store = stage_store.root()
     records = {json.loads(f.read_text())["artifact"]["sha256"]: f for f in (store / "records").glob("*.json")}
-    # Channel stages are read when reused (a stored channel stage spares reading its realization, #81).
-    read = sorted({json.loads(f.read_text())["artifact"]["sha256"] for f in (store / "records").glob("*.json")
-                   if json.loads(f.read_text())["stage"] == "channel"})
+    # A stored channel stage is read only when its consumer is computed (#81). Kit and Keys feed the electronic bus,
+    # which also carries the synthesized voice and is therefore computed by every render, so both channel stages
+    # are read. (Choosing by sorted digest picked unread channels on CPUs whose PCM sorts differently.)
+    artifacts = {stage["id"]: stage["artifact"]["sha256"] for stage in first["stages"]["stages"]}
+    read = [artifacts["channel:kit"], artifacts["channel:keys"]]
+    assert read[0] != read[1] and all(sha in records for sha in read)
     victim = store / "pcm" / f"{read[0]}.f32"
     data = bytearray(victim.read_bytes())
     data[100] ^= 0xFF

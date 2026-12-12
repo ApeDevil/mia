@@ -99,8 +99,34 @@ def loudness(x, rate):
             "loudness_range_lu": _finite(lra)}
 
 
+TRUE_PEAK_BLOCK = 1 << 16    # input frames oversampled at a time
+TRUE_PEAK_MARGIN = 64        # input frames of context on each side; the 4x filter reaches about 10
+
+
 def true_peak(x):
-    """Maximum absolute value of the 4x oversampled signal, in dBTP (BS.1770-4 Annex 2)."""
+    """Maximum absolute value of the 4x oversampled signal, in dBTP (BS.1770-4 Annex 2).
+
+    The signal is oversampled in blocks with TRUE_PEAK_MARGIN frames of context on each side and only each block's
+    own output is kept, so every oversampled value equals the whole-signal computation (`true_peak_whole`, the
+    test oracle) while memory stays bounded instead of four float64 copies of the program (#84)."""
+    x = np.asarray(x)
+    if not x.size:
+        return None
+    if x.ndim == 1:
+        x = x[None, :]
+    from scipy import signal as sps
+    peak = float(np.max(np.abs(x)))
+    frames = x.shape[-1]
+    for start in range(0, frames, TRUE_PEAK_BLOCK):
+        end = min(frames, start + TRUE_PEAK_BLOCK)
+        lo, hi = max(0, start - TRUE_PEAK_MARGIN), min(frames, end + TRUE_PEAK_MARGIN)
+        up = sps.resample_poly(np.asarray(x[:, lo:hi], dtype=np.float64), 4, 1, axis=-1, window=("kaiser", 8.0))
+        peak = max(peak, float(np.max(np.abs(up[:, 4 * (start - lo):4 * (end - lo)]))))
+    return _finite(20 * math.log10(peak)) if peak > 0 else None
+
+
+def true_peak_whole(x):
+    """The whole-signal form of `true_peak` (one oversampled copy of the program): the oracle of its parity test."""
     x = np.asarray(x, dtype=np.float64)
     if not x.size:
         return None
