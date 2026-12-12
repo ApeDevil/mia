@@ -2,6 +2,11 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Live graph cost and the Keyboard ceiling (#80)
+
+- Live native Graph Instruments need less than half the CPU (16 voices of a 32-node graph: 109 % → 44 % of the real-time budget on the cloud reference), with bit-identical sound.
+- Keyboard notes are no longer held back 6 ms by the output limiter: a zero-delay ceiling at −6 dBFS, the one the play-along song uses, which also no longer lets loud chords overshoot.
+
 ## Recording the voice against the song (#67)
 
 - Arrangement → Microphone: **Record** against the song with the #66 accompaniment, loop, count-in and click; the microphone is opened only on Record, never monitored, and released on Stop, Cancel or leaving. Each take is placed on the song's clock from the browser-reported latencies plus a manual **Offset**; loops give separate passes of one original.
