@@ -311,11 +311,11 @@ work, and every channel output stayed in memory until the master was summed.
   by side. The bus, mix and master audio is released before the delivery measurement, so the two halves of the
   master measurement never hold their working memory at the same time. Values are those of the earlier sequence.
 - **Measured** on PB-8X5 (130 s, 10 Faust tracks, 4 vCPU, default `MIA_RENDER_JOBS` 2, so 2 workers) against
-  `main` in the same session: cold job 33.2 → 22.5 s (19.9 s with 4 workers), peak memory 1.34 GiB → 0.95 GiB
-  (largest process) and 0.95 GiB summed over every process; a one-gain partial job 15.3–16.7 → 13.9–16.1 s.
-  Masters are sample-identical. Average busy cores in the render phase rose from 1.25 to 1.9 (2.4 with 4
+  `main` in the same session: cold job 33.2 → 22.5–23.2 s (19.9 s with 4 workers), peak memory 1.34 GiB → 0.95 GiB
+  (largest process) and 0.95 GiB summed over every process; a one-gain partial job 15.3–16.7 → 12.7–16.1 s (median 14.3 s over five runs).
+  Masters are sample-identical. Average busy cores in the render phase rose from 1.25 to 1.85–2.0 (2.4 with 4
   workers): the rest of the render is serial, above all FFmpeg's two loudness passes.
-- **Not reached here.** The partial edit is still about 15 s: about 3.7 s of stages (one channel, ten stored
+- **Not reached here.** The partial edit is not reliably under 15 s: about 3.7 s of stages (one channel, ten stored
   channels read for the bus sum, bus, mix and master stages, stems), about 4.5 s of FFmpeg's loudness passes,
   about 1.5 s of the delivery measurement and encodes, about 1 s of analysis and about 3 s of charts drawn after
   the result. The FFmpeg pass decides the signal, so replacing it is an owner decision, not a reordering.
