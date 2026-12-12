@@ -112,21 +112,22 @@
          if (errors.Messages.Count > 0) throw new InvalidOperationException(string.Join("\n", errors.Messages));
 --- a/src/OuRender.csproj
 +++ b/src/OuRender.csproj
-@@ -8,7 +8,7 @@
+@@ -8,7 +8,8 @@
      <ImplicitUsings>enable</ImplicitUsings>
      <AssemblyName>ou-render</AssemblyName>
      <SatelliteResourceLanguages>none</SatelliteResourceLanguages>
 -    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-+    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
++    <MiaRuntimeIdentifier Condition="'$(MiaRuntimeIdentifier)' == ''">linux-x64</MiaRuntimeIdentifier>
++    <RuntimeIdentifier>$(MiaRuntimeIdentifier)</RuntimeIdentifier>
      <SelfContained>false</SelfContained>
    </PropertyGroup>
    <ItemGroup>
-@@ -17,13 +17,12 @@
+@@ -17,13 +18,12 @@
    </ItemGroup>
    <ItemGroup>
      <!-- worldline.dll and friends (the WORLDLINE-R resampler) -->
 -    <None Include="..\external\OpenUtau\runtimes\win-x64\native\**" CopyToOutputDirectory="PreserveNewest" LinkBase="." />
-+    <None Include="..\external\OpenUtau\runtimes\linux-x64\native\**" CopyToOutputDirectory="PreserveNewest" LinkBase="." />
++    <None Include="..\external\OpenUtau\runtimes\$(MiaRuntimeIdentifier)\native\**" CopyToOutputDirectory="PreserveNewest" LinkBase="." />
      <!-- installed.txt makes OpenUtau use Documents\OpenUtau for its data (singers, cache, prefs),
           the same folder as the desktop app, so voicebanks installed there are found -->
      <None Include="installed.txt" CopyToOutputDirectory="PreserveNewest" />

@@ -54,6 +54,10 @@ def validate(p, *, allow_empty=False):
     checked={}
     for i in p.instruments:
         path=safe_path(i.path,p)
+        if not path.exists() and i.engine=='surge':
+            from .runtime_identity import unavailable_engines
+            reason=unavailable_engines().get('surge_xt')
+            if reason:raise ValueError(f'Instrument {i.id}: Surge XT is unavailable in this runtime ({reason})')
         if not path.exists():raise ValueError('Missing instrument '+i.path)
         if path.is_file():checked[i.path]=sha(path)
         if i.engine=='sfizz':
