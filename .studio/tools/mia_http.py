@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 from . import mia_core as core, mia_sound as sound, mia_review, paths, studio
 from .engine_executor import EngineRefusal
+from .mia_client import code_stamp
 
 # Microphone takes are auditioned from in-page blob: URLs before anything is kept (recorded-audio.md). Scripts come
 # only from this origin; 'wasm-unsafe-eval' lets them compile WebAssembly (the live graph DSP, #92) and allows no
@@ -148,13 +149,15 @@ def source_identity():
 
 
 def serve(port):
-    with make_server(port) as server:
+    # Heavy operations run in recycled worker processes (#94); MIA_SERVER_WORKERS=0 keeps them in this process.
+    with make_server(port, workers=os.environ.get("MIA_SERVER_WORKERS", "1") != "0") as server:
         print(f"Mia · Open http://127.0.0.1:{port}", flush=True)
         server.serve_forever()
 
 
-def make_server(port):
-    """The loopback server, bound and ready to serve (tests drive it directly and shut it down)."""
+def make_server(port, *, workers=False):
+    """The loopback server, bound and ready to serve (tests drive it directly and shut it down). With `workers`, the
+    operations tools.operations.in_worker names run in recycled worker processes (tools.op_worker)."""
     if not 1024 <= port <= 65535:
         raise ValueError("Use a port between 1024 and 65535")
     host = f"127.0.0.1:{port}"
@@ -166,6 +169,11 @@ def make_server(port):
     build = source_identity()
     from .runtime_identity import environment
     runtime = environment()
+    code = code_stamp()     # the command line sends work here only while the source on disk is the one loaded
+    pool = None
+    if workers:
+        from .op_worker import WorkerPool
+        pool = WorkerPool()
 
     class Handler(BaseHTTPRequestHandler):
         def response_headers(self, status, kind, length):
@@ -271,7 +279,7 @@ def make_server(port):
                 elif url.path == "/mia-logo.svg":
                     self.file(paths.resolve("studio:docs/brand/mia-harmonic-ribbon.svg"))
                 elif url.path == "/api/session":
-                    self.response(200, {"token": token, "version": version, "build": build, "runtime": runtime, "workspace": workspace, "location": location, "pid": os.getpid()})
+                    self.response(200, {"token": token, "version": version, "build": build, "runtime": runtime, "workspace": workspace, "location": location, "pid": os.getpid(), "code": code})
                 elif url.path == "/api/events":
                     self.events()
                 elif url.path == "/audio":
@@ -306,7 +314,12 @@ def make_server(port):
             if not self.valid_host():
                 return
             route=urlsplit(self.path)
-            if (route.path not in {"/api/operation","/api/audio-import"} or self.headers.get("Origin") != origin
+            # The page sends its Origin; the command line (#94, tools.mia_client) sends none, which a browser never
+            # does, and names itself. Both need the session token, so the loopback trust boundary is unchanged.
+            browser = self.headers.get("Origin") == origin
+            command_line = ("Origin" not in self.headers and self.headers.get("X-Mia-Transport") == "cli"
+                            and route.path == "/api/operation")
+            if (route.path not in {"/api/operation","/api/audio-import"} or not (browser or command_line)
                     or not secrets.compare_digest(self.headers.get("X-Mia-Token", ""), token)):
                 self.response(403, {"error": "Operation requires the local Mia interface"})
                 return
@@ -340,9 +353,14 @@ def make_server(port):
                     self.response(503, {"error": f"busy: another change to {key[1] or 'the workspace'} is still "
                                                  f"running after {LOCK_WAIT:g} s. Try again in a moment.", "refusal": "busy"})
                     return
-                transport = TRANSPORT.set("browser")
+                name = "browser" if browser else "cli"
+                transport = TRANSPORT.set(name)
                 try:
-                    result = core.dispatch(value["operation"], value["arguments"])
+                    if pool is not None and in_worker(value["operation"], value["arguments"]):
+                        result = pool.call(value["operation"], value["arguments"], name)
+                    else:
+                        result = core.dispatch(value["operation"], value["arguments"])
+                        heavy.check(value["operation"])
                 finally:
                     TRANSPORT.reset(transport)
                     if lock is not None:
@@ -361,11 +379,39 @@ def make_server(port):
                 self.log_error("%s", error)
                 self.response(500, {"error": "Operation failed. See the Mia terminal."})
 
+    from .operations import in_worker
     upload_lock = Lock()
     locks = ResourceLocks()
+    heavy = HeavyModules(enabled=pool is not None)
     # Requests must still name 127.0.0.1:port (Host and Origin checks above). Inside the container the server
     # listens on the container's own interface, published only to the host's loopback by the launcher.
-    return PooledServer((os.environ.get("MIA_BIND_ADDRESS", "127.0.0.1"), port), Handler)
+    server = PooledServer((os.environ.get("MIA_BIND_ADDRESS", "127.0.0.1"), port), Handler)
+    server.workers, server.heavy = pool, heavy
+    return server
+
+
+# Modules that must not stay in the long-lived server (#94): an operation that loads one in process is reported once
+# in the log, so a missing tools.operations.IN_WORKER entry is visible. numpy and soundfile are allowed.
+HEAVY = ("dawdreamer", "librosa", "scipy", "numba", "matplotlib", "pedalboard", "sklearn")
+
+
+class HeavyModules:
+    def __init__(self, enabled):
+        import sys
+        self.enabled = enabled
+        self.modules = sys.modules
+        self.seen = {name for name in HEAVY if name in sys.modules}
+        self.loaded = []      # (operation, module) in the order they were first seen
+
+    def check(self, operation):
+        if not self.enabled or len(self.seen) == len(HEAVY):
+            return
+        for name in HEAVY:
+            if name not in self.seen and name in self.modules:
+                self.seen.add(name)
+                self.loaded.append((operation, name))
+                print(f"Mia: operation {operation} loaded {name} into the server process; it belongs in "
+                      "tools.operations.IN_WORKER", flush=True)
 
 
 # Per-resource locking (#83, replaces the single dispatch lock). Reads (effect `read`) take no lock: they read
@@ -466,6 +512,8 @@ class PooledServer(HTTPServer):
     def server_close(self):
         super().server_close()
         self.events.close()
+        if getattr(self, "workers", None) is not None:
+            self.workers.close()
         for _ in self._threads:
             try:
                 self._work.put_nowait(None)
