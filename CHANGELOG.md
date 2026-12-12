@@ -2,6 +2,11 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Image recipe for ARM computers (#95)
+
+- Mia's image can now be built for 64-bit ARM machines as well as x86-64, from the same recipe; on x86-64 nothing changes.
+- On ARM, Surge XT is reported as unavailable (there is no ARM build of it), and a song that uses it says so when it is validated. Running Mia on ARM has not been tested on real ARM hardware yet.
+
 ## Measuring loudness and true peak once (#84)
 
 - A render's analysis is much faster: about 2 s instead of about 21 s for a 2-minute, 10-track song, because the master is measured once and stems no longer get a true-peak measurement.
