@@ -14,6 +14,7 @@ import soundfile as sf
 from pydantic import Field
 
 from . import paths
+from .engine_executor import owned
 from .model import Strict
 
 RATE = 48000
@@ -179,6 +180,20 @@ def preview_versions():
     return importlib.metadata.version("dawdreamer"), importlib.metadata.version("scipy")
 
 
+@owned("preview")
+def render_faust(dsp, duration):
+    """The native part of a preview: one Faust program through DawDreamer, on the engine owner thread."""
+    import dawdreamer as daw
+
+    engine = daw.RenderEngine(RATE, 512)
+    generator = engine.make_faust_processor("mia")
+    generator.set_dsp_string(dsp)
+    engine.load_graph([(generator, [])])
+    if not engine.render(duration):
+        raise ValueError("Faust preview render failed")
+    return engine.get_audio()[0]
+
+
 def preview(sound, changes=None, *, render=True, palette=None, versions=None):
     palette = palette or primitives()
     values = parameters(sound, changes or {}, palette)
@@ -192,15 +207,7 @@ def preview(sound, changes=None, *, render=True, palette=None, versions=None):
     if not render:
         return None
 
-    import dawdreamer as daw
-
-    engine = daw.RenderEngine(RATE, 512)
-    generator = engine.make_faust_processor("mia")
-    generator.set_dsp_string(dsp)
-    engine.load_graph([(generator, [])])
-    if not engine.render(values["duration"]):
-        raise ValueError("Faust preview render failed")
-    pcm = engine.get_audio()[0]
+    pcm = render_faust(dsp, values["duration"])
     folder.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=folder, suffix=".wav") as target:
         sf.write(target.name, pcm, RATE, subtype="PCM_24")
