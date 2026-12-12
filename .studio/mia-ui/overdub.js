@@ -28,7 +28,7 @@ import {escape, icon, preference, remember} from '/ui.js';
 import {timeMap} from '/musical-time.js';
 import {PCM_BUDGET} from '/transport.js';
 import {createStemGraph} from '/stem-monitor.js';
-import {renderPreview} from '/keyboard-audition.js';
+import {ceilingCurve, renderPreview} from '/keyboard-audition.js';
 import {timingKey} from '/keyboard-panel.js';
 import {OVERDUB, VOICE, passageOf, clickPlan, countInPlan, songSeconds, splitPasses, defaultPass, heardAt, spread, voiceCompensation} from '/overdub-model.js';
 import {TAKE_LIMIT_SECONDS, captureMessage, microphoneSupport, startCapture} from '/mic-capture.js';
@@ -39,17 +39,6 @@ const round = value => Math.round(value * 1000) / 1000;
 const ms = value => value == null ? '—' : `${value.toFixed(1)} ms`;
 const clock = seconds => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(2).padStart(5, '0')}`;
 
-// A static curve: identity up to 0.45, then a smooth knee that never exceeds 0.5.
-function ceilingCurve(points = 4097) {
-  const curve = new Float32Array(points);
-  for (let i = 0; i < points; i++) {
-    const x = (i / (points - 1)) * 2 - 1, a = Math.abs(x);
-    const y = a <= 0.45 ? a : 0.45 + 0.05 * Math.tanh((a - 0.45) / 0.05);
-    curve[i] = Math.sign(x) * y;
-  }
-  return curve;
-}
-
 // The player: song buffers (or stems through the stem monitor's own graph), the metronome and a safety limiter on one
 // bus, in `ctx`. Positions are seconds of the render (the song); while playing, origin = {at: context time at which
 // song position `song` is rendered}. A loop repeats [start, end) sample-accurately (AudioBufferSourceNode loop).
@@ -58,8 +47,8 @@ function createPlayer(ctx, {buffer = null, tracks = null, settings = {}, duratio
   bus.gain.value = volume;
   // A safety ceiling without delay: a compressor would hold the song back by its look-ahead (6 ms in Chromium) and so
   // shift what is heard against the clock. The curve passes the signal unchanged below 0.45 and bends it softly to at
-  // most 0.5 (-6 dBFS); the Keyboard's own limiter does the same for the live notes, so together they stay within
-  // full scale.
+  // most 0.5 (-6 dBFS); the Keyboard's output stage has the same ceiling for the live notes (keyboard-audition.js), so
+  // together they stay within full scale.
   const limiter = ctx.createWaveShaper();
   limiter.curve = ceilingCurve();
   limiter.oversample = 'none';
