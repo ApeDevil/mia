@@ -2,6 +2,11 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Fast command line and a lean server (#94)
+
+- `./music mia …` answers in about 40 ms instead of about 0.8 s while Mia is running, with the same output; without a running Mia it starts about a third faster and smaller.
+- The running Mia stays small: previews, auditions and audio analysis run in a separate worker that ends when idle, so Mia holds about 50–60 MiB after a working session instead of about 230 MiB.
+
 ## Honest job states, job events and no global lock (#83)
 
 - A render that waits for another one now says **queued** with its place in line (Production activity, the render badge and Mixer passage auditions) and can be cancelled before it starts; up to 8 renders can wait instead of the third being refused.

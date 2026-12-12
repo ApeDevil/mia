@@ -14,12 +14,10 @@ workspace and the machine state folder read-write. The legacy combined layout ke
 mounted: the Git history, the rest of the home directory, credentials. `mia test` and `mia shell` are
 development operations and mount the application's .studio read-write.
 """
-import argparse
 from collections import deque
 from datetime import datetime
 import fcntl
 import hashlib
-from http.client import HTTPConnection, HTTPException
 import json
 import os
 from pathlib import Path
@@ -163,6 +161,11 @@ def environment_digest():
     return result.stdout.strip()
 
 
+def environment_digest_cached():
+    """environment_digest(), recomputed only when one of its input files changed (tools.mia_client, #94)."""
+    return _load("mia_client").environment_digest(STUDIO, RUNTIME / "environment-digest.json")
+
+
 def image_name(digest):
     return f"{IMAGE_REPOSITORY}:env-{digest[:12]}"
 
@@ -285,7 +288,7 @@ def container_options(config, digest, *, network, development=False):
     scratch = (TEST_STATE / "cache" if isolated else PATHS.CACHE) / "container"
     state = TEST_STATE / "state" if isolated else STATE
     tmp = scratch / "tmp"
-    for folder in (tmp, scratch / "numba", scratch / "matplotlib", state / "ardour"):
+    for folder in (tmp, scratch / "numba", scratch / "matplotlib", scratch / "pycache", state / "ardour"):
         folder.mkdir(parents=True, exist_ok=True)
     if development == "test":
         TEST_STATE.mkdir(parents=True, exist_ok=True)
@@ -303,6 +306,10 @@ def container_options(config, digest, *, network, development=False):
         f"--env=TMPDIR={tmp}",                  # large render scratch on disk, in machine state
         f"--env=NUMBA_CACHE_DIR={scratch / 'numba'}",
         f"--env=MPLCONFIGDIR={scratch / 'matplotlib'}",
+        # Compiled Python modules in the machine cache: the application is mounted read-only, and without them
+        # every command recompiled Mia's source (#94). An empty value turns the image's no-bytecode default off.
+        f"--env=PYTHONPYCACHEPREFIX={scratch / 'pycache'}", "--env=PYTHONDONTWRITEBYTECODE=",
+        f"--env=MIA_PORT={port(config)}",       # the command line inside asks the running server first (#94)
         f"--env=MIA_ARDOUR_STATE={state / 'ardour'}",
         f"--env=MIA_ENVIRONMENT_DIGEST={digest}",
         f"--workdir={PATHS.WORKSPACE or APP}",
@@ -341,6 +348,7 @@ def server_command(config, digest, image):
 
 def session(config):
     """("ready", data) for this workspace's Mia, ("free", None) or ("occupied", None)."""
+    from http.client import HTTPConnection, HTTPException   # imported here: the daemon path avoids it (#94)
     client = HTTPConnection("127.0.0.1", port(config), timeout=.35)
     try:
         client.request("GET", "/api/session")
@@ -474,6 +482,23 @@ def build(config, *, quiet=False):
     if others:
         print("Older Mia images remain (remove them yourself when unused): " + ", ".join(others))
     return image, True
+
+
+OPERATION_COMMANDS = {"mia", "library", "sound", "experiment"}
+
+
+def daemon(config, arguments):
+    """Daemon-first command line (#94): send an operation command to the running server of this workspace, on the
+    current image and source, instead of starting a process in a container. None when it must run in a container."""
+    if os.environ.get("MIA_DAEMON", "1") == "0":
+        return None
+    client = _load("mia_client")
+    try:
+        return client.run(arguments, port(config), WORKSPACE, environment=environment_digest_cached)
+    except client.Fallback as reason:
+        if "restart" in str(reason) or "update" in str(reason):
+            print(f"Mia: {reason}. Running this command in a new process.", file=sys.stderr)
+        return None
 
 
 def run_in_container(config, arguments, *, interactive=None, workdir=None, environment=(), development=False):
@@ -777,6 +802,7 @@ def main(argv=None):
             install(remove=action == "uninstall-launcher")
             return 0
         if action == "record-source":
+            import argparse
             parser = argparse.ArgumentParser(prog="mia record-source", description="Record the exact export "
                                              "overlaid into this workspace as its running source identity.")
             parser.add_argument("--commit", required=True, help="full commit the export was made from")
@@ -798,6 +824,10 @@ def main(argv=None):
                 print("No server log yet. Run mia start first.")
             return 0
         if action == "music":
+            if rest and rest[0] in OPERATION_COMMANDS:
+                status = daemon(config, rest)
+                if status is not None:
+                    return status
             return run_in_container(config, [str(APP / "music"), *rest])
         if action == "test":
             # Test scratch (a full run writes several GiB of disposable renders) goes to one folder that is
