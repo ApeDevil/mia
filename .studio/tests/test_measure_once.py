@@ -82,3 +82,22 @@ def test_gain_normalization_reports_its_output_from_the_shared_measurement(proje
     assert stage["output"]["true_peak_dbtp"] == measured["true_peak_dbtp"]
     assert manifest["evidence_reuse"]["computed"] == ["master-measurement"]   # measured once in the render
     assert analysis["loudness"]["integrated_lufs"] == measured["integrated_lufs"]
+
+
+def test_blockwise_true_peak_equals_the_whole_signal_oracle(monkeypatch):
+    from scipy import signal as sps
+    rng = np.random.default_rng(84)
+    x = (rng.standard_normal((2, 30011)) * .3).astype(np.float32)
+    x[1, 12345] = .99                                    # an isolated peak whose overshoot sits between samples
+    monkeypatch.setattr(mastering, "TRUE_PEAK_BLOCK", 1000)
+    whole = sps.resample_poly(x.astype(np.float64), 4, 1, axis=-1, window=("kaiser", 8.0))
+    blocks = []
+    for start in range(0, x.shape[1], 1000):
+        end = min(x.shape[1], start + 1000)
+        lo, hi = max(0, start - mastering.TRUE_PEAK_MARGIN), min(x.shape[1], end + mastering.TRUE_PEAK_MARGIN)
+        up = sps.resample_poly(x[:, lo:hi].astype(np.float64), 4, 1, axis=-1, window=("kaiser", 8.0))
+        blocks.append(up[:, 4 * (start - lo):4 * (end - lo)])
+    assert np.array_equal(np.concatenate(blocks, axis=1), whole)   # every oversampled value, bit for bit
+    assert mastering.true_peak(x) == mastering.true_peak_whole(x)
+    assert mastering.true_peak(x[0]) == mastering.true_peak_whole(x[0])
+    assert mastering.true_peak(np.zeros((2, 0))) is None
