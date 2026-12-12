@@ -1,0 +1,20 @@
+#!/bin/sh
+# Install the pinned Rust toolchain (rustc, cargo, rust-std) for the engine build stage from the official
+# archives, each checked against its pinned SHA-256, into $1. No rustup; nothing of it reaches the runtime image.
+# Usage: install-rust-toolchain PREFIX   (RUST_VERSION, RUSTC_SHA256, CARGO_SHA256, RUST_STD_SHA256 set)
+set -eu
+prefix="$1"
+target=x86_64-unknown-linux-gnu
+work="$(mktemp -d)"
+for spec in "rustc:$RUSTC_SHA256" "cargo:$CARGO_SHA256" "rust-std:$RUST_STD_SHA256"; do
+  component="${spec%%:*}"; sha="${spec#*:}"
+  archive="$component-$RUST_VERSION-$target"
+  curl -fsSL -o "$work/$archive.tar.xz" "https://static.rust-lang.org/dist/$archive.tar.xz"
+  echo "$sha  $work/$archive.tar.xz" | sha256sum -c -
+  tar -xJf "$work/$archive.tar.xz" -C "$work"
+  "$work/$archive/install.sh" --prefix="$prefix" --disable-ldconfig > /dev/null
+  rm -rf "$work/$archive" "$work/$archive.tar.xz"
+done
+rmdir "$work"
+"$prefix/bin/rustc" --version
+"$prefix/bin/cargo" --version

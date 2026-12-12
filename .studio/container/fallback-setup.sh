@@ -4,7 +4,8 @@
 # in environment/upstream-lock.json and the sfizz build script used by the image. System packages are not
 # installed here; their pinned versions are listed in container/system-packages.txt.
 # Run Mia afterwards with MIA_EXECUTION=fallback ./music ... ; it reports itself as `fallback`, never as the
-# canonical runtime. Requires uv, a C/C++ toolchain, CMake and Ninja, and network access.
+# canonical runtime. Requires uv, a C/C++ toolchain, CMake and Ninja, the Rust toolchain pinned in
+# engine/rust-toolchain.toml (rustup honours it), and network access.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
 export UV_CACHE_DIR="$PWD/.cache/uv" UV_PYTHON_INSTALL_DIR="$PWD/.python"
@@ -12,5 +13,11 @@ uv python install 3.12.13
 uv sync --frozen --python 3.12.13
 .venv/bin/python -I tools/fetch_locked.py
 bash environment/build-sfizz.sh
+# Mia's Rust core, as the engine stage builds it (hash-pinned maturin, locked crates, cargo test first).
+uv venv -q --python 3.12.13 .cache/maturin
+uv pip install -q --python .cache/maturin/bin/python --require-hashes --no-deps -r container/engine-build-requirements.txt
+(cd engine && cargo test --workspace --locked --release)
+.cache/maturin/bin/maturin build --release --locked --manifest-path engine/crates/mia-core/Cargo.toml --out .cache/engine-wheels
+uv pip install --python .venv/bin/python --no-deps --reinstall .cache/engine-wheels/mia_core-*.whl
 echo "Fallback environment ready in $PWD/.venv. System packages (Ardour, FFmpeg, eSpeak NG) are as listed in"
 echo "container/system-packages.txt and are not installed by this script."

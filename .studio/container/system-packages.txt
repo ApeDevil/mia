@@ -13,11 +13,11 @@ runtime espeak-ng-data=1.52.0+dfsg-5build1
 # DawDreamer's JUCE build links libGL even when rendering headless.
 runtime libgl1=1.7.0-3
 # sfizz and Surge XT native libraries.
-runtime libsndfile1=1.2.2-4ubuntu0.26.04.1
+runtime libsndfile1=1.2.2-4ubuntu0.26.04.2
 runtime libasound2t64=1.2.15.3-1ubuntu1.3
 runtime libfreetype6=2.14.2+dfsg-1ubuntu0.2
 # .NET globalization for the OpenUtau/DiffSinger runner (culture-aware parsing as qualified).
-runtime libicu78=78.2-2ubuntu1
+runtime libicu78=78.2-2ubuntu1.1
 runtime ca-certificates=20261130ubuntu0.26.04.1
 # PID 1 that forwards signals and reaps worker processes.
 runtime tini=0.19.0-6

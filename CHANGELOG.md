@@ -2,6 +2,11 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Rust workspace and build plumbing (#82)
+
+- Mia's image now contains its first Rust code, the `mia_core` module, built from `.studio/engine` with a pinned toolchain and locked crates. Nothing uses it yet, so Mia behaves exactly as before; later engine work builds on it.
+- The image grows by 0.1 % and carries no Rust toolchain. A cold `mia build` takes about 30 s longer. Changing the Rust sources asks for `mia build`, like a dependency change.
+
 ## Honest job states, job events and no global lock (#83)
 
 - A render that waits for another one now says **queued** with its place in line (Production activity, the render badge and Mixer passage auditions) and can be cancelled before it starts; up to 8 renders can wait instead of the third being refused.
