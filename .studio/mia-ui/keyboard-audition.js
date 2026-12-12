@@ -11,7 +11,7 @@
 // (Faust for native graphs, sfizz, Surge XT, voices) still render offline and stay the reference.
 //
 // The host bounds voices (the voice that has been releasing longest, else the oldest held one, is stolen with a short
-// fade), feeds a master gain with headroom into a limiter so chords cannot clip, and measures scheduling. Nothing
+// fade), feeds a master gain with headroom into a ceiling so chords cannot clip, and measures scheduling. Nothing
 // here makes a request, renders a file or touches the Composition.
 import {frequency} from '/keyboard-model.js';
 import {voicePlan} from '/keyboard-take.js';
@@ -20,12 +20,28 @@ export const AUDITION_LIMITS = Object.freeze({voices: 16, attack: 0.006, release
 // The rendered preview of a capture (#52): mono at this rate keeps ten minutes under 80 MB of float PCM.
 export const PREVIEW = Object.freeze({sampleRate: 32000, gain: 0.5, tail: 0.25, block: 2});
 
-// The audition's output stage on any audio context: a master gain with headroom into a limiter, so chords cannot clip.
+// A static ceiling curve: identity up to 0.45, then a smooth knee that never exceeds 0.5 (-6 dBFS). An input beyond
+// full scale takes the curve's end value, so the output stays within ±0.5 whatever reaches it.
+export function ceilingCurve(points = 4097) {
+  const curve = new Float32Array(points);
+  for (let i = 0; i < points; i++) {
+    const x = (i / (points - 1)) * 2 - 1, a = Math.abs(x);
+    const y = a <= 0.45 ? a : 0.45 + 0.05 * Math.tanh((a - 0.45) / 0.05);
+    curve[i] = Math.sign(x) * y;
+  }
+  return curve;
+}
+
+// The audition's output stage on any audio context: a master gain with headroom into a ceiling, so chords cannot clip.
+// The ceiling is a WaveShaper with the static curve above (#80), the one the play-along song bus uses (#66): it acts
+// on each sample without delay, where a compressor would hold every live note back by its look-ahead (6 ms in
+// Chromium). Below 0.45 the signal passes unchanged; above it bends softly to at most 0.5.
 function outputStage(ctx, gain) {
   const master = ctx.createGain();
-  master.gain.value = gain * 0.35;                  // headroom: sixteen voices at full velocity stay below the limiter
-  const limiter = ctx.createDynamicsCompressor();
-  limiter.threshold.value = -6; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.002; limiter.release.value = 0.1;
+  master.gain.value = gain * 0.35;                  // headroom: sixteen voices at full velocity stay below the ceiling
+  const limiter = ctx.createWaveShaper();
+  limiter.curve = ceilingCurve();
+  limiter.oversample = 'none';
   master.connect(limiter);
   return {master, limiter};
 }
