@@ -20,6 +20,7 @@ import inspect
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 from .pcm import identity
@@ -148,9 +149,13 @@ _FAUST_IMPORT = re.compile(r'\b(import|library|component)\s*\(\s*"([^"]+)"\s*\)'
 
 
 def faust_library_dir():
-    import dawdreamer
+    """The Faust libraries bundled with DawDreamer, located without loading DawDreamer itself (#94: listing
+    Instruments must not pull the native engine into the server)."""
+    import importlib.util
     from pathlib import Path
-    return Path(dawdreamer.__file__).parent / "faustlibraries"
+    module = sys.modules.get("dawdreamer")
+    origin = getattr(module, "__file__", None) or importlib.util.find_spec("dawdreamer").origin
+    return Path(origin).parent / "faustlibraries"
 
 
 def _faust_files(definition):

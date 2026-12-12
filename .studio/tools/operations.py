@@ -19,6 +19,10 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from .lazy import numeric
+
+numeric()   # before Mia's modules import numpy or soundfile (#94)
+
 
 class Effect(str, Enum):
     READ = "read"            # Returns existing state without changing it.
@@ -521,6 +525,36 @@ def search(query, limit=10):
     for _, _, name, method in sorted(scored, key=lambda s: (s[0], s[1], s[2], s[3] or "")):
         add(name, method, "text")
     return {"query": query, "results": results[:max(1, min(int(limit), 50))]}
+
+
+# Operations the loopback server runs in a recycled worker process instead of its own (#94, tools.op_worker):
+# they render previews or auditions, or analyze audio, and so load DawDreamer, librosa, scipy, numba or matplotlib,
+# which would otherwise stay in the long-lived server for good. The command line and tests without a server run
+# every operation in process, as before. Render jobs, job control and proposal previews stay in the server: they
+# only start or manage their own worker processes.
+IN_WORKER = frozenset({
+    # Previews, auditions and sweeps (native engines)
+    "preview", "sweep", "sound", "coverage", "variant", "add_sound", "graph_sample_assign",
+    "graph_render", "graph_sound_preview", "graph_sound_save", "graph_sweep",
+    "melody_audition", "native_audition", "voice_audition", "vocal_phrase_audition",
+    "graph_instrument_create", "graph_instrument_replace",
+    # Audio analysis, transformation and charts
+    "audio_measure", "audio_waveform", "audio_transform", "audio_slice_sample",
+    "audio_instrument_create", "audio_instrument_replace",
+    "realization", "production_charts", "transcription_proposal_generate",
+})
+_IN_WORKER_WHEN = {
+    "library": lambda arguments: arguments.get("kind", "sound-object") == "sound-object",  # measured previews
+    "analysis_run": lambda arguments: arguments.get("subject") is not None,                # audio methods
+}
+
+
+def in_worker(operation, arguments):
+    """Whether the server sends this call to its worker process (tools.op_worker)."""
+    if operation in IN_WORKER:
+        return True
+    condition = _IN_WORKER_WHEN.get(operation)
+    return bool(condition and isinstance(arguments, dict) and condition(arguments))
 
 
 @cache

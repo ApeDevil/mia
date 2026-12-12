@@ -6,6 +6,10 @@
 
 - Mia now computes its content identities in its Rust core: project revision and resource digests (canonical JSON), SHA-256, the decoded PCM identity of audio, and WAV reading and writing for those identities. Every digest is byte for byte the one Python computed before, so existing projects, renders and caches keep their identities.
 - `MIA_NATIVE_IDENTITY=off` switches back to the Python implementations, which stay as the reference the Rust code is tested against.
+## Fast command line and a lean server (#94)
+
+- `./music mia …` answers in about 40 ms instead of about 0.8 s while Mia is running, with the same output; without a running Mia it starts about a third faster and smaller.
+- The running Mia stays small: previews, auditions and audio analysis run in a separate worker that ends when idle, so Mia holds about 50–60 MiB after a working session instead of about 230 MiB.
 
 ## Rust workspace and build plumbing (#82)
 
