@@ -10,7 +10,6 @@ from typing import Annotated, Literal
 
 import numpy as np
 from pydantic import Field
-from scipy.signal import resample_poly
 import soundfile as sf
 
 from . import paths, studio
@@ -104,6 +103,7 @@ def convert_rate(signal, rate, target):
     if rate==target:
         return signal
     factor=gcd(rate,target)
+    from scipy.signal import resample_poly   # loaded only to resample (#94: segment reads stay light)
     return resample_poly(signal,target//factor,rate//factor,axis=0)
 
 

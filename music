@@ -5,7 +5,17 @@ set -euo pipefail
 studio_root="$(dirname "$(readlink -f "$0")")/.studio"
 if [[ ${MIA_CONTAINER:-} == 1 ]]; then
     cd "$studio_root"
-    exec /opt/mia/venv/bin/python -B -m tools.studio "$@"
+    # Operation commands start in tools.mia_cli, which loads only what the operation needs and asks the running
+    # server first (#94). Compiled modules are kept in the machine cache the launcher names
+    # (PYTHONPYCACHEPREFIX), so a command does not recompile Mia's source every time.
+    case ${1:-} in
+        mia|library|sound|experiment|ui|mia-worker|mia-proposal-preview|audio-import) entry=tools.mia_cli ;;
+        *) entry=tools.studio ;;
+    esac
+    if [[ -n ${PYTHONPYCACHEPREFIX:-} && -z ${PYTHONDONTWRITEBYTECODE:-} ]]; then
+        exec /opt/mia/venv/bin/python -m "$entry" "$@"
+    fi
+    exec /opt/mia/venv/bin/python -B -m "$entry" "$@"
 fi
 if [[ ${MIA_EXECUTION:-} == fallback ]]; then
     # Only where no container runtime is available: an environment provisioned from the same definition by
@@ -13,6 +23,11 @@ if [[ ${MIA_EXECUTION:-} == fallback ]]; then
     echo "Mia: fallback execution outside the canonical container ($studio_root/.venv)" >&2
     cd "$studio_root"
     exec "$studio_root/.venv/bin/python" -B -m tools.studio "$@"
+fi
+if [[ ${1:-} == mia || ${1:-} == library || ${1:-} == sound || ${1:-} == experiment ]]; then
+    # Operation commands go to the running server when it serves this workspace (#94); otherwise this hands them
+    # to the launcher below, unchanged.
+    exec /usr/bin/python3 -S "$studio_root/tools/mia_client.py" "$@"
 fi
 if [[ ${1:-} == install-launcher || ${1:-} == uninstall-launcher ]]; then
     exec /usr/bin/python3 "$studio_root/tools/launcher.py" "$@"

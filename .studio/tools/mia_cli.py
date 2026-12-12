@@ -2,8 +2,11 @@
 """Structured terminal entry points for the same operations the browser uses."""
 import argparse
 import json
+import sys
 
-from .mia_core import dispatch, worker
+from .lazy import numeric
+
+numeric()   # before any of Mia's modules import numpy or soundfile (#94)
 
 
 def run(argv):
@@ -16,6 +19,7 @@ def run(argv):
         return
     if command == "mia-worker":
         project, job, *performance = args
+        from .mia_core import worker
         worker(project, job, *performance)
         return
     if command == "mia-proposal-preview":
@@ -40,42 +44,32 @@ def run(argv):
         except (OSError,ValueError) as error:
             parser.exit(2,f"{error}\n")
         return
-    if command == "mia":
-        parser.add_argument("operation")
-        parser.add_argument("arguments", nargs="?", default="{}")
-        ns = parser.parse_args(args)
-        op, data = ns.operation, json.loads(ns.arguments)
-    elif command == "library":
-        parser.add_argument("action", choices=["list", "search", "coverage"])
-        parser.add_argument("query", nargs="?", default="")
-        parser.add_argument("--kind", default="sound-object")
-        parser.add_argument("--project", dest="project_id")
-        ns = parser.parse_args(args)
-        op, data = ("coverage", {}) if ns.action == "coverage" else ("library", {"query": ns.query, "kind": ns.kind, "project_id": ns.project_id})
-    elif command == "experiment":
-        parser.add_argument("action", choices=["list", "run"])
-        parser.add_argument("sound_id", nargs="?")
-        parser.add_argument("--parameter", default="frequency")
-        parser.add_argument("--values", type=json.loads, default=[])
-        ns = parser.parse_args(args)
-        op, data = ("experiments", {}) if ns.action == "list" else (
-            "sweep", {"sound_id": ns.sound_id, "parameter": ns.parameter, "values": ns.values})
-    else:
-        parser.add_argument("action", choices=["inspect", "analyze", "render", "variant"])
-        parser.add_argument("sound_id")
-        parser.add_argument("--parameters", type=json.loads, default={})
-        parser.add_argument("--name")
-        parser.add_argument("--revision")
-        ns = parser.parse_args(args)
-        op = {"inspect": "sound", "analyze": "sound", "render": "preview", "variant": "variant"}[ns.action]
-        data = {"sound_id": ns.sound_id}
-        if op in {"preview", "variant"}:
-            data["changes"] = ns.parameters
-        if op == "variant":
-            data.update(name=ns.name, revision=ns.revision)
+    from . import mia_client
     try:
-        from .operations import TRANSPORT
-        TRANSPORT.set("cli")
+        # Daemon-first (#94): the running server answers in milliseconds instead of a new Mia process.
+        raise SystemExit(mia_client.run(argv, mia_client.port_from_environment(), _instance()))
+    except mia_client.Fallback:
+        pass
+    op, data, parser = mia_client.parse(argv)
+    from .mia_core import dispatch
+    from .operations import TRANSPORT
+    TRANSPORT.set("cli")
+    try:
         print(json.dumps(dispatch(op, data), indent=2, allow_nan=False))
     except (TypeError, ValueError, KeyError, FileNotFoundError, FileExistsError) as error:
         parser.exit(2, f"{error}\n")
+
+
+def _instance():
+    from .paths import instance_identity
+    return instance_identity()
+
+
+if __name__ == "__main__":
+    # `music` starts the operation commands here directly, without the render modules tools.studio loads (#94).
+    from .paths import WorkspaceError
+    try:
+        run(sys.argv[1:])
+    except WorkspaceError as error:
+        print(f"Mia: {error}", file=sys.stderr)
+        sys.exit(2)
