@@ -227,8 +227,8 @@ async function main() {
     measured.keys = {offsets, delay: result.report.delay, handled: result.report.handled};
     const known = (result.report.delay.median ?? 0) + (result.report.handled.median ?? 0);
     check('every captured note has its live sound in the probe', offsets.length >= 4 && offsets.every(v => v != null && v >= -2 && v < 250), JSON.stringify(offsets));
-    // The remainder after the measured offset is the live voice chain itself (the Keyboard limiter's look-ahead and
-    // the tone's attack reaching the probe threshold): constant, so the placement does not depend on when you play.
+    // The remainder after the measured offset is the live voice chain itself (the tone's attack reaching the probe
+    // threshold; the Keyboard's output ceiling adds no delay): constant, so the placement does not depend on when you play.
     const residual = offsets.map(v => v - known);
     measured.keys.residual = residual;
     check('live notes sound after their placement by the measured offset plus a constant voice-chain delay', residual.every(v => v >= -2 && v < 20)
