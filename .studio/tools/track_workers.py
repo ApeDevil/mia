@@ -10,8 +10,8 @@ with the same stage requests and store, so samples, stage records and request ke
 Bounds (Cost-Efficient Design): workers × MIA_RENDER_JOBS ≤ usable cores, so the admitted render jobs together
 never ask for more cores than the machine offers; MIA_RENDER_WORKERS overrides the count (1 renders every Track in
 process). At most `workers + 1` Tracks are in flight and results are taken in order, so audio that finished early
-but is not yet summed stays bounded too. Workers start from a fork server: never forked from a process that has
-already run a native engine or holds threads (DawDreamer, engine owner thread)."""
+but is not yet summed stays bounded too. Workers are spawned: never forked from a process that has already run a
+native engine or holds threads (DawDreamer, engine owner thread), and they need no socket in the temporary folder."""
 import contextlib
 import multiprocessing
 import os
@@ -94,15 +94,17 @@ class TrackPool:
     """Submits Tracks in summation order and hands back their results in that order, with a bounded window."""
 
     def __init__(self, jobs, workers):
-        context = multiprocessing.get_context("forkserver")
-        context.set_forkserver_preload([__name__.rsplit(".", 1)[0] + ".studio"])
         self.workers = min(workers, len(jobs))
-        self.executor = ProcessPoolExecutor(max_workers=self.workers, mp_context=context)
+        self.executor = ProcessPoolExecutor(max_workers=self.workers, mp_context=multiprocessing.get_context("spawn"))
         self.state = worker_context()
         self.waiting = list(jobs)          # (track_id, arguments) not yet submitted
         self.tracks = {track_id for track_id, _ in jobs}
         self.running = {}
-        self._fill()
+        try:
+            self._fill()
+        except BaseException:
+            self.close()
+            raise
 
     def _fill(self):
         with _without_main():

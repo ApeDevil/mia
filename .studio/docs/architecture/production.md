@@ -298,8 +298,8 @@ work, and every channel output stayed in memory until the master was summed.
   machine has. A worker runs the same `processed_track` with the rendering process's stage requests,
   implementation identities, locations and store, and measures its channel's strip meter. Tracks whose two stages
   are stored, Tracks with a pre-fader send and Ardour captures stay in process, and a pool starts only when two or
-  more Tracks need computing. Workers start from a fork server, never forked from a process that already ran a
-  native engine, and never import the starting script.
+  more Tracks need computing. Workers are spawned, never forked from a process that already ran a native engine,
+  and never import the starting script.
 - **Fixed order.** Results are taken in the Production's summation order, with at most workers + 1 Tracks in
   flight. Stage records, store accounting, evidence, sends, stems and bus sums happen in the rendering process in
   that order, so samples, requests and records equal a serial render's.

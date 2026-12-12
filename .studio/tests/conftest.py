@@ -1,14 +1,14 @@
 """An original, synthetic validation fixture with no private music dependencies."""
+import os
+
 import pytest
 
 from tools import paths, studio
 
 
-@pytest.fixture(autouse=True)
-def _render_in_process(monkeypatch):
-    """Tests monkeypatch modules a track worker process would not see: renders run every Track in process unless a
-    test asks for workers (tests/test_track_workers.py)."""
-    monkeypatch.setenv("MIA_RENDER_WORKERS", "1")
+# Tests monkeypatch modules a track worker process would not see: renders run every Track in process unless a test
+# asks for workers (tests/test_track_workers.py). Set for the whole session, so module fixtures render in process too.
+os.environ["MIA_RENDER_WORKERS"] = "1"
 
 
 @pytest.fixture
