@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Mia's native core (docs/architecture/rust-core.md).
-//!
-//! Byte-exact identity primitives (#85): canonical JSON and its SHA-256 digest, decoded PCM identity, and WAV
-//! read/write with libsndfile's conversions. Python (tools/identity.py) dispatches to them behind the
+//! Mia's native core (docs/architecture/rust-core.md): the crate, its Python binding and the container plumbing,
+//! the live graph DSP that the Keyboard's AudioWorklet runs as WebAssembly ([`live_graph`], #92), and the
+//! byte-exact identity primitives (#85): canonical JSON and its SHA-256 digest, decoded PCM identity, and WAV
+//! read/write with libsndfile's conversions. Python (tools/identity.py) dispatches to the primitives behind the
 //! MIA_NATIVE_IDENTITY switch and keeps its own implementations as the test oracle.
 
 pub mod canonical;
+pub mod live_graph;
 pub mod pcm;
 pub mod wav;
 

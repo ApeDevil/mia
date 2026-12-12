@@ -66,16 +66,19 @@ RUN . /opt/mia/build/build-network-env && "$(uv python find 3.12.13)" -I tools/f
  && cp -a ".local/plugins/Surge XT.vst3" /out/plugins/ \
  && cp .local/sfizz-1.2.3/LICENSE /out/sfizz-build/LICENSE
 
-# --- Mia's Rust core: the mia_core abi3 wheel, built and tested with the pinned toolchain ----------------
+# --- Mia's Rust core: the mia_core abi3 wheel and the live graph DSP as WebAssembly, built and tested ----
+# with the pinned toolchain ---------------------------------------------------------------------------------
 # Rust 1.100.1 from hash-pinned official archives and maturin from a hash-pinned requirement; crates come
 # from engine/Cargo.lock (checksums verified by cargo). `cargo test` runs here, so a failing test fails the
-# build. Only the installed wheel, its build record and the licence notices reach the runtime image; the
+# build. Only the installed wheel, the live graph WASM module (live-graph.wasm, served to the page), their build
+# record and the licence notices reach the runtime image; the
 # toolchain stays in this stage. Built from the interpreter stage, so a uv.lock change does not rebuild it.
 FROM interpreter AS engine
 ARG RUST_VERSION=1.100.1
 ARG RUSTC_SHA256=e8e8f0a79da23a7526aea34f2da59e96ea8f51e4ef5e5a3831f71f41e63a495e
 ARG CARGO_SHA256=f0a81f7ea2e3238e85fadb3b9f5bc03111ed368697a04dd350567f6ed836d638
 ARG RUST_STD_SHA256=27c6ff8ce7d6a968dc98c74e0c214a92a1e7b61d7c2b027189040bc649a4bdc1
+ARG RUST_STD_WASM32_SHA256=8021de8ffd8f11cd1f745fc9ea3cb3f48f6f4de453684aea7fd6e6d75c37a1f1
 ENV CARGO_HOME=/opt/cargo PATH=/opt/rust/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0
 COPY container/install-rust-toolchain container/engine-build-requirements.txt /opt/mia/build/

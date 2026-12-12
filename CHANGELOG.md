@@ -10,6 +10,10 @@
 
 - `./music mia …` answers in about 40 ms instead of about 0.8 s while Mia is running, with the same output; without a running Mia it starts about a third faster and smaller.
 - The running Mia stays small: previews, auditions and audio analysis run in a separate worker that ends when idle, so Mia holds about 50–60 MiB after a working session instead of about 230 MiB.
+## Live graph DSP in Rust, compiled to WebAssembly (#92)
+
+- Live synthesized Instruments on the Keyboard use less than half the CPU again (16 voices of a 32-node graph: 48 % → 20 % of the real-time budget on the cloud reference) and sound the same: the difference to before is about 300 dB below the signal.
+- The synthesis code exists once, in Mia's Rust core, instead of a second copy in the browser. A `mia build` is needed once to get it.
 
 ## Rust workspace and build plumbing (#82)
 

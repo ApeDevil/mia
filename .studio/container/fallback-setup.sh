@@ -5,7 +5,7 @@
 # installed here; their pinned versions are listed in container/system-packages.txt.
 # Run Mia afterwards with MIA_EXECUTION=fallback ./music ... ; it reports itself as `fallback`, never as the
 # canonical runtime. Requires uv, a C/C++ toolchain, CMake and Ninja, the Rust toolchain pinned in
-# engine/rust-toolchain.toml (rustup honours it), and network access.
+# engine/rust-toolchain.toml (rustup honours it) with its wasm32-unknown-unknown target, and network access.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
 export UV_CACHE_DIR="$PWD/.cache/uv" UV_PYTHON_INSTALL_DIR="$PWD/.python"
@@ -19,5 +19,8 @@ uv pip install -q --python .cache/maturin/bin/python --require-hashes --no-deps 
 (cd engine && cargo test --workspace --locked --release)
 .cache/maturin/bin/maturin build --release --locked --manifest-path engine/crates/mia-core/Cargo.toml --out .cache/engine-wheels
 uv pip install --python .venv/bin/python --no-deps --reinstall .cache/engine-wheels/mia_core-*.whl
+# The live graph DSP for the page (tools/mia_http.py serves .cache/engine/live-graph.wasm in a fallback).
+(cd engine && rustup target add wasm32-unknown-unknown && cargo build --release --locked --target wasm32-unknown-unknown -p mia-core --lib)
+mkdir -p .cache/engine && cp engine/target/wasm32-unknown-unknown/release/mia_core.wasm .cache/engine/live-graph.wasm
 echo "Fallback environment ready in $PWD/.venv. System packages (Ardour, FFmpeg, eSpeak NG) are as listed in"
 echo "container/system-packages.txt and are not installed by this script."
