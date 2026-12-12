@@ -3,9 +3,10 @@
 """Build and test Mia's Rust core in the container's engine stage (docs/architecture/rust-core.md).
 
 Runs `cargo test` on the locked workspace, builds the mia_core abi3 wheel with maturin, installs it into OUT/site
-(copied over the runtime venv's site-packages), collects the licence notices of the Rust standard library and
+(copied over the runtime venv's site-packages), compiles the same crate's live graph DSP to WebAssembly as
+OUT/engine/live-graph.wasm (served to the page's AudioWorklet, #92), collects the licence notices of the Rust standard library and
 of every locked crate into OUT/engine/notices, and writes OUT/engine/build.json: toolchain, Cargo.lock digest,
-the test outcome and the wheel's checksum. A failing test fails the image build; `mia test` later checks that
+the test outcome and the checksums of the wheel and the WASM module. A failing test fails the image build; `mia test` later checks that
 the image carries a passing record for the checkout's exact crate sources.
 
 Usage: build-engine WORKSPACE OUT TOOLCHAIN_PREFIX MATURIN   (crates must already be fetched)"""
@@ -48,6 +49,12 @@ run(maturin, "build", "--release", "--locked", "--offline", "--manifest-path", "
 wheel = next(wheels.glob("mia_core-*.whl"))
 run("uv", "pip", "install", "--python", sys.executable, "--no-deps", "--target", out / "site", wheel)
 
+# The live graph DSP for the page: the same crate without the Python binding, for wasm32 (no imports, no runtime).
+run("cargo", "build", "--release", "--locked", "--offline", "--target", "wasm32-unknown-unknown", "-p", "mia-core", "--lib")
+wasm = out / "engine/live-graph.wasm"
+wasm.parent.mkdir(parents=True, exist_ok=True)
+shutil.copy2(workspace / "target/wasm32-unknown-unknown/release/mia_core.wasm", wasm)
+
 notices = out / "engine/notices"
 # The extension links only the standard library: its copyright file and the licence texts it refers to (the
 # toolchain-wide COPYRIGHT.html covers rustc and LLVM, which never reach the image).
@@ -85,7 +92,10 @@ record = {
     "source_sha256": source_digest(workspace),
     "cargo_test": {"passed": passed, "failed": failed, "ignored": ignored},
     "wheel": {"file": wheel.name, "sha256": sha256(wheel)},
+    "live_graph_wasm": {"file": wasm.name, "target": "wasm32-unknown-unknown", "bytes": wasm.stat().st_size,
+                        "sha256": sha256(wasm)},
     "third_party_crates": crates,
 }
 (out / "engine/build.json").write_text(json.dumps(record, indent=1, sort_keys=True) + "\n")
-print(f"mia_core: cargo test {passed} passed; wheel {wheel.name}; {len(crates)} third-party crate notices")
+print(f"mia_core: cargo test {passed} passed; wheel {wheel.name}; {wasm.name} {wasm.stat().st_size} bytes; "
+      f"{len(crates)} third-party crate notices")

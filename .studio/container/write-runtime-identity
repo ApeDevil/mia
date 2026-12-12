@@ -58,7 +58,8 @@ identity = {
     # Mia's Rust core (engine stage). Kept beside, not inside, "engines": it is not a render engine yet.
     "rust_core": {"version": importlib.metadata.version("mia-core"), "extension_sha256": sha256(extension),
                   "rustc": engine["rustc"], "cargo_lock_sha256": engine["cargo_lock_sha256"],
-                  "source_sha256": engine["source_sha256"]},
+                  "source_sha256": engine["source_sha256"],
+                  "live_graph_wasm_sha256": sha256(Path("/opt/mia/engine/live-graph.wasm"))},
     "system_packages": packages,
 }
 Path(sys.argv[1]).write_text(json.dumps(identity, indent=1, sort_keys=True) + "\n")

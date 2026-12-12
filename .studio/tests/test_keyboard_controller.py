@@ -146,7 +146,11 @@ def test_the_controller_modules_are_served_and_stay_local():
     live = code("live-instrument.js")
     assert mia_http.STATIC["/live-instrument.js"] == "live-instrument.js"
     assert set(re.findall(r"op\('([a-z_]+)'", live)) == {"live_instrument_prepare"}
-    assert len(re.findall(r"\bfetch\(", live)) == 1 and "async function prepare" in live
+    # Besides preparing, the page fetches the compiled live graph DSP once (#92), when a graph sound is first attached
+    # to an audio context, and caches it for the page.
+    assert len(re.findall(r"\bfetch\(", live)) == 2 and "async function prepare" in live
+    dsp = live.split("export function liveGraphDsp()", 1)[1].split("\n}\n", 1)[0]
+    assert "compiled = fetch(LIVE_GRAPH_WASM)" in dsp and "if (!compiled)" in dsp
     assert not re.search(r"XMLHttpRequest|WebSocket|sendBeacon|EventSource|localStorage|composition_apply", live)
     # The shared Track chooser loads lazily, so opening the app does not fetch Sample Lab's melody modules.
     assert not re.search(r"^import .*melody-", panel, re.M)
