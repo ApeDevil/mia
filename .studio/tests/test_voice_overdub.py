@@ -27,9 +27,9 @@ def test_the_voice_modules_are_served():
 
 def test_the_microphone_records_in_the_songs_clock_and_is_never_heard():
     capture = code("mic-capture.js")
-    # The caller's context (the song's) is used and never closed; a context of its own is only for free takes.
-    assert "context = shared || new AudioContext()" in capture
-    assert re.search(r"!shared && context[^\n]*close\(\)", capture)
+    # The caller's context (the song's) is used, else the page's one clock (#88); the capture never closes a context.
+    assert "context = shared || pageContext()" in capture
+    assert "AudioContext(" not in capture and ".close(" not in capture
     worklet = code("mic-worklet.js")
     # The capture node has no output: the input never reaches the speakers.
     assert "numberOfOutputs: 0" in capture and "destination" not in capture

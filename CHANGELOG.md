@@ -7,6 +7,11 @@
 - A render that waits for another one now says **queued** with its place in line (Production activity, the render badge and Mixer passage auditions) and can be cancelled before it starts; up to 8 renders can wait instead of the third being refused.
 - Production activity and passage auditions follow job and chart state from a server event stream instead of polling every 1.8 s.
 - A slow change, preview or render no longer holds up reads and other projects: the server keeps answering while one project is being edited, and many parallel requests get answers (or a clear `busy`) instead of 1 s stalls and resets.
+## One page audio context and decode cache (#88)
+
+- The whole page plays in one audio context: Keyboard, play-along, voice takes, stem monitor, Sample Lab, A/B and scrubbing share one clock and device stream (6 contexts → 1 in the measured scenario).
+- A file is decoded once however many parts play it, at its own sample rate, and the page keeps at most 512 MiB of decoded audio, saying what is in use when it refuses more.
+- The metronome and count-in run on the audio thread: a busy page no longer drops or shifts clicks (3 missed and 1 misplaced under 250 ms stalls → 0).
 
 ## Live graph cost and the Keyboard ceiling (#80)
 

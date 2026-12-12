@@ -185,7 +185,8 @@ def test_budget_pruning_counts_shared_audio_and_keeps_history(project, monkeypat
     planned = stage_store.prune("reusable", to_budget=True)
     # Planned bytes include the PCM a removed record alone referenced, so the plan stops near the budget
     # instead of removing nearly every record for their few bytes of JSON.
-    assert 0 < len(planned["would_remove"]) < len(list((stage_store.root() / "records").glob("*.json")))
+    stage_records = [name for name in planned["would_remove"] if name.startswith("stages/records/")]
+    assert 0 < len(stage_records) < len(list((stage_store.root() / "records").glob("*.json")))
     done = stage_store.prune("reusable", confirm=True, to_budget=True)
     assert stage_store._size(stage_store.root())[0] <= stage_store.budget_bytes() + 4096
     assert done["bytes"] >= planned["bytes"] * 0.99

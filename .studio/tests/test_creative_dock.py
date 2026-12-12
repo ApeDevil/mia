@@ -33,8 +33,8 @@ def test_the_dock_uses_only_existing_operations_and_the_recording_import():
     # Playing and capture stay the Keyboard panel's; recording stays the take recorder's.
     assert "from '/take-recorder.js'" in (UI / "creative-dock.js").read_text()
     assert "getUserMedia" not in dock
-    # Its one AudioContext (#67) is the voice clock, in which the song plays and the microphone is captured.
-    assert len(re.findall(r"AudioContext\(", dock)) == 1 and "new AudioContext({latencyHint: 'interactive'})" in dock
+    # Its voice clock (#67) is the page's one AudioContext (#88), in which the song plays and the microphone is captured.
+    assert "AudioContext(" not in dock and "context: () => pageContext()" in dock
 
 
 def test_the_keyboard_panel_exposes_the_dock_surface_without_writing():

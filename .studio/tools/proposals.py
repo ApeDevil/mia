@@ -682,7 +682,8 @@ def preview_worker(project_id, proposal_id, alternative_id):
         # A Production Proposal is heard through its Production, whichever one the project has selected.
         scope = record.get("scope") or {}
         heard = scope.get("production_id") if scope.get("kind") == "production" else None
-        studio.render_project(project, **({"production": heard} if heard else {}))
+        # A detached preview renders once and is compacted later: its outputs are not pooled (#81).
+        studio.render_project(project, pool=False, **({"production": heard} if heard else {}))
         analysis = studio.analyze(project, charts=False)   # a preview is heard, not reviewed: no charts
         audio = studio.audio_path(project, "preview.mp3")
         result = {"state": "rendered", "alternative": alternative_id, "source_revision": record["source"]["revision"],

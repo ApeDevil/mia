@@ -24,6 +24,7 @@ STATIC = {"/sample-lab.js": "sample-lab.js", "/lab-timeline.js": "lab-timeline.j
           "/ui.js": "ui.js", "/transport.js": "transport.js", "/workspace.js": "workspace.js", "/musical-edit.js": "musical-edit.js", "/musical-time.js": "musical-time.js", "/studio-gestures.js": "studio-gestures.js", "/vocal-editor.js": "vocal-editor.js", "/stem-monitor.js": "stem-monitor.js", "/production-ui.js": "production-ui.js", "/production-intelligence.js": "production-intelligence.js", "/curve-editor.js": "curve-editor.js", "/playhead.js": "playhead.js", "/scrub.js": "scrub.js", "/new-project.js": "new-project.js",
           "/keyboard-model.js": "keyboard-model.js", "/keyboard-audition.js": "keyboard-audition.js", "/live-instrument.js": "live-instrument.js", "/live-graph-dsp.js": "live-graph-dsp.js", "/live-graph-worklet.js": "live-graph-worklet.js", "/keyboard-capture.js": "keyboard-capture.js", "/keyboard-take.js": "keyboard-take.js", "/keyboard-take-view.js": "keyboard-take-view.js", "/keyboard-panel.js": "keyboard-panel.js", "/lynx-v4-layout.js": "lynx-v4-layout.js",
           "/creative-dock.js": "creative-dock.js", "/overdub.js": "overdub.js", "/overdub-model.js": "overdub-model.js", "/overdub-probe-worklet.js": "overdub-probe-worklet.js",
+          "/page-audio.js": "page-audio.js", "/click-worklet.js": "click-worklet.js",
           "/capture-placement.js": "capture-placement.js", "/job-events.js": "job-events.js"}
 EVIDENCE = {"overview.png", "piano-roll.png", "analysis.json", "rights.json",
             "render.json", "reproducibility.json"}

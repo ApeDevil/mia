@@ -15,6 +15,7 @@
 // here makes a request, renders a file or touches the Composition.
 import {frequency} from '/keyboard-model.js';
 import {voicePlan} from '/keyboard-take.js';
+import {pageContext} from '/page-audio.js';
 
 export const AUDITION_LIMITS = Object.freeze({voices: 16, attack: 0.006, release: 0.18, steal: 0.012});
 // The rendered preview of a capture (#52): mono at this rate keeps ten minutes under 80 MB of float PCM.
@@ -149,14 +150,16 @@ export async function renderPreview(notes, {sound = referenceSound, sampleRate =
     sound: {...sound.identity}};
 }
 
-export function createAudition({voices = AUDITION_LIMITS.voices, gain = 0.5, Context = globalThis.AudioContext, sound = referenceSound} = {}) {
+// The audition plays in the page's one AudioContext (page-audio.js); `Context` gives it a context of its own instead
+// (checks), which dispose() then closes.
+export function createAudition({voices = AUDITION_LIMITS.voices, gain = 0.5, Context = null, sound = referenceSound} = {}) {
   let context = null, master = null, limiter = null, analyser = null;
   const active = new Map();      // note id → {id, key, start, released, voice}
   const stats = {started: 0, stolen: 0, silent: 0, peakVoices: 0, scheduling: [], log: []};
 
   function ensure() {
     if (context) return context;
-    context = new Context({latencyHint: 'interactive'});
+    context = Context ? new Context({latencyHint: 'interactive'}) : pageContext();
     ({master, limiter} = outputStage(context, gain));
     analyser = context.createAnalyser();
     analyser.fftSize = 8192;
@@ -228,8 +231,14 @@ export function createAudition({voices = AUDITION_LIMITS.voices, gain = 0.5, Con
     get sound() { return sound; },
     // The audio context the sounds decode into (opened on first use; a gesture resumes it).
     open: ensure,
-    // Releases the audio context; the next note opens a new one.
-    async dispose() { allOff(); const ctx = context; context = null; master = limiter = analyser = null; if (ctx) await ctx.close().catch(() => {}); },
+    // Leaves the audio context (closing it only when it is the audition's own); the next note joins it again.
+    async dispose() {
+      allOff();
+      const ctx = context, nodes = [master, limiter, analyser];
+      context = null; master = limiter = analyser = null;
+      for (const node of nodes) try { node?.disconnect(); } catch { /* already */ }
+      if (ctx && Context) await ctx.close().catch(() => {});
+    },
     get voices() { return [...active.values()].filter(v => !v.released).length; },
     get sounding() { return active.size; },
     get limit() { return Math.min(voices, sound.capabilities?.voices ?? voices); },

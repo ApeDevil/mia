@@ -104,10 +104,12 @@ async function main() {
     await page.mouse.up();
     await page.check(`${lab} [name=edit-tool][value=move]`);
   };
-  const released = () => page.evaluate(() => globalThis.__takeStreams.every(stream => stream.getTracks().every(track => track.readyState === 'ended'))
-    && globalThis.__takeContexts.every(context => context.state === 'closed'));
-  const waitReleased = () => page.waitForFunction(() => globalThis.__takeStreams.every(stream => stream.getTracks().every(track => track.readyState === 'ended'))
-    && globalThis.__takeContexts.every(context => context.state === 'closed'), null, {timeout: 5000});
+  // Released: every microphone track ended, and no audio context besides the page's one clock (#88), which stays open
+  // for the page and is never the capture's to close.
+  const releasedNow = () => globalThis.__takeStreams.every(stream => stream.getTracks().every(track => track.readyState === 'ended'))
+    && globalThis.__takeContexts.filter(context => context.state !== 'closed').length <= 1;
+  const released = () => page.evaluate(releasedNow);
+  const waitReleased = () => page.waitForFunction(releasedNow, null, {timeout: 5000});
   const waitStatus = (pattern, timeout = 15000) => page.waitForFunction(source => new RegExp(source).test(document.querySelector('[data-message]')?.textContent || ''), pattern.source, {timeout});
   let project;
   const openSampleLab = async () => {
@@ -148,7 +150,7 @@ async function main() {
     await page.click(`${header} [data-take=stop]`);
     await page.waitForSelector(`${lab} [data-edit-slice]`);
     await waitReleased();
-    check('stopping releases the microphone and its audio context', await released());
+    check('stopping releases the microphone and opens no audio context beyond the page clock', await released());
     check('the take shows duration, rate and peak', /Length\s*\d\.\d\d s.*Format\s*\d+ Hz · mono.*Peak\s*-\d/s.test(await inspectorText()), await inspectorText());
     check('the hum is neither silent nor clipped', !(await page.locator(`${inspector} .take-warning`).count()));
     await page.click(`${lab} [data-edit=play]`);
