@@ -287,6 +287,39 @@ method 2** (`ANALYSIS_METHOD = '2'`):
 - **Earlier evidence stays readable.** Method-1 `analysis.json` files keep `true_peak_4x_dbtp` for every file and
   an FFmpeg `loudness` print; nothing rewrites them. Method-1 evidence entries are simply not reused by method 2.
 
+### P3 · Parallel tracks and streaming summation (Mia Engine, done)
+
+[Issue #101](https://github.com/ApeDevil/mia/issues/101) (#72 items 1 and 6). Measured in #72: one core did all the
+work, and every channel output stayed in memory until the master was summed.
+
+- **Bounded track workers.** A render hands the realization and channel stages of every Track it has to compute
+  to `tools/track_workers.py`: at most cores ÷ `MIA_RENDER_JOBS` worker processes (`MIA_RENDER_WORKERS`
+  overrides; 1 renders in process), so the admitted render jobs together never ask for more cores than the
+  machine has. A worker runs the same `processed_track` with the rendering process's stage requests,
+  implementation identities, locations and store, and measures its channel's strip meter. Tracks whose two stages
+  are stored, Tracks with a pre-fader send and Ardour captures stay in process, and a pool starts only when two or
+  more Tracks need computing. Workers start from a fork server, never forked from a process that already ran a
+  native engine, and never import the starting script.
+- **Fixed order.** Results are taken in the Production's summation order, with at most workers + 1 Tracks in
+  flight. Stage records, store accounting, evidence, sends, stems and bus sums happen in the rendering process in
+  that order, so samples, requests and records equal a serial render's.
+- **Streaming summation.** Each bus keeps the running sum of its leading feeds whose audio is already in hand,
+  added in feed order exactly as the serial sum adds them; the summed channel or send audio is then released. A
+  stored channel read for a bus sum is released once added.
+- **A shorter tail.** The unmastered mix and the bus stems are written, and the premaster is measured, while
+  FFmpeg measures and normalizes the premaster; the delivery measurement and the FLAC and MP3 encodes then run side
+  by side. The bus, mix and master audio is released before the delivery measurement, so the two halves of the
+  master measurement never hold their working memory at the same time. Values are those of the earlier sequence.
+- **Measured** on PB-8X5 (130 s, 10 Faust tracks, 4 vCPU, default `MIA_RENDER_JOBS` 2, so 2 workers) against
+  `main` in the same session: cold job 33.2 → 22.5 s (19.9 s with 4 workers), peak memory 1.34 GiB → 0.95 GiB
+  (largest process) and 0.95 GiB summed over every process; a one-gain partial job 15.3–16.7 → 13.9–16.1 s.
+  Masters are sample-identical. Average busy cores in the render phase rose from 1.25 to 1.9 (2.4 with 4
+  workers): the rest of the render is serial, above all FFmpeg's two loudness passes.
+- **Not reached here.** The partial edit is still about 15 s: about 3.7 s of stages (one channel, ten stored
+  channels read for the bus sum, bus, mix and master stages, stems), about 4.5 s of FFmpeg's loudness passes,
+  about 1.5 s of the delivery measurement and encodes, about 1 s of analysis and about 3 s of charts drawn after
+  the result. The FFmpeg pass decides the signal, so replacing it is an owner decision, not a reordering.
+
 ### M6 · Mixer and Review (done)
 
 The Studio toolbar has a Production selector beside the Performance selector. Legacy is always offered and renders

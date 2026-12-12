@@ -4,6 +4,13 @@ import pytest
 from tools import paths, studio
 
 
+@pytest.fixture(autouse=True)
+def _render_in_process(monkeypatch):
+    """Tests monkeypatch modules a track worker process would not see: renders run every Track in process unless a
+    test asks for workers (tests/test_track_workers.py)."""
+    monkeypatch.setenv("MIA_RENDER_WORKERS", "1")
+
+
 @pytest.fixture
 def synthetic_project(tmp_path, monkeypatch):
     root = tmp_path
