@@ -725,8 +725,13 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
     if loudness_stage is None:
         for name in DELIVERY_FILES:output_pool.fresh(audio_path(p,name))   # never encode into a pooled file
         loudness_stage=normalize(p,master.loudness,measure_delivery=lambda:measure_master()['delivery'])
-        ff(['-i',audio_path(p,'master.wav'),'-c:a','flac',audio_path(p,'master.flac')]);ff(['-i',audio_path(p,'master.wav'),'-c:a','libmp3lame','-b:a','256k',audio_path(p,'preview.mp3')])
-        files=_store_delivery(p,delivery,placement,delivery_request,loudness_stage)
+        from .pcm import identity as pcm_identity
+        delivered=pcm_identity(audio_path(p,'master.wav'))
+        with _measure_pool(1) as pool:   # the measurement overlaps the FFmpeg encodes of the same master
+            pending=pool.submit(measure_master,delivered)
+            ff(['-i',audio_path(p,'master.wav'),'-c:a','flac',audio_path(p,'master.flac')]);ff(['-i',audio_path(p,'master.wav'),'-c:a','libmp3lame','-b:a','256k',audio_path(p,'preview.mp3')])
+            files=_store_delivery(p,delivery,placement,delivery_request,loudness_stage,known={'master.wav':delivered})
+            pending.result()
     placed.update({audio_path(p,name):value for name,value in files.items()})
     for stage_id in ('loudness','delivery:flac','delivery:mp3'):
         (recorder.store.reused if delivery.reused else recorder.store.computed).append(stage_id)
@@ -744,6 +749,7 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
              'written':sorted(str(f.relative_to(dest)) for f in audio_files(p) if f in placed)}
     manifest['loudness_stage']=loudness_stage
     manifest['master_measurement']=measure_master(files['master.wav']['pcm'])
+    evidence.corrupt.extend(delivery.corrupt)   # a corrupt delivery record is reported too, not only replaced
     manifest['evidence_reuse']=evidence.report()
     # Strip meters (0.10 Mixer): each channel and bus at its output, the mix after trim and the master stage.
     manifest['meters']={'basis':'channel and bus outputs before master trim; mix after trim; master after master inserts','strips':meters}
@@ -824,12 +830,12 @@ def _reused_delivery(p,ledger,placement,request):
     ledger.reused[:]=['delivery']
     return stored['record'],stored['files']
 
-def _store_delivery(p,ledger,placement,request,record):
+def _store_delivery(p,ledger,placement,request,record,known=None):
     from .pcm import identity as pcm_identity
-    files={}
+    files={};known=known or {}
     for name in DELIVERY_FILES:
         target=audio_path(p,name)
-        files[name]={'sha256':placement.adopt(p,target),'pcm':pcm_identity(target) if target.suffix in ('.wav','.flac') else None}
+        files[name]={'sha256':placement.adopt(p,target),'pcm':known.get(name) or (pcm_identity(target) if target.suffix in ('.wav','.flac') else None)}
     ledger.save_value('delivery:record',_delivery_key(request),{'record':record,'files':files})
     return files
 
@@ -910,7 +916,7 @@ def check_render(p):
 # deliverables (premaster and master), once, by the master measurement, and the master's loudness is that same
 # measurement instead of a separate FFmpeg pass. Method-1 evidence and reports stay readable as they are.
 ANALYSIS_METHOD='2'
-DELIVERABLES=('premaster.wav','master.wav')
+DELIVERABLES=('premaster.wav','master.wav')   # names as audio_path takes them (the master file is named after the title)
 def _measure_pool(count):
     """A bounded thread pool for independent measurements (at most the machine's cores, never more than 4)."""
     from concurrent.futures import ThreadPoolExecutor
@@ -991,14 +997,14 @@ def analyze(p, charts=True):
         if f==master_file:master_pcm=pcm;master=decoded
     if master is None:
         master,sr=sf.read(master_file,dtype='float32',always_2d=True)
-        if 'master.wav' not in identities:master_pcm=_pcm(master,sr)
+        if master_file.name not in identities:master_pcm=_pcm(master,sr)
     sr=master_pcm['sample_rate']
     # Loudness and true peak of the deliverables: the render's master measurement of the same decoded PCM, reused
     # from the evidence store (computed here only when the render's entry is gone or the method changed).
     chosen, loudness_target = analysis_production(p, rendered)
     deliverables=master_measurement(p,chosen.master.loudness,ledger,
                                     identities=(identities.get('premaster.wav') or _pcm(*sf.read(audio_path(p,'premaster.wav'),dtype='float32',always_2d=True)),master_pcm))
-    for name,part in (('premaster.wav','premaster'),('master.wav','delivery')):
+    for name,part in (('premaster.wav','premaster'),(master_file.name,'delivery')):
         if name in results:results[name]['true_peak_dbtp']=deliverables[part]['true_peak_dbtp']
     delivered=deliverables['delivery']
     measured={'integrated_lufs':delivered['integrated_lufs'],'true_peak_dbtp':delivered['true_peak_dbtp'],

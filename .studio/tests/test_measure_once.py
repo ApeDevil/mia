@@ -36,12 +36,15 @@ def test_stems_report_sample_peak_and_deliverables_share_one_true_peak(project, 
     p, manifest, analysis = run("once", monkeypatch)
     measured = manifest["master_measurement"]
     assert studio.ANALYSIS_METHOD == "2"
+    deliverables = {paths.audio_path(p, name).name for name in studio.DELIVERABLES}
+    assert len(analysis["files"]) > len(deliverables) and deliverables <= set(analysis["files"])
     for name, result in analysis["files"].items():
         assert "true_peak_4x_dbtp" not in result and result["peak_dbfs"] is not None
-        if name not in studio.DELIVERABLES:
+        if name not in deliverables:
             assert "true_peak_dbtp" not in result, name          # a stem: sample peak only
     assert analysis["files"]["premaster.wav"]["true_peak_dbtp"] == measured["premaster"]["true_peak_dbtp"]
-    assert analysis["files"]["master.wav"]["true_peak_dbtp"] == measured["delivery"]["true_peak_dbtp"]
+    master = paths.audio_path(p, "master.wav").name
+    assert analysis["files"][master]["true_peak_dbtp"] == measured["delivery"]["true_peak_dbtp"]
     # The master's loudness is the render's measurement of the same PCM, reused rather than measured again.
     assert analysis["loudness"]["integrated_lufs"] == measured["delivery"]["integrated_lufs"]
     assert analysis["loudness"]["true_peak_dbtp"] == measured["delivery"]["true_peak_dbtp"]
@@ -56,7 +59,8 @@ def test_stems_report_sample_peak_and_deliverables_share_one_true_peak(project, 
     assert direct["integrated_lufs"] == measured["delivery"]["integrated_lufs"]
     assert direct["true_peak_dbtp"] == measured["delivery"]["true_peak_dbtp"]
     ffmpeg = studio.loudness(paths.audio_path(p, "master.wav"))
-    assert abs(float(ffmpeg["input_i"]) - analysis["loudness"]["integrated_lufs"]) <= .1
+    # (FFmpeg's loudnorm print differs most on short programs: 0.3 LU on this 11 s fixture, 0.05 LU on #72's 130 s PB-8X5.)
+    assert abs(float(ffmpeg["input_i"]) - analysis["loudness"]["integrated_lufs"]) <= .5
     assert abs(float(ffmpeg["input_tp"]) - analysis["loudness"]["true_peak_dbtp"]) <= .2
 
 
