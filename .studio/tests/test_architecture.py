@@ -61,6 +61,9 @@ def test_containerfile_names_no_architecture_and_pins_every_download_per_archite
     for pin in ("UV_SHA256", "RUSTC_SHA256", "CARGO_SHA256", "RUST_STD_SHA256"):
         for arch in ("AMD64", "ARM64"):
             assert re.search(rf"^ARG {pin}_{arch}=[0-9a-f]{{64}}$", text, re.M), f"{pin}_{arch}"
+    # maturin is a platform wheel: one hash per image architecture (x86_64 and aarch64 manylinux).
+    maturin = (CONTAINER / "engine-build-requirements.txt").read_text()
+    assert len(re.findall(r"--hash=sha256:[0-9a-f]{64}", maturin)) == 2
     installer = (CONTAINER / "install-rust-toolchain").read_text()
     assert "x86_64" not in installer and "$MIA_RUST_TARGET" in installer
     for script in (STUDIO / "environment/build-sfizz.sh", STUDIO / "tools/ardour-env", STUDIO / "tools/open-audacity"):
