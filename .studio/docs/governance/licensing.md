@@ -1,6 +1,6 @@
 # Rights, licenses and release policy
 
-Our Python, shell and original DSP tooling is GPL-3.0-or-later (LICENSE). This is compatible in intent with the GPL DawDreamer/Pedalboard/Surge stack; preserve all bundled notices and perform a distribution-specific review before redistributing binaries. Installed dependency license metadata is recorded separately. This is not a blanket license for dependencies.
+Our Python, shell and original DSP tooling is GPL-3.0-or-later (LICENSE). This is compatible in intent with the GPL DawDreamer/Pedalboard/Surge stack; preserve all bundled notices and perform a distribution-specific review before redistributing binaries. Installed dependency license metadata is recorded separately. Mia's Rust core (`mia_core`, GPL-3.0-or-later) statically links the Rust standard library and PyO3; the image carries their licence texts and those of every locked crate under `/opt/mia/engine/notices` ([Rust core](../architecture/rust-core.md#licences)). This is not a blanket license for dependencies.
 
 Original score, recording and artistic assets do NOT inherit the software license. They remain unlicensed for external distribution, with rights reserved where applicable, pending the human's choice of rights holder and release terms. AI-assisted output does not establish a legal authorship claim by itself. Human contribution, composition rights, recording/producer rights, performance rights and distribution permissions must be considered separately.
 

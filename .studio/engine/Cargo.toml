@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Mia's Rust workspace (docs/architecture/rust-core.md). The container's engine stage builds it with the
+# pinned toolchain (rust-toolchain.toml) and Cargo.lock; the runtime image receives only the wheel.
+[workspace]
+members = ["crates/mia-core"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-or-later"
+publish = false
+
+[profile.release]
+codegen-units = 1
+lto = "thin"

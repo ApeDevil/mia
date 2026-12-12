@@ -185,8 +185,10 @@ def environment_digest(studio, cache):
     name, size or time: the script costs about 45 ms and the command line compares it on every call. `cache` is a
     JSON file in machine-local launcher state."""
     names = list(ENVIRONMENT_INPUTS)
-    for folder in ("environment/optional-vocals", "container"):
-        for parent, _, files in os.walk(studio / folder):
+    for folder in ("environment/optional-vocals", "container", "engine"):
+        for parent, folders, files in os.walk(studio / folder):
+            if Path(parent) == studio / "engine":
+                folders[:] = [name for name in folders if name != "target"]    # build output, not an input
             names += [str((Path(parent) / name).relative_to(studio)) for name in files]
     stamp = hashlib.sha256()
     for name in sorted(names):

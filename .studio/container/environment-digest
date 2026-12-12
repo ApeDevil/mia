@@ -1,5 +1,6 @@
 #!/bin/sh
-# The environment digest: SHA-256 over every file the image is built from (the .containerignore allow-list).
+# The environment digest: SHA-256 over every file the image is built from (the .containerignore allow-list),
+# including the Rust core's sources in engine/ (its build output, engine/target, is excluded from both).
 # It names the image (localhost/mia:env-<first 12>) and is recorded in it, so a launcher can tell whether the
 # image matches the workspace's dependency definition. Source edits elsewhere never change it.
 set -eu
@@ -10,6 +11,7 @@ cd "$studio"
     tools/fetch_locked.py .containerignore
   printf '%s\n' environment/test-oracles/requirements.txt
   find environment/optional-vocals container -type f
+  find engine -path engine/target -prune -o -type f -print
 } | LC_ALL=C sort | while IFS= read -r file; do
   printf '%s  %s\n' "$(sha256sum < "$file" | cut -d' ' -f1)" "$file"
 done | sha256sum | cut -d' ' -f1

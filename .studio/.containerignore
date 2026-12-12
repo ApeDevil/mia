@@ -8,3 +8,5 @@
 !environment/test-oracles/requirements.txt
 !tools/fetch_locked.py
 !container/
+!engine/
+engine/target/
