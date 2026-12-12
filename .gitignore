@@ -60,3 +60,6 @@ Projects/*/Review/Runs/mia-baseline/
 # Keyboard configuration (#50): saved Vial keymaps and private layout descriptors stay local.
 *.vil
 *.private.json
+
+# Rust core build output (engine/, docs/architecture/rust-core.md)
+.studio/engine/target/

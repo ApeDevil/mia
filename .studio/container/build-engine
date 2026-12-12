@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Build and test Mia's Rust core in the container's engine stage (docs/architecture/rust-core.md).
+
+Runs `cargo test` on the locked workspace, builds the mia_core abi3 wheel with maturin, installs it into OUT/site
+(copied over the runtime venv's site-packages), collects the licence notices of the Rust standard library and
+of every locked crate into OUT/engine/notices, and writes OUT/engine/build.json: toolchain, Cargo.lock digest,
+the test outcome and the wheel's checksum. A failing test fails the image build; `mia test` later checks that
+the image carries a passing record for the checkout's exact crate sources.
+
+Usage: build-engine WORKSPACE OUT TOOLCHAIN_PREFIX MATURIN   (crates must already be fetched)"""
+import hashlib, json, re, shutil, subprocess, sys
+from pathlib import Path
+
+workspace, out, toolchain, maturin = (Path(arg) for arg in sys.argv[1:5])
+
+
+def sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def run(*command, capture=False):
+    print("+", " ".join(map(str, command)), flush=True)
+    result = subprocess.run(command, cwd=workspace, check=True, text=True, capture_output=capture)
+    return result.stdout if capture else None
+
+
+def source_digest(root):
+    """SHA-256 over the crate sources (paths and contents), as the test in tests/test_rust_core.py computes it."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in root.rglob("*") if p.is_file() and "target" not in p.relative_to(root).parts):
+        digest.update(path.relative_to(root).as_posix().encode() + b"\0" + bytes.fromhex(sha256(path)))
+    return digest.hexdigest()
+
+
+tests = subprocess.run(["cargo", "test", "--workspace", "--locked", "--offline", "--release"], cwd=workspace,
+                       text=True, capture_output=True)
+sys.stdout.write(tests.stdout + tests.stderr)
+totals = [tuple(map(int, match)) for match in
+          re.findall(r"test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored", tests.stdout)]
+passed, failed, ignored = (sum(column) for column in zip(*totals)) if totals else (0, 0, 0)
+if tests.returncode or failed or not passed:
+    sys.exit(f"build-engine: cargo test failed ({passed} passed, {failed} failed)")
+
+wheels = out / "wheels"
+run(maturin, "build", "--release", "--locked", "--offline", "--manifest-path", "crates/mia-core/Cargo.toml",
+    "--out", wheels)
+wheel = next(wheels.glob("mia_core-*.whl"))
+run("uv", "pip", "install", "--python", sys.executable, "--no-deps", "--target", out / "site", wheel)
+
+notices = out / "engine/notices"
+# The extension links only the standard library: its copyright file and the licence texts it refers to (the
+# toolchain-wide COPYRIGHT.html covers rustc and LLVM, which never reach the image).
+shutil.copytree(toolchain / "share/doc/rust/licenses", notices / "rust-std/licenses")
+shutil.copy2(toolchain / "share/doc/rust/COPYRIGHT-library.html", notices / "rust-std")
+metadata = json.loads(run("cargo", "metadata", "--format-version", "1", "--all-features", "--locked", "--offline", capture=True))
+crates = []
+for package in sorted(metadata["packages"], key=lambda p: (p["name"], p["version"])):
+    if package["source"] is None:
+        continue
+    root = Path(package["manifest_path"]).parent
+    files = sorted(p for p in root.iterdir() if p.is_file() and re.match(r"(LICEN[CS]E|COPYING|NOTICE|COPYRIGHT)", p.name, re.I))
+    if not files:
+        sys.exit(f"build-engine: {package['name']} {package['version']} ships no licence file")
+    target = notices / "crates" / f"{package['name']}-{package['version']}"
+    target.mkdir(parents=True)
+    for file in files:
+        shutil.copy2(file, target / file.name)
+    crates.append({"name": package["name"], "version": package["version"], "license": package["license"],
+                   "files": [file.name for file in files]})
+
+
+def version(tool):
+    return run(toolchain / "bin" / tool, "--version", capture=True).strip()
+
+
+record = {
+    "schema": 1,
+    "crate": "mia-core",
+    "module": "mia_core",
+    "rustc": version("rustc"),
+    "cargo": version("cargo"),
+    "maturin": run(maturin, "--version", capture=True).strip(),
+    "cargo_lock_sha256": sha256(workspace / "Cargo.lock"),
+    "source_sha256": source_digest(workspace),
+    "cargo_test": {"passed": passed, "failed": failed, "ignored": ignored},
+    "wheel": {"file": wheel.name, "sha256": sha256(wheel)},
+    "third_party_crates": crates,
+}
+(out / "engine/build.json").write_text(json.dumps(record, indent=1, sort_keys=True) + "\n")
+print(f"mia_core: cargo test {passed} passed; wheel {wheel.name}; {len(crates)} third-party crate notices")

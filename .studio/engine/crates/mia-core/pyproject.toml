@@ -1,0 +1,16 @@
+# Wheel metadata for the mia_core extension module, built only by the container's engine stage with the
+# hash-pinned maturin (container/engine-build-requirements.txt). Not part of Mia's uv environment definition.
+[build-system]
+requires = ["maturin==1.16.0"]
+build-backend = "maturin"
+
+[project]
+name = "mia-core"
+description = "Mia's native core (Rust), built as a CPython abi3 extension module"
+requires-python = ">=3.12"
+license = "GPL-3.0-or-later"
+dynamic = ["version"]
+
+[tool.maturin]
+features = ["python"]
+module-name = "mia_core"

@@ -1,0 +1,5 @@
+# The pinned Rust toolchain. The container's engine stage installs exactly this version from hash-pinned
+# archives (container/Containerfile); rustup honours this file for local development.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"

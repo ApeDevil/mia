@@ -133,6 +133,7 @@ jobs:
           --select tests/test_sampler_pitch.py --select tests/test_equal_key_overlap.py
           --select tests/test_stage_dependencies.py --select tests/test_vocal.py
           --select tests/test_ardour_projection.py --select tests/test_oracles.py --select tests/test_launcher.py
+          --select tests/test_rust_core.py
       - name: Require the complete suite and report skips
         if: ${{ !cancelled() && steps.suite.conclusion != 'skipped' }}
         run: >-

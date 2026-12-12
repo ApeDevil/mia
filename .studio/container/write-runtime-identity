@@ -30,6 +30,8 @@ def run(*command):
 
 packages = dict(line.split("\t", 1) for line in run("dpkg-query", "-W", "-f", "${Package}\t${Version}\n").splitlines())
 sfizz = Path("/opt/mia/runtime/sfizz-build/libsfizz.so").resolve()
+engine = json.loads(Path("/opt/mia/engine/build.json").read_text())
+extension = next(Path("/opt/mia/venv/lib/python3.12/site-packages/mia_core").glob("*.so"))
 identity = {
     "schema": 1,
     "image": "mia",
@@ -49,6 +51,10 @@ identity = {
         "piper": {"python_packages": json.loads(run("/opt/mia/piper/bin/python", "-c",
                   "import importlib.metadata as m, json; print(json.dumps({d.metadata['Name'].lower(): d.version for d in m.distributions()}))"))},
     },
+    # Mia's Rust core (engine stage). Kept beside, not inside, "engines": it is not a render engine yet.
+    "rust_core": {"version": importlib.metadata.version("mia-core"), "extension_sha256": sha256(extension),
+                  "rustc": engine["rustc"], "cargo_lock_sha256": engine["cargo_lock_sha256"],
+                  "source_sha256": engine["source_sha256"]},
     "system_packages": packages,
 }
 Path(sys.argv[1]).write_text(json.dumps(identity, indent=1, sort_keys=True) + "\n")

@@ -3,10 +3,10 @@
 #
 #   podman build -f container/Containerfile --target runtime -t localhost/mia:<environment digest> .studio
 #
-# The image holds software only: Python, the locked Python packages, native engines, voice runtimes and
-# Ardour. Mia's source, projects, shared resources, caches, voice models and evidence stay in the
-# workspace and are mounted at the same absolute path (see container/mia). Use `mia build`, which
-# computes the environment digest and labels the image with it.
+# The image holds software only: Python, the locked Python packages, Mia's Rust core (mia_core), native
+# engines, voice runtimes and Ardour. Mia's source, projects, shared resources, caches, voice models and
+# evidence stay in the workspace and are mounted at the same absolute path (see container/mia). Use
+# `mia build`, which computes the environment digest and labels the image with it.
 
 ARG UBUNTU=docker.io/library/ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 ARG DOTNET_SDK=mcr.microsoft.com/dotnet/sdk:10.0.404-noble@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff
@@ -66,6 +66,33 @@ RUN . /opt/mia/build/build-network-env && "$(uv python find 3.12.13)" -I tools/f
  && cp -a ".local/plugins/Surge XT.vst3" /out/plugins/ \
  && cp .local/sfizz-1.2.3/LICENSE /out/sfizz-build/LICENSE
 
+# --- Mia's Rust core: the mia_core abi3 wheel, built and tested with the pinned toolchain ----------------
+# Rust 1.100.1 from hash-pinned official archives and maturin from a hash-pinned requirement; crates come
+# from engine/Cargo.lock (checksums verified by cargo). `cargo test` runs here, so a failing test fails the
+# build. Only the installed wheel, its build record and the licence notices reach the runtime image; the
+# toolchain stays in this stage. Built from the interpreter stage, so a uv.lock change does not rebuild it.
+FROM interpreter AS engine
+ARG RUST_VERSION=1.100.1
+ARG RUSTC_SHA256=e8e8f0a79da23a7526aea34f2da59e96ea8f51e4ef5e5a3831f71f41e63a495e
+ARG CARGO_SHA256=f0a81f7ea2e3238e85fadb3b9f5bc03111ed368697a04dd350567f6ed836d638
+ARG RUST_STD_SHA256=27c6ff8ce7d6a968dc98c74e0c214a92a1e7b61d7c2b027189040bc649a4bdc1
+ENV CARGO_HOME=/opt/cargo PATH=/opt/rust/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0
+COPY container/install-rust-toolchain container/engine-build-requirements.txt /opt/mia/build/
+RUN /opt/mia/build/install-system-packages build g++ xz-utils \
+ && . /opt/mia/build/build-network-env \
+ && /opt/mia/build/install-rust-toolchain /opt/rust \
+ && uv venv -q --python 3.12.13 /opt/maturin \
+ && uv pip install --python /opt/maturin/bin/python --require-hashes --no-deps \
+      -r /opt/mia/build/engine-build-requirements.txt \
+ && rm -rf /tmp/uv-cache
+WORKDIR /build/engine
+COPY engine/ ./
+RUN . /opt/mia/build/build-network-env && cargo fetch --locked
+COPY container/build-engine /opt/mia/build/
+RUN "$(uv python find 3.12.13)" -I /opt/mia/build/build-engine /build/engine /out /opt/rust /opt/maturin/bin/maturin \
+ && rm -rf /tmp/uv-cache
+
 # --- Chiaki/DiffSinger runner: OpenUtau headless wrapper built from pinned commits and Mia's patches ---
 FROM ${DOTNET_SDK} AS diffsinger-runner
 ARG HEADLESS_COMMIT=22a1d66ef6102b19f56fb6e190584f72f1341ac1
@@ -95,6 +122,9 @@ COPY --from=python /opt/mia/piper /opt/mia/piper
 COPY --from=python /opt/mia/test-oracles /opt/mia/test-oracles
 COPY --from=python /opt/mia/project/uv.lock /opt/mia/project/uv.lock
 COPY --from=natives /out/ /opt/mia/runtime/
+# Mia's Rust core: the installed mia_core wheel (into the venv), its build record and licence notices.
+COPY --from=engine /out/site/ /opt/mia/venv/lib/python3.12/site-packages/
+COPY --from=engine /out/engine/ /opt/mia/engine/
 # DiffSinger runtime: runner, .NET runtime, wrapper, provenance and notices. The Chiaki bank is a mounted model.
 COPY --from=diffsinger-runner /out/runner /opt/mia/diffsinger/runner
 COPY --from=dotnet-runtime /usr/share/dotnet /opt/mia/diffsinger/dotnet
