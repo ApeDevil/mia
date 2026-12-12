@@ -17,6 +17,7 @@
 // Playing a key makes no request.
 import {envelopeVoice, fadeOut} from '/keyboard-audition.js';
 import {keysOf, releaseOf, validate, valuesOf} from '/live-graph-dsp.js';
+import {decodeShared, onPressure} from '/page-audio.js';
 
 export const LIVE_LIMITS = Object.freeze({budget: 384 * 1024 * 1024, keep: 3, parallel: 4, declick: 0.005, attack: 0.001});
 
@@ -211,11 +212,6 @@ export function graphSound(program, live = {}) {
   return sound;
 }
 
-async function sha256(bytes) {
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
-}
-
 const aborted = signal => { if (signal?.aborted) throw new DOMException('Preparation cancelled', 'AbortError'); };
 
 // Prepared sounds by exact identity: bounded by count and decoded bytes, least recently used first out (never one in
@@ -229,6 +225,8 @@ export function createSoundLibrary({op, fetchSample = (url, signal) => fetch(url
   let token = 0;
   const stats = {prepared: 0, reused: 0, cancelled: 0, refused: 0, fetched: 0, fetchedBytes: 0, lastMs: null, requests: 0};
   const total = () => [...sounds.values()].reduce((n, s) => n + s.bytes, 0);
+  // Another part of the page needs decoded-audio room: prepared Instruments not in use are let go.
+  onPressure(() => { for (const [key, sound] of sounds) if (!pinned.has(key) && sound.bytes) { sound.dispose(); sounds.delete(key); } });
 
   function evict(protect) {
     for (const [key, sound] of sounds) {
@@ -279,26 +277,35 @@ export function createSoundLibrary({op, fetchSample = (url, signal) => fetch(url
       if (program.decoded_bytes > budget) { stats.refused++; throw new RangeError(`${program.instrument.name} needs about ${Math.round(program.decoded_bytes / 2 ** 20)} MiB of decoded audio; this page keeps at most ${Math.round(budget / 2 ** 20)} MiB`); }
       const of = program.samples.reduce((n, s) => n + s.bytes, 0);
       let done = 0, bytes = 0, next = 0;
-      const buffers = new Array(program.samples.length);
+      const buffers = new Array(program.samples.length), held = [];
+      const releaseHeld = () => { for (const item of held.splice(0)) item.release(); };
       onProgress({done, total: program.samples.length, bytes, of});
+      // Samples decode once per page by checksum, at their own rate, within the page's decoded-audio budget (#88).
       const worker = async () => {
         while (next < program.samples.length) {
           const sample = program.samples[next++];
           const data = await fetchSample('/audio?' + new URLSearchParams(sample.audio), signal);
           aborted(signal);
-          if (await sha256(data) !== sample.sha256) throw new Error(`A sample of ${program.instrument.name} does not have its prepared checksum; choose it again`);
           const size = data.byteLength;                  // decoding detaches the buffer
-          buffers[sample.index] = await context.decodeAudioData(data);
+          let decoded;
+          try { decoded = await decodeShared(data, {sha256: sample.sha256, label: program.instrument.name, signal}); }
+          catch (error) { throw error.code === 'checksum' ? new Error(`A sample of ${program.instrument.name} does not have its prepared checksum; choose it again`) : error; }
+          held.push(decoded);
+          buffers[sample.index] = decoded.buffer;
           aborted(signal);
           stats.fetched++; stats.fetchedBytes += size;
           done++; bytes += sample.bytes;
           onProgress({done, total: program.samples.length, bytes, of});
         }
       };
-      await Promise.all(Array.from({length: Math.min(LIVE_LIMITS.parallel, program.samples.length)}, worker));
-      aborted(signal);
-      if (running !== mine) throw new DOMException('Preparation superseded', 'AbortError');
+      try {
+        await Promise.all(Array.from({length: Math.min(LIVE_LIMITS.parallel, program.samples.length)}, worker));
+        aborted(signal);
+        if (running !== mine) throw new DOMException('Preparation superseded', 'AbortError');
+      } catch (error) { releaseHeld(); throw error; }
       const sound = sampledSound(program, buffers);
+      const disposeSound = sound.dispose;
+      sound.dispose = () => { disposeSound(); releaseHeld(); };
       if (sound.bytes > budget) { sound.dispose(); stats.refused++; throw new RangeError(`${program.instrument.name} decoded to ${Math.round(sound.bytes / 2 ** 20)} MiB, more than this page keeps`); }
       sounds.set(program.key, sound);
       evict(program.key);

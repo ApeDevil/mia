@@ -32,6 +32,7 @@ import {timingKey} from '/keyboard-panel.js';
 import {draftOf, moveDraft} from '/lab-timeline.js';
 import {assemble, recipeStep} from '/audio-edit.js';
 import {movePlacement, setPlacement} from '/capture-placement.js';
+import {pageContext} from '/page-audio.js';
 
 export const DOCK_TOOLS = Object.freeze([['keyboard', 'Keyboard', 'keys'], ['microphone', 'Microphone', 'voice']]);
 export const DOCK_LIMITS = Object.freeze({min: 160, max: 760, default: 340});
@@ -94,12 +95,9 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
   const holdsKeyboard = () => open && !collapsed && tool === 'keyboard';
   // Playing along and recording against the song (#66), above the Keyboard.
   const overdub = createOverdub({op, keyboard, transport, stems, anchor: () => anchor(), onChange: () => paintLane()});
-  // Singing against the song (#67): its own AudioContext, opened on Play along or Record and closed when released.
-  let voiceContext = null;
-  const voiceClock = {
-    context: () => (voiceContext && voiceContext.state !== 'closed' ? voiceContext : (voiceContext = new AudioContext({latencyHint: 'interactive'}))),
-    release: () => { const ctx = voiceContext; voiceContext = null; if (ctx && ctx.state !== 'closed') void ctx.close().catch(() => {}); },
-  };
+  // Singing against the song (#67): the page's one AudioContext (#88), the clock the Keyboard, the transport and the
+  // monitors share. Releasing the voice strip frees its song and nodes; the context stays open for the page.
+  const voiceClock = {context: () => pageContext(), release: () => {}};
   const voice = createOverdub({op, keyboard, transport, stems, anchor: () => anchor(), onChange: () => paintLane(), input: 'microphone', audioClock: voiceClock,
     onVoice: result => adoptVoice(result), canRecord: () => mayRecordVoice()});
 
