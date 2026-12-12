@@ -2,6 +2,11 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Live graph DSP in Rust, compiled to WebAssembly (#92)
+
+- Live synthesized Instruments on the Keyboard use less than half the CPU again (16 voices of a 32-node graph: 48 % → 20 % of the real-time budget on the cloud reference) and sound the same: the difference to before is about 300 dB below the signal.
+- The synthesis code exists once, in Mia's Rust core, instead of a second copy in the browser. A `mia build` is needed once to get it.
+
 ## Rust workspace and build plumbing (#82)
 
 - Mia's image now contains its first Rust code, the `mia_core` module, built from `.studio/engine` with a pinned toolchain and locked crates. Nothing uses it yet, so Mia behaves exactly as before; later engine work builds on it.

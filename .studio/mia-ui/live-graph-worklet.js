@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The AudioWorklet of a live graph voice (#59): one note of a native Graph Instrument (live-graph-dsp.js).
+// The AudioWorklet of a live graph voice (#59): one note of a native Graph Instrument (live-graph-dsp.js), computed by
+// the compiled DSP (#92). The page passes the compiled WebAssembly.Module with each note; the first note of a page
+// instantiates it, and every later voice in this audio context shares that instance.
 //
 // The node is created for one note with its program, values, frequency and curved velocity. Two a-rate parameters,
 // scheduled sample-accurately by the page, drive it: `gate` (1 from the onset while the key is held, 0 at the key
 // release) and `kill` (1 when the voice must stop at once, after the page's steal or all-notes-off fade). Before the
 // gate first opens the voice is silent and does not advance. After the release it follows the offline voice life:
 // alive until the release horizon and the Instrument's tail, then a 5 ms fade; then it ends and says so.
-import {LIVE_GRAPH, createVoice, lifeOf} from '/live-graph-dsp.js';
+import {LIVE_GRAPH, createVoice, lifeOf, liveEngine} from '/live-graph-dsp.js';
+
+let engine = null, engineKey = null;
 
 class LiveGraphVoice extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -16,9 +20,10 @@ class LiveGraphVoice extends AudioWorkletProcessor {
 
   constructor(options) {
     super();
-    const {program, values, hz, velocity} = options.processorOptions;
+    const {program, values, hz, velocity, dsp} = options.processorOptions;
     this.program = program; this.values = values; this.velocity = velocity;
-    this.voice = createVoice(program, {values, hz, sampleRate});
+    if (engineKey !== dsp.key) { engine = liveEngine(dsp.module); engineKey = dsp.key; }
+    this.voice = createVoice(program, {values, hz, sampleRate, engine});
     this.frame = -1;          // frames since the onset; -1 before it
     this.off = null;          // frame of the key release
     this.life = null;
@@ -28,6 +33,7 @@ class LiveGraphVoice extends AudioWorkletProcessor {
 
   finish() {
     this.done = true;
+    this.voice.free();
     this.port.postMessage({ended: currentTime});
     return false;
   }

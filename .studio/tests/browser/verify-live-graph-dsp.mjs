@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Live graph interpreter fidelity (#59): the page's interpreter (mia-ui/live-graph-dsp.js) against the offline
+// Live graph interpreter fidelity (#59, #92): the compiled DSP that the page runs (live-graph.wasm through
+// mia-ui/live-graph-dsp.js; MIA_LIVE_GRAPH_WASM names the module, see live-graph-wasm.mjs) against the offline
 // realization through Faust of the same programs and notes (live_graph_references.py writes them).
 //   node verify-live-graph-dsp.mjs REFERENCE_DIR
 // For every case each note is one voice with the offline voice life (gate, release horizon, tail, 5 ms fade) and
@@ -9,12 +10,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createVoice, lifeOf, valuesOf, keysOf, releaseOf} from '../../mia-ui/live-graph-dsp.js';
+import {nodeEngine, wasmPath} from './live-graph-wasm.mjs';
 
 const dir = process.argv[2];
 if (!dir) { console.error('usage: node verify-live-graph-dsp.mjs REFERENCE_DIR'); process.exit(2); }
 const TOLERANCE = {db: -60, correlation: 0.9999};
 const cases = JSON.parse(fs.readFileSync(path.join(dir, 'cases.json'), 'utf8'));
 const results = [];
+const engine = nodeEngine();
 let failed = 0;
 
 function render({program, rate, frames, notes}) {
@@ -23,7 +26,7 @@ function render({program, rate, frames, notes}) {
   for (const note of notes) {
     const on = Math.round(note.onset * rate), off = Math.round(note.off * rate) - on;
     const velocity = (note.velocity / 127) ** program.binding.velocity_curve;
-    const voice = createVoice(program, {values, hz: 440 * 2 ** ((note.key - 69) / 12), sampleRate: rate});
+    const voice = createVoice(program, {values, hz: 440 * 2 ** ((note.key - 69) / 12), sampleRate: rate, engine});
     const life = lifeOf(program, values, {offFrame: off, sampleRate: rate});
     for (let f = 0; on + f < frames && f < life.end + life.fade; f++) {
       const gv = f < off ? velocity : -1;
@@ -31,6 +34,7 @@ function render({program, rate, frames, notes}) {
       const out = voice.step(gv);
       left[on + f] += out[0] * damp; right[on + f] += out[1] * damp;
     }
+    voice.free();
   }
   return [left, right];
 }
@@ -59,5 +63,5 @@ for (const name of cases) {
     render_ms: Math.round(ms), realtime_factor: Number(((spec.frames / spec.rate) * 1000 / ms * spec.notes.length).toFixed(1)),
     channels: channels.map(c => ({db: Number(c.db.toFixed(1)), peak_error: Number(c.peak_error.toExponential(2)), correlation: Number(c.correlation.toFixed(7)), rms: Number(c.rms.toFixed(4))}))});
 }
-console.log(JSON.stringify({tolerance: TOLERANCE, results}, null, 1));
+console.log(JSON.stringify({tolerance: TOLERANCE, wasm: wasmPath, results}, null, 1));
 process.exit(failed ? 1 : 0);

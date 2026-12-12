@@ -88,6 +88,40 @@ def test_runtime_identity_records_the_rust_core(record):
     core = identity["rust_core"]
     assert core["version"] == workspace_version() and core["rustc"] == record["rustc"]
     assert core["source_sha256"] == record["source_sha256"]
+    assert core["live_graph_wasm_sha256"] == record["live_graph_wasm"]["sha256"]
     import mia_core
     assert core["extension_sha256"] == sha256(Path(mia_core.__file__).parent / "mia_core.abi3.so")
     assert "mia_core" not in identity["engines"] and "rust_core" not in identity["engines"]
+
+
+def wasm_sections(data):
+    """The section ids of a WebAssembly binary, in order (LEB128 sizes)."""
+    assert data[:8] == b"\0asm\x01\0\0\0", "a WebAssembly 1.0 module"
+    at, ids = 8, []
+    while at < len(data):
+        ids.append(data[at])
+        at += 1
+        size = shift = 0
+        while True:
+            byte = data[at]
+            at += 1
+            size |= (byte & 0x7F) << shift
+            shift += 7
+            if byte < 0x80:
+                break
+        at += size
+    assert at == len(data)
+    return ids
+
+
+def test_image_carries_the_live_graph_dsp_as_webassembly_without_imports(record):
+    """The page's live graph DSP (#92) is built from this crate in the engine stage, recorded and served by Mia."""
+    from tools import mia_http
+    wasm = BUILD / "live-graph.wasm"
+    entry = record["live_graph_wasm"]
+    assert entry["file"] == "live-graph.wasm" and entry["target"] == "wasm32-unknown-unknown"
+    assert entry["sha256"] == sha256(wasm) and entry["bytes"] == wasm.stat().st_size
+    sections = wasm_sections(wasm.read_bytes())
+    assert 2 not in sections, "the module imports nothing: no host functions, no JavaScript glue"
+    assert {3, 7, 10} <= set(sections), "functions, exports and code"
+    assert mia_http.LIVE_GRAPH_WASM == wasm

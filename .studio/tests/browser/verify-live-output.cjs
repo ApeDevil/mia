@@ -11,7 +11,9 @@
 //   * no clipping: 16 voices of `dense` at full velocity and full gain, and an input 40 times beyond full scale, stay
 //     within the ceiling of 0.5.
 // Pass an older mia-ui directory (for example a `git worktree` of main) to measure its baseline: the cost and delay
-// are reported and the thresholds are checked only for this checkout.
+// are reported and the thresholds are checked only for this checkout. The compiled live graph DSP (#92) is served as
+// /live-graph.wasm from MIA_LIVE_GRAPH_WASM (default: this checkout's cargo build, see live-graph-wasm.mjs), and the
+// page is served with the Mia server's Content-Security-Policy, so WebAssembly runs under the same policy.
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -21,7 +23,10 @@ const here = __dirname;
 const uiDir = path.resolve(process.argv[2] || path.join(here, '../../mia-ui'));
 const baseline = Boolean(process.argv[2]);
 const TARGET = {dense: 0.70, lead: 0.22, delay_frames: 128, ceiling: 0.5};
-const types = {'.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html'};
+const types = {'.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html', '.wasm': 'application/wasm'};
+const wasm = path.resolve(process.env.MIA_LIVE_GRAPH_WASM || path.join(here, '../../engine/target/wasm32-unknown-unknown/release/mia_core.wasm'));
+// The Mia server's policy (tools/mia_http.py CSP).
+const CSP = fs.readFileSync(path.join(here, '../../tools/mia_http.py'), 'utf8').match(/^CSP = "([^"]+)"/m)[1];
 const results = [], measurements = {ui: uiDir};
 const check = (name, ok, detail = '') => {
   results.push({name, ok: Boolean(ok), detail: String(detail).slice(0, 300)});
@@ -31,11 +36,11 @@ const check = (name, ok, detail = '') => {
 function serve() {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
-    const file = url.pathname === '/' ? null : url.pathname.startsWith('/test/') ? path.join(here, path.basename(url.pathname)) : path.join(uiDir, path.basename(url.pathname));
-    if (!file) { res.writeHead(200, {'content-type': 'text/html'}); res.end('<!doctype html><title>live output</title>'); return; }
+    const file = url.pathname === '/' ? null : url.pathname === '/live-graph.wasm' ? wasm : url.pathname.startsWith('/test/') ? path.join(here, path.basename(url.pathname)) : path.join(uiDir, path.basename(url.pathname));
+    if (!file) { res.writeHead(200, {'content-type': 'text/html', 'content-security-policy': CSP}); res.end('<!doctype html><title>live output</title>'); return; }
     fs.readFile(file, (error, data) => {
       if (error) { res.writeHead(404); res.end(); return; }
-      res.writeHead(200, {'content-type': types[path.extname(file)] || 'application/octet-stream'}); res.end(data);
+      res.writeHead(200, {'content-type': types[path.extname(file)] || 'application/octet-stream', 'content-security-policy': CSP}); res.end(data);
     });
   });
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
@@ -79,8 +84,9 @@ async function main() {
     // through the live path (gate, release, tail, fade, end), against createVoice stepped with the worklet's voice
     // life in the page, as 32-bit samples. The rate is a power of two so scheduled times fall on exact frames.
     measurements.worklet = await page.evaluate(async () => {
-      const {graphSound} = await import('/live-instrument.js');
-      const {createVoice, lifeOf} = await import('/live-graph-dsp.js');
+      const {graphSound, liveGraphDsp} = await import('/live-instrument.js');
+      const {createVoice, lifeOf, liveEngine} = await import('/live-graph-dsp.js');
+      const engine = liveGraphDsp ? liveEngine((await liveGraphDsp()).module) : undefined;
       const {programs} = await import('/test/live-graph-programs.mjs');
       const rate = 32768, notes = [{key: 50, velocity: 100, on: 1000, off: 9000}, {key: 67, velocity: 41, on: 333, off: 340}, {key: 79, velocity: 127, on: 4097, off: 30000}];
       const rows = [];
@@ -96,7 +102,7 @@ async function main() {
           const live = [rendered.getChannelData(0), rendered.getChannelData(1)];
           // The worklet's voice life, stepped directly.
           const expected = [new Float32Array(length), new Float32Array(length)];
-          const step = createVoice(program, {values: sound.values, hz: 440 * 2 ** ((note.key - 69) / 12), sampleRate: rate});
+          const step = createVoice(program, {values: sound.values, hz: 440 * 2 ** ((note.key - 69) / 12), sampleRate: rate, engine});
           const offFrame = note.off - note.on, life = lifeOf(program, sound.values, {offFrame, sampleRate: rate});
           const velocity = (note.velocity / 127) ** program.binding.velocity_curve;
           for (let f = 0; note.on + f < length && f - life.end < life.fade; f++) {
@@ -105,6 +111,7 @@ async function main() {
             expected[0][note.on + f] = out[0] * damp;
             expected[1][note.on + f] = (program.channels === 2 ? out[1] : out[0]) * damp;
           }
+          step.free?.();
           let differ = 0, first = -1;
           for (let c = 0; c < 2; c++) for (let i = 0; i < length; i++)
             if (!Object.is(live[c][i], expected[c][i]) && !(live[c][i] === 0 && expected[c][i] === 0)) { differ++; if (first < 0) first = i; }
