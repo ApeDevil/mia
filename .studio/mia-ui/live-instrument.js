@@ -16,7 +16,7 @@
 // prepared as its interpreter program instead and synthesized per note by an AudioWorklet (live-graph-worklet.js).
 // Playing a key makes no request.
 import {envelopeVoice, fadeOut} from '/keyboard-audition.js';
-import {keysOf, releaseOf, validate, valuesOf} from '/live-graph-dsp.js';
+import {LIVE_GRAPH_WASM, keysOf, liveEngine, releaseOf, validate, valuesOf} from '/live-graph-dsp.js';
 import {decodeShared, onPressure} from '/page-audio.js';
 
 export const LIVE_LIMITS = Object.freeze({budget: 384 * 1024 * 1024, keep: 3, parallel: 4, declick: 0.005, attack: 0.001});
@@ -118,12 +118,29 @@ export function sampledSound(program, buffers) {
   return sound;
 }
 
-// The AudioWorklet module of graph voices, loaded once per audio context.
+// The compiled graph DSP (#92), fetched and compiled once per page and checked against the page's operation table.
+let compiled = null;
+export function liveGraphDsp() {
+  if (!compiled) {
+    compiled = fetch(LIVE_GRAPH_WASM).then(response => {
+      if (!response.ok) throw new Error(`The live graph DSP is not available (HTTP ${response.status})`);
+      return response.arrayBuffer();
+    }).then(bytes => WebAssembly.compile(bytes)).then(module => {
+      liveEngine(module);
+      return Object.freeze({module, key: `${performance.timeOrigin}-${Math.random()}`});
+    });
+    compiled.catch(() => { compiled = null; });
+  }
+  return compiled;
+}
+
+// The AudioWorklet module of graph voices and the compiled DSP, loaded once per audio context.
 const worklets = new WeakMap();
 export function attachGraphWorklet(context) {
   if (!worklets.has(context)) {
     if (!context.audioWorklet) return Promise.reject(new Error('This browser has no AudioWorklet, which live graph synthesis needs'));
-    const loading = context.audioWorklet.addModule('/live-graph-worklet.js').then(() => { loading.ready = true; });
+    const loading = Promise.all([context.audioWorklet.addModule('/live-graph-worklet.js'), liveGraphDsp()])
+      .then(([, dsp]) => { loading.dsp = dsp; loading.ready = true; });
     worklets.set(context, loading);
     loading.catch(() => worklets.delete(context));
   }
@@ -181,7 +198,7 @@ export function graphSound(program, live = {}) {
       if (!attached(ctx)) { void attachGraphWorklet(ctx).catch(() => {}); return null; }
       const hz = 440 * 2 ** ((note.key - 69) / 12);
       const node = new AudioWorkletNode(ctx, 'mia-live-graph-voice', {numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [program.channels],
-        processorOptions: {program, values, hz, velocity: curve(note.velocity)}});
+        processorOptions: {program, values, hz, velocity: curve(note.velocity), dsp: worklets.get(ctx).dsp}});
       const gate = node.parameters.get('gate'), kill = node.parameters.get('kill');
       gate.setValueAtTime(1, when);
       const envelope = ctx.createGain();          // the host's steal and all-off fade

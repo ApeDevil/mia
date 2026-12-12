@@ -19,8 +19,15 @@ from . import mia_core as core, mia_sound as sound, mia_review, paths, studio
 from .engine_executor import EngineRefusal
 from .mia_client import code_stamp
 
-# Microphone takes are auditioned from in-page blob: URLs before anything is kept (recorded-audio.md).
-CSP = "default-src 'self'; media-src 'self' blob:; connect-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
+# Microphone takes are auditioned from in-page blob: URLs before anything is kept (recorded-audio.md). Scripts come
+# only from this origin; 'wasm-unsafe-eval' lets them compile WebAssembly (the live graph DSP, #92) and allows no
+# JavaScript eval.
+CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; media-src 'self' blob:; connect-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
+# The live graph DSP compiled to WebAssembly by the image's engine stage (docs/architecture/rust-core.md); a fallback
+# environment (container/fallback-setup.sh) keeps it in .cache/engine.
+LIVE_GRAPH_WASM = Path(os.environ.get("MIA_ENGINE_DIR") or ("/opt/mia/engine" if os.environ.get("MIA_CONTAINER") == "1" else
+                       Path(__file__).resolve().parents[1] / ".cache/engine")) / "live-graph.wasm"
+mimetypes.add_type("application/wasm", ".wasm")
 STATIC = {"/sample-lab.js": "sample-lab.js", "/lab-timeline.js": "lab-timeline.js", "/lab-lanes.js": "lab-lanes.js", "/lab-monitor.js": "lab-monitor.js", "/audio-edit.js": "audio-edit.js", "/take-recorder.js": "take-recorder.js", "/mic-capture.js": "mic-capture.js", "/mic-worklet.js": "mic-worklet.js", "/melody-notes.js": "melody-notes.js", "/melody-plan.js": "melody-plan.js", "/melody-transcriber.js": "melody-transcriber.js", "/melody-worker.js": "melody-worker.js", "/acoustic-evidence.js": "acoustic-evidence.js", "/graph-instrument-ui.js": "graph-instrument-ui.js", "/sound-lab.js": "sound-lab.js", "/": "index.html", "/app.js": "app.js", "/composition.js": "composition.js", "/understanding.js": "understanding.js", "/performance-ui.js": "performance-ui.js", "/style.css": "style.css", "/tokens.css": "tokens.css", "/theme.js": "theme.js",
           "/ui.js": "ui.js", "/transport.js": "transport.js", "/workspace.js": "workspace.js", "/musical-edit.js": "musical-edit.js", "/musical-time.js": "musical-time.js", "/studio-gestures.js": "studio-gestures.js", "/vocal-editor.js": "vocal-editor.js", "/stem-monitor.js": "stem-monitor.js", "/production-ui.js": "production-ui.js", "/production-intelligence.js": "production-intelligence.js", "/curve-editor.js": "curve-editor.js", "/playhead.js": "playhead.js", "/scrub.js": "scrub.js", "/new-project.js": "new-project.js",
           "/keyboard-model.js": "keyboard-model.js", "/keyboard-audition.js": "keyboard-audition.js", "/live-instrument.js": "live-instrument.js", "/live-graph-dsp.js": "live-graph-dsp.js", "/live-graph-worklet.js": "live-graph-worklet.js", "/keyboard-capture.js": "keyboard-capture.js", "/keyboard-take.js": "keyboard-take.js", "/keyboard-take-view.js": "keyboard-take-view.js", "/keyboard-panel.js": "keyboard-panel.js", "/lynx-v4-layout.js": "lynx-v4-layout.js",
@@ -267,6 +274,8 @@ def make_server(port, *, workers=False):
             try:
                 if url.path in STATIC:
                     self.file(paths.resolve("studio:mia-ui/" + STATIC[url.path]))
+                elif url.path == "/live-graph.wasm":
+                    self.file(LIVE_GRAPH_WASM)
                 elif url.path == "/mia-logo.svg":
                     self.file(paths.resolve("studio:docs/brand/mia-harmonic-ribbon.svg"))
                 elif url.path == "/api/session":

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Live graph synthesis (#59): which native Graph Instruments the Keyboard can synthesize live, and their programs.
 
-The page's interpreter (mia-ui/live-graph-dsp.js) is checked against offline Faust renders by
-tests/browser/verify-live-graph-dsp.mjs (Node is not in the container). These tests pin the Core side on original
+The page's interpreter (mia-ui/live-graph-dsp.js driving the compiled DSP of engine/crates/mia-core, #92) is checked
+against offline Faust renders by tests/browser/verify-live-graph-dsp.mjs (Node is not in the container). These tests pin the Core side on original
 synthetic fixtures: the qualified subset and every refusal with its reason, the program's structure and its
 agreement with the offline contract (release horizon, playable keys, exposed ranges), the operations' exact
 identity, and that nothing is written."""
@@ -25,6 +25,7 @@ from native_fixtures import beat_probe, g1_lead, g2_poly, g3_texture, g4_percuss
 FIXTURES = Path(__file__).parent / "fixtures"
 PROJECT = "LIVE-GRAPH"
 DSP = Path(__file__).resolve().parents[1] / "mia-ui/live-graph-dsp.js"
+RUST = Path(__file__).resolve().parents[1] / "engine/crates/mia-core/src/live_graph"
 
 
 def instrument(voices=8, policy="steal", parameters=None, **binding):
@@ -60,6 +61,25 @@ def test_every_operation_is_implemented_by_the_page_interpreter():
     table = DSP.read_text().split("const SPEC = {", 1)[1].split("};", 1)[0]
     implemented = set(re.findall(r"'?([a-z][a-z-]*)'?: \[\[", table))
     assert set(live_graph.VOICE_OPS.values()) == implemented
+
+
+def test_the_compiled_dsp_implements_the_page_table_in_order():
+    """The page names operations by their position in SPEC; the Rust table (and its static name string, which the page
+    compares at load) must list the same operations with the same parameter and port counts (#92)."""
+    table = DSP.read_text().split("const SPEC = {", 1)[1].split("};", 1)[0]
+    page = [(name, len(re.findall(r"'[a-z]+'", params)), len(re.findall(r"'[a-z]+'", ports)))
+            for name, params, ports in re.findall(r"'?([a-z][a-z-]*)'?: \[\[([^\]]*)\], \[([^\]]*)\]\]", table)]
+    source = (RUST / "mod.rs").read_text().split("pub const OPERATIONS", 1)[1].split("];", 1)[0]
+    rust = [(name, int(p), int(q)) for name, p, q in re.findall(r'\("([a-z-]+)", (\d), (\d)\)', source)]
+    assert len(page) == 37 and rust == page
+    names = re.search(r'const NAMES: &str = "([^"]+)";', (RUST / "wasm.rs").read_text(), re.S).group(1)
+    assert names.replace("\\\n", "") == ",".join(name for name, _, _ in page)
+
+
+def test_mia_serves_the_compiled_dsp_under_a_policy_that_allows_only_webassembly():
+    from tools import mia_http
+    assert mia_http.LIVE_GRAPH_WASM.name == "live-graph.wasm"
+    assert "script-src 'self' 'wasm-unsafe-eval';" in mia_http.CSP and "'unsafe-eval'" not in mia_http.CSP.replace("'wasm-unsafe-eval'", "")
 
 
 @pytest.mark.parametrize("make, reason", [
