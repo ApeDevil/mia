@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Academy's pure lesson model (issues 108, 109 and 110): lesson validation, musical targets resolved through the keyboard's own
+// The Academy's pure lesson model (issues 108, 109, 110 and 111): lesson validation, musical targets resolved through the keyboard's own
 // mapping, demonstration schedules, the hint ladder, the lesson runner as one reducer and the browser-local progress
 // record. No imports, no DOM, no audio and no storage: academy.js renders it and the checks run it in Node
 // (tests/browser/verify-academy-model.mjs).
@@ -346,7 +346,10 @@ function enterStep(state) {
   if (step.kind === 'listen') return {...base, demo: demonstration(step.play, state.mapped, step.hand || state.hand, state.lesson.tempo), heard: false};
   if (step.kind === 'imitate') {
     const target = resolveTarget(step.target, state.mapped, state.hand);
-    return {...base, target, pos: 0, reps: 0, hint: step.hint === 'recall' ? HINTS.length - 1 : 0, firstTries: 0, unaided: 0, missedThisRep: false};
+    // `first` records the first pass only: true when it was played cleanly from memory (no key outlined, nothing
+    // missed), false after a slip or with hints showing, null until the first pass ends. Adaptive practice (issue 111)
+    // counts only this as independent recall; every later pass has had a chance to learn from the first.
+    return {...base, target, pos: 0, reps: 0, hint: step.hint === 'recall' ? HINTS.length - 1 : 0, firstTries: 0, unaided: 0, missedThisRep: false, first: null};
   }
   if (step.kind === 'by-ear' || step.kind === 'choose') {
     const {order, seed} = dealRound(step.pool, step.count, state.seed);
@@ -448,6 +451,7 @@ export function step(state, event) {
     next.judged = 'miss';
     next.attempts++; next.misses++;
     if (state.kind === 'imitate') {
+      if (state.reps === 0) next.first = false;
       next.missedThisRep = true;
       next.pos = 0;
       if (s.hint !== 'full' && next.hint > 0) next.hint--;          // one layer of hint back after a miss
@@ -481,6 +485,7 @@ export function step(state, event) {
   next.pos = 0;
   if (state.kind === 'imitate') {
     next.reps = state.reps + 1;
+    if (state.reps === 0 && state.first === null) next.first = !state.missedThisRep && state.hint === HINTS.length - 1;
     next.attempts++;
     if (!state.missedThisRep) next.firstTries++;
     if (!state.missedThisRep && state.hint === HINTS.length - 1) next.unaided++;
@@ -519,7 +524,8 @@ function answered(state, next, s, effects, say) {
 }
 function stepResult(state, skipped) {
   return {step: state.step, kind: state.kind, skipped, attempts: state.attempts, misses: state.misses, firstTries: state.firstTries ?? null,
-    unaided: state.unaided ?? null, replays: state.replays ?? 0};
+    unaided: state.unaided ?? null, replays: state.replays ?? 0, ...(state.kind === 'imitate' ? {first: state.first === true} : {}),
+    ...(state.kind === 'by-ear' || state.kind === 'choose' ? {count: state.results.length} : {})};
 }
 
 // ---- Browser-local progress ------------------------------------------------------------------------------------
@@ -528,7 +534,9 @@ function stepResult(state, skipped) {
 // practice in this browser).
 export function readProgress(value) {
   if (!value || value.format !== PROGRESS_FORMAT || typeof value.lessons !== 'object' || !value.lessons) return {format: PROGRESS_FORMAT, lessons: {}};
-  return {format: PROGRESS_FORMAT, lessons: {...value.lessons}};
+  // `skills` is adaptive practice's record (academy-practice.js readSkills checks it); it is kept as it was stored.
+  const skills = value.skills && typeof value.skills === 'object' && !Array.isArray(value.skills) ? {skills: {...value.skills}} : {};
+  return {format: PROGRESS_FORMAT, lessons: {...value.lessons}, ...skills};
 }
 // The record after a finished (or skipped) step, written once per step, never per key press. A new lesson version
 // keeps the earlier record but marks it as from that version.
