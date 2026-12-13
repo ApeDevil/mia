@@ -4,7 +4,8 @@
 
 Runs `cargo test` on the locked workspace, builds the mia_core abi3 wheel with maturin, installs it into OUT/site
 (copied over the runtime venv's site-packages), compiles the same crate's live graph DSP to WebAssembly as
-OUT/engine/live-graph.wasm (served to the page's AudioWorklet, #92), collects the licence notices of the Rust standard library and
+OUT/engine/live-graph.wasm (served to the page's AudioWorklet, #92), builds the service front executable
+OUT/engine/mia-front (#114), collects the licence notices of the Rust standard library and
 of every locked crate into OUT/engine/notices, and writes OUT/engine/build.json: toolchain, Cargo.lock digest,
 the test outcome and the checksums of the wheel and the WASM module. A failing test fails the image build; `mia test` later checks that
 the image carries a passing record for the checkout's exact crate sources.
@@ -55,6 +56,12 @@ wasm = out / "engine/live-graph.wasm"
 wasm.parent.mkdir(parents=True, exist_ok=True)
 shutil.copy2(workspace / "target/wasm32-unknown-unknown/release/mia_core.wasm", wasm)
 
+# The service front (#114): a standalone executable of the same workspace, started by `music ui`.
+run("cargo", "build", "--release", "--locked", "--offline", "-p", "mia-front", "--bin", "mia-front")
+front = out / "engine/mia-front"
+shutil.copy2(workspace / "target/release/mia-front", front)
+front.chmod(0o755)
+
 notices = out / "engine/notices"
 # The extension links only the standard library: its copyright file and the licence texts it refers to (the
 # toolchain-wide COPYRIGHT.html covers rustc and LLVM, which never reach the image).
@@ -94,8 +101,10 @@ record = {
     "wheel": {"file": wheel.name, "sha256": sha256(wheel)},
     "live_graph_wasm": {"file": wasm.name, "target": "wasm32-unknown-unknown", "bytes": wasm.stat().st_size,
                         "sha256": sha256(wasm)},
+    "service_front": {"file": front.name, "bytes": front.stat().st_size, "sha256": sha256(front)},
     "third_party_crates": crates,
 }
 (out / "engine/build.json").write_text(json.dumps(record, indent=1, sort_keys=True) + "\n")
 print(f"mia_core: cargo test {passed} passed; wheel {wheel.name}; {wasm.name} {wasm.stat().st_size} bytes; "
+      f"{front.name} {front.stat().st_size} bytes; "
       f"{len(crates)} third-party crate notices")
