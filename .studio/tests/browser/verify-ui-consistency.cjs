@@ -40,6 +40,7 @@ const views = [
   ['Lab · Construct', '#lab?view=Construct', '#sound-graph-lab .graph-head + *'],
   ['Lab · Sample', `#lab?view=Sample&project=${project}`, '#sample-lab .lab-timeline:not([hidden]), #sample-lab [data-lab-empty] > *'],
   ['Lab · Experiments', '#lab?view=Experiments', '#sweep'],
+  ['Academy', '#academy', '#academy-panel .ac-overview'],
   ['Masters', '#masters', '#workspace-content > .surface, #workspace-content > .empty'],
 ];
 
