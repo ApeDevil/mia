@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Portable creative workspaces (#122): `mia workspace export | verify | import`.
 
-An export is one uncompressed tar file holding the workspace marker and its creative folders (Projects, Shared,
-Masters) under `workspace/`, followed by a manifest (`mia-workspace-export.json`) with the size and SHA-256 of every
+An export is one uncompressed tar file holding the whole workspace (its marker, Projects, Shared, Masters and
+anything else the artist keeps there, symbolic links included) under `workspace/`, except the machine-generated
+Start Mia shortcut, followed by a manifest (`mia-workspace-export.json`) with the size and SHA-256 of every
 file. Export reads each file once and hashes what it writes; verify and import read the archive once and compare
 every member with the manifest, so a truncated, altered or extended archive is refused. Import writes into a new
 folder beside the destination and renames it into place only when every hash matched, so a failed import leaves
@@ -48,17 +49,20 @@ class _Hashing:
         return data
 
 
-def _members(workspace, creative, marker):
-    """(relative POSIX path, absolute path, kind) for the marker and every entry of the creative folders, sorted, and
-    the other top-level names that are not exported."""
+def _members(workspace, marker, exclude):
+    """(relative POSIX path, absolute path, kind) for the marker and every other entry of the workspace, sorted, and
+    the top-level names that are left out."""
     workspace = Path(workspace)
     entries, skipped = [(marker, workspace / marker, "file")], []
-    for child in sorted(workspace.iterdir(), key=lambda p: p.name):
-        if child.name != marker and child.name not in creative:
-            skipped.append(child.name)
-    for name in creative:
-        top = workspace / name
-        if not os.path.lexists(top):
+    for top in sorted(workspace.iterdir(), key=lambda p: p.name):
+        if top.name == marker:
+            continue
+        if top.name in exclude:
+            skipped.append(top.name)
+            continue
+        if top.is_symlink() or not top.is_dir():
+            kind = "link" if top.is_symlink() else "file" if top.is_file() else "other"
+            entries.append((top.name, top, kind))
             continue
         for folder, dirs, files in os.walk(top):
             dirs.sort()
@@ -88,7 +92,10 @@ def _inside_link(rel, target):
     return bool(parts)
 
 
-def export(workspace, destination, *, creative, marker, forbidden=()):
+GENERATED = ("Start Mia",)   # the launcher's desktop shortcut, written again by `mia install-launcher`
+
+
+def export(workspace, destination, *, marker, exclude=GENERATED, forbidden=()):
     """Write the archive; returns the manifest summary. `forbidden` lists folders the archive may not be written in."""
     workspace = Path(workspace).resolve()
     if not (workspace / marker).is_file():
@@ -104,7 +111,7 @@ def export(workspace, destination, *, creative, marker, forbidden=()):
         raise ArchiveError(f"{destination} exists. Exports never overwrite a file; choose a new name.")
     if not real_parent.is_dir():
         raise ArchiveError(f"{destination.parent} is not a folder.")
-    entries, skipped = _members(workspace, creative, marker)
+    entries, skipped = _members(workspace, marker, exclude)
     for rel, path, kind in entries:
         if kind == "other":
             raise ArchiveError(f"{rel} is neither a file, a folder nor a link; remove it or move it out of the workspace.")
@@ -142,7 +149,6 @@ def export(workspace, destination, *, creative, marker, forbidden=()):
                     total += status.st_size
             manifest = {"format": FORMAT, "kind": KIND,
                         "created": datetime.now().astimezone().isoformat(timespec="seconds"),
-                        "folders": [name for name in creative if (workspace / name).exists()],
                         "files": files, "links": links, "dirs": dirs,
                         "totals": {"files": len(files), "bytes": total, "links": len(links), "dirs": len(dirs)}}
             data = (json.dumps(manifest, indent=1, sort_keys=True) + "\n").encode()

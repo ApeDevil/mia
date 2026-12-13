@@ -91,7 +91,7 @@ Open or manage Mia. Mia runs in its container; the host keeps the application, t
   mia workspace use DIR
                      make an existing workspace active (machine settings; the application is unchanged)
   mia workspace export FILE
-                     write the workspace (Projects, Shared, Masters) to one private archive with every file's
+                     write the whole workspace to one private archive with every file's
                      SHA-256 (Mia stopped; never inside the application or the workspace)
   mia workspace verify FILE
                      check an export's files against its manifest without writing anything
@@ -752,12 +752,11 @@ def workspace_archive_command(action, rest):
                 state = None   # without Podman, Mia cannot be running in its container
             if state is not None and state["running"]:
                 raise LauncherError("Mia is running and may change the workspace during the export. Run mia stop first.")
-            result = archive.export(PATHS.WORKSPACE, rest[0], creative=PATHS.CREATIVE, marker=PATHS.MARKER,
-                                    forbidden=(APP,))
+            result = archive.export(PATHS.WORKSPACE, rest[0], marker=PATHS.MARKER, forbidden=(APP,))
             print(f"Exported {result['files']} files ({result['bytes'] / 2**20:.1f} MiB) from {PATHS.WORKSPACE} to "
                   f"{result['archive']} (owner-only; SHA-256 {result['sha256']}).")
             if result["skipped"]:
-                print("Not exported (not creative material): " + ", ".join(result["skipped"]))
+                print("Not exported (written again by mia install-launcher): " + ", ".join(result["skipped"]))
             print("It is private creative material: keep it off public storage, Git and images.")
         elif action == "verify":
             result = archive.verify(rest[0])
@@ -923,9 +922,9 @@ def main(argv=None):
             return 0
         if action == "music":
             if rest and rest[0] in OPERATION_COMMANDS:
-                status = daemon(config, rest)
-                if status is not None:
-                    return status
+                answer = daemon(config, rest)   # not `status`: that name is the status command below
+                if answer is not None:
+                    return answer
             return run_in_container(config, [str(APP / "music"), *rest])
         if action == "test":
             # Test scratch (a full run writes several GiB of disposable renders) goes to one folder that is

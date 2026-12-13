@@ -60,6 +60,30 @@ The server listens on the container's interface; Podman publishes it only on the
 
 The launcher never prunes. `mia build` reports older Mia images, which you remove yourself (`podman image rm localhost/mia:env-…`).
 
+## Laptop resource budgets
+
+Mia is meant to run beside a browser on an ordinary laptop. These budgets ([issue #122](https://github.com/ApeDevil/mia/issues/122), piece X3 of the [engine roadmap](https://github.com/ApeDevil/mia/issues/76)) are checked by the clean-install acceptance below on every profile; the [status](../roadmap/STATUS.md) records each run's measurements.
+
+| Budget | Limit | How it is held | How it is measured |
+|---|---|---|---|
+| Server idle memory | ≤ 80 MiB | the service front and lazy imports: an idle server has not loaded numpy, audio engines or a project ([daemon CLI](mia.md), [service front](service-front.md)) | resident memory summed over the started container's processes, 10 s after `mia start`, over 30 s |
+| Server idle CPU | ≤ 0.1 % of one core | no polling: work starts only on requests and job events | CPU time of the same processes over the same 30 s |
+| Render peak | ≤ 1.0 GiB at 130 s × 10 Tracks | streaming summation and bounded track workers ([production architecture](production.md#p3--parallel-tracks-and-streaming-summation-mia-engine-done)) | PB-8X5 (130 s, 10 Faust Tracks, synthetic) rendered and analysed as one cold job; resident memory summed over the job's processes, sampled every 50 ms |
+| Concurrent render jobs | `MIA_RENDER_JOBS=1` by default at ≤ 4 usable cores (2 above) | `default_render_jobs()` in `tools/mia_core.py`; one job then gets every core for its track workers and no second job's stems sit beside it | the workload reports the effective limit |
+| Core image | < 1.8 GB | profiles ([above](#profiles)): no voice runtimes, no bundled FFmpeg wheel | `podman image inspect` size |
+| Network after the build | none | every one-off command, `mia shell` and `mia test` already run with `--network=none` | the workload proves the namespace reaches nothing, then starts the server and renders in it |
+
+## Clean-install acceptance
+
+[tools/clean_install.py](../../tools/clean_install.py) runs the whole path a new machine takes, in one scratch folder that it removes afterwards: a clone of one commit (committed material only), `mia workspace init`, `mia build`, `mia start` with the idle measurement, `mia stop`, then offline (`--network=none`) the offline proof, a server start answering on its loopback, the PB-8X5 render and analysis ([tests/acceptance_workload.py](../../tests/acceptance_workload.py)), and `mia test`. It does this for each profile, with its own state folder, runtime folder, free port and a fresh workspace per profile, so the artist's settings, workspace and running Mia are never read or touched. It writes a JSON report with the host, the time of each step, image sizes, the checkout and workspace footprint, the budget checks and whether the synthetic master is identical across profiles.
+
+```
+python3 .studio/tools/clean_install.py --out /var/tmp/mia-acceptance.json            # core, studio and vocal
+python3 .studio/tools/clean_install.py --out /var/tmp/core.json --profiles core --skip-tests
+```
+
+Build settings the host needs (`MIA_BUILD_CA_BUNDLE`, `MIA_CONTAINER_NETWORK`, `MIA_BUILD_JOBS`, `MIA_PODMAN`) are taken from the environment. Images stay: they are this source's images, shared with an ordinary installation of the same commit. A build time measures a fresh build only when the report says the image did not exist before (`image_existed_before`) and no earlier build left its layers in Podman's cache.
+
 ## Ardour
 
 Ardour 9's headless `luasession` is in the image, so session export needs no host Ardour. The image presents Ardour's Ubuntu installation at the workstation's runtime layout (`root/usr`), so `tools/ardour-env` and `runtime:` references resolve unchanged. Interactive Ardour is a separate, optional use: it needs a display and an audio backend, which the container does not provide by default.
