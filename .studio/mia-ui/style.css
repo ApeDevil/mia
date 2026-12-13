@@ -1284,3 +1284,19 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .ac-option.miss { border-color:var(--state-error); color:var(--state-error) }
 .ac-option.miss::before { content:'✗ ' }
 .ac-option.answer { outline:2px dashed var(--intent-mark); outline-offset:2px }
+/* Adaptive practice (issue 111): the practice panel, its per-skill counts and a session's results. */
+.ac-practice { display:flex; flex-direction:column; gap:var(--space-2) }
+.ac-practice > * { margin-block:0 }
+.ac-practice h3 { margin:0 }
+.ac-skills-wrap { overflow-x:auto; max-width:100% }
+@media (max-width:600px) { .ac-skills th, .ac-skills td { padding:4px 6px } }
+.ac-skills { border-collapse:collapse; width:100%; max-width:860px; font-size:var(--text-sm) }
+.ac-skills caption { text-align:start; padding-bottom:var(--space-1) }
+.ac-skills th, .ac-skills td { padding:4px var(--space-2); border-bottom:1px solid var(--border); text-align:end; font-variant-numeric:tabular-nums }
+.ac-skills th:first-child { text-align:start }
+.ac-skills thead th { color:var(--text-2); font-weight:600 }
+.ac-practice-line { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
+.ac-results { display:grid; gap:var(--space-1); padding:0; list-style:none }
+.ac-results li { display:flex; flex-wrap:wrap; gap:var(--space-1) var(--space-2); align-items:baseline; padding:6px 0; border-bottom:1px solid var(--border) }
+.ac-results .good { color:var(--state-positive) }
+.ac-progress-tools { flex-wrap:wrap }
