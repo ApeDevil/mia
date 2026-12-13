@@ -2,6 +2,12 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Project model, TimeMap and operation validation in Rust (#104)
+
+- Mia now reads and checks a project in its Rust core: parsing, the score model, the Tempo and Meter Map and the checks every edit runs. The Python models stay as the reference, and every accepted project gives exactly the same document and revision digest as before.
+- Projects with sung parts, chord annotations or Productions are still checked in Python; they work as before.
+- `MIA_NATIVE_PROJECT=off` switches back to Python only; `check` runs both and fails on any difference.
+
 ## Identity primitives in Rust (#85)
 
 - Mia now computes its content identities in its Rust core: project revision and resource digests (canonical JSON), SHA-256, the decoded PCM identity of audio, and WAV reading and writing for those identities. Every digest is byte for byte the one Python computed before, so existing projects, renders and caches keep their identities.

@@ -181,7 +181,10 @@ class ProjectV2(Project):
     selected_production: EntityId | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
-    def relationships(self):
+    def relationships(self, info):
+        from .native_project import trusted
+        if trusted(info):     # the native core already checked these rules (tools/native_project.py)
+            return self
         self.validate_context()
         if self.time is not None:
             validate_against_project(self.time, self)
@@ -265,10 +268,12 @@ class ProjectV2(Project):
 def read_project(data):
     import json
 
+    from .native_project import validate
+
     value = json.loads(data)
     if not isinstance(value, dict):
         raise ValueError("Project manifest must be an object")
-    return (ProjectV2 if value.get("schema_version") == 2 else Project).model_validate(value)
+    return validate(ProjectV2 if value.get("schema_version") == 2 else Project, value, data=data)
 
 
 class ProductionExecution(TimedProject):
