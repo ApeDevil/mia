@@ -256,3 +256,11 @@ def test_an_overlaid_workspace_reports_its_recorded_source_not_its_private_head(
     assert runtime_identity.source_revision() == (commit, True)
     (workspace / source_record.RECORD).unlink()
     assert "MIA_SOURCE_KIND" not in launcher.source_environment()
+
+
+def test_status_command_reaches_its_handler(config, monkeypatch, tmp_path):
+    """`mia status` once failed with UnboundLocalError: a local variable in main() shadowed status() (#122)."""
+    calls = []
+    monkeypatch.setattr(launcher, "status", lambda config: calls.append("status") or 0)
+    monkeypatch.setattr(launcher, "RUNTIME", tmp_path / "runtime")
+    assert launcher.main(["status"]) == 0 and calls == ["status"]

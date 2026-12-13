@@ -293,9 +293,10 @@ method 2** (`ANALYSIS_METHOD = '2'`):
 work, and every channel output stayed in memory until the master was summed.
 
 - **Bounded track workers.** A render hands the realization and channel stages of every Track it has to compute
-  to `tools/track_workers.py`: at most cores ÷ `MIA_RENDER_JOBS` worker processes (`MIA_RENDER_WORKERS`
+  to `tools/track_workers.py`: at most cores ÷ max(`MIA_RENDER_JOBS`, 2) worker processes (`MIA_RENDER_WORKERS`
   overrides; 1 renders in process), so the admitted render jobs together never ask for more cores than the
-  machine has. A worker runs the same `processed_track` with the rendering process's stage requests,
+  machine has, and one render never takes more than half of them (#122: four workers on 4 vCPU were no faster
+  than two and held 0.3 GiB more). A worker runs the same `processed_track` with the rendering process's stage requests,
   implementation identities, locations and store, and measures its channel's strip meter. Tracks whose two stages
   are stored, Tracks with a pre-fader send and Ardour captures stay in process, and a pool starts only when two or
   more Tracks need computing. Workers are spawned, never forked from a process that already ran a native engine,

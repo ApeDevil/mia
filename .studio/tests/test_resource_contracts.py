@@ -73,4 +73,9 @@ def test_render_job_limit_is_validated(monkeypatch):
     with pytest.raises(ValueError, match="whole number"):
         mia_core.render_job_limit()
     monkeypatch.delenv("MIA_RENDER_JOBS")
-    assert mia_core.render_job_limit() == mia_core.DEFAULT_RENDER_JOBS
+    # One job at a time on a laptop-sized machine (#122), two on larger ones.
+    from tools import track_workers
+    monkeypatch.setattr(track_workers, "cores", lambda: 4)
+    assert mia_core.render_job_limit() == 1
+    monkeypatch.setattr(track_workers, "cores", lambda: 8)
+    assert mia_core.render_job_limit() == mia_core.DEFAULT_RENDER_JOBS == 2
