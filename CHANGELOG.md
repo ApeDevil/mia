@@ -2,6 +2,12 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Academy (#108)
+
+- A new **Academy** destination teaches music by ear on your LYNX v4, without opening a project. The first lesson, *Sound and keys*, plays home and a short tune, has you find home, meet one note per finger, climb the home keys with hints that fade as you get it right, find notes by ear and then play freely.
+- Keys show the scale step from home (1–8) first and the letter name second. What Mia demonstrates, what to play next and what you played are each drawn with their own mark, not only a colour. A wrong note gets a short plain hint.
+- Progress stays in this browser. Lessons use their own key and registers and never change your Keyboard settings. Read aloud appears only if your browser has a voice that runs on your computer.
+
 ## Image recipe for ARM computers (#95)
 
 - Mia's image can now be built for 64-bit ARM machines as well as x86-64, from the same recipe; on x86-64 nothing changes.

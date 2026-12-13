@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Academy (#108): the boundary of the browser-only lesson modules, on the checkout itself.
+
+Lessons run entirely in the browser (mia-ui/academy*.js, qualified by tests/browser/verify-academy-model.mjs and
+verify-academy.cjs) and need no project. These tests pin what the Core side can see: the modules are served, the model
+and the lessons are pure, nothing in the Academy makes a request besides the app's one read of the scale collection,
+nothing touches a composition, the Keyboard's saved settings stay the Keyboard's, and the app loads the Academy only
+when it is visited. The shared playable surface stays free of requests and storage."""
+import re
+
+from tools import mia_http, studio
+
+UI = studio.STUDIO / "mia-ui"
+NAMES = ("academy.js", "academy-model.js", "academy-lessons.js", "keyboard-surface.js")
+
+
+def code(name):
+    """The module without its comments."""
+    return re.sub(r"^\s*//.*$", "", (UI / name).read_text(), flags=re.M)
+
+
+def test_the_academy_modules_are_served():
+    for name in NAMES:
+        assert mia_http.STATIC[f"/{name}"] == name
+        assert (UI / name).is_file()
+
+
+def test_the_model_and_the_lessons_are_pure_data_and_logic():
+    for name in ("academy-model.js", "academy-lessons.js"):
+        source = code(name)
+        assert not re.search(r"^\s*import\b", source, re.M), name
+        assert not re.search(r"\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|EventSource|localStorage|document|window|AudioContext)\b", source), name
+    lessons = code("academy-lessons.js")
+    assert "mia-academy-lesson/1" in lessons and "export const LESSONS" in lessons
+    # Targets are musical: no switch id, host key code or Vial keycode is named in a lesson.
+    assert not re.search(r"'(?:Ri|Rm|Rr|Rp|Li|Lm|Lr|Lp)\d'|Key[A-Z]\b|KC_", lessons)
+
+
+def test_playing_makes_no_request_and_writes_no_project():
+    for name in NAMES:
+        source = code(name)
+        assert not re.search(r"\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|EventSource)\b", source), name
+        assert not re.search(r"composition_|project_id|localStorage", source), name
+    academy = code("academy.js")
+    assert set(re.findall(r"op\('([a-z_]+)'", academy)) == {"knowledge_scales"}
+    # Progress goes through the app's browser-local preferences, under the Academy's own key; the Keyboard's saved
+    # settings are never written (calibration is only read: it describes the hardware).
+    assert set(re.findall(r"remember\('([a-z-]+)'", academy)) == {"academy-progress"}
+    assert "preference('keyboard-settings'" not in academy
+    assert "preference('keyboard-calibration'" in academy
+    surface = code("keyboard-surface.js")
+    assert not re.search(r"\b(op|preference|remember)\(", surface)
+
+
+def test_the_academy_reuses_the_keyboard_and_loads_lazily():
+    academy = code("academy.js")
+    for module in ("/keyboard-model.js", "/keyboard-surface.js", "/keyboard-audition.js", "/lynx-v4-layout.js"):
+        assert f"from '{module}'" in academy
+    # One playable surface: the Keyboard workspace draws and reads keys through the shared module too.
+    panel = code("keyboard-panel.js")
+    assert "from '/keyboard-surface.js'" in panel and "keyDiagram(" in panel and "musicalKey(" in panel
+    assert "mapLayout(" not in panel and "mapLayout(" not in academy
+    app = (UI / "app.js").read_text()
+    assert not re.search(r"^import .*academy", app, re.M)
+    assert "import('/academy.js')" in app and "['Academy','academy']" in app

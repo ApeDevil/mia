@@ -111,7 +111,7 @@ def test_a_stale_capture_writes_nothing(draft):
 
 def test_the_controller_modules_are_served_and_stay_local():
     names = ("keyboard-model.js", "keyboard-audition.js", "keyboard-capture.js", "keyboard-take.js", "keyboard-take-view.js", "keyboard-panel.js",
-             "lynx-v4-layout.js")
+             "keyboard-surface.js", "lynx-v4-layout.js")
     for name in names:
         assert mia_http.STATIC[f"/{name}"] == name
         assert (studio.STUDIO / "mia-ui" / name).is_file()
