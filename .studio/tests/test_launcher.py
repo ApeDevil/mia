@@ -33,6 +33,7 @@ def separate(monkeypatch, tmp_path):
 
 def test_server_runs_rootless_on_loopback_with_only_workspace_mounts(config, monkeypatch, tmp_path):
     monkeypatch.setenv("MIA_CONTAINER_NETWORK", "published")
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
     monkeypatch.setattr(launcher.os, "geteuid", lambda: 1000)
     workspace, state = separate(monkeypatch, tmp_path)
     command = launcher.server_command(launcher.settings(), "d" * 64, "localhost/mia:env-dddddddddddd")
@@ -53,6 +54,37 @@ def test_server_runs_rootless_on_loopback_with_only_workspace_mounts(config, mon
     assert f"--env=MIA_WORKSPACE={workspace}" in command and f"--env=MIA_STATE_ROOT={state}" in command
     assert f"--name={launcher.CONTAINER}" in command and "--rm" in command
     assert command[-1].endswith(f"ui --port 8765 >> {launcher.LOG} 2>&1")
+
+
+def test_the_client_socket_folder_is_shared_with_the_service_front(config, monkeypatch, tmp_path):
+    separate(monkeypatch, tmp_path)
+    runtime = tmp_path / "run-user"
+    runtime.mkdir()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime))
+    command = launcher.server_command(launcher.settings(), "d" * 64, "image")
+    folder = runtime / "mia"
+    assert f"--volume={folder}:{folder}:rw" in command and f"--env=MIA_SOCKET={folder / 'mia.sock'}" in command
+    assert folder.is_dir() and (folder.stat().st_mode & 0o777) == 0o700
+    assert "--env=MIA_SERVICE_FRONT=0" not in command
+    monkeypatch.setenv("MIA_SERVICE_FRONT", "0")
+    assert "--env=MIA_SERVICE_FRONT=0" in launcher.server_command(launcher.settings(), "d" * 64, "image")
+    monkeypatch.delenv("XDG_RUNTIME_DIR")
+    assert not any("MIA_SOCKET" in option for option in launcher.server_command(launcher.settings(), "d" * 64, "image"))
+
+
+def test_client_commands_keep_only_token_digests(monkeypatch, tmp_path, capsys):
+    from tools import front_clients
+    assert front_clients.command(tmp_path, ["add", "densho", "read,render"], tmp_path / "mia.sock") == 0
+    token = capsys.readouterr().out.split("\n")[1]
+    registry = front_clients.registry_path(tmp_path)
+    text = registry.read_text()
+    assert token not in text and (registry.stat().st_mode & 0o777) == 0o600
+    assert front_clients.describe(registry)[0]["scopes"] == ["read", "render"]
+    assert front_clients.command(tmp_path, ["add", "densho", "read"], None) == 2      # one token per name
+    assert front_clients.command(tmp_path, ["add", "Bad Name", "read"], None) == 2
+    assert front_clients.command(tmp_path, ["add", "x", "admin"], None) == 2
+    assert front_clients.command(tmp_path, ["remove", "densho"], None) == 0
+    assert front_clients.describe(registry) == []
 
 
 def test_legacy_combined_layout_keeps_its_mounts(config, monkeypatch):

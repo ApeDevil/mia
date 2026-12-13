@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[package]
+name = "mia-front"
+description = "Mia's service front (control plane): the loopback HTTP and Unix socket endpoints in front of the Python operation server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "mia-front"
+path = "src/main.rs"
+
+[dependencies]
+# JSON reading and SHA-256 come from Mia's own core (no Python binding); the front has no other dependency.
+mia-core = { path = "../mia-core" }

@@ -150,17 +150,59 @@ def source_identity():
 
 def serve(port):
     # Heavy operations run in recycled worker processes (#94); MIA_SERVER_WORKERS=0 keeps them in this process.
-    with make_server(port, workers=os.environ.get("MIA_SERVER_WORKERS", "1") != "0") as server:
-        print(f"Mia · Open http://127.0.0.1:{port}", flush=True)
+    # Behind the service front (#114, docs/architecture/service-front.md) this server is the front's operation
+    # worker: it listens on a private loopback port, answers for the front's public port (MIA_PUBLIC_PORT) and
+    # ends when the front does (its standard input is the front's pipe).
+    public = int(os.environ["MIA_PUBLIC_PORT"]) if os.environ.get("MIA_FRONT") == "1" else None
+    with make_server(port, workers=os.environ.get("MIA_SERVER_WORKERS", "1") != "0", public_port=public) as server:
+        if public is None:
+            print(f"Mia · Open http://127.0.0.1:{port}", flush=True)
+        else:
+            Thread(target=_end_with_front, name="mia-front-pipe", daemon=True).start()
+            print(f"Mia · Open http://127.0.0.1:{public} (operation worker on 127.0.0.1:{port})", flush=True)
         server.serve_forever()
 
 
-def make_server(port, *, workers=False):
+def _end_with_front():
+    import sys
+    try:
+        while sys.stdin.buffer.read(4096):
+            pass
+    except (OSError, ValueError):
+        pass
+    os._exit(0)
+
+
+# The service front's scopes (#114): what a socket client must hold to run an operation of each effect.
+SCOPE = {"read": "read", "derive": "read", "render": "render"}   # every other effect changes state: `edit`
+
+
+def front_table(token):
+    """What the service front serves itself and how it admits socket clients: the interface files with their
+    content types, the content security policy, the scope of every operation and the client registry. The front
+    reads it once, when the worker is ready."""
+    from .operations import registry
+    from .front_clients import registry_path
+    files = {route: {"file": str(paths.resolve("studio:mia-ui/" + name)), "type": _content_type(name)}
+             for route, name in STATIC.items()}
+    files["/live-graph.wasm"] = {"file": str(LIVE_GRAPH_WASM), "type": _content_type("live-graph.wasm")}
+    files["/mia-logo.svg"] = {"file": str(paths.resolve("studio:docs/brand/mia-harmonic-ribbon.svg")),
+                              "type": _content_type("mia-harmonic-ribbon.svg")}
+    scopes = {name: SCOPE.get(declared.effect.value, "edit") for name, declared in registry().items()}
+    return {"static": files, "csp": CSP, "scopes": scopes, "clients": str(registry_path())}
+
+
+def _content_type(name):
+    return mimetypes.guess_type(name)[0] or "application/octet-stream"
+
+
+def make_server(port, *, workers=False, public_port=None):
     """The loopback server, bound and ready to serve (tests drive it directly and shut it down). With `workers`, the
-    operations tools.operations.in_worker names run in recycled worker processes (tools.op_worker)."""
+    operations tools.operations.in_worker names run in recycled worker processes (tools.op_worker). With
+    `public_port` it is the service front's worker: it listens on `port` but answers for the front's address."""
     if not 1024 <= port <= 65535:
         raise ValueError("Use a port between 1024 and 65535")
-    host = f"127.0.0.1:{port}"
+    host = f"127.0.0.1:{public_port or port}"
     origin = f"http://{host}"
     token = secrets.token_urlsafe(32)
     workspace = paths.instance_identity()
@@ -280,6 +322,8 @@ def make_server(port, *, workers=False):
                     self.file(paths.resolve("studio:docs/brand/mia-harmonic-ribbon.svg"))
                 elif url.path == "/api/session":
                     self.response(200, {"token": token, "version": version, "build": build, "runtime": runtime, "workspace": workspace, "location": location, "pid": os.getpid(), "code": code})
+                elif url.path == "/api/front" and secrets.compare_digest(self.headers.get("X-Mia-Token", ""), token):
+                    self.response(200, front_table(token))
                 elif url.path == "/api/events":
                     self.events()
                 elif url.path == "/audio":
@@ -385,7 +429,8 @@ def make_server(port, *, workers=False):
     heavy = HeavyModules(enabled=pool is not None)
     # Requests must still name 127.0.0.1:port (Host and Origin checks above). Inside the container the server
     # listens on the container's own interface, published only to the host's loopback by the launcher.
-    server = PooledServer((os.environ.get("MIA_BIND_ADDRESS", "127.0.0.1"), port), Handler)
+    bind = "127.0.0.1" if public_port else os.environ.get("MIA_BIND_ADDRESS", "127.0.0.1")
+    server = PooledServer((bind, port), Handler)
     server.workers, server.heavy = pool, heavy
     return server
 
