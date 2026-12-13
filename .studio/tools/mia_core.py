@@ -395,15 +395,23 @@ def job_root():
 # Performance, Production and passage) joins the unfinished job instead of adding another. At most
 # MIA_RENDER_JOBS worker processes are alive at once (one renders, one may still draw charts), and a worker is
 # started only when no other worker is still waiting for the render lock, so a waiting job costs a file, not a
-# process. Past the queue bound a new request is refused before any work.
+# process. Past the queue bound a new request is refused before any work. On a laptop-sized machine (at most
+# SMALL_MACHINE_CORES usable cores) one job runs at a time, so its track workers get every core and a second job's
+# stems never sit in memory beside the first's (#122 laptop budget); larger machines keep two.
 DEFAULT_RENDER_JOBS = 2
+SMALL_MACHINE_CORES = 4
 JOB_QUEUE_LIMIT = 8
+
+
+def default_render_jobs():
+    from .track_workers import cores
+    return 1 if cores() <= SMALL_MACHINE_CORES else DEFAULT_RENDER_JOBS
 
 
 def render_job_limit():
     value = os.environ.get("MIA_RENDER_JOBS", "").strip()
     try:
-        limit = int(value) if value else DEFAULT_RENDER_JOBS
+        limit = int(value) if value else default_render_jobs()
     except ValueError:
         raise ValueError("MIA_RENDER_JOBS must be a whole number of concurrent render jobs") from None
     if limit < 1:

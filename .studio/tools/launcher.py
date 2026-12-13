@@ -90,6 +90,13 @@ Open or manage Mia. Mia runs in its container; the host keeps the application, t
                      create a creative workspace in DIR (outside the application) and make it active
   mia workspace use DIR
                      make an existing workspace active (machine settings; the application is unchanged)
+  mia workspace export FILE
+                     write the workspace (Projects, Shared, Masters) to one private archive with every file's
+                     SHA-256 (Mia stopped; never inside the application or the workspace)
+  mia workspace verify FILE
+                     check an export's files against its manifest without writing anything
+  mia workspace import FILE DIR
+                     unpack a verified export into a new or empty DIR (then: mia workspace use DIR)
   mia record-source --commit SHA --export DIR
                      record the exact export overlaid into this workspace as its source identity
   mia ardour SESSION open an exported Ardour session in Ardour from the image (needs a desktop display)
@@ -698,8 +705,10 @@ def workspace_command(arguments):
         print(json.dumps(PATHS.describe(), indent=1))
         return 0 if PATHS.WORKSPACE is not None or not PATHS.CONFIGURATION.get("problem") else 1
     action, rest = arguments[0], arguments[1:]
+    if action in ("export", "verify", "import"):
+        return workspace_archive_command(action, rest)
     if action not in ("init", "use") or len(rest) != 1:
-        raise LauncherError("Usage: mia workspace [init DIR | use DIR]")
+        raise LauncherError("Usage: mia workspace [init DIR | use DIR | export FILE | verify FILE | import FILE DIR]")
     target = workspace_target(rest[0])
     marker = target / PATHS.MARKER
     if action == "init":
@@ -721,6 +730,47 @@ def workspace_command(arguments):
     if os.environ.get("MIA_WORKSPACE") and Path(os.environ["MIA_WORKSPACE"]).expanduser() != target:
         print("Note: MIA_WORKSPACE in this environment overrides the setting.")
     print("Restart Mia (mia restart) to use it. Model and port settings: copy them into that file if needed.")
+    return 0
+
+
+def workspace_archive_command(action, rest):
+    """Export, verify or import a portable workspace archive (#122, tools/workspace_archive.py). The archive holds
+    private creative material: it is written owner-only, never inside the application or the workspace, and never
+    uploaded or built into an image."""
+    archive = _load("workspace_archive")
+    usage = {"export": "export FILE", "verify": "verify FILE", "import": "import FILE DIR"}[action]
+    if len(rest) != (2 if action == "import" else 1):
+        raise LauncherError(f"Usage: mia workspace {usage}")
+    try:
+        if action == "export":
+            if PATHS.WORKSPACE is None or PATHS.LAYOUT != "separate":
+                raise LauncherError("Export needs a separate creative workspace (see mia workspace); the legacy "
+                                    "combined layout is migrated first (see .studio/docs/architecture/workspace.md).")
+            try:
+                state = container_state(settings())
+            except LauncherError:
+                state = None   # without Podman, Mia cannot be running in its container
+            if state is not None and state["running"]:
+                raise LauncherError("Mia is running and may change the workspace during the export. Run mia stop first.")
+            result = archive.export(PATHS.WORKSPACE, rest[0], creative=PATHS.CREATIVE, marker=PATHS.MARKER,
+                                    forbidden=(APP,))
+            print(f"Exported {result['files']} files ({result['bytes'] / 2**20:.1f} MiB) from {PATHS.WORKSPACE} to "
+                  f"{result['archive']} (owner-only; SHA-256 {result['sha256']}).")
+            if result["skipped"]:
+                print("Not exported (not creative material): " + ", ".join(result["skipped"]))
+            print("It is private creative material: keep it off public storage, Git and images.")
+        elif action == "verify":
+            result = archive.verify(rest[0])
+            print(f"{rest[0]}: {result['files']} files, {result['bytes'] / 2**20:.1f} MiB, every hash matches its "
+                  f"manifest (exported {result['created']}; SHA-256 {result['sha256']}).")
+        else:
+            target = workspace_target(rest[1])
+            result = archive.import_(rest[0], target, marker=PATHS.MARKER)
+            print(f"Imported {result['files']} files ({result['bytes'] / 2**20:.1f} MiB) into {target}; every hash "
+                  "matches the export's manifest.")
+            print(f"Make it active with: mia workspace use {target}")
+    except archive.ArchiveError as error:
+        raise LauncherError(str(error)) from None
     return 0
 
 
