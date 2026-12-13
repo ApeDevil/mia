@@ -7,6 +7,12 @@
 - Mia's browser page and `./music mia …` now talk to a small Rust front that starts and supervises the Python server behind it. Results, refusals and exit statuses are unchanged; the interface files and the session come straight from the front.
 - Other programs on this computer can use Mia through a private socket (`$XDG_RUNTIME_DIR/mia/mia.sock`) with their own token and only the rights they were given: `mia client add NAME read,edit,render`, `mia client list`, `mia client remove NAME`.
 - `MIA_SERVICE_FRONT=0` in the machine settings runs the Python server alone, as before.
+## Academy musical orientation (#109)
+
+- Four new Academy lessons follow *Sound and keys*: **Higher and lower** (pitch is height, not loudness; which way a melody moves), **Steps and note names** (the eight-step ladder, its letter names, short tunes echoed back), **Octaves and both hands** (why an octave shares a name, the same note in each hand, two keys that sound one note) and **First intervals** (a step, a third, a fifth and an octave from home, one after the other and together).
+- New kinds of practice: *Which one?* questions where you name what you heard (higher, lower, the same, or which interval) without touching a key, and *Find it by name* where Mia shows a note name such as E4 and you find it.
+- Hearing an exercise again at the later hint levels plays it without lighting the keys, so your try still counts as your own. Mia counts tries made with no hint at all separately. Every exercise has **Practise again** once it is done.
+- A key that sounds the same note as the one asked for counts as right, and Mia tells you why.
 
 ## Academy (#108)
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Academy's pure lesson model (issue 108): lesson validation, musical targets resolved through the keyboard's own
+// The Academy's pure lesson model (issues 108 and 109): lesson validation, musical targets resolved through the keyboard's own
 // mapping, demonstration schedules, the hint ladder, the lesson runner as one reducer and the browser-local progress
 // record. No imports, no DOM, no audio and no storage: academy.js renders it and the checks run it in Node
 // (tests/browser/verify-academy-model.mjs).
@@ -13,16 +13,21 @@
 // Each step is one stage of the sound-first loop (docs/roadmap/academy-a0.md section 5):
 //   listen   a demonstration is played with its keys lit as demonstrated; nothing is asked
 //   imitate  the expected keys are shown at the current hint level; the learner plays them `repeat` times
-//   by-ear   Mia plays an item from `pool` with nothing lit; the learner finds it (first tries are counted)
+//   by-ear   Mia plays an item from `pool` with nothing lit (or, with `cue: 'name'`, names it); the learner finds it
+//            (first tries are counted)
+//   choose   Mia plays an item from `pool` with nothing lit; the learner names what it heard from `options` (higher,
+//            lower, a third...), so recognising is practised apart from finding keys
 //   explore  free play on the degrees `allow` names; held chords are named
+// A note can name its own hand, so one lesson can move between the hands and their registers (octaves).
 // Nothing is timed. A step waits for the learner.
 
 export const LESSON_FORMAT = 'mia-academy-lesson/1';
 export const PROGRESS_FORMAT = 'mia-academy-progress/1';
-export const KINDS = Object.freeze(['listen', 'imitate', 'by-ear', 'explore']);
+export const KINDS = Object.freeze(['listen', 'imitate', 'by-ear', 'choose', 'explore']);
+export const CUES = Object.freeze(['sound', 'name']);
 // The hint ladder of an imitate step: all expected keys → only the first key → finger and hand only → nothing.
 export const HINTS = Object.freeze(['all', 'first', 'hand', 'none']);
-export const LIMITS = Object.freeze({steps: 40, events: 64, notes: 8, sequence: 16, repeat: 12, count: 24, beats: 64, text: 600});
+export const LIMITS = Object.freeze({steps: 40, events: 64, notes: 8, pool: 12, options: 6, sequence: 16, repeat: 12, count: 24, beats: 64, text: 600});
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 // ---- Validation ------------------------------------------------------------------------------------------------
@@ -30,11 +35,28 @@ const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 function fail(where, text) { throw new TypeError(`${where}: ${text}`); }
 function noteSpec(value, where) {
   if (Number.isInteger(value)) value = {degree: value};
-  if (!value || typeof value !== 'object' || Array.isArray(value)) fail(where, 'a note is a degree or {degree, altered}');
-  const degree = value.degree, altered = value.altered ?? 0;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail(where, 'a note is a degree or {degree, altered, hand}');
+  const degree = value.degree, altered = value.altered ?? 0, hand = value.hand;
   if (!Number.isInteger(degree) || degree < 1 || degree > 8) fail(where, 'a degree is an integer from 1 to 8');
   if (![0, -1].includes(altered)) fail(where, 'altered is 0 or -1 (the lower key)');
-  return altered ? {degree, altered} : {degree};
+  if (hand != null && !['left', 'right'].includes(hand)) fail(where, 'hand is left or right');
+  return {degree, ...(altered ? {altered} : {}), ...(hand ? {hand} : {})};
+}
+// A demonstration event: notes sounding together from `at` for `beats` quarter-note beats, optionally at a velocity.
+function playEvent(e, where) {
+  if (!(e?.at >= 0 && e.at <= LIMITS.beats && e.beats > 0 && e.beats <= 16)) fail(where, 'at and beats are quarter-note beats');
+  if (e.velocity != null && !(Number.isInteger(e.velocity) && e.velocity >= 1 && e.velocity <= 127)) fail(where, 'velocity is 1–127');
+  return {notes: notesOf(e.notes, where), at: e.at, beats: e.beats, ...(e.velocity != null ? {velocity: e.velocity} : {})};
+}
+function playEvents(value, where) {
+  if (!Array.isArray(value) || !value.length || value.length > LIMITS.events) fail(where, `a demonstration has 1 to ${LIMITS.events} events`);
+  return value.map((e, i) => playEvent(e, `${where} event ${i + 1}`));
+}
+// Every hand a step names (on a note, a target or the step) must be one of the lesson's hands.
+function handsNamed(value, found = new Set()) {
+  if (Array.isArray(value)) value.forEach(v => handsNamed(v, found));
+  else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) { if (k === 'hand' && typeof v === 'string') found.add(v); else handsNamed(v, found); }
+  return found;
 }
 function notesOf(value, where) {
   if (!Array.isArray(value) || !value.length || value.length > LIMITS.notes) fail(where, `between 1 and ${LIMITS.notes} notes`);
@@ -87,11 +109,7 @@ export function validateLesson(value) {
     const out = {kind: step.kind, id: step.id, explain: text(texts, step.explain, where)};
     if (step.title != null) out.title = String(step.title).slice(0, 80);
     if (step.kind === 'listen') {
-      if (!Array.isArray(step.play) || !step.play.length || step.play.length > LIMITS.events) fail(where, `a demonstration has 1 to ${LIMITS.events} events`);
-      out.play = step.play.map((e, i) => {
-        if (!(e?.at >= 0 && e.at <= LIMITS.beats && e.beats > 0 && e.beats <= 16)) fail(`${where} event ${i + 1}`, 'at and beats are quarter-note beats');
-        return {notes: notesOf(e.notes, `${where} event ${i + 1}`), at: e.at, beats: e.beats};
-      });
+      out.play = playEvents(step.play, where);
       if (step.hand) out.hand = target({notes: [1], hand: step.hand}, where).hand;
     } else if (step.kind === 'imitate') {
       out.target = target(step.target, where);
@@ -99,16 +117,44 @@ export function validateLesson(value) {
       out.repeat = step.repeat ?? 1;
       if (!Number.isInteger(out.repeat) || out.repeat < 1 || out.repeat > LIMITS.repeat) fail(where, `repeat is 1 to ${LIMITS.repeat}`);
     } else if (step.kind === 'by-ear') {
-      if (!Array.isArray(step.pool) || step.pool.length < 2 || step.pool.length > LIMITS.notes) fail(where, `a pool has 2 to ${LIMITS.notes} items`);
+      if (!Array.isArray(step.pool) || step.pool.length < 2 || step.pool.length > LIMITS.pool) fail(where, `a pool has 2 to ${LIMITS.pool} items`);
       out.pool = step.pool.map((t, i) => target(t, `${where} pool ${i + 1}`));
       out.count = step.count ?? out.pool.length;
       if (!Number.isInteger(out.count) || out.count < 1 || out.count > LIMITS.count) fail(where, `count is 1 to ${LIMITS.count}`);
-      if (step.context) out.context = notesOf(step.context, `${where} context`);
+      out.cue = step.cue ?? 'sound';
+      if (!CUES.includes(out.cue)) fail(where, `cue is ${CUES.join(' or ')}`);
+      if (step.context) {
+        if (out.cue === 'name') fail(where, 'a context is heard, so it belongs to a cue by sound');
+        out.context = notesOf(step.context, `${where} context`);
+      }
+    } else if (step.kind === 'choose') {
+      if (!Array.isArray(step.options) || step.options.length < 2 || step.options.length > LIMITS.options) fail(where, `between 2 and ${LIMITS.options} options`);
+      const ids = new Set();
+      out.options = step.options.map((o, i) => {
+        if (!ID.test(o?.id || '') || ids.has(o.id)) fail(`${where} option ${i + 1}`, 'each option has its own id');
+        if (typeof o.label !== 'string' || !o.label.trim() || o.label.length > 40) fail(`${where} option ${i + 1}`, 'a label is 1 to 40 characters');
+        ids.add(o.id);
+        return {id: o.id, label: o.label.trim()};
+      });
+      if (!Array.isArray(step.pool) || step.pool.length < 2 || step.pool.length > LIMITS.pool) fail(where, `a pool has 2 to ${LIMITS.pool} items`);
+      out.pool = step.pool.map((item, i) => {
+        if (!ids.has(item?.answer)) fail(`${where} pool ${i + 1}`, 'the answer is one of the options');
+        return {play: playEvents(item.play, `${where} pool ${i + 1}`), answer: item.answer};
+      });
+      const answered = new Set(out.pool.map(item => item.answer));
+      if (answered.size < 2) fail(where, 'the pool needs at least two different answers');
+      out.count = step.count ?? out.pool.length;
+      if (!Number.isInteger(out.count) || out.count < 1 || out.count > LIMITS.count) fail(where, `count is 1 to ${LIMITS.count}`);
     } else {
       const degrees = step.allow?.degrees ?? [1, 2, 3, 4, 5, 6, 7, 8];
       if (!Array.isArray(degrees) || degrees.some(d => !Number.isInteger(d) || d < 1 || d > 8)) fail(where, 'allow.degrees are 1–8');
       out.allow = {degrees: [...new Set(degrees)].sort((a, b) => a - b)};
+      if (step.allow?.hands != null) {
+        if (!Array.isArray(step.allow.hands) || !step.allow.hands.length || step.allow.hands.some(h => !hands.includes(h))) fail(where, 'allow.hands are among the lesson\'s hands');
+        out.allow.hands = [...new Set(step.allow.hands)];
+      }
     }
+    for (const hand of handsNamed(out)) if (!hands.includes(hand)) fail(where, `the ${hand} hand is not one of the lesson's hands (${hands.join(', ')})`);
     return out;
   });
   const requires = value.requires ?? [];
@@ -130,10 +176,14 @@ export const lessonSettings = (lesson, base = {}) => ({...base, mapping: 'lynxto
 // ---- Targets through the mapping -------------------------------------------------------------------------------
 
 const degreeText = spec => `${spec.altered ? '♭' : ''}${spec.degree}`;
-// One musical note resolved through a mapping ({actions: Map id → action}): {spec, key, switches, hand} or
-// {spec, unreachable: reason}. Only note actions of the given hand with that degree (and alteration) count.
+// One musical note resolved through a mapping ({actions: Map id → action}): {spec, key, switches, same, hand} or
+// {spec, unreachable: reason}. Only note actions of the note's own hand (or else the given hand) with that degree (and
+// alteration) count. `same` lists every other switch, of either hand, that sounds the same pitch: with the default
+// registers the left pinky's upper key and the right index home key are both C4, and either is a right answer, because
+// played notes are judged by pitch.
 export function resolveNote(spec, mapped, hand) {
   if (Number.isInteger(spec)) spec = {degree: spec};
+  hand = spec.hand || hand;
   const switches = [];
   let key = null;
   for (const [id, action] of mapped.actions) {
@@ -146,7 +196,8 @@ export function resolveNote(spec, mapped, hand) {
     return {spec, hand, unreachable: spec.altered ? `degree ${degreeText(spec)} needs the lower keys, which this mapping leaves unassigned`
       : `no key of the ${hand || 'current'} hand plays degree ${spec.degree} in this mapping`};
   }
-  return {spec, hand, key, switches};
+  const same = [...mapped.actions].filter(([id, a]) => a.type === 'note' && a.key === key && !switches.includes(id)).map(([id]) => id);
+  return {spec, hand, key, switches, same};
 }
 // A target resolved: {kind: 'notes'|'sequence', parts: [[resolved...]...], keys: [[midi...]...], unreachable: [reasons]}.
 // A notes target is one part (all together); a sequence is one part per note.
@@ -166,27 +217,38 @@ export function demonstration(events, mapped, hand, tempo) {
     const notes = e.notes.map(n => resolveNote(n, mapped, hand));
     for (const n of notes) if (n.unreachable) unreachable.add(n.unreachable);
     const playable = notes.filter(n => !n.unreachable);
-    return {at: e.at * beat, end: (e.at + e.beats) * beat, keys: playable.map(n => n.key), switches: playable.map(n => n.switches[0])};
+    return {at: e.at * beat, end: (e.at + e.beats) * beat, keys: playable.map(n => n.key), switches: playable.map(n => n.switches[0]),
+      ...(e.velocity ? {velocity: e.velocity} : {})};
   });
   return {schedule, length: Math.max(...schedule.map(e => e.end)), unreachable: [...unreachable]};
 }
 // The demonstration of a target (an imitate or by-ear item): a chord sounds together, a sequence one note per beat.
 export function targetDemonstration(value) {
-  if (value.sequence) return value.sequence.map((n, i) => ({notes: [n], at: i, beats: 1}));
-  return [{notes: value.notes, at: 0, beats: 2}];
+  const own = n => (value.hand && !n.hand ? {...(Number.isInteger(n) ? {degree: n} : n), hand: value.hand} : n);
+  if (value.sequence) return value.sequence.map((n, i) => ({notes: [own(n)], at: i, beats: 1}));
+  return [{notes: value.notes.map(own), at: 0, beats: 2}];
+}
+// What a question of a by-ear or choose step plays (demonstration events): a choose item its own events; a by-ear
+// item its target, after the step's context (heard together for one beat, then a short rest) when it has one.
+export function questionEvents(step, item) {
+  if (step.kind === 'choose') return item.play;
+  const events = targetDemonstration(item);
+  if (!step.context) return events;
+  const offset = 1.5;
+  return [{notes: step.context, at: 0, beats: 1}, ...events.map(e => ({...e, at: e.at + offset}))];
 }
 
 // ---- The lesson runner (one reducer) ---------------------------------------------------------------------------
 
 // A small deterministic generator, so a by-ear round is reproducible from its seed.
-function next(seed) { const s = (Math.imul(seed >>> 0, 1664525) + 1013904223) >>> 0; return [s, s / 2 ** 32]; }
+function lcg(seed) { const s = (Math.imul(seed >>> 0, 1664525) + 1013904223) >>> 0; return [s, s / 2 ** 32]; }
 // A by-ear round deals every pool item once, then fills up to count, never asking the same item twice in a row.
 export function dealRound(pool, count, seed) {
   const order = [];
   let s = seed >>> 0, r;
   while (order.length < count) {
     const deck = pool.map((_, i) => i);
-    for (let i = deck.length - 1; i > 0; i--) { [s, r] = next(s); const j = Math.floor(r * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+    for (let i = deck.length - 1; i > 0; i--) { [s, r] = lcg(s); const j = Math.floor(r * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
     if (order.length && deck[0] === order.at(-1) && deck.length > 1) [deck[0], deck[1]] = [deck[1], deck[0]];
     order.push(...deck);
   }
@@ -197,30 +259,57 @@ export function dealRound(pool, count, seed) {
 export function startLesson(lesson, mapped, {seed = 1, index = 0} = {}) {
   return enterStep({lesson, mapped, hand: lesson.tonal.hands[0], seed: seed >>> 0, index: Math.min(index, lesson.steps.length - 1), complete: false, log: []});
 }
+// The same lesson at the same step against another mapping (a changed layout, binding, scale collection or register):
+// the step starts again, resolved through the new mapping, so nothing is judged against keys that moved.
+export function remapLesson(state, mapped) {
+  return state.complete ? {...state, mapped} : enterStep({...state, mapped});
+}
+// What a by-ear or choose step can play: every item of its pool must resolve, or the whole step is unreachable (an
+// item is never dropped or replaced in silence).
+function poolBlocked(step, mapped, hand) {
+  const reasons = new Set();
+  for (const item of step.pool) {
+    if (step.kind === 'choose') for (const r of demonstration(item.play, mapped, hand, 60).unreachable) reasons.add(r);
+    else for (const r of resolveTarget(item, mapped, hand).unreachable) reasons.add(r);
+  }
+  if (step.context) for (const n of step.context) { const r = resolveNote(n, mapped, hand); if (r.unreachable) reasons.add(r.unreachable); }
+  return [...reasons];
+}
 function enterStep(state) {
   const step = state.lesson.steps[state.index];
-  const base = {...state, step: step.id, kind: step.kind, played: 0, judged: null, attempts: 0, misses: 0, stepDone: false};
+  const base = {...state, step: step.id, kind: step.kind, played: 0, judged: null, attempts: 0, misses: 0, replays: 0, stepDone: false};
   if (step.kind === 'listen') return {...base, demo: demonstration(step.play, state.mapped, step.hand || state.hand, state.lesson.tempo), heard: false};
   if (step.kind === 'imitate') {
     const target = resolveTarget(step.target, state.mapped, state.hand);
-    return {...base, target, pos: 0, reps: 0, hint: 0, firstTries: 0, missedThisRep: false};
+    return {...base, target, pos: 0, reps: 0, hint: 0, firstTries: 0, unaided: 0, missedThisRep: false};
   }
-  if (step.kind === 'by-ear') {
+  if (step.kind === 'by-ear' || step.kind === 'choose') {
     const {order, seed} = dealRound(step.pool, step.count, state.seed);
-    return {...base, seed, order, question: 0, target: resolveTarget(step.pool[order[0]], state.mapped, state.hand), pos: 0, asked: false,
-      tries: 0, firstTries: 0, revealed: false, results: []};
+    const question = {...base, seed, order, question: 0, pos: 0, asked: step.kind === 'by-ear' && step.cue === 'name', tries: 0, firstTries: 0,
+      revealed: false, results: [], blocked: poolBlocked(step, state.mapped, state.hand)};
+    return step.kind === 'choose' ? {...question, answer: step.pool[order[0]].answer, chosen: null}
+      : {...question, target: resolveTarget(step.pool[order[0]], state.mapped, state.hand)};
   }
-  const allowed = new Set(step.allow.degrees);
-  return {...base, allowed: [...state.mapped.actions].filter(([, a]) => a.type === 'note' && allowed.has(a.degree) && !a.altered && (!state.hand || a.hand === state.hand)).map(([id]) => id)};
+  const allowed = new Set(step.allow.degrees), hands = new Set(step.allow.hands || state.lesson.tonal.hands);
+  return {...base, allowed: [...state.mapped.actions].filter(([, a]) => a.type === 'note' && allowed.has(a.degree) && !a.altered && hands.has(a.hand)).map(([id]) => id)};
 }
 export const currentStep = state => state.lesson.steps[state.index];
-export const unreachable = state => state.target?.unreachable?.length ? state.target.unreachable : state.demo?.unreachable || [];
+export const unreachable = state => state.blocked?.length ? state.blocked : state.target?.unreachable?.length ? state.target.unreachable : state.demo?.unreachable || [];
+// The events the current question plays (a by-ear or choose step), or null.
+export function question(state) {
+  if (!['by-ear', 'choose'].includes(state.kind) || state.stepDone) return null;
+  const s = currentStep(state);
+  return questionEvents(s, s.pool[state.order[state.question]]);
+}
+// Whether replaying an imitation lights its keys: only while the hint still shows keys. From the finger-name level on a
+// replay is heard, not shown, so hearing the pattern again never turns an unaided try into a guided one.
+export const replayShows = state => state.kind === 'imitate' && state.hint < 2;
 
 // The keys expected now at the current hint level: {switches, hint, next}. A sequence shows its next note; a chord
 // all its notes. `next` are the switches of the next note whatever the level, for naming its finger and hand in words
 // (the 'hand' level shows only that).
 export function expected(state) {
-  if (!['imitate', 'by-ear'].includes(state.kind) || state.stepDone) return {switches: [], hint: null, next: []};
+  if (!['imitate', 'by-ear'].includes(state.kind) || state.stepDone || unreachable(state).length) return {switches: [], hint: null, next: []};
   const part = state.target.parts[state.target.kind === 'sequence' ? state.pos : 0].filter(r => !r.unreachable);
   const level = state.kind === 'by-ear' ? (state.revealed ? 0 : 3) : state.hint;
   const all = part.map(r => r.switches[0]);
@@ -231,9 +320,12 @@ export function expected(state) {
 // One event in, the next state and the effects out. Events:
 //   {type: 'continue'}                          go on to the next step (allowed once the step is done; listen and explore always)
 //   {type: 'demo-played'}                       a demonstration finished sounding (a listen step counts as heard)
-//   {type: 'ask'}                               a by-ear question was played
-//   {type: 'reveal'}                            show the answer of a by-ear question (it no longer counts as a first try)
-//   {type: 'press', key, held}                  a played note (MIDI key) and every note held now (MIDI keys)
+//   {type: 'replay'}                            an imitation's target was played again (counted; see replayShows)
+//   {type: 'ask'}                               a by-ear or choose question was played (again)
+//   {type: 'reveal'}                            show the answer of a question (it no longer counts as a first try)
+//   {type: 'press', key, held, switch}          a played note (MIDI key), every note held now and, if known, its switch
+//   {type: 'answer', answer}                    an option chosen in a choose step
+//   {type: 'again'}                             practise the current step again from its start (self-paced repetition)
 //   {type: 'skip'}                              leave a step that cannot be played (an unreachable target)
 // Effects: {type: 'feedback', tone: 'good'|'miss'|'info', text}, {type: 'step-done', result}, {type: 'complete'}.
 export function step(state, event) {
@@ -248,17 +340,39 @@ export function step(state, event) {
     if (state.index + 1 >= state.lesson.steps.length) { effects.push({type: 'complete'}); return {state: {...state, stepDone: true, complete: true}, effects}; }
     return {state: enterStep({...state, index: state.index + 1, seed: state.seed}), effects};
   }
+  if (event.type === 'again') {
+    if (!['imitate', 'by-ear', 'choose'].includes(state.kind) || unreachable(state).length) return {state, effects};
+    const [seed] = lcg(state.seed + 1);
+    say('info', state.kind === 'imitate' ? 'Again from the start, with every hint back.' : 'A new round: listen to the first one.');
+    return {state: enterStep({...state, seed}), effects};
+  }
   if (event.type === 'demo-played' && state.kind === 'listen') {
     return {state: {...state, heard: true}, effects};
   }
-  if (event.type === 'ask' && state.kind === 'by-ear' && !state.stepDone) return {state: {...state, asked: true}, effects};
-  if (event.type === 'reveal' && state.kind === 'by-ear' && !state.stepDone) {
-    say('info', 'Here it is: the outlined key. Play it to go on; this question does not count as found by ear.');
+  if (event.type === 'replay' && state.kind === 'imitate' && !state.stepDone) return {state: {...state, replays: state.replays + 1}, effects};
+  if (event.type === 'ask' && ['by-ear', 'choose'].includes(state.kind) && !state.stepDone && !unreachable(state).length) {
+    return {state: {...state, asked: true, replays: state.replays + (state.asked ? 1 : 0)}, effects};
+  }
+  if (event.type === 'reveal' && ['by-ear', 'choose'].includes(state.kind) && !state.stepDone && state.asked) {
+    if (state.kind === 'choose') say('info', `It was: ${s.options.find(o => o.id === state.answer).label}. Choose it to go on; this question does not count as recognised.`);
+    else say('info', 'Here it is: the outlined key. Play it to go on; this question does not count as found by ear.');
     return {state: {...state, revealed: true}, effects};
+  }
+  if (event.type === 'answer') {
+    if (state.kind !== 'choose' || state.stepDone || !state.asked || unreachable(state).length) return {state, effects};
+    const next = {...state, chosen: event.answer};
+    if (event.answer !== state.answer) {
+      next.judged = 'miss';
+      next.attempts++; next.misses++; next.tries++;
+      say('miss', next.tries >= 2 && !state.revealed ? 'Not that one. Play it again to hear it, or show the answer.' : 'Not that one. Listen again and choose again.');
+      return {state: next, effects};
+    }
+    next.judged = 'match';
+    return answered(state, next, s, effects, say);
   }
   if (event.type !== 'press') return {state, effects};
   const next = {...state, played: state.played + 1};
-  if (!['imitate', 'by-ear'].includes(state.kind) || state.stepDone || state.target.unreachable.length) return {state: next, effects};
+  if (!['imitate', 'by-ear'].includes(state.kind) || state.stepDone || unreachable(state).length) return {state: next, effects};
   if (state.kind === 'by-ear' && !state.asked) return {state: next, effects};
   // Judge the press: a sequence wants its next note; a chord wants only its notes, complete when all are held.
   const want = state.target.keys[state.target.kind === 'sequence' ? state.pos : 0];
@@ -279,44 +393,60 @@ export function step(state, event) {
     return {state: next, effects};
   }
   next.judged = 'match';
+  // Two keys, one note: a key that sounds the expected pitch is a right answer, and the learner is told why.
+  const part = state.target.parts[state.target.kind === 'sequence' ? state.pos : 0];
+  const elsewhere = event.switch && !part.some(r => r.switches?.includes(event.switch));
   const partDone = state.target.kind === 'sequence' || want.every(k => held.has(k));
   if (!partDone) return {state: next, effects};
   const lastPart = state.target.kind === 'notes' || state.pos + 1 >= state.target.parts.length;
-  if (!lastPart) { next.pos = state.pos + 1; return {state: next, effects}; }
+  if (!lastPart) {
+    next.pos = state.pos + 1;
+    if (elsewhere) say('info', 'Right note on another key: that key sounds the same pitch. Go on.');
+    return {state: next, effects};
+  }
   // The item is complete.
   next.pos = 0;
   if (state.kind === 'imitate') {
     next.reps = state.reps + 1;
     next.attempts++;
     if (!state.missedThisRep) next.firstTries++;
+    if (!state.missedThisRep && state.hint === HINTS.length - 1) next.unaided++;
     next.missedThisRep = false;
     if (s.hint === 'fade' && !state.missedThisRep) next.hint = Math.min(HINTS.length - 1, state.hint + 1);
+    const same = elsewhere ? ' (on another key that sounds the same note)' : '';
     if (next.reps >= s.repeat) {
       next.stepDone = true;
-      say('good', s.repeat > 1 ? `Yes. ${s.repeat} times in a row: you can go on.` : 'Yes, that is it. You can go on.');
+      say('good', s.repeat > 1 ? `Yes${same}. ${s.repeat} times: you can go on, or practise it again.` : `Yes, that is it${same}. You can go on.`);
       effects.push({type: 'step-done', result: stepResult(next, false)});
-    } else say('good', next.hint > state.hint ? `Yes. Again, now with ${next.hint >= 2 ? 'no key outlined' : 'fewer keys outlined'}.` : 'Yes. Again.');
+    } else say('good', next.hint > state.hint ? `Yes${same}. Again, now with ${next.hint >= 2 ? 'no key outlined' : 'fewer keys outlined'}.` : `Yes${same}. Again.`);
     return {state: next, effects};
   }
-  // By ear: a first try counts only when nothing was lit and nothing was missed.
+  if (elsewhere) say('info', 'Right note on another key: that key sounds the same pitch.');
+  return answered(state, next, s, effects, say);
+}
+// A by-ear or choose question answered: a first try counts only when nothing was lit or revealed and nothing was missed.
+function answered(state, next, s, effects, say) {
   const first = next.tries === 0 && !state.revealed;
+  const by = state.kind === 'choose' ? 'recognised' : s.cue === 'name' ? 'found by name' : 'found by ear';
   next.attempts++;
   if (first) next.firstTries++;
   next.results = [...state.results, {item: state.order[state.question], first}];
   next.question = state.question + 1;
-  next.tries = 0; next.revealed = false; next.asked = false;
+  next.tries = 0; next.revealed = false; next.asked = state.kind === 'by-ear' && s.cue === 'name';
   if (next.question >= s.count) {
     next.stepDone = true;
-    say('good', `Done: ${next.firstTries} of ${s.count} found on the first try by ear.`);
+    say('good', `Done: ${next.firstTries} of ${s.count} ${by} on the first try.`);
     effects.push({type: 'step-done', result: stepResult(next, false)});
   } else {
-    next.target = resolveTarget(s.pool[state.order[next.question]], state.mapped, state.hand);
-    say('good', first ? 'Yes, found by ear. Listen to the next one.' : 'Yes. Listen to the next one.');
+    const item = s.pool[state.order[next.question]];
+    if (state.kind === 'choose') { next.answer = item.answer; next.chosen = null; } else next.target = resolveTarget(item, state.mapped, state.hand);
+    say('good', first ? `Yes, ${by}. ${s.cue === 'name' ? 'Find the next one.' : 'Listen to the next one.'}` : `Yes. ${s.cue === 'name' ? 'Find the next one.' : 'Listen to the next one.'}`);
   }
   return {state: next, effects};
 }
 function stepResult(state, skipped) {
-  return {step: state.step, kind: state.kind, skipped, attempts: state.attempts, misses: state.misses, firstTries: state.firstTries ?? null};
+  return {step: state.step, kind: state.kind, skipped, attempts: state.attempts, misses: state.misses, firstTries: state.firstTries ?? null,
+    unaided: state.unaided ?? null, replays: state.replays ?? 0};
 }
 
 // ---- Browser-local progress ------------------------------------------------------------------------------------
@@ -333,7 +463,7 @@ export function recordStep(progress, lesson, index, result, day) {
   const earlier = progress.lessons[lesson.id];
   const current = earlier && earlier.version === lesson.version ? earlier : {version: lesson.version, reached: 0, completed: null, steps: {}, ...(earlier ? {earlier: {version: earlier.version, completed: earlier.completed}} : {})};
   const steps = {...current.steps, [result.step]: {kind: result.kind, skipped: result.skipped, attempts: result.attempts, misses: result.misses,
-    firstTries: result.firstTries, day}};
+    firstTries: result.firstTries, ...(result.unaided != null ? {unaided: result.unaided} : {}), ...(result.replays ? {replays: result.replays} : {}), day}};
   const reached = Math.max(current.reached, Math.min(index + 1, lesson.steps.length - 1));
   return {...progress, lessons: {...progress.lessons, [lesson.id]: {...current, steps, reached}}};
 }
