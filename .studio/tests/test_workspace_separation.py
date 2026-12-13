@@ -248,7 +248,7 @@ def fixture_project(root):
 
 
 def render(root, monkeypatch):
-    from imageio_ffmpeg import get_ffmpeg_exe
+    from legacy_equivalence import _locked_ffmpeg as get_ffmpeg_exe
     monkeypatch.setattr(paths, "WORKSPACE", root)
     # A cold machine cache for each render, so every workspace is rendered, not reused.
     monkeypatch.setattr(paths, "CACHE", paths.STATE_ROOT / f"cache-{root.name}")

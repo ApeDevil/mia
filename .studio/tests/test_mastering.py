@@ -29,7 +29,7 @@ def tone(seconds=20, rate=RATE):
 
 
 def ebur128(x, tmp_path):
-    from imageio_ffmpeg import get_ffmpeg_exe
+    from legacy_equivalence import _locked_ffmpeg as get_ffmpeg_exe
     file = tmp_path / "x.wav"
     sf.write(file, x.T, RATE, subtype="FLOAT")
     text = subprocess.run([get_ffmpeg_exe(), "-nostats", "-i", str(file), "-af", "ebur128=peak=true", "-f", "null", "-"],
