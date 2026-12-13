@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Academy's lessons (issues 108 and 109): app-owned, versioned data in the mia-academy-lesson/1 format (academy-model.js
+// The Academy's lessons (issues 108, 109 and 110): app-owned, versioned data in the mia-academy-lesson/1 format (academy-model.js
 // validateLesson). Data only, no code: targets are scale degrees of the lesson's key, resolved through the configured
 // keyboard mapping when the lesson runs, so a lesson never names a switch, a host key or a letter it assumes.
 // Explanations are separate texts by id (plain language, at most two sentences, with the why), so they can be
@@ -12,12 +12,26 @@
 // ladder with note names, octaves across both hands and their registers, and the first intervals heard apart and
 // together. Each concept is heard first, then explained, then played with fading hints and finally found or
 // recognised without them.
+//
+// Musical combinations (issue 110) follow: major and minor scales (whole and half steps, the third that decides the
+// colour, the same shape from another home), every interval from home and the two sizes of third, triads as stacked
+// thirds in any octave, major and minor chords, the chords on every degree with their inversions and the diminished
+// chord on 7, and short chord progressions in two keys. Steps may play in their own key (tonal on the step), chord
+// targets say which positions count (match), and recall steps start without hints.
 const up = (degrees, beats = 1, at = 0) => degrees.map((d, i) => ({notes: [d], at: at + i * beats, beats}));
 const pair = (a, b, at = 0, velocity) => [{notes: [a], at, beats: 1, ...(velocity ? {velocity: velocity[0]} : {})},
   {notes: [b], at: at + 1.25, beats: 1.5, ...(velocity ? {velocity: velocity[1]} : {})}];
 const both = (a, b, at = 0) => [{notes: [a, b], at, beats: 2}];
 const left = degree => ({degree, hand: 'left'});
 const right = degree => ({degree, hand: 'right'});
+// Chords: each list of notes sounds together for `beats`, one after another.
+const chords = (list, beats = 2, at = 0) => list.map((notes, i) => ({notes, at: at + i * beats, beats}));
+const b3 = {degree: 3, altered: -1};
+// The diatonic triads of the right hand as one hand plays them: 1 to 4 in root position, 5 to 7 inverted (a hand holds
+// eight degrees), and the shapes that move least between neighbouring chords of a progression.
+const I = [1, 3, 5], ii = [2, 4, 6], iii = [3, 5, 7], IV = [4, 6, 8], V = [5, 7, 2], vi = [6, 8, 3], vii = [7, 2, 4];
+const IVc = [1, 4, 6], Vc = [2, 5, 7], vic = [1, 3, 6];
+const prog = list => ({sequence: list.map(notes => ({notes})), match: 'chord'});
 export const LESSONS = Object.freeze([
   {
     format: 'mia-academy-lesson/1', id: 'sound-and-keys', version: 1, title: 'Sound and keys', concept: 'sound-and-keys', requires: [],
@@ -174,6 +188,214 @@ export const LESSONS = Object.freeze([
       'both.ear': 'Now both notes sound together: find and hold the two keys you heard. Home is always one of them.',
       'explore': 'Hold two keys and listen to how well they blend; try every distance from home. Escape or All notes off silences everything at once.',
       'complete': 'You heard and played steps, thirds, fifths and octaves, apart and together, and named them by ear. Come back on another day: recognising them again after a break is what makes it stay.',
+    },
+  },
+
+  {
+    format: 'mia-academy-lesson/1', id: 'major-and-minor-scales', version: 1, title: 'Major and minor scales', concept: 'scales', requires: ['first-intervals'],
+    summary: 'Hear whole and half steps, play the minor scale with the same fingers, hear the third that decides the colour and move the scale to a new home.',
+    tonal: {root: 0, scale: 'major', hands: ['right'], lowerRow: 'off', left: 3, right: 4},
+    tempo: 84,
+    steps: [
+      {kind: 'listen', id: 'what-a-scale-is', title: 'What a scale is', play: [...up([1, 2, 3, 4, 5, 6, 7, 8]), {notes: [1], at: 9, beats: 2}], explain: 'scale.listen'},
+      {kind: 'listen', id: 'two-step-sizes', title: 'Whole and half steps', play: [...pair(1, 2), ...pair(3, 4, 3.5), ...pair(5, 6, 7), ...pair(7, 8, 10.5)], explain: 'steps.listen'},
+      {kind: 'choose', id: 'step-size', title: 'Whole or half step?',
+        options: [{id: 'whole', label: 'Whole step'}, {id: 'half', label: 'Half step'}],
+        pool: [{play: pair(1, 2), answer: 'whole'}, {play: pair(2, 3), answer: 'whole'}, {play: pair(3, 4), answer: 'half'}, {play: pair(4, 5), answer: 'whole'},
+          {play: pair(5, 6), answer: 'whole'}, {play: pair(7, 8), answer: 'half'}, {play: pair(4, 3), answer: 'half'}, {play: pair(8, 7), answer: 'half'}],
+        count: 8, explain: 'steps.choose'},
+      {kind: 'listen', id: 'minor-ladder', title: 'The minor scale', tonal: {scale: 'natural-minor'}, play: [...up([1, 2, 3, 4, 5, 6, 7, 8]), ...up([8, 7, 6, 5, 4, 3, 2, 1], 1, 9)], explain: 'minor.listen'},
+      {kind: 'imitate', id: 'minor-up', title: 'Climb the minor scale', tonal: {scale: 'natural-minor'}, target: {sequence: [1, 2, 3, 4, 5, 6, 7, 8]}, hint: 'fade', repeat: 4, explain: 'minor.imitate'},
+      {kind: 'imitate', id: 'minor-five', title: 'Up to 5 and home', tonal: {scale: 'natural-minor'}, target: {sequence: [1, 2, 3, 4, 5, 4, 3, 2, 1]}, hint: 'fade', repeat: 3, explain: 'minor.five'},
+      {kind: 'listen', id: 'the-third-decides', title: 'The third decides', tonal: {lowerRow: 'flat'}, play: [...up([1, 2, 3, 4, 5]), ...up([1, 2, b3, 4, 5], 1, 6)], explain: 'third.listen'},
+      {kind: 'choose', id: 'major-or-minor', title: 'Major or minor?', tonal: {lowerRow: 'flat'},
+        options: [{id: 'major', label: 'Major (bright)'}, {id: 'minor', label: 'Minor (darker)'}],
+        pool: [{play: up([1, 2, 3, 4, 5]), answer: 'major'}, {play: up([1, 2, b3, 4, 5]), answer: 'minor'}, {play: up([5, 4, 3, 2, 1]), answer: 'major'},
+          {play: up([5, 4, b3, 2, 1]), answer: 'minor'}, {play: up([1, 3, 5, 3, 1]), answer: 'major'}, {play: up([1, b3, 5, b3, 1]), answer: 'minor'}],
+        count: 8, explain: 'third.choose'},
+      {kind: 'imitate', id: 'new-home', title: 'The same fingers from G', tonal: {root: 7}, target: {sequence: [1, 2, 3, 4, 5, 6, 7, 8]}, hint: 'fade', repeat: 4, explain: 'transpose.imitate'},
+      {kind: 'imitate', id: 'from-memory', title: 'From memory', tonal: {root: 7}, target: {sequence: [1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1]}, hint: 'recall', repeat: 2, explain: 'recall.imitate'},
+      {kind: 'explore', id: 'play-freely', title: 'Play freely in minor', tonal: {scale: 'natural-minor'}, allow: {degrees: [1, 2, 3, 4, 5, 6, 7, 8]}, explain: 'explore'},
+    ],
+    texts: {
+      'scale.listen': 'A scale is the set of notes a key uses, in order from home to the home above. You have climbed this one already: it is the major scale of C, and every finger plays two neighbouring notes of it.',
+      'steps.listen': 'The steps of a scale come in two sizes: a whole step and a half step, the smallest distance between two notes. In the major scale the half steps fall from 3 to 4 and from 7 to 8, the middle and the pinky finger moving up.',
+      'steps.choose': 'Mia plays two neighbouring notes of the scale: is the distance a whole step or a half step? The half step sounds closer and more pulling; it is fine to compare with your own keys.',
+      'minor.listen': 'The minor scale starts from the same home with the same fingers, but its 3, 6 and 7 are a half step lower. Its half steps fall from 2 to 3 and from 5 to 6, which gives it a darker, more serious colour.',
+      'minor.imitate': 'Climb the minor scale from index to pinky: the movement is the one you know, only the sound changed. The outlines fade as you get it right.',
+      'minor.five': 'Climb to 5 and walk back home in minor. Listen to the third on the way: it is the note that sounds darker than in major.',
+      'third.listen': 'Major and minor first differ in the third: major uses the higher one, minor the note a half step lower. Your middle finger\'s lower key plays that lower third here, so one finger changes bright into dark.',
+      'third.choose': 'Mia plays five notes or a broken chord: does it sound major or minor? Many people find this hard at first, which is normal: it never holds you back, and it gets easier with practice.',
+      'transpose.imitate': 'Now home is G, and the same fingers play the major scale of G. The pattern of whole and half steps moves with home, so it sounds like the same scale, only higher.',
+      'recall.imitate': 'Play the G major scale up and back down from memory: nothing is outlined. After a slip one hint comes back, and it fades again as you get it right.',
+      'explore': 'Play freely in C minor: climb, jump and come back home, and listen to the darker colour. Escape or All notes off silences everything at once.',
+      'complete': 'You heard whole and half steps, played major and minor scales and moved a scale to a new home. Come back on another day: hearing major and minor again after a break is what makes it stay.',
+    },
+  },
+  {
+    format: 'mia-academy-lesson/1', id: 'every-interval', version: 1, title: 'Every interval from home', concept: 'intervals-2-to-8', requires: ['major-and-minor-scales'],
+    summary: 'Count intervals by steps, meet the fourth, sixth and seventh, name every interval from home and hear the two sizes of third.',
+    tonal: {root: 0, scale: 'major', hands: ['right'], lowerRow: 'off', left: 3, right: 4},
+    tempo: 80,
+    steps: [
+      {kind: 'listen', id: 'counting', title: 'Counting intervals', play: [2, 3, 4, 5, 6, 7, 8].flatMap((d, i) => pair(1, d, i * 3)), explain: 'count.listen'},
+      {kind: 'listen', id: 'new-intervals', title: 'Fourth, sixth and seventh', play: [...pair(1, 4), ...pair(1, 6, 3), ...pair(1, 7, 6), ...both(1, 4, 9), ...both(1, 6, 11.5), ...both(1, 7, 14)], explain: 'new.listen'},
+      {kind: 'imitate', id: 'fourth', title: 'Home and the fourth', target: {notes: [1, 4]}, hint: 'full', repeat: 2, explain: 'fourth.imitate'},
+      {kind: 'imitate', id: 'four-six-seven', title: 'Fourth, sixth, seventh', target: {sequence: [1, 4, 1, 6, 1, 7, 8]}, hint: 'fade', repeat: 3, explain: 'new.imitate'},
+      {kind: 'choose', id: 'name-it', title: 'Which interval?',
+        options: [{id: 'second', label: 'Second'}, {id: 'third', label: 'Third'}, {id: 'fourth', label: 'Fourth'}, {id: 'fifth', label: 'Fifth'}, {id: 'sixth', label: 'Sixth'}, {id: 'seventh', label: 'Seventh'}],
+        pool: [{play: pair(1, 2), answer: 'second'}, {play: pair(1, 3), answer: 'third'}, {play: pair(1, 4), answer: 'fourth'}, {play: pair(1, 5), answer: 'fifth'},
+          {play: pair(1, 6), answer: 'sixth'}, {play: pair(1, 7), answer: 'seventh'}, {play: both(1, 4), answer: 'fourth'}, {play: both(1, 6), answer: 'sixth'},
+          {play: both(1, 3), answer: 'third'}, {play: both(1, 5), answer: 'fifth'}],
+        count: 10, explain: 'name.choose'},
+      {kind: 'by-ear', id: 'play-the-second', title: 'Play the second note', context: [1], pool: [{notes: [3]}, {notes: [4]}, {notes: [5]}, {notes: [6]}, {notes: [7]}], count: 8, explain: 'second.ear'},
+      {kind: 'listen', id: 'two-thirds', title: 'Two sizes of third', play: [...both(1, 3), ...both(3, 5, 2.5), ...both(4, 6, 5), ...both(2, 4, 7.5)], explain: 'thirds.listen'},
+      {kind: 'choose', id: 'third-size', title: 'Major or minor third?',
+        options: [{id: 'major-third', label: 'Major third (wider)'}, {id: 'minor-third', label: 'Minor third (narrower)'}],
+        pool: [{play: both(1, 3), answer: 'major-third'}, {play: both(3, 5), answer: 'minor-third'}, {play: both(2, 4), answer: 'minor-third'},
+          {play: both(4, 6), answer: 'major-third'}, {play: both(5, 7), answer: 'major-third'}, {play: both(6, 8), answer: 'minor-third'}],
+        count: 8, explain: 'thirds.choose'},
+      {kind: 'explore', id: 'play-freely', title: 'Play freely', allow: {degrees: [1, 2, 3, 4, 5, 6, 7, 8]}, explain: 'explore'},
+    ],
+    texts: {
+      'count.listen': 'An interval is named by counting scale steps, counting both notes: home to 4 is a fourth, home to 6 a sixth. Here are all of them from home, from the second to the octave.',
+      'new.listen': 'The fourth sounds open but leans back towards home, the sixth sounds sweet and wide, and the seventh sounds tense, as if it wants to step up to the octave. Then the three sound together.',
+      'fourth.imitate': 'Hold home and the fourth together: your index home key and your middle finger\'s upper key. Listen to how open it sounds.',
+      'new.imitate': 'Play home and the fourth, home and the sixth, home and the seventh, and step up to the octave. The seventh resolving to the octave is one of the strongest pulls in music.',
+      'name.choose': 'Mia plays an interval from home, apart or together: which one is it? Count the steps on your keyboard if you are unsure; counting is how musicians check too.',
+      'second.ear': 'Mia plays home and then another note: play that second note. Hum the distance first if it helps, then count up from home.',
+      'thirds.listen': 'Thirds come in two sizes: home to 3 spans four half steps, a major third, while 3 to 5 spans only three, a minor third. Listen for the wider, brighter one and the narrower, darker one.',
+      'thirds.choose': 'Mia plays a third from the scale: is it the wide major third or the narrow minor third? These two sizes are what make chords major or minor in the next lessons.',
+      'explore': 'Hold home with one finger and try every other note against it, then try thirds between other fingers. Escape or All notes off silences everything at once.',
+      'complete': 'You can count and name every interval from home and tell the two thirds apart. Come back on another day: naming intervals again after a break is what makes it stay.',
+    },
+  },
+  {
+    format: 'mia-academy-lesson/1', id: 'building-chords', version: 1, title: 'Building chords', concept: 'triads', requires: ['every-interval'],
+    summary: 'Stack thirds into a triad, find the triad shapes on both rows and play a chord in any octave and order.',
+    tonal: {root: 0, scale: 'major', hands: ['right', 'left'], lowerRow: 'off', left: 3, right: 4},
+    tempo: 80,
+    steps: [
+      {kind: 'listen', id: 'stacking', title: 'Stacking thirds', play: [{notes: [1], at: 0, beats: 1.5}, {notes: [1, 3], at: 2, beats: 1.5}, {notes: [1, 3, 5], at: 4, beats: 2}, ...up([1, 3, 5], 1, 7), {notes: I, at: 10, beats: 2}], explain: 'stack.listen'},
+      {kind: 'imitate', id: 'home-triad', title: 'The triad on home', target: {notes: I}, hint: 'fade', repeat: 4, explain: 'triad.imitate'},
+      {kind: 'listen', id: 'more-triads', title: 'The same shape, other chords', play: chords([I, ii, iii, IV], 2), explain: 'shapes.listen'},
+      {kind: 'imitate', id: 'triad-on-two', title: 'The triad on 2', target: {notes: ii}, hint: 'fade', repeat: 3, explain: 'two.imitate'},
+      {kind: 'listen', id: 'any-octave', title: 'Any octave, any order',
+        play: [{notes: I, at: 0, beats: 2}, {notes: [left(1), left(3), left(5)], at: 2.5, beats: 2}, {notes: [left(1), left(5), right(3)], at: 5, beats: 2}, {notes: [right(3), right(5), right(8)], at: 7.5, beats: 2}],
+        explain: 'octave.listen'},
+      {kind: 'imitate', id: 'c-chord-anywhere', title: 'A C chord, anywhere', target: {notes: I, match: 'chord'}, hint: 'fade', repeat: 3, explain: 'anywhere.imitate'},
+      {kind: 'by-ear', id: 'find-the-chord', title: 'Find the chord', pool: [{notes: I, match: 'chord'}, {notes: ii, match: 'chord'}, {notes: IV, match: 'chord'}], count: 6, explain: 'chord.ear'},
+      {kind: 'explore', id: 'play-freely', title: 'Play freely', allow: {degrees: [1, 2, 3, 4, 5, 6, 7, 8]}, explain: 'explore'},
+    ],
+    texts: {
+      'stack.listen': 'A chord is three or more notes sounding together, and the commonest, a triad, stacks two thirds on a root: home, 3 and 5. On your keyboard that is three neighbouring fingers on one row, index, middle and ring.',
+      'triad.imitate': 'Hold index, middle and ring on their home keys together: that is the C chord. The outlines fade as you get it right.',
+      'shapes.listen': 'The same three-finger shape makes a triad wherever it sits: on the upper keys it is the chord on 2, and moved along it is the chord on 3 and on 4. Each chord sounds different because the key\'s own notes fill the shape.',
+      'two.imitate': 'Hold the three upper keys of index, middle and ring together: the triad on 2. It is the same shape one row up.',
+      'octave.listen': 'A chord keeps its name in any octave and in any order of its notes: C, E and G together are a C chord in the left hand, spread over both hands or with E at the bottom. What changes is only how full or bright it sounds.',
+      'anywhere.imitate': 'Play a C chord, C, E and G, in any octave, order or hand: the outline shows one way, but any position counts in this exercise. A note that is not C, E or G counts as a slip.',
+      'chord.ear': 'Mia plays a chord of the key: find it in any position, with either hand. Listen for its lowest note first, then fill in the thirds above it.',
+      'explore': 'Hold three-finger shapes on either row and in both hands, and listen to which sound bright and which darker; the held chord is named below. Escape or All notes off silences everything at once.',
+      'complete': 'You built triads from thirds, found them on both rows and played a chord in any position. Come back on another day: finding chords again after a break is what makes it stay.',
+    },
+  },
+  {
+    format: 'mia-academy-lesson/1', id: 'major-and-minor-chords', version: 1, title: 'Major and minor chords', concept: 'triad-quality', requires: ['building-chords'],
+    summary: 'Turn a major chord into a minor one with one finger, hear which chords of the key are major or minor, and find them by ear.',
+    tonal: {root: 0, scale: 'major', hands: ['right'], lowerRow: 'flat', left: 3, right: 4},
+    tempo: 80,
+    steps: [
+      {kind: 'listen', id: 'two-colours', title: 'Bright and dark', play: chords([I, [1, b3, 5], I], 2.5), explain: 'colours.listen'},
+      {kind: 'imitate', id: 'major-chord', title: 'C major', target: {notes: I}, hint: 'full', repeat: 2, explain: 'major.imitate'},
+      {kind: 'imitate', id: 'minor-chord', title: 'C minor', target: {notes: [1, b3, 5]}, hint: 'fade', repeat: 3, explain: 'minor.imitate'},
+      {kind: 'imitate', id: 'one-finger', title: 'Major, minor, major', target: {sequence: [{notes: I}, {notes: [1, b3, 5]}, {notes: I}]}, hint: 'fade', repeat: 3, explain: 'switch.imitate'},
+      {kind: 'listen', id: 'in-the-key', title: 'Major and minor in the key', play: chords([I, ii, iii, IV], 2.5), explain: 'key.listen'},
+      {kind: 'choose', id: 'which-colour', title: 'Major or minor chord?',
+        options: [{id: 'major', label: 'Major (bright)'}, {id: 'minor', label: 'Minor (darker)'}],
+        pool: [{play: chords([I]), answer: 'major'}, {play: chords([[1, b3, 5]]), answer: 'minor'}, {play: chords([ii]), answer: 'minor'}, {play: chords([IV]), answer: 'major'},
+          {play: chords([iii]), answer: 'minor'}, {play: up(I), answer: 'major'}, {play: up([1, b3, 5]), answer: 'minor'}],
+        count: 8, explain: 'colour.choose'},
+      {kind: 'by-ear', id: 'find-major-or-minor', title: 'Find it by ear', pool: [{notes: I}, {notes: [1, b3, 5]}], count: 4, explain: 'colour.ear'},
+      {kind: 'explore', id: 'play-freely', title: 'Play freely', allow: {degrees: [1, 2, 3, 4, 5, 6, 7, 8], lower: true}, explain: 'explore'},
+    ],
+    texts: {
+      'colours.listen': 'The same root and fifth with two different thirds: with the major third the chord sounds bright, with the minor third darker. Your middle finger\'s lower key plays the minor third, so one finger turns major into minor.',
+      'major.imitate': 'Hold the C major chord: index, middle and ring on their home keys. Keep it in your ear for the next step.',
+      'minor.imitate': 'Now C minor: keep index and ring on home and move your middle finger to its lower key. Listen to the colour change.',
+      'switch.imitate': 'Major, minor, major: keep index and ring down and move only your middle finger. The outlines fade as you get it right.',
+      'key.listen': 'The key\'s own notes already make some chords major and some minor: the chords on 1 and 4 are major, the chords on 2 and 3 are minor, without any lower key. It is the size of each chord\'s bottom third that decides.',
+      'colour.choose': 'Mia plays a chord, together or one note after another: major or minor? Many people find this hard at first, which is normal: it never holds you back, and you can always show the answer.',
+      'colour.ear': 'Mia plays C major or C minor: hold the chord you heard. Only the middle finger differs, so listen for the third.',
+      'explore': 'Hold a major chord and move your middle finger down and up again, then try the triads on 2, 3 and 4; the held chord is named below. Escape or All notes off silences everything at once.',
+      'complete': 'You turned major into minor with one finger and heard which chords of the key are major or minor. Come back on another day: hearing the difference again after a break is what makes it stay.',
+    },
+  },
+  {
+    format: 'mia-academy-lesson/1', id: 'chords-on-every-degree', version: 1, title: 'Chords on every degree', concept: 'diatonic-chords', requires: ['major-and-minor-chords'],
+    summary: 'Play the chord on every step of the scale, meet inversions, play the chord on 5 with its root at the bottom and the diminished chord on 7.',
+    tonal: {root: 0, scale: 'major', hands: ['right', 'left'], lowerRow: 'off', left: 3, right: 4},
+    tempo: 80,
+    steps: [
+      {kind: 'listen', id: 'one-row', title: 'Chords on 1 to 4', play: chords([I, ii, iii, IV], 2), explain: 'row.listen'},
+      {kind: 'imitate', id: 'climb-chords', title: 'Climb the chords', target: {sequence: [{notes: I}, {notes: ii}, {notes: iii}, {notes: IV}]}, hint: 'fade', repeat: 3, explain: 'row.imitate'},
+      {kind: 'listen', id: 'inversion', title: 'The chord on 5', play: [{notes: V, at: 0, beats: 2.5}, {notes: [left(5), left(7), right(2)], at: 3, beats: 2.5}, {notes: V, at: 6, beats: 2.5}], explain: 'inversion.listen'},
+      {kind: 'imitate', id: 'five-in-one-hand', title: 'The chord on 5 in one hand', target: {notes: V}, hint: 'fade', repeat: 3, explain: 'five.imitate'},
+      {kind: 'imitate', id: 'five-root-position', title: 'G at the bottom', target: {notes: [left(5), left(7), right(2)], match: 'root-position'}, hint: 'fade', repeat: 3, explain: 'root.imitate'},
+      {kind: 'listen', id: 'six-and-seven', title: 'The chords on 6 and 7', play: chords([vi, vii, I], 2.5), explain: 'six.listen'},
+      {kind: 'choose', id: 'which-quality', title: 'Major, minor or diminished?',
+        options: [{id: 'major', label: 'Major'}, {id: 'minor', label: 'Minor'}, {id: 'diminished', label: 'Diminished'}],
+        pool: [{play: chords([I]), answer: 'major'}, {play: chords([ii]), answer: 'minor'}, {play: chords([iii]), answer: 'minor'}, {play: chords([IV]), answer: 'major'},
+          {play: chords([V]), answer: 'major'}, {play: chords([vi]), answer: 'minor'}, {play: chords([vii]), answer: 'diminished'}],
+        count: 7, explain: 'quality.choose'},
+      {kind: 'by-ear', id: 'find-any-position', title: 'Find the chord', pool: [{notes: I, match: 'chord'}, {notes: IV, match: 'chord'}, {notes: V, match: 'chord'}, {notes: vi, match: 'chord'}], count: 8, explain: 'find.ear'},
+      {kind: 'explore', id: 'play-freely', title: 'Play freely', allow: {degrees: [1, 2, 3, 4, 5, 6, 7, 8]}, explain: 'explore'},
+    ],
+    texts: {
+      'row.listen': 'Every step of the scale carries its own triad, built only from the key\'s notes. The chords on 1, 2, 3 and 4 fit in one hand as the three-finger shape with their root at the bottom.',
+      'row.imitate': 'Play the chords on 1, 2, 3 and 4 one after another, moving the three-finger shape along. The outlines fade as you get it right.',
+      'inversion.listen': 'The chord on 5 is G, B and D, but one hand holds only eight steps, so it plays the same notes in another order, with D at the bottom. The same chord with another note lowest is called an inversion: in the middle you hear it with G at the bottom, across both hands.',
+      'five.imitate': 'Play the chord on 5 in one hand: ring and pinky on their home keys and the index finger\'s upper key. It is G major with D at the bottom.',
+      'root.imitate': 'Now put G at the bottom: left ring and pinky home keys with your right index finger\'s upper key. Any octave and order counts here, as long as G is the lowest note.',
+      'six.listen': 'On 6 the chord is A minor, again with another note at the bottom; on 7 it is diminished, two minor thirds stacked, the tensest chord of the key. The diminished chord pulls strongly towards home, so it is followed here by the chord on 1.',
+      'quality.choose': 'Mia plays one chord of the key: is it major, minor or diminished? In every major key the pattern is the same: major on 1, 4 and 5, minor on 2, 3 and 6, diminished on 7.',
+      'find.ear': 'Mia plays a chord of the key: find it in any position, with either hand. Any inversion counts, so find its notes first and worry about their order later.',
+      'explore': 'Play the chord on every step with one hand, then try the chord on 5 with G at the bottom in both hands; the held chord is named below. Escape or All notes off silences everything at once.',
+      'complete': 'You played the chord on every step of the key, met inversions and the diminished chord. Come back on another day: finding the chords again after a break is what makes it stay.',
+    },
+  },
+  {
+    format: 'mia-academy-lesson/1', id: 'chord-progressions', version: 1, title: 'Chords in a row', concept: 'chord-progressions', requires: ['chords-on-every-degree'],
+    summary: 'Play I IV V I and I vi IV V with shapes that move least, hear which endings sound finished, and play them from memory in G major.',
+    tonal: {root: 0, scale: 'major', hands: ['right'], lowerRow: 'off', left: 3, right: 4},
+    tempo: 84,
+    steps: [
+      {kind: 'listen', id: 'away-and-home', title: 'Away and home again', play: chords([I, IVc, Vc, I], 2), explain: 'away.listen'},
+      {kind: 'imitate', id: 'one-four-five', title: 'I IV V I', target: prog([I, IVc, Vc, I]), hint: 'fade', repeat: 4, explain: 'one.imitate'},
+      {kind: 'choose', id: 'finished', title: 'Finished or not?',
+        options: [{id: 'home', label: 'Finished'}, {id: 'away', label: 'Not finished'}],
+        pool: [{play: chords([I, IVc, Vc, I]), answer: 'home'}, {play: chords([I, IVc, Vc]), answer: 'away'}, {play: chords([I, Vc, I]), answer: 'home'},
+          {play: chords([I, vic, IVc, Vc]), answer: 'away'}, {play: chords([IVc, Vc, I]), answer: 'home'}, {play: chords([I, IVc]), answer: 'away'}],
+        count: 6, explain: 'finished.choose'},
+      {kind: 'listen', id: 'one-six-four-five', title: 'I vi IV V', play: chords([I, vic, IVc, Vc, I], 2), explain: 'six.listen'},
+      {kind: 'imitate', id: 'one-six-four-five-one', title: 'I vi IV V I', target: prog([I, vic, IVc, Vc, I]), hint: 'fade', repeat: 4, explain: 'six.imitate'},
+      {kind: 'listen', id: 'new-key', title: 'The same in G', tonal: {root: 7}, play: chords([I, IVc, Vc, I], 2), explain: 'key.listen'},
+      {kind: 'imitate', id: 'in-g', title: 'I IV V I in G', tonal: {root: 7}, target: prog([I, IVc, Vc, I]), hint: 'fade', repeat: 3, explain: 'key.imitate'},
+      {kind: 'imitate', id: 'from-memory', title: 'From memory', tonal: {root: 7}, target: prog([I, vic, IVc, Vc, I]), hint: 'recall', repeat: 2, explain: 'recall.imitate'},
+      {kind: 'by-ear', id: 'which-chord', title: 'Which chord came next?', tonal: {root: 7}, context: [1], pool: [{notes: I, match: 'chord'}, {notes: IVc, match: 'chord'}, {notes: Vc, match: 'chord'}, {notes: vic, match: 'chord'}], count: 6, explain: 'which.ear'},
+      {kind: 'explore', id: 'play-freely', title: 'Play freely in G', tonal: {root: 7}, allow: {degrees: [1, 2, 3, 4, 5, 6, 7, 8]}, explain: 'explore'},
+    ],
+    texts: {
+      'away.listen': 'Chords in a row move away from home and back: the chords on 1, 4, 5 and 1 again, written I IV V I. The shapes move as little as possible, because notes that two chords share can stay where they are.',
+      'one.imitate': 'Play the four chords one after another. Any position of each chord counts here; the outline shows the one that moves least, keeping home under your index finger for the first two.',
+      'finished.choose': 'Mia plays a few chords: does it sound finished or not? Only a return to the home chord sounds like an ending; stopping on 5 leaves the music hanging.',
+      'six.listen': 'Another favourite order is I vi IV V, heard in countless songs. From the home chord only your ring finger moves to its upper key to reach the chord on 6, which is why the two sound so close.',
+      'six.imitate': 'Play I vi IV V and back to I. Any position counts; moving as few fingers as possible makes it smooth.',
+      'key.listen': 'The same shapes from a new home: this is G major. Everything moved up together, so the progression sounds the same, only higher.',
+      'key.imitate': 'Play I IV V I in G with the same finger shapes as in C. Your hand already knows it: only the sound moved.',
+      'recall.imitate': 'Play I vi IV V I in G from memory: nothing is outlined. After a slip one hint comes back, and it fades again as you get it right.',
+      'which.ear': 'After home, Mia plays one chord of G major: find it in any position. Ask yourself first whether it sounds like home, near home or far away.',
+      'explore': 'Make your own chord orders in G: start and end on the home chord and wander in between; the held chord is named below. Escape or All notes off silences everything at once.',
+      'complete': 'You played two of the most common chord progressions in two keys, and from memory. Come back on another day: playing them again after a break is what makes it stay.',
     },
   },
 ]);
