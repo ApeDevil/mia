@@ -68,7 +68,7 @@ def passage(start):
 
 def test_waiting_jobs_report_queued_with_their_position_and_run_in_order(workers):
     first = mia_core.run_job(PROJECT)
-    assert first["state"] in {"queued", "running"} and first["position"] in {1, None}
+    assert first["state"] in {"queued", "running"} and first.get("position") in {1, None}   # running has no position
     until(first["id"], "running")
     joined = mia_core.run_job(PROJECT)   # the same request while it is unfinished joins it
     assert joined["id"] == first["id"] and joined["joined"] is True and len(workers.started) == 1
