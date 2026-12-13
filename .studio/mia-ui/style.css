@@ -1275,3 +1275,12 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .ac-keys .kb-key.ac-demo .ac-mark-demo, .ac-keys .kb-key.ac-expect .ac-mark-expect, .ac-keys .kb-key.ac-match .ac-mark-match, .ac-keys .kb-key.ac-miss .ac-mark-miss { display:inline }
 .ac-keys .kb-key.ac-demo rect:not(.kb-finger):not(.ac-mark-expect) { fill:var(--sound-fill-hi); stroke:var(--sound-mark); stroke-width:2.2 }
 .ac-keys .kb-key.ac-quiet { opacity:.45 }
+.ac-prompt { font-size:var(--text-md) }
+.ac-prompt strong { font-size:1.25em; letter-spacing:.02em }
+.ac-options { flex-wrap:wrap }
+.ac-option { min-width:9ch; font-weight:600 }
+.ac-option.good { border-color:var(--state-positive); color:var(--state-positive) }
+.ac-option.good::before { content:'✓ ' }
+.ac-option.miss { border-color:var(--state-error); color:var(--state-error) }
+.ac-option.miss::before { content:'✗ ' }
+.ac-option.answer { outline:2px dashed var(--intent-mark); outline-offset:2px }
