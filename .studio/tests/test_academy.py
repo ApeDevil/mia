@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Academy (#108): the boundary of the browser-only lesson modules, on the checkout itself.
+"""Academy (#108, #109): the boundary of the browser-only lesson modules, on the checkout itself.
 
 Lessons run entirely in the browser (mia-ui/academy*.js, qualified by tests/browser/verify-academy-model.mjs and
 verify-academy.cjs) and need no project. These tests pin what the Core side can see: the modules are served, the model
@@ -63,3 +63,15 @@ def test_the_academy_reuses_the_keyboard_and_loads_lazily():
     app = (UI / "app.js").read_text()
     assert not re.search(r"^import .*academy", app, re.M)
     assert "import('/academy.js')" in app and "['Academy','academy']" in app
+
+
+def test_the_orientation_lessons_follow_the_introductory_lesson():
+    # Musical orientation (#109): four lessons after the introductory one, each requiring the one before it,
+    # qualified by tests/browser/verify-academy-orientation.mjs and .cjs.
+    lessons = code("academy-lessons.js")
+    ids = re.findall(r"format: 'mia-academy-lesson/1', id: '([a-z-]+)'", lessons)
+    assert ids == ["sound-and-keys", "higher-and-lower", "steps-and-names", "octaves-and-registers", "first-intervals"]
+    for before, after in zip(ids, ids[1:]):
+        assert re.search(rf"id: '{after}'[^\n]*requires: \['{before}'\]", lessons), after
+    for name in ("verify-academy-orientation.mjs", "verify-academy-orientation.cjs"):
+        assert (studio.STUDIO / "tests" / "browser" / name).is_file()
