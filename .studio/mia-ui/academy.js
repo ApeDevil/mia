@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Academy (issues 108, 109 and 110): learning music by ear on the artist's own keyboard, without a project. A lesson runs the
+// The Academy (issues 108, 109, 110 and 111): learning music by ear on the artist's own keyboard, without a project. A lesson runs the
 // sound-first loop (listen, explanation, imitation with fading hints, finding by ear, free play) on the same playable
 // surface as Studio → Keyboard (keyboard-surface.js): the configured LYNX v4 layout, this browser's binding and
 // calibration, the effective LYNXtone mapping, the note lifecycle and the one audition host on the page's audio
@@ -16,6 +16,12 @@
 // when the Academy first opens, and progress is written to this browser at the end of a step. The Academy never
 // opens, reads or edits a project, and never changes the Keyboard workspace's saved settings (it only reads this
 // browser's calibration of the keyboard, which describes the hardware).
+//
+// Adaptive practice (issue 111, academy-practice.js): every imitate, by-ear and choose step finished in a lesson is
+// guided practice of one item (finding keys, playing what you hear, naming what you hear). Practice runs a short
+// session of due items as a lesson through the same runner, in a new key once an item has been recalled on an earlier
+// day, and records each check once. The record stays in this browser with the lesson progress; it can be exported to
+// a file, imported from one, and cleared, each replacement asked first.
 import {escape, icon, preference, remember} from '/ui.js';
 import {FALLBACK_SCALES, createNoteState, noteName, chordName, validateLayout, codeLabel} from '/keyboard-model.js';
 import {LYNX_V4} from '/lynx-v4-layout.js';
@@ -24,6 +30,8 @@ import {createAudition} from '/keyboard-audition.js';
 import {validateLesson, lessonSettings, startLesson, remapLesson, step as advance, currentStep, expected, unreachable, demonstration,
   targetDemonstration, question, replayShows, readProgress, recordStep, recordComplete, resumeIndex, today, placeText} from '/academy-model.js';
 import {LESSONS} from '/academy-lessons.js';
+import {SKILLS, SKILL_LABELS, catalogue, itemId, readSkills, recordGuided, recordCheck, outcomeOf, status, isDue, summary, weakest,
+  planSession, helpSession, sessionLesson, exportProgress, importProgress, PRACTICE_ID} from '/academy-practice.js';
 
 const KIND_LABELS = {listen: 'Listen', imitate: 'Play it', 'by-ear': 'Find it by ear', 'by-name': 'Find it by name', choose: 'Which one?', explore: 'Explore'};
 const kindOf = step => (step.kind === 'by-ear' && step.cue === 'name' ? 'by-name' : step.kind);
@@ -41,6 +49,14 @@ export function createAcademy({op}) {
   // Lessons are validated once; a lesson that does not validate is listed with its problem and cannot start.
   const lessons = LESSONS.map(raw => { try { return {lesson: validateLesson(raw)}; } catch (error) { return {id: raw?.id || '?', title: raw?.title || raw?.id || 'Lesson', error: error.message}; } });
   let progress = readProgress(preference('academy-progress', null));
+  let skills = readSkills(progress.skills);
+  const items = catalogue(lessons.filter(e => e.lesson).map(e => e.lesson));
+  const itemOf = (lessonId, stepId) => items.find(i => i.id === itemId(lessonId, stepId));
+  // The practice session running (its plan, the outcome recorded for each step, a step recorded only once), an inline
+  // confirmation waiting (clear or import), and the day: the learner's calendar day, or one a check sets.
+  let practice = null, confirming = null, dayOverride = null;
+  const day = () => dayOverride || today();
+  const save = () => { progress = {...progress, skills}; remember('academy-progress', progress); };
   let lesson = null, run = null, feedback = {tone: 'info', text: ''}, message = '';
   let settings = {...FREE_SETTINGS}, mapped = null, bound = new Map(), codeToKey = new Map();
   const pressed = new Map();                  // source → switch id
@@ -214,20 +230,33 @@ export function createAcademy({op}) {
   function open(id, {restart = false} = {}) {
     const entry = lessons.find(l => l.lesson?.id === id);
     if (!entry) return;
+    practice = null;
+    startRun(entry.lesson, restart ? 0 : resumeIndex(progress, entry.lesson));
+  }
+  function startRun(value, index) {
     release();
-    lesson = entry.lesson; run = null;
+    lesson = value; run = null; confirming = null;
     settings = {...lessonSettings(lesson), dynamics: 3};
     remap();
-    run = begin(restart ? 0 : resumeIndex(progress, lesson), Date.now() >>> 0);
+    run = begin(index, Date.now() >>> 0);
     remap();
     feedback = {tone: 'info', text: run.index ? `Continuing at step ${run.index + 1} of ${lesson.steps.length}.` : ''};
     if (!enabled) enable();
     draw();
     container?.querySelector('[data-ac-step] h2')?.focus({preventScroll: true});
   }
+  // A practice session: the plan becomes a lesson run by the same runner. `planned` defaults to today's plan.
+  function startPractice(planned = planSession(skills, items, day())) {
+    if (!planned.length) return;
+    let value;
+    try { value = validateLesson(sessionLesson(planned, {title: planned[0].mode === 'help' ? 'Going over the missed ones' : 'Practice'})); }
+    catch (error) { message = `Practice cannot start: ${error.message}`; paintStatus(); return; }
+    practice = {planned, outcomes: new Array(planned.length).fill(null)};
+    startRun(value, 0);
+  }
   function leave() {
     release();
-    lesson = null; run = null; feedback = {tone: 'info', text: ''};
+    lesson = null; run = null; practice = null; feedback = {tone: 'info', text: ''};
     settings = {...FREE_SETTINGS};
     remap();
     draw();
@@ -239,8 +268,22 @@ export function createAcademy({op}) {
     run = result.state;
     for (const effect of result.effects) {
       if (effect.type === 'feedback') feedback = {tone: effect.tone, text: effect.text};
-      if (effect.type === 'step-done') { progress = recordStep(progress, lesson, before, effect.result, today()); remember('academy-progress', progress); }
-      if (effect.type === 'complete') { progress = recordComplete(progress, lesson, today()); remember('academy-progress', progress); feedback = {tone: 'good', text: `Lesson complete: ${lesson.title}.`}; }
+      if (effect.type === 'step-done' && practice) {
+        // A practice check is recorded once: practising a step again afterwards is extra practice, not a second check.
+        const planned = practice.planned[before];
+        if (planned && !practice.outcomes[before]) {
+          const outcome = outcomeOf(planned, effect.result);
+          practice.outcomes[before] = outcome || {skipped: true};
+          if (outcome) { skills = recordCheck(skills, planned.item, outcome, day(), planned.root); save(); }
+        }
+      } else if (effect.type === 'step-done') {
+        progress = recordStep(progress, lesson, before, effect.result, day());
+        const item = itemOf(lesson.id, effect.result.step);
+        if (item && !effect.result.skipped) skills = recordGuided(skills, item, day());
+        save();
+      }
+      if (effect.type === 'complete' && practice) feedback = {tone: 'good', text: 'Practice done.'};
+      else if (effect.type === 'complete') { progress = recordComplete(progress, lesson, day()); save(); feedback = {tone: 'good', text: `Lesson complete: ${lesson.title}.`}; }
     }
     if (run.index !== before) {
       // A step in another key: every note ends before the surface plays in the new mapping.
@@ -363,10 +406,69 @@ export function createAcademy({op}) {
       ${l.requires.length ? `<p class="quiet" data-ac-requires>After ${l.requires.map(id => escape(lessons.find(e => e.lesson?.id === id)?.lesson.title || id)).join(', ')}</p>` : ''}
       <div class="tools">${action}</div></article>`;
   }
+  // ---- Practice and progress ------------------------------------------------------------------------------------
+  const ROOT_NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+  const REASONS = {due: 'Due today', review: 'Coming back to it', neighbour: 'Mixed in from the same lesson', again: 'Again, with help'};
+  const longDay = value => new Date(`${value}T12:00:00`).toLocaleDateString(undefined, {weekday: 'short', day: 'numeric', month: 'short'});
+  function practiceLine(planned) {
+    if (!planned) return '';
+    const away = planned.root !== planned.item.root;
+    const how = planned.mode === 'recall' ? 'From memory: a slip brings one hint back.' : planned.mode === 'fade' || planned.mode === 'help'
+      ? 'With help: every key outlined at first, then fewer.' : 'Answer on the first try; replay as often as you like.';
+    return `<p class="quiet ac-practice-line" data-ac-practice-reason="${escape(planned.reason)}" data-ac-practice-root="${planned.root}">
+      <span class="badge">${escape(REASONS[planned.reason] || '')}</span> <span class="badge">${escape(SKILL_LABELS[planned.item.skill])}</span>
+      ${away ? `<span class="badge" data-ac-transfer>In a new key: ${escape(ROOT_NAMES[planned.root])}</span>` : ''} ${escape(how)}</p>`;
+  }
+  function practiceDoneView() {
+    const rows = practice.planned.map((p, n) => {
+      const o = practice.outcomes[n], r = skills[p.item.id];
+      const result = !o ? 'Not done' : o.skipped ? 'Skipped: not playable on this keyboard' : o.help ? 'Done with help'
+        : o.ok ? (o.of ? `Done: ${o.got} of ${o.of} on the first try` : 'Done from memory') : (o.of ? `Not yet: ${o.got} of ${o.of} on the first try` : 'Not yet from memory');
+      return `<li data-ac-practice-result="${escape(p.item.id)}" data-ok="${o?.ok ? 'yes' : 'no'}"><strong>${escape(p.item.step.title || p.item.lesson.title)}</strong>
+        <span class="quiet">${escape(p.item.lesson.title)} · ${escape(SKILL_LABELS[p.item.skill])}${p.root !== p.item.root ? ` · in ${escape(ROOT_NAMES[p.root])}` : ''}</span>
+        <span class="${o?.ok ? 'good' : ''}">${escape(result)}${r?.due ? ` · next ${escape(longDay(r.due))}` : ''}</span></li>`;
+    }).join('');
+    const missed = practice.planned.filter((p, n) => practice.outcomes[n] && !practice.outcomes[n].ok && !practice.outcomes[n].help && !practice.outcomes[n].skipped);
+    return `<section class="surface ac-step" data-ac-step="complete" data-ac-practice-done aria-label="Practice done"><p class="eyebrow">${escape(lesson.title)}</p><h2 tabindex="-1">Practice done</h2>
+      <p>Each item comes back on its own day: sooner when it needed help, later each time it comes from memory. A missed day changes nothing; the items simply wait.</p>
+      <ul class="ac-results">${rows}</ul>
+      <div class="tools">${missed.length && practice.planned[0].mode !== 'help' ? button('restart', `Go over the ${missed.length === 1 ? 'missed one' : `${missed.length} missed ones`} with help`, 'practise-help', {cls: 'primary'}) : ''}
+        ${button('close', 'Back to lessons', 'leave', {cls: missed.length ? '' : 'primary'})}</div>
+      <p role="status" class="ac-feedback good" data-ac-feedback>${escape(feedback.text)}</p></section>`;
+  }
+  function practicePanel() {
+    const today_ = day(), plan = planSession(skills, items, today_);
+    const met = items.filter(i => skills[i.id]);
+    const due = met.filter(i => isDue(skills[i.id], today_));
+    const next = met.map(i => skills[i.id].due).filter(d => d && d > today_).sort()[0];
+    const lines = summary(skills, items, today_);
+    const first = lessons.find(e => e.lesson)?.lesson;
+    const head = !met.length ? `<p data-ac-due="0">Nothing to practise yet. Finish a step of <strong>${escape(first?.title || 'a lesson')}</strong> and it comes back here the next day.</p>`
+      : due.length ? `<p data-ac-due="${due.length}"><strong>${due.length} due today.</strong> A session takes up to ${plan.length}, mixed with neighbours and older ones; the rest wait for the next.</p>`
+      : `<p data-ac-due="0">Nothing due today${next ? `; next on ${escape(longDay(next))}` : ''}. You can practise anyway: it counts, without moving anything sooner.</p>`;
+    const table = met.length ? `<div class="ac-skills-wrap" tabindex="0" role="region" aria-label="Practice progress by skill"><table class="ac-skills" data-ac-skills><caption class="quiet">Learned: played or named without help on two different days. Counts, not scores.</caption>
+      <thead><tr><th scope="col">Skill</th><th scope="col">Learned</th><th scope="col">Learning</th><th scope="col">With help only</th><th scope="col">Slipping</th><th scope="col">Due</th><th scope="col">In a new key</th></tr></thead>
+      <tbody>${SKILLS.map(k => { const l = lines[k]; return `<tr data-ac-skill="${k}"><th scope="row">${escape(SKILL_LABELS[k])}</th><td>${l.learned}</td><td>${l.learning}</td><td>${l.guided}</td><td>${l.slipping}</td><td>${l.due}</td><td>${l.transferred}</td></tr>`; }).join('')}</tbody></table></div>
+      <p class="quiet">Of ${items.length} items in the lessons, ${met.length} met so far. An item not met yet is not counted as unknown.</p>` : '';
+    const weak = weakest(skills, items);
+    const weakList = weak.length ? `<p class="quiet" data-ac-weak>Comes back more often: ${weak.map(i => `${escape(i.step.title || i.step.id)} (${escape(i.lesson.title)}${status(skills[i.id]) === 'slipping' ? ', slipping' : ''})`).join(', ')}.</p>` : '';
+    const confirm = confirming === 'clear' ? `<div class="take-warning" role="alert" data-ac-confirm="clear">Clear all Academy progress in this browser? Lessons start from the beginning and practice from nothing.
+        <div class="tools">${button('delete', 'Clear progress', 'confirm', {cls: 'danger'})}${button('close', 'Keep it', 'cancel')}</div></div>`
+      : confirming?.kind === 'import' ? `<div class="take-warning" role="alert" data-ac-confirm="import">Replace this browser's Academy progress with the file's (${Object.keys(confirming.progress.lessons).length} lessons, ${Object.keys(confirming.progress.skills).length} practice items, exported ${escape(confirming.exported || 'on an unknown day')})?
+        <div class="tools">${button('import', 'Replace progress', 'confirm', {cls: 'primary'})}${button('close', 'Keep mine', 'cancel')}</div></div>` : '';
+    return `<section class="surface ac-practice" data-ac-practice aria-label="Practice"><h3>Practice</h3>${head}
+      <div class="tools">${button('play', due.length ? 'Practise now' : 'Practise anyway', 'practise', {cls: due.length ? 'primary' : '', disabled: !met.length})}</div>
+      ${table}${weakList}
+      <div class="tools ac-progress-tools">${button('export', 'Export progress', 'export', {title: 'Save this browser\'s Academy progress to a file'})}
+        ${button('import', 'Import progress', 'import', {title: 'Replace this browser\'s Academy progress with an exported file (asked first)'})}
+        <input type="file" accept="application/json,.json" hidden data-ac-import-file aria-label="Exported Academy progress file">
+        ${button('delete', 'Clear progress', 'clear', {disabled: !met.length && !Object.keys(progress.lessons).length})}</div>${confirm}</section>`;
+  }
   function overview() {
     return `<section class="ac-overview" aria-label="Lessons"><div class="ac-intro"><h2>Learn by ear on your keyboard</h2>
       <p>Every lesson starts with sound: listen first, then play what you heard with fewer and fewer hints, then find it by ear. Keys are named by their step from home (1–8) first and their letter name second.</p>
       <p class="quiet">Progress stays in this browser. Nothing here touches a project.</p></div>
+      ${practicePanel()}
       <div class="ac-lessons">${lessons.map(lessonCard).join('')}</div></section>`;
   }
   function runnerView() {
@@ -377,6 +479,7 @@ export function createAcademy({op}) {
     const text = lesson.texts[s.explain];
     let actions = '', status = '';
     const voice = localVoice();
+    if (run.complete && practice) return practiceDoneView();
     if (run.complete) {
       return `<section class="surface ac-step" data-ac-step="complete" aria-label="Lesson complete"><p class="eyebrow">${escape(lesson.title)}</p><h2 tabindex="-1">Lesson complete</h2>
         <p data-ac-complete-text>${escape(lesson.texts.complete || 'Come back to it on another day: finding it again after a break is what makes it stay.')}</p>
@@ -418,6 +521,7 @@ export function createAcademy({op}) {
       <p class="eyebrow">${escape(lesson.title)} · step ${run.index + 1} of ${total} · ${escape(KIND_LABELS[kindOf(s)])}</p>
       <ol class="ac-steps" aria-hidden="true">${lesson.steps.map((x, i) => `<li class="${i < run.index ? 'done' : i === run.index ? 'current' : ''}"></li>`).join('')}</ol>
       <h2 tabindex="-1">${escape(s.title || KIND_LABELS[kindOf(s)])}</h2>
+      ${practice ? practiceLine(practice.planned[run.index]) : ''}
       ${s.tonal ? `<p class="quiet" data-ac-key>${icon('keys')} This step plays in ${escape(mapped.scale.name)} from ${escape(noteName(12 + settings.root, mapped.flats).replace(/\d+$/, ''))}.</p>` : ''}
       <p class="ac-explain" data-ac-explain>${escape(text)}</p>
       ${blocked.length ? `<p class="take-warning" data-ac-unreachable>${icon('warn')} This step cannot be played on this keyboard: ${escape(blocked.join('; '))}. Nothing else is played in its place.</p>` : ''}
@@ -463,7 +567,43 @@ export function createAcademy({op}) {
     if (action === 'again') { clearTimeout(askTimer); stopDemo(); dispatch({type: 'again'}); return; }
     if (action === 'continue' || action === 'skip') { dispatch({type: action}); return; }
     if (action === 'speak') { speak(lesson.texts[currentStep(run).explain]); return; }
-    if (action === 'stop-speech') { stopSpeech(); paintRunner(); }
+    if (action === 'stop-speech') { stopSpeech(); paintRunner(); return; }
+    if (action === 'practise') { startPractice(); return; }
+    if (action === 'practise-help') {
+      const missed = practice.planned.filter((p, n) => practice.outcomes[n] && !practice.outcomes[n].ok && !practice.outcomes[n].help && !practice.outcomes[n].skipped);
+      startPractice(helpSession(missed)); return;
+    }
+    if (action === 'export') { exportFile(); return; }
+    if (action === 'import') { container.querySelector('[data-ac-import-file]')?.click(); return; }
+    if (action === 'clear') { confirming = 'clear'; paintRunner(); return; }
+    if (action === 'cancel') { confirming = null; paintRunner(); return; }
+    if (action === 'confirm') {
+      if (confirming === 'clear') { progress = readProgress(null); skills = {}; save(); message = 'Academy progress cleared in this browser.'; }
+      else if (confirming?.kind === 'import') { progress = confirming.progress; skills = readSkills(progress.skills); save(); message = 'Academy progress imported.'; }
+      confirming = null; paintRunner(); paintStatus();
+    }
+  }
+  // Export writes a file through the browser's own download (no request); import reads a chosen file and asks first.
+  function exportFile() {
+    const blob = new Blob([JSON.stringify(exportProgress({...progress, skills}, day()), null, 1)], {type: 'application/json'});
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `mia-academy-progress-${day()}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    message = 'Progress exported to a file.'; paintStatus();
+  }
+  async function onChange(event) {
+    const input = event.target.closest('[data-ac-import-file]');
+    if (!input?.files?.length) return;
+    const file = input.files[0];
+    input.value = '';
+    try {
+      if (file.size > 2 * 1024 * 1024) throw new TypeError('the file is larger than an Academy progress file can be');
+      const value = JSON.parse(await file.text());
+      confirming = {kind: 'import', progress: importProgress(value, readProgress), exported: value.exported};
+    } catch (error) { confirming = null; message = `Not imported: ${error.message}.`; }
+    paintRunner(); paintStatus();
   }
   const onVoices = () => { if (run && container) paintRunner(); };
 
@@ -485,6 +625,7 @@ export function createAcademy({op}) {
       document.addEventListener('visibilitychange', onVisibility);
       globalThis.speechSynthesis?.addEventListener?.('voiceschanged', onVoices);
       container.addEventListener('click', onClick);
+      container.addEventListener('change', onChange);
       container.addEventListener('pointerdown', onPointerDown);
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) container.addEventListener(type, onPointerUp);
       remap();
@@ -506,6 +647,7 @@ export function createAcademy({op}) {
       document.removeEventListener('visibilitychange', onVisibility);
       globalThis.speechSynthesis?.removeEventListener?.('voiceschanged', onVoices);
       container.removeEventListener('click', onClick);
+      container.removeEventListener('change', onChange);
       container.removeEventListener('pointerdown', onPointerDown);
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) container.removeEventListener(type, onPointerUp);
       container = null;
@@ -530,6 +672,12 @@ export function createAcademy({op}) {
       settings: () => ({...settings}), scales: () => scaleSource,
       progress: () => JSON.parse(JSON.stringify(progress)),
       speaking: () => speaking,
+      // Adaptive practice: the checks set the day (never stored), read the skill record, the plan and the session.
+      setDay: value => { dayOverride = value || null; if (!run) paintRunner(); return day(); },
+      day: () => day(),
+      skills: () => JSON.parse(JSON.stringify(skills)),
+      plan: () => planSession(skills, items, day()).map(p => ({id: p.item.id, reason: p.reason, root: p.root, mode: p.mode, skill: p.item.skill})),
+      practice: () => practice && {planned: practice.planned.map(p => ({id: p.item.id, reason: p.reason, root: p.root, mode: p.mode})), outcomes: practice.outcomes.slice()},
       // Checks run lessons on synthetic layouts too: a validated mia-keyboard-layout/1 descriptor replaces the built-in
       // LYNX v4 for this page (never stored).
       useLayout: value => { release(); layout = value ? validateLayout(value) : LYNX_V4; remap(); if (run) run = begin(run.index, 7); draw(); return layout.id; },
