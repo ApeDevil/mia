@@ -16,7 +16,8 @@ def digest(data):
 
 
 def canonical(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    from . import identity
+    return identity.canonical(value)
 
 
 def reference(checksum, suffix):

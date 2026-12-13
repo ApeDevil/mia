@@ -382,12 +382,12 @@ def passage(project_id, start, end, run=None):
 
 def excerpt(project, file, artifact, start, end):
     """Absolute frames [start, end) in beats of a master-stage file, verified against its stage artifact."""
-    import soundfile as sf
+    from . import identity as primitives
     from .pcm import identity
     from .timemap import TimeMap
     if not (0 <= start < end):
         raise ValueError("A passage needs 0 <= start < end (beats)")
-    data, rate = sf.read(file, dtype="float32", always_2d=True)
+    data, rate = primitives.read_wav(file)
     if identity(data, rate)["sha256"] != artifact["sha256"]:
         raise ValueError("The master stage audio differs from its record; render again")
     time_map = TimeMap.of(project).with_rate(rate)
@@ -397,6 +397,6 @@ def excerpt(project, file, artifact, start, end):
     part = np.ascontiguousarray(data[first:last])
     out = passages_root() / f"{artifact['sha256'][:16]}-{first}-{last}.wav"
     out.parent.mkdir(parents=True, exist_ok=True)
-    sf.write(out, part, rate, subtype="FLOAT")
+    primitives.write_wav(out, part, rate, "FLOAT")
     return {"file": str(out), "stage": "master", "start_frame": first, "end_frame": last, "sample_rate": rate,
             "fades": "none", "source_artifact": artifact, "pcm": identity(part, rate)}
