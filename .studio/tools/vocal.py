@@ -221,7 +221,19 @@ def renderer(voice):
 
 
 def capabilities():
-    return [engine.describe() for engine in RENDERERS.values()]
+    """Each voice engine as its own discovery finds it. In an image without the vocal add-on (#105) every row also
+    says so: `addon` records the missing add-on and an unavailable engine's error leads with how to install it."""
+    from .runtime_identity import addon, image_profile, missing_addon_note
+    rows = [engine.describe() for engine in RENDERERS.values()]
+    installed = addon("vocal")
+    if installed is None:
+        return rows
+    note = missing_addon_note("vocal")
+    for row in rows:
+        row["addon"] = {"name": "vocal", "installed": installed, "profile": image_profile()}
+        if note and not row["available"]:
+            row["error"] = f"{note} ({row['error']})" if row["error"] else note
+    return rows
 
 
 def validate_request(voice, phrase):

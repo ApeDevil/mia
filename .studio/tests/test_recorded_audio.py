@@ -223,7 +223,7 @@ def test_mixed_audio_instrument_and_voice_render(project):
     from tools.composition import migrate_projection
 
     if not vocal.capabilities()[0]["available"]:
-        pytest.skip("Mixed recording and speech render requires eSpeak NG")
+        pytest.skip("Vocal add-on (eSpeak NG) required for the mixed recording and speech render")
     baseline = Path(__file__).parent / "fixtures/procedural-reference/Composition/project.json"
     legacy = studio.read_project(baseline.read_bytes()).model_copy(update={"id": PROJECT})
     mixed = migrate_projection(legacy, studio.sha(baseline)).model_dump()

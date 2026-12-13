@@ -36,7 +36,7 @@ def test_procedural_reference_pipeline(tmp_path, monkeypatch):
         monkeypatch.setattr(paths, "CACHE", (temp_studio) / ".cache")
     monkeypatch.setattr(paths, "RUN", None)
     # Use the FFmpeg binary supplied by the locked dependency on every host.
-    from imageio_ffmpeg import get_ffmpeg_exe
+    from legacy_equivalence import _locked_ffmpeg as get_ffmpeg_exe
     monkeypatch.setattr(studio, "ffmpeg", get_ffmpeg_exe)
 
     project = studio.load("MIA-FIXTURE")

@@ -2,6 +2,12 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Smaller image, with voices as an add-on (#105)
+
+- Mia's image is about a quarter smaller (1.74 GB instead of 2.31 GB): the voice engines are now an add-on, and an unused copy of FFmpeg is gone. Songs render and sound exactly as before.
+- To keep spoken and sung vocals, set `MIA_PROFILE=vocal` in Mia's machine settings and run `mia update` once. Without it, Library → Voices and `vocal_capabilities` say that the vocal add-on is missing and how to add it. Retained takes still play back in every profile.
+- `MIA_PROFILE=core` gives a headless image for scripts and automation; it is what hosted CI tests.
+
 ## Image recipe for ARM computers (#95)
 
 - Mia's image can now be built for 64-bit ARM machines as well as x86-64, from the same recipe; on x86-64 nothing changes.

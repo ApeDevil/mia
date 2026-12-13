@@ -85,6 +85,38 @@ def unavailable_engines():
             if isinstance(engine, dict) and engine.get("available") is False}
 
 
+PROFILES = ("core", "studio", "vocal")
+ADDON_PROFILES = {"vocal": "vocal"}   # add-on -> the image profile that installs it
+
+
+def image_profile():
+    """The image profile Mia runs in (core, studio or vocal, #105), or None outside the container. The image sets
+    MIA_IMAGE_PROFILE; the identity record names the profile whose files it describes (studio shares core's)."""
+    if execution() != "container":
+        return None
+    value = os.environ.get("MIA_IMAGE_PROFILE") or (image_identity() or {}).get("profile")
+    return value if value in PROFILES else None
+
+
+def addon(name):
+    """Whether this image installs an add-on: True or False inside a profiled image, None when it cannot tell
+    (outside the container, where optional runtimes are found or not by their own discovery, or an older image
+    without a profile record)."""
+    identity = image_identity()
+    if execution() != "container" or identity is None or "addons" not in identity:
+        return None
+    return name in identity["addons"]
+
+
+def missing_addon_note(name):
+    """One sentence for a report when this image lacks the add-on, else None."""
+    if addon(name) is not False:
+        return None
+    return (f"The {name} add-on is not installed in this image (profile {image_profile() or 'core'}). "
+            f"Build and run the {ADDON_PROFILES[name]} profile: set MIA_PROFILE={ADDON_PROFILES[name]} in the machine "
+            "settings, then mia update.")
+
+
 def environment():
     """A compact runtime identity: execution mode, image and environment digest, engines and CPU class."""
     from .stages import dsp_target
@@ -94,6 +126,8 @@ def environment():
         result["environment_digest"] = os.environ["MIA_ENVIRONMENT_DIGEST"]
     if os.environ.get("MIA_IMAGE_ID"):
         result["image_id"] = os.environ["MIA_IMAGE_ID"]
+    if image_profile():
+        result["profile"] = image_profile()
     if image is not None:
         result.update(os=image.get("os"), python=image.get("python"), uv_lock_sha256=image.get("uv_lock_sha256"),
                       engines=image.get("engines"))

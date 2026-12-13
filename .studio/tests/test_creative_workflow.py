@@ -193,7 +193,7 @@ def test_a_recording_becomes_score_material_through_an_explicit_decision(draft, 
 def test_a_spoken_phrase_keeps_its_retained_take_through_interpretation(draft, monkeypatch):
     capabilities = {item["id"]: item for item in dispatch("vocal_capabilities", {})}
     if not capabilities["espeak-ng"]["available"]:
-        pytest.skip("eSpeak NG is part of the container; this environment has no speech runtime")
+        pytest.skip("Vocal add-on (eSpeak NG) is not installed in this image or environment")
     compose()
     act("section_append", name="A", duration=12)
     part = act("vocal_part_create", name="Narrator", voice_profile="espeak-ng-neutral",

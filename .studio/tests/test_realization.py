@@ -55,7 +55,7 @@ def rendered(tmp_path_factory):
     (folder / "Assets/late.dsp").write_text(LATE)
     (folder / "Assets/flat.dsp").write_text(FLAT)
     (folder / "Assets/very-late.dsp").write_text(VERY_LATE)
-    from imageio_ffmpeg import get_ffmpeg_exe
+    from legacy_equivalence import _locked_ffmpeg as get_ffmpeg_exe
     monkeypatch.setattr(studio, "ffmpeg", get_ffmpeg_exe)
     studio.render_project(studio.load(PROJECT))
     yield folder
@@ -148,7 +148,7 @@ def test_octave_errors_are_reported_as_ambiguous_not_as_deviations():
 
 def test_stale_default_render_names_bound_runs(tmp_path, monkeypatch):
     install(tmp_path, monkeypatch)
-    from imageio_ffmpeg import get_ffmpeg_exe
+    from legacy_equivalence import _locked_ffmpeg as get_ffmpeg_exe
     monkeypatch.setattr(studio, "ffmpeg", get_ffmpeg_exe)
     studio.render_project(studio.load(PROJECT))
     revision = dispatch("composition_inspect", {"project_id": PROJECT})["revision"]
@@ -163,7 +163,7 @@ def test_stale_default_render_names_bound_runs(tmp_path, monkeypatch):
 
 def test_missing_default_render_names_bound_runs(tmp_path, monkeypatch):
     install(tmp_path, monkeypatch)
-    from imageio_ffmpeg import get_ffmpeg_exe
+    from legacy_equivalence import _locked_ffmpeg as get_ffmpeg_exe
     monkeypatch.setattr(studio, "ffmpeg", get_ffmpeg_exe)
     monkeypatch.setattr(paths, "RUN", "only-run")
     studio.render_project(studio.load(PROJECT))

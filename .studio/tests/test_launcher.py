@@ -13,7 +13,7 @@ from tools import launcher
 def config(monkeypatch):
     monkeypatch.setattr(launcher, "source_environment", lambda: {"MIA_SOURCE_COMMIT": "a" * 40})
     for key in ("MIA_PORT", "MIA_CONTAINER_NETWORK", "MIA_DIFFSINGER_BANK", "MIA_PIPER_MODELS", "MIA_MEMORY",
-                "MIA_BUILD_JOBS"):
+                "MIA_BUILD_JOBS", "MIA_PROFILE"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(launcher, "SETTINGS", Path("/nonexistent/container.env"))
     return launcher.settings()
@@ -131,6 +131,30 @@ def test_build_runs_independent_stages_side_by_side_only_when_the_image_is_missi
     assert launcher.build_jobs({"MIA_BUILD_JOBS": "1"}) == 1
     with pytest.raises(launcher.LauncherError):
         launcher.build_jobs({"MIA_BUILD_JOBS": "0"})
+
+
+def test_profiles_name_their_images_and_build_their_targets(config, monkeypatch):
+    """core, studio (the default, unsuffixed tag) and vocal are Containerfile targets of one definition (#105)."""
+    digest = "0123456789abcdef" * 4
+    assert launcher.image_name(digest, "core") == "localhost/mia:env-0123456789ab-core"
+    assert launcher.image_name(digest, "vocal") == "localhost/mia:env-0123456789ab-vocal"
+    assert launcher.image_name(digest, "studio") == launcher.image_name(digest) == "localhost/mia:env-0123456789ab"
+    assert launcher.profile({}) == "studio"
+    with pytest.raises(launcher.LauncherError, match="MIA_PROFILE"):
+        launcher.profile({"MIA_PROFILE": "full"})
+    containerfile = launcher.CONTAINERFILE.read_text()
+    for name in launcher.PROFILES:
+        assert f" AS {name}\n" in containerfile
+    calls = []
+    monkeypatch.setattr(launcher, "environment_digest", lambda: digest)
+    monkeypatch.setattr(launcher, "podman_binary", lambda _config: "/usr/bin/podman")
+    monkeypatch.setattr(launcher, "image_exists", lambda _config, image: False)
+    monkeypatch.setattr(launcher, "podman", lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, stdout=""))
+    monkeypatch.setattr(launcher.subprocess, "run", lambda command, **kwargs: calls.append(command) or subprocess.CompletedProcess(command, 0))
+    image, _ = launcher.build({**config, "MIA_PROFILE": "core"}, quiet=True)
+    assert image.endswith("-core") and calls[0][calls[0].index("--target") + 1] == "core"
+    options = launcher.container_options({**config, "MIA_PROFILE": "vocal"}, digest, network="none")
+    assert f"--label={launcher.PROFILE_LABEL}=vocal" in options
 
 
 def test_image_name_and_settings_file(tmp_path, monkeypatch):

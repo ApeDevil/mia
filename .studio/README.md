@@ -37,6 +37,7 @@ Mia runs in its canonical container; see the [container architecture](docs/archi
 
 ```bash
 mia build             # build localhost/mia:env-<digest> from container/Containerfile (python3 .studio/tools/launcher.py build)
+mia build --profile vocal   # the image with the voice runtimes (profiles: core, studio, vocal; MIA_PROFILE)
 mia start | stop | restart | status | logs
 mia test -q           # the test suite inside the container; pytest arguments pass through
 mia shell             # a shell inside the container
@@ -45,7 +46,7 @@ mia info              # source, environment digest, container and mounts
 mia update            # rebuild when the dependency definition changed, then restart
 ```
 
-Creative work lives in a separate artist workspace: create it once with `mia workspace init ~/Music/Mia` (or any folder outside this checkout); `mia workspace` shows the active one. Machine-local settings live in `mia.env` in the machine state folder (`${XDG_STATE_HOME:-~/.local/state}/mia`; `mia info` prints it; a legacy combined checkout keeps `.studio/state/container.env`) (`KEY=VALUE`): `MIA_WORKSPACE`, `MIA_PORT`, `MIA_CONTAINER_NETWORK` (`auto`, `published`, `host`), `MIA_DIFFSINGER_BANK` and `MIA_PIPER_MODELS` (voice model folders mounted read-only), `MIA_BUILD_CA_BUNDLE` (a TLS-intercepting proxy's CA, mounted for the build only), `MIA_BUILD_JOBS` (image stages built at once, default 3; `1` for hosts short of memory), `MIA_MEMORY`, `MIA_CPUS`. Recovery: `mia stop` removes the container but never data; a missing or broken image is rebuilt with `mia build`; logs are in the state folder's `cache/mia/launcher/server.log`.
+Creative work lives in a separate artist workspace: create it once with `mia workspace init ~/Music/Mia` (or any folder outside this checkout); `mia workspace` shows the active one. Machine-local settings live in `mia.env` in the machine state folder (`${XDG_STATE_HOME:-~/.local/state}/mia`; `mia info` prints it; a legacy combined checkout keeps `.studio/state/container.env`) (`KEY=VALUE`): `MIA_WORKSPACE`, `MIA_PROFILE` (`studio` by default; `core` headless, `vocal` with the voice runtimes), `MIA_PORT`, `MIA_CONTAINER_NETWORK` (`auto`, `published`, `host`), `MIA_DIFFSINGER_BANK` and `MIA_PIPER_MODELS` (voice model folders mounted read-only), `MIA_BUILD_CA_BUNDLE` (a TLS-intercepting proxy's CA, mounted for the build only), `MIA_BUILD_JOBS` (image stages built at once, default 3; `1` for hosts short of memory), `MIA_MEMORY`, `MIA_CPUS`. Recovery: `mia stop` removes the container but never data; a missing or broken image is rebuilt with `mia build`; logs are in the state folder's `cache/mia/launcher/server.log`.
 
 The image pins Ubuntu 26.04 by digest and the qualified versions: Python 3.12.13 with `uv.lock`, DawDreamer 0.9.0, Pedalboard 0.9.26, sfizz 1.2.3 (built from the pinned source), Surge XT 1.3.4, FFmpeg 8.0.1, Ardour 9.0, eSpeak NG 1.52.0, Piper 1.8.0 and the OpenUtau/DiffSinger runner on .NET 10.0.15. `container/system-packages.txt` lists the pinned Ubuntu packages. No display, sound device or GPU is required. Interactive Ardour and Audacity are desktop applications outside Mia's runtime.
 

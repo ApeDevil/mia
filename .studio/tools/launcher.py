@@ -52,6 +52,10 @@ WORKSPACE = PATHS.instance_identity()
 CONTAINER = f"mia-{WORKSPACE[:12]}"
 IMAGE_REPOSITORY = "localhost/mia"
 DIGEST_LABEL = "io.mia.environment-digest"
+PROFILE_LABEL = "io.mia.profile"
+# Image profiles (#105): Containerfile targets that share every layer up to core. studio is the default.
+PROFILES = ("core", "studio", "vocal")
+DEFAULT_PROFILE = "studio"
 WORKSPACE_LABEL = "io.mia.workspace"
 MARKER = "Mia workspace launcher v2"
 OLD_MARKERS = (b"Mia workspace launcher v1",)
@@ -70,7 +74,9 @@ Open or manage Mia. Mia runs in its container; the host keeps the application, t
   mia restart        stop and start (picks up source and image changes)
   mia status         is Mia running, on which source and environment
   mia logs           the last 100 server log lines
-  mia build          build the Mia image for this workspace's dependency definition
+  mia build [--profile core|studio|vocal]
+                     build the Mia image for this workspace's dependency definition (profile: MIA_PROFILE,
+                     default studio; vocal adds the voice runtimes)
   mia update         build when the definition changed, then restart a running Mia
   mia test [ARGS]    run the test suite (pytest ARGS) inside the container
   mia shell          an interactive shell inside the container
@@ -100,7 +106,7 @@ class LauncherError(RuntimeError):
 def settings():
     """Machine-local settings (KEY=VALUE lines in the settings file that mia info names), overridden by the
     environment."""
-    values = {"MIA_PORT": "8765", "MIA_CONTAINER_NETWORK": "auto", "MIA_PODMAN": "podman"}
+    values = {"MIA_PORT": "8765", "MIA_CONTAINER_NETWORK": "auto", "MIA_PODMAN": "podman", "MIA_PROFILE": DEFAULT_PROFILE}
     values.update(PATHS.read_settings(SETTINGS))
     for key in list(values) + ["MIA_DIFFSINGER_BANK", "MIA_PIPER_MODELS", "MIA_BUILD_CA_BUNDLE", "MIA_BUILD_JOBS", "MIA_MEMORY",
                                "MIA_CPUS", "MIA_BROWSER_OPEN"]:
@@ -118,6 +124,15 @@ def port(config):
 
 def url(config):
     return f"http://127.0.0.1:{port(config)}"
+
+
+def profile(config):
+    """The image profile this machine runs: core (headless), studio (the default, with the browser UI) or vocal
+    (studio plus the voice runtimes)."""
+    value = config.get("MIA_PROFILE") or DEFAULT_PROFILE
+    if value not in PROFILES:
+        raise LauncherError(f"MIA_PROFILE must be one of {', '.join(PROFILES)} (see {SETTINGS})")
+    return value
 
 
 def network_mode(config):
@@ -166,8 +181,10 @@ def environment_digest_cached():
     return _load("mia_client").environment_digest(STUDIO, RUNTIME / "environment-digest.json")
 
 
-def image_name(digest):
-    return f"{IMAGE_REPOSITORY}:env-{digest[:12]}"
+def image_name(digest, image_profile=DEFAULT_PROFILE):
+    """localhost/mia:env-<12 hex> for the default studio profile, env-<12 hex>-<profile> for the others."""
+    suffix = "" if image_profile == DEFAULT_PROFILE else f"-{image_profile}"
+    return f"{IMAGE_REPOSITORY}:env-{digest[:12]}{suffix}"
 
 
 def image_exists(config, image):
@@ -182,15 +199,15 @@ def container_state(config):
     data = json.loads(result.stdout)[0]
     labels = data.get("Config", {}).get("Labels") or {}
     return {"running": data["State"]["Running"], "image_digest": labels.get(DIGEST_LABEL),
-            "image_id": data.get("Image"), "status": data["State"].get("Status")}
+            "profile": labels.get(PROFILE_LABEL), "image_id": data.get("Image"), "status": data["State"].get("Status")}
 
 
 def required_image(config):
     digest = environment_digest()
-    image = image_name(digest)
+    image = image_name(digest, profile(config))
     if not image_exists(config, image):
-        raise LauncherError(f"The Mia image for this workspace's environment ({image}) is not built. "
-                            f"Run: mia build (first build downloads and compiles the runtime; it takes a while).")
+        raise LauncherError(f"The Mia image for this workspace's environment and the {profile(config)} profile ({image}) "
+                            f"is not built. Run: mia build (first build downloads and compiles the runtime; it takes a while).")
     return digest, image
 
 
@@ -302,6 +319,7 @@ def container_options(config, digest, *, network, development=False):
         "--security-opt=no-new-privileges", "--cap-drop=all",
         "--read-only", "--tmpfs=/tmp:rw,nosuid,nodev,size=512m",
         f"--label={DIGEST_LABEL}={digest}", f"--label={WORKSPACE_LABEL}={PATHS.WORKSPACE or APP}",
+        f"--label={PROFILE_LABEL}={profile(config)}",
         "--env=HOME=/tmp/mia-home",
         f"--env=TMPDIR={tmp}",                  # large render scratch on disk, in machine state
         f"--env=NUMBA_CACHE_DIR={scratch / 'numba'}",
@@ -457,12 +475,13 @@ def build_jobs(config):
 def build(config, *, quiet=False):
     podman_binary(config)
     digest = environment_digest()
-    image = image_name(digest)
+    target = profile(config)
+    image = image_name(digest, target)
     if image_exists(config, image):
         if not quiet:
-            print(f"{image} is current for this workspace's dependency definition.")
+            print(f"{image} is current for this workspace's dependency definition ({target} profile).")
         return image, False
-    command = ["build", "--file", CONTAINERFILE, "--target", "runtime", "--tag", image,
+    command = ["build", "--file", CONTAINERFILE, "--target", target, "--tag", image,
                "--label", f"{DIGEST_LABEL}={digest}", "--label", "org.opencontainers.image.title=Mia",
                f"--jobs={build_jobs(config)}"]
     if network_mode(config) == "host":
@@ -470,15 +489,17 @@ def build(config, *, quiet=False):
     if config.get("MIA_BUILD_CA_BUNDLE"):
         command.append(f"--volume={Path(config['MIA_BUILD_CA_BUNDLE']).resolve()}:/run/mia-build-ca.pem:ro")
     command.append(STUDIO)
-    print(f"Building {image} from {CONTAINERFILE.relative_to(ROOT)} ...", flush=True)
+    print(f"Building {image} ({target} profile) from {CONTAINERFILE.relative_to(ROOT)} ...", flush=True)
     started = time.monotonic()
     result = subprocess.run([podman_binary(config), *map(str, command)])
     if result.returncode:
         raise LauncherError("The image build failed; the messages above name the failing step. "
                             "Nothing in the workspace was changed.")
     print(f"Built {image} in {time.monotonic() - started:.0f} s.")
+    # Images of the same definition in another profile share its layers; only older definitions are stale.
+    current = {image_name(digest, name) for name in PROFILES}
     others = [line for line in podman(config, "images", "--format", "{{.Repository}}:{{.Tag}}",
-                                      IMAGE_REPOSITORY).stdout.split() if line != image]
+                                      IMAGE_REPOSITORY).stdout.split() if line not in current]
     if others:
         print("Older Mia images remain (remove them yourself when unused): " + ", ".join(others))
     return image, True
@@ -582,14 +603,18 @@ def doctor(config):
         print(f"Podman      missing: {error}")
         return 1
     digest = environment_digest()
-    image = image_name(digest)
-    print(f"Environment {digest[:12]} ({'image built' if image_exists(config, image) else 'image not built: run mia build'})")
+    image = image_name(digest, profile(config))
+    print(f"Environment {digest[:12]}, {profile(config)} profile "
+          f"({'image built' if image_exists(config, image) else 'image not built: run mia build'})")
     print(f"Network     {network_mode(config)}; port {port(config)} on 127.0.0.1")
     for source, target, _ in model_mounts(config):
         print(f"Model       {source} -> {target}")
-    if not config.get("MIA_DIFFSINGER_BANK"):
+    if profile(config) != "vocal":
+        print("Voices      the vocal add-on is not in the {} profile; set MIA_PROFILE=vocal and run mia update "
+              "for eSpeak NG, Piper and DiffSinger".format(profile(config)))
+    elif not config.get("MIA_DIFFSINGER_BANK"):
         print("Model       Chiaki not configured (MIA_DIFFSINGER_BANK); sung DiffSinger synthesis reports unavailable")
-    if not config.get("MIA_PIPER_MODELS"):
+    if profile(config) == "vocal" and not config.get("MIA_PIPER_MODELS"):
         print("Model       Piper models not configured (MIA_PIPER_MODELS); Piper speech reports unavailable")
     ready, _ = session(config)
     if ready == "occupied":
@@ -607,13 +632,14 @@ def doctor(config):
 
 def info(config):
     digest = environment_digest()
-    image = image_name(digest)
+    image = image_name(digest, profile(config))
     state = container_state(config)
     source = source_environment()
     print(json.dumps({
         "workspace": str(PATHS.WORKSPACE) if PATHS.WORKSPACE else None, "locations": PATHS.describe(),
         "container": CONTAINER, "container_state": state,
-        "environment_digest": digest, "image": image, "image_built": image_exists(config, image),
+        "environment_digest": digest, "profile": profile(config), "image": image,
+        "image_built": image_exists(config, image),
         "network": network_mode(config), "url": url(config),
         "source": {"commit": source.get("MIA_SOURCE_COMMIT"), "branch": source.get("MIA_SOURCE_BRANCH"),
                    "modified": source.get("MIA_SOURCE_MODIFIED") == "1"} if source else None,
@@ -857,6 +883,10 @@ def main(argv=None):
         with (RUNTIME / "lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             if action == "build":
+                if rest[:1] == ["--profile"] and len(rest) == 2:
+                    config = {**config, "MIA_PROFILE": rest[1]}
+                elif rest:
+                    raise LauncherError("Usage: mia build [--profile core|studio|vocal]")
                 build(config)
                 return 0
             if action == "status":
@@ -864,7 +894,8 @@ def main(argv=None):
             if action == "update":
                 _, built = build(config)
                 state = container_state(config)
-                if state is not None and state["running"] and (built or state["image_digest"] != environment_digest()):
+                if state is not None and state["running"] and (built or state["image_digest"] != environment_digest()
+                                                               or state.get("profile") != profile(config)):
                     stop(config)
                     start(config)
                 return 0

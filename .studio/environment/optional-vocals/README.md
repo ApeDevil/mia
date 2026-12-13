@@ -1,6 +1,6 @@
 # Voice runtimes and models
 
-The voice runtimes are part of the canonical image (see [container execution](../../docs/architecture/container.md)). Their models are not: they stay in persistent storage on the workstation and are mounted read-only. Neither the image, the application nor CI downloads a voice model. Mia's base functions, including replay of retained takes, work without any model.
+The voice runtimes are the canonical image's **vocal add-on**: build and run it with `MIA_PROFILE=vocal` and `mia update` (see [container execution](../../docs/architecture/container.md#profiles)); the default studio profile and the headless core profile do not contain them and report the add-on as missing. Their models are not: they stay in persistent storage on the workstation and are mounted read-only. Neither the image, the application nor CI downloads a voice model. Mia's base functions, including replay of retained takes, work without any model.
 
 | Runtime | In the image | Model, mounted from persistent storage |
 |---|---|---|

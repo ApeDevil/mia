@@ -38,7 +38,7 @@ def fixture_workspace(tmp_path, monkeypatch):
         monkeypatch.setattr(paths, "WORKSPACE", tmp_path)
         monkeypatch.setattr(module, "STUDIO", temp)
         monkeypatch.setattr(paths, "CACHE", (temp) / ".cache")
-    from imageio_ffmpeg import get_ffmpeg_exe
+    from legacy_equivalence import _locked_ffmpeg as get_ffmpeg_exe
     monkeypatch.setattr(studio, "ffmpeg", get_ffmpeg_exe)
     return folder
 
