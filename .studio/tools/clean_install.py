@@ -4,7 +4,7 @@ each image profile, with time, image size, footprint and the laptop resource bud
 (docs/architecture/container.md#laptop-resource-budgets).
 
 Everything happens in a fresh scratch folder: a clone of the source at one commit (committed material only), a
-new machine state folder, a new runtime folder for the client socket, a free port, and one new workspace per
+new machine state folder per profile, a new runtime folder for the client socket, a free port, and one new workspace per
 profile that holds only the synthetic PB-8X5 workload. The user's own settings, workspace and running Mia are never
 read or touched. After the build, every Mia step runs in a container without a network (Podman --network=none),
 and the workload first proves that the namespace reaches nothing: the offline check.
@@ -81,7 +81,7 @@ class Acceptance:
         runtime = self.scratch / "run"
         runtime.mkdir(mode=0o700, exist_ok=True)
         self.environment = {key: os.environ[key] for key in PASSTHROUGH if key in os.environ}
-        self.environment.update(MIA_STATE_ROOT=str(self.scratch / "state"), XDG_RUNTIME_DIR=str(runtime),
+        self.environment.update(XDG_RUNTIME_DIR=str(runtime),
                                 MIA_PORT=str(free_port()), MIA_BROWSER_OPEN="0", MIA_DAEMON="0")
         self.podman = shutil.which(os.environ.get("MIA_PODMAN", "podman")) or "podman"
 
@@ -98,8 +98,11 @@ class Acceptance:
         return result, seconds
 
     def mia(self, label, *arguments, profile, **options):
+        # Each profile has its own machine state, so no stage or evidence cache carries a render from one profile
+        # to the next: every profile renders PB-8X5 cold, and identical masters mean identical computation.
         return self.run(label, [sys.executable, str(self.launcher), *arguments],
-                        environment={"MIA_PROFILE": profile}, **options)
+                        environment={"MIA_PROFILE": profile, "MIA_STATE_ROOT": str(self.scratch / f"state-{profile}")},
+                        **options)
 
     def clone(self):
         source = self.options.source or str(APP)

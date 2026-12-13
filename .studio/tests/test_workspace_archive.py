@@ -127,6 +127,10 @@ def test_import_never_merges_into_existing_material(workspace, tmp_path):
 def test_launcher_commands(workspace, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(launcher.PATHS, "WORKSPACE", workspace)
     monkeypatch.setattr(launcher.PATHS, "LAYOUT", "separate")
+    # pytest's scratch lies inside the application in the container; stand in a separate application folder.
+    application = tmp_path / "app"
+    application.mkdir()
+    monkeypatch.setattr(launcher, "APP", application)
     monkeypatch.setattr(launcher, "container_state", lambda config: {"running": True})
     assert launcher.main(["workspace", "export", str(tmp_path / "a.tar")]) == 1
     assert "mia stop" in capsys.readouterr().err and not (tmp_path / "a.tar").exists()
