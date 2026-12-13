@@ -5,6 +5,15 @@ set -euo pipefail
 studio_root="$(dirname "$(readlink -f "$0")")/.studio"
 if [[ ${MIA_CONTAINER:-} == 1 ]]; then
     cd "$studio_root"
+    # The service front (#114, docs/architecture/service-front.md) owns the loopback port and the client socket
+    # and starts the Python server as its operation worker (with MIA_FRONT=1, so it does not start a second
+    # front). MIA_SERVICE_FRONT=0 runs the Python server directly, as before.
+    front=${MIA_ENGINE_DIR:-/opt/mia/engine}/mia-front
+    if [[ ${1:-} == ui && ${MIA_FRONT:-} != 1 && ${MIA_SERVICE_FRONT:-1} != 0 && -x $front ]]; then
+        port=8765
+        if [[ ${2:-} == --port && -n ${3:-} ]]; then port=$3; fi
+        exec "$front" --port "$port" ${MIA_SOCKET:+--socket "$MIA_SOCKET"} -- "$0" ui
+    fi
     # Operation commands start in tools.mia_cli, which loads only what the operation needs and asks the running
     # server first (#94). Compiled modules are kept in the machine cache the launcher names
     # (PYTHONPYCACHEPREFIX), so a command does not recompile Mia's source every time.

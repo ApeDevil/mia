@@ -8,6 +8,11 @@
 - To keep spoken and sung vocals, set `MIA_PROFILE=vocal` in Mia's machine settings and run `mia update` once. Without it, Library → Voices and `vocal_capabilities` say that the vocal add-on is missing and how to add it. Retained takes still play back in every profile.
 - `MIA_PROFILE=core` gives a headless image for scripts and automation; it is what hosted CI tests.
 
+## Rust service front (#114)
+
+- Mia's browser page and `./music mia …` now talk to a small Rust front that starts and supervises the Python server behind it. Results, refusals and exit statuses are unchanged; the interface files and the session come straight from the front.
+- Other programs on this computer can use Mia through a private socket (`$XDG_RUNTIME_DIR/mia/mia.sock`) with their own token and only the rights they were given: `mia client add NAME read,edit,render`, `mia client list`, `mia client remove NAME`.
+- `MIA_SERVICE_FRONT=0` in the machine settings runs the Python server alone, as before.
 ## Academy adaptive practice (#111)
 
 - The Academy has a **Practice** panel above the lessons. Everything you play in a lesson comes back on later days as a short session: due items first, mixed with others from the same lessons and with older ones, never one lesson in a block.

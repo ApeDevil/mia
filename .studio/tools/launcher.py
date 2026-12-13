@@ -82,6 +82,9 @@ Open or manage Mia. Mia runs in its container; the host keeps the application, t
   mia shell          an interactive shell inside the container
   mia doctor         check Podman, the image, mounts, port and Mia's runtime
   mia info           source, image and container identities, locations and mounts
+  mia client add NAME SCOPES | remove NAME | list
+                     local clients of Mia's socket ($XDG_RUNTIME_DIR/mia/mia.sock) and their scopes
+                     (read, edit, render); a new client's token is shown once
   mia workspace      show the active creative workspace and where it was configured
   mia workspace init DIR
                      create a creative workspace in DIR (outside the application) and make it active
@@ -109,7 +112,7 @@ def settings():
     values = {"MIA_PORT": "8765", "MIA_CONTAINER_NETWORK": "auto", "MIA_PODMAN": "podman", "MIA_PROFILE": DEFAULT_PROFILE}
     values.update(PATHS.read_settings(SETTINGS))
     for key in list(values) + ["MIA_DIFFSINGER_BANK", "MIA_PIPER_MODELS", "MIA_BUILD_CA_BUNDLE", "MIA_BUILD_JOBS", "MIA_MEMORY",
-                               "MIA_CPUS", "MIA_BROWSER_OPEN"]:
+                               "MIA_CPUS", "MIA_BROWSER_OPEN", "MIA_SERVICE_FRONT"]:
         if os.environ.get(key):
             values[key] = os.environ[key]
     return values
@@ -356,10 +359,23 @@ def server_command(config, digest, image):
     options = container_options(config, digest, network="host" if mode == "host" else "published")
     if mode == "published":
         options += [f"--publish=127.0.0.1:{port(config)}:{port(config)}", "--env=MIA_BIND_ADDRESS=0.0.0.0"]
+    socket = socket_path()
+    if socket is not None:
+        # The service front's client socket (#114): the host's per-user runtime folder for Mia, at the same path.
+        socket.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        options += [f"--volume={socket.parent}:{socket.parent}:rw", f"--env=MIA_SOCKET={socket}"]
+    if config.get("MIA_SERVICE_FRONT") == "0":
+        options.append("--env=MIA_SERVICE_FRONT=0")     # the Python server alone, as before the front (#114)
     log = shlex.quote(str(LOG))
     entry = shlex.quote(str(APP / "music"))
     return ["run", "--detach", "--rm", f"--name={CONTAINER}", "--stop-timeout=10", *options, image,
             "sh", "-c", f"exec {entry} ui --port {port(config)} >> {log} 2>&1"]
+
+
+def socket_path():
+    """The service front's client socket on the host (#114), or None without a per-user runtime folder."""
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    return Path(runtime) / "mia/mia.sock" if runtime and Path(runtime).is_dir() else None
 
 
 # --- Readiness ------------------------------------------------------------------------------------------
@@ -808,7 +824,7 @@ def install(remove=False):
 # --- Command line ---------------------------------------------------------------------------------------
 
 ACTIONS = ("open", "start", "stop", "restart", "status", "logs", "build", "update", "test", "shell", "doctor",
-           "info", "help", "music", "ardour", "install-launcher", "uninstall-launcher", "record-source", "workspace")
+           "info", "help", "music", "ardour", "install-launcher", "uninstall-launcher", "record-source", "workspace", "client")
 
 
 def main(argv=None):
@@ -845,6 +861,8 @@ def main(argv=None):
             return 0
         if action == "workspace":
             return workspace_command(rest)
+        if action == "client":
+            return _load("front_clients").command(STATE, rest, socket_path())
         if action == "logs":
             if LOG.is_file():
                 with LOG.open(errors="replace") as stream:
