@@ -506,8 +506,9 @@ def run_in_container(config, arguments, *, interactive=None, workdir=None, envir
     image (ordinary operation only), otherwise in a one-off container without network access. Returns the exit
     status. Development commands (tests, shell) always use their own container, with .studio writable."""
     digest, image = required_image(config)
-    # The native switches (tools/identity.py, tools/faust_host.py) reach commands and tests when set on the host.
-    for switch in ("MIA_NATIVE_IDENTITY", "MIA_NATIVE_FAUST"):
+    # The native switches (tools/identity.py, tools/native_project.py, tools/faust_host.py) reach commands and tests
+    # when set on the host.
+    for switch in ("MIA_NATIVE_IDENTITY", "MIA_NATIVE_PROJECT", "MIA_NATIVE_FAUST"):
         if os.environ.get(switch):
             environment = (*environment, (switch, os.environ[switch]))
     tty = sys.stdin.isatty() and sys.stdout.isatty() if interactive is None else interactive

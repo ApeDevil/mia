@@ -1,6 +1,6 @@
 # Rust core
 
-Mia is migrating parts of its engine to Rust in measured steps, with Python kept as the oracle for each step ([roadmap, issue #76](https://github.com/ApeDevil/mia/issues/76#issuecomment-7649583563)). This page describes the build plumbing that every later step uses, and what has moved so far. The first slice (#82) added the crate and its build. The live Keyboard's graph DSP (#92) is the first behaviour in the crate: it runs in the page as WebAssembly (see [Live graph DSP](#live-graph-dsp-webassembly)). Mia's byte-exact identity primitives (#85) run natively in the server and command line (see [Identity primitives](#identity-primitives)). The second crate, `mia-faust` (#103), hosts libfaust's LLVM JIT for Mia's Faust programs (see [Faust host](faust-host.md)).
+Mia is migrating parts of its engine to Rust in measured steps, with Python kept as the oracle for each step ([roadmap, issue #76](https://github.com/ApeDevil/mia/issues/76#issuecomment-7649583563)). This page describes the build plumbing that every later step uses, and what has moved so far. The first slice (#82) added the crate and its build. The live Keyboard's graph DSP (#92) is the first behaviour in the crate: it runs in the page as WebAssembly (see [Live graph DSP](#live-graph-dsp-webassembly)). Mia's byte-exact identity primitives (#85) run natively in the server and command line (see [Identity primitives](#identity-primitives)), and so does the validation of project manifests (#104, see [Project model](#project-model-timemap-and-operation-validation)). The second crate, `mia-faust` (#103), hosts libfaust's LLVM JIT for Mia's Faust programs (see [Faust host](faust-host.md)).
 
 ## Location and naming
 
@@ -37,6 +37,35 @@ Every content identity in Mia is built from four primitives. `mia-core` implemen
 
 **Gates.** `tests/test_native_identity.py` runs in the container: 0 canonical-JSON mismatches in 1 000 000 differential fuzz cases (seeded; `MIA_IDENTITY_FUZZ_CASES` raises the count), on every power of two and its neighbours, on every JSON document in the checkout (fixtures, the legacy-equivalence goldens, schemas, shared resources) and on synthetic projects; SHA-256 equal to `hashlib`; read samples and PCM identity equal to libsndfile for every WAV encoding listed above in mono, stereo and six channels; written FLOAT, PCM_24 and PCM_16 files decoding to the same samples as libsndfile's. The rest of the suite, including the legacy-equivalence goldens, runs through the dispatch with the default switch.
 
+## Project model, TimeMap and operation validation
+
+`mia-core` validates a project manifest as `composition.read_project` does, and an edited composition as the composition transaction does (`ProjectV2.model_validate`), with the pydantic models in `tools/` as the oracle ([issue #104](https://github.com/ApeDevil/mia/issues/104), roadmap piece S3). The module is `src/project/`:
+
+| Part | Python oracle | Native |
+|---|---|---|
+| Reading the bytes | `json.loads`: ints stay ints, a repeated key keeps its last value | `json.rs` |
+| Fields: types, constraints, defaults, `extra='forbid'`, `allow_inf_nan=False`, pydantic 2's lax and strict coercion | `model.py`, `composition.py`, `musical_time.py`, `audio_tracks.py`, `annotation_model.py`, `performance.py` | `read.rs`, `model.rs`, `time.rs`, `audio.rs`, `annotation.rs`, `performance.rs` |
+| Each model's own validator (Pattern extent, Instrument bindings, Macros, meter grouping, musical time coherence, Audio Clip regions, provenance, directive targets and typed values) | the `model_validator`s | the same files |
+| Rules between entities: identities, sections, references, automation timelines, placement projection (`project_events`), header agreement of the Tempo and Meter Maps, Audio Clip placement through the TimeMap, Performances, Track context | `Project.relationships`, `ProjectV2.relationships` | `validate.rs` |
+| Decimal and Fraction arithmetic: `Decimal(str(x))` with 28 significant digits rounded half-even, `Fraction(repr(x))`, `float(Fraction)` rounded once | `decimal`, `fractions` | `num.rs` |
+| TimeMap: seconds, beats, tempo, `frame_decimal_half_up` (Audio Clips), `frame_float_round` (sfizz and vocal placement), constant and piecewise (steps exact, ramps by `log1p`/`expm1` of the host's libm) | `timemap.TimeMap` | `time.rs` |
+
+An accepted document comes with its normalized form, which is `model_dump()`: defaults filled in with their declared Python type (a default `0` stays an int, a validated value becomes a float), fields with `exclude_if` left out. Its canonical JSON, and so its revision digest, is the one Python gives.
+
+**Unsupported.** Some outcomes depend on code that stays in Python: vocal Voices, Tracks, lyrics, ensembles and take selections (their renderers check voice models on the machine), named Productions (the processor registry and automation lanes), chord annotations (the chord grammar of `tools/music_theory`), numbers written as strings (pydantic's number parsing), and the JSON values the core does not hold exactly (`NaN`, `Infinity`, integers beyond 128 bits, lone surrogates, UTF-16/32). The core reports such a document Unsupported after every native check has passed, and Python decides it. A native refusal of a document with deferred parts stands, because every native rule is also a Python rule.
+
+**The switch.** `tools/native_project.py` dispatches behind `MIA_NATIVE_PROJECT`:
+
+- `auto` (the default) and `on`: the native core decides first. When it accepts, pydantic still builds and field-checks the objects that the rest of Mia uses, but skips the cross-entity validator (`relationships`), which is about half of Python's validation time. When it refuses, Python validates again, so a person sees Python's wording. When it reports Unsupported, Python decides. `on` fails without the native core.
+- `off`: Python only.
+- `check`: Python decides, and the native verdict and normalized document must equal Python's, or the call raises `NativeMismatch`. The test suite runs in this mode unless the variable is set (`tests/conftest.py`), so every project any test validates is cross-checked.
+
+`composition.read_project` and the composition transaction (`composition_ops._transact`) go through it. The launcher passes `MIA_NATIVE_PROJECT` from the host into container commands and tests.
+
+**Gates.** `tests/test_native_project_model.py`: every fixture and synthetic project accepted with the oracle's normalized document and digest, including the 822 KiB reference-size project of the #75 measurement and a schema 2 document that uses every natively validated part; at least 20 000 seeded mutations of such documents (missing, extra, retyped, out-of-range and duplicated fields, reordered timelines; `MIA_PROJECT_FUZZ_CASES` raises the count) with 0 differences in outcome, normalized document or digest; JSON edge cases; the Unsupported parts; the TimeMap's conversions equal to `tools.timemap` on constant and piecewise maps; and the switch.
+
+**Speed.** Measured in the image on the cloud reference (4 vCPU), 842 561-byte (822 KiB) schema 2 project, medians of 80 runs: `json.loads` 4.5 ms and pydantic validation about 34 ms (`model_validate` including the parse 38.5 ms); the native core parses and validates it in 12.7 ms, 15.9 ms with the normalized document and its canonical JSON. Through the switch, a validation takes 33.1 ms with `auto` against 37.6 ms with `off`, because Python still builds the objects the rest of Mia uses. The native model is the basis for a Rust front (S4) that answers without Python.
+
 ## Pinned toolchain and dependencies
 
 - **Rust 1.100.1** (`rust-toolchain.toml`). The container installs `rustc`, `cargo` and `rust-std` for the image architecture's host triple (`x86_64-unknown-linux-gnu` or `aarch64-unknown-linux-gnu`), and `rust-std` for `wasm32-unknown-unknown`, from the official archives on `static.rust-lang.org`. Each archive is checked against the SHA-256 pinned in the [Containerfile](../../container/Containerfile), per architecture for the host toolchain ([install-rust-toolchain](../../container/install-rust-toolchain), [architecture](../../container/architecture)). rustup is not used in the image. For local development, rustup picks the pinned version from `rust-toolchain.toml`.
@@ -44,6 +73,7 @@ Every content identity in Mia is built from four primitives. `mia-core` implemen
 - **maturin 1.16.0**, hash-pinned in [engine-build-requirements.txt](../../container/engine-build-requirements.txt) and installed with `--require-hashes`.
 - **PyO3 0.30.1** with `abi3-py312`.
 - **sha2 0.11.3** (RustCrypto) without default features: SHA-256 only.
+- **num-bigint 0.4.8, num-rational 0.4.2, num-integer 0.1.47, num-traits 0.2.19** (and the build-time `autocfg`), with only their `std` features: exact big integers and rationals for the project model.
 
 To change the toolchain, update `rust-toolchain.toml`, the four archive hashes in the Containerfile (published beside each archive as `<archive>.sha256`), and `rust-version` in `engine/Cargo.toml` together.
 
