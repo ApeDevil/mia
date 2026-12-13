@@ -18,6 +18,11 @@ crate-type = ["cdylib", "rlib"]
 python = ["dep:pyo3"]
 
 [dependencies]
+# Exact rationals and big integers for the project model's decimal and Fraction arithmetic (#104).
+num-bigint = { version = "0.4", default-features = false, features = ["std"] }
+num-integer = { version = "0.1", default-features = false, features = ["std"] }
+num-rational = { version = "0.4", default-features = false, features = ["std", "num-bigint-std"] }
+num-traits = { version = "0.2", default-features = false, features = ["std"] }
 pyo3 = { version = "0.30.1", optional = true, default-features = false, features = ["macros", "abi3-py312"] }
 # SHA-256 for content identities (RustCrypto; uses the CPU's SHA extensions when present).
 sha2 = { version = "0.11.3", default-features = false }

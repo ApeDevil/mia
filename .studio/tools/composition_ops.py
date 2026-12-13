@@ -11,7 +11,7 @@ from contextvars import ContextVar
 from uuid import UUID, uuid4, uuid5
 
 from . import vocal_authoring
-from . import mia_sound, paths, studio
+from . import mia_sound, native_project, paths, studio
 from . import audio_tracks
 from pydantic import TypeAdapter, ValidationError
 
@@ -655,7 +655,7 @@ def _transact(project_id, revision, action, apply, *, seed=None, summary=None, d
             value["revision"] = project.revision + 1
             # Anchor and compare the canonical shape that will be persisted.
             try:
-                canonical = ProjectV2.model_validate(value)
+                canonical = native_project.validate(ProjectV2, value, schema=2)
             except ValidationError as error:     # the refusal in words; the score is unchanged
                 raise ValueError(plain_refusal(error)) from None
             if state["annotated"]:
@@ -678,7 +678,7 @@ def _transact(project_id, revision, action, apply, *, seed=None, summary=None, d
         recent = label + ": " + ", ".join(dict.fromkeys(change["type"].replace("_"," ") for change in changes))
         journal["recent"] = [*journal["recent"], recent][-MAX_HISTORY:]
         value["journal"] = journal
-        updated = ProjectV2.model_validate(value)
+        updated = native_project.validate(ProjectV2, value, schema=2)
         updated.journal.anchor = anchor(updated.model_dump())
         check_render_inputs(updated)
         if state["performances"]:

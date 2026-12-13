@@ -21,4 +21,6 @@ with (root / ".render.lock").open("a") as render:
     deadline = time.monotonic() + 60
     while not (folder / "release").exists() and time.monotonic() < deadline:
         time.sleep(0.02)
-    (folder / "result.json").write_text(json.dumps({"state": "passed"}))
+    # Atomically, as the real worker does: a status read must never see a half-written result.
+    (folder / "result.json.part").write_text(json.dumps({"state": "passed"}))
+    (folder / "result.json.part").replace(folder / "result.json")
