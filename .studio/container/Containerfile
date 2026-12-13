@@ -15,6 +15,9 @@
 # reported, never assumed. The base images are pinned multi-architecture indexes.
 
 ARG UBUNTU=docker.io/library/ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+# libfaust's build base: Ubuntu 24.04 is the newest release that packages LLVM 15.0.7, the LLVM DawDreamer 0.9.0
+# embeds (Faust's LLVM code is fast-math, so the LLVM version is part of the PCM; D9).
+ARG UBUNTU_FAUST=docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 ARG DOTNET_SDK=mcr.microsoft.com/dotnet/sdk:10.0.404-noble@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff
 ARG DOTNET_RUNTIME=mcr.microsoft.com/dotnet/runtime:10.0.15-noble@sha256:116e9caba2b281671b9157a5ca8d1171ec0868b5cd00272500ab13a6dc384a48
 
@@ -79,6 +82,21 @@ RUN . /opt/mia/build/build-network-env && "$(uv python find 3.12.13)" -I tools/f
  && if [ -e ".local/plugins/Surge XT.vst3" ]; then cp -a ".local/plugins/Surge XT.vst3" /out/plugins/; fi \
  && cp .local/sfizz-1.2.3/LICENSE /out/sfizz-build/LICENSE
 
+# --- libfaust 2.85.9 from the pinned source, LLVM backend, static, against LLVM 15.0.7 --------------------
+# The versions DawDreamer 0.9.0 embeds (D9), so Mia's libfaust host (engine/crates/mia-faust) renders Faust
+# programs bit-identically to DawDreamer. Built on Ubuntu 24.04, whose archive pins LLVM 15.0.7; only static
+# archives, headers and notices leave this stage (container/build-libfaust), so the runtime keeps Ubuntu 26.04.
+FROM ${UBUNTU_FAUST} AS faust
+ARG TARGETARCH
+ARG FAUST_VERSION=2.85.9
+ARG FAUST_SHA256=0cd00968f81357b78df64c25aad12ec94bd4b75bd489ca0449fe7f7b1ad0efe1
+ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 LC_ALL=C.UTF-8 LLVM_CONFIG=/usr/lib/llvm-15/bin/llvm-config
+COPY container/system-packages.txt container/install-system-packages container/build-network-env \
+     container/build-libfaust container/libfaust-backends.cmake container/libfaust-targets.cmake /opt/mia/build/
+RUN /opt/mia/build/install-system-packages faust \
+ && . /opt/mia/build/build-network-env \
+ && /opt/mia/build/build-libfaust /opt/mia/faust
+
 # --- Mia's Rust core: the mia_core abi3 wheel and the live graph DSP as WebAssembly, built and tested ----
 # with the pinned toolchain ---------------------------------------------------------------------------------
 # Rust 1.100.1 from hash-pinned official archives and maturin from a hash-pinned requirement; crates come
@@ -107,6 +125,9 @@ RUN /opt/mia/build/install-system-packages build g++ xz-utils \
  && uv pip install --python /opt/maturin/bin/python --require-hashes --no-deps \
       -r /opt/mia/build/engine-build-requirements.txt \
  && rm -rf /tmp/uv-cache
+# The pinned libfaust link set for the mia_faust host (built in the faust stage).
+COPY --from=faust /opt/mia/faust /opt/mia/faust
+ENV MIA_LIBFAUST_PREFIX=/opt/mia/faust
 WORKDIR /build/engine
 COPY engine/ ./
 RUN . /opt/mia/build/build-network-env && cargo fetch --locked

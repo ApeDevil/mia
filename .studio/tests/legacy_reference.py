@@ -15,17 +15,21 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-# inspect.getsource digest of studio._raw_track, raw_track and check_raw_output. At b8557a8 (Mia 0.9) it was
+# inspect.getsource digest of studio._raw_track, raw_track and check_raw_output (and _faust_lane since #103). At b8557a8 (Mia 0.9) it was
 # 60a48945f82e2454f198d5e2ac2a4669a6281c7f93bc23f0a9039beeee37e676. Mia 0.12 changed _raw_track (and
 # apply_gain_curve) textually, only to obtain the TimeMap with TimeMap.of and pass it to the engines; under constant
 # tempo every expression evaluates exactly as before (tests/test_musical_time.py), and the 0.9 golden digests below
-# still bind every stage, realizations included, on the qualified environment.
-REALIZATION_SOURCE = "07d36603bbe4ab1dad3534bc5222d4928e3a224cbe559a23708ac02850f3f9d8"
+# still bind every stage, realizations included, on the qualified environment. It was then
+# 07d36603bbe4ab1dad3534bc5222d4928e3a224cbe559a23708ac02850f3f9d8. The Mia Engine Faust host (#103) moved the Faust lane of
+# _raw_track into studio._faust_lane (now also digested), which renders through the Rust libfaust host (tools/faust_host.py) or DawDreamer; the host
+# replicates DawDreamer's FaustProcessor with the same libfaust and LLVM, its PCM is compared bit for bit with
+# DawDreamer's in check mode, and the 0.9 golden digests still bind the realizations.
+REALIZATION_SOURCE = "37ecf8b703070df12ed3385b622bad86cecb7073b893d6a44d38ae0e807014b0"
 
 
 def realization_source_digest():
     from tools import studio
-    return hashlib.sha256("\n".join(inspect.getsource(f) for f in (studio._raw_track, studio.raw_track, studio.check_raw_output)).encode()).hexdigest()
+    return hashlib.sha256("\n".join(inspect.getsource(f) for f in (studio._raw_track, studio.raw_track, studio.check_raw_output, studio._faust_lane)).encode()).hexdigest()
 
 
 def processed_track(p, t, duration, raw):

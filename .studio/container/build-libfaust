@@ -1,0 +1,52 @@
+#!/bin/sh
+# Build libfaust (LLVM backend only, static) from the pinned Faust source against the pinned LLVM, and install a
+# self-contained link set for Mia's libfaust host (engine/crates/mia-faust, docs/architecture/faust-host.md):
+#   PREFIX/lib/libfaust.a, the LLVM static libraries it needs, PREFIX/lib/mia-faust-link.txt (link order),
+#   PREFIX/include/faust (Faust's architecture headers), PREFIX/notices and PREFIX/build.json.
+# Faust's LLVM code is fast-math, so the LLVM version is part of the PCM: libfaust and LLVM match the versions
+# DawDreamer 0.9.0 embeds (2.85.9, LLVM 15.0.7), which keeps renders bit-identical (D9).
+# Usage: build-libfaust PREFIX   (FAUST_VERSION, FAUST_SHA256 and LLVM_CONFIG in the environment)
+set -eu
+prefix="$1"
+: "${FAUST_VERSION:?}" "${FAUST_SHA256:?}" "${LLVM_CONFIG:?}"
+here="$(cd "$(dirname "$0")" && pwd)"
+work="$(mktemp -d)"
+curl -fsSL -o "$work/faust.tar.gz" "https://github.com/grame-cncm/faust/releases/download/${FAUST_VERSION}/faust-${FAUST_VERSION}.tar.gz"
+echo "${FAUST_SHA256}  $work/faust.tar.gz" | sha256sum -c -
+tar -xzf "$work/faust.tar.gz" -C "$work"
+source="$work/faust-${FAUST_VERSION}"
+cmake -S "$source/build" -B "$work/build" -G Ninja -C "$here/libfaust-backends.cmake" -C "$here/libfaust-targets.cmake" \
+      -DCMAKE_BUILD_TYPE=Release -DLLVM_CONFIG="$LLVM_CONFIG" -DUSE_LLVM_CONFIG=on > "$work/cmake.log" \
+  || { tail -40 "$work/cmake.log"; exit 1; }
+ninja -C "$work/build" -j"$(nproc)" staticlib > "$work/ninja.log" || { tail -40 "$work/ninja.log"; exit 1; }
+mkdir -p "$prefix/lib" "$prefix/include" "$prefix/notices/faust" "$prefix/notices/llvm"
+cp "$source/build/lib/libfaust.a" "$prefix/lib/"
+cp -a "$source/architecture/faust" "$prefix/include/"
+cp "$source/COPYING.txt" "$prefix/notices/faust/"
+cp "/usr/share/doc/llvm-$("$LLVM_CONFIG" --version | cut -d. -f1)-dev/copyright" "$prefix/notices/llvm/copyright"
+# The LLVM components libfaust uses (it initializes every built target), in link order, then system libraries by
+# soname so the link needs no -dev packages.
+components="all-targets mcjit orcjit passes ipo linker irreader bitreader bitwriter"
+libdir="$("$LLVM_CONFIG" --libdir)"
+{
+  echo "static faust"
+  for name in $("$LLVM_CONFIG" --link-static --libnames $components); do
+    cp "$libdir/$name" "$prefix/lib/"
+    name="${name#lib}"; echo "static ${name%.a}"
+  done
+  for flag in $("$LLVM_CONFIG" --link-static --system-libs $components); do
+    case "$flag" in
+      -lz) echo "soname libz.so.1" ;;
+      -lzstd) echo "soname libzstd.so.1" ;;
+      -ltinfo) echo "soname libtinfo.so.6" ;;
+      -lxml2) ;;   # only LLVM's Windows manifest tool, which libfaust does not use
+      -l*) echo "dylib ${flag#-l}" ;;
+    esac
+  done
+} > "$prefix/lib/mia-faust-link.txt"
+cat > "$prefix/build.json" <<JSON
+{"faust": "${FAUST_VERSION}", "faust_source_sha256": "${FAUST_SHA256}", "llvm": "$("$LLVM_CONFIG" --version)",
+ "backend": "llvm", "library": "static", "libfaust_sha256": "$(sha256sum "$prefix/lib/libfaust.a" | cut -d' ' -f1)"}
+JSON
+rm -rf "$work"
+echo "libfaust ${FAUST_VERSION} with LLVM $("$LLVM_CONFIG" --version): $(wc -l < "$prefix/lib/mia-faust-link.txt") link entries"

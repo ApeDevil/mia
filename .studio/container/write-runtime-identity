@@ -33,6 +33,7 @@ sfizz = Path("/opt/mia/runtime/sfizz-build/libsfizz.so").resolve()
 SURGE = Path("/opt/mia/runtime/plugins/Surge XT.vst3")
 engine = json.loads(Path("/opt/mia/engine/build.json").read_text())
 extension = next(Path("/opt/mia/venv/lib/python3.12/site-packages/mia_core").glob("*.so"))
+faust_host = next(Path("/opt/mia/venv/lib/python3.12/site-packages/mia_faust").glob("*.so"))
 identity = {
     "schema": 1,
     "image": "mia",
@@ -59,7 +60,9 @@ identity = {
     "rust_core": {"version": importlib.metadata.version("mia-core"), "extension_sha256": sha256(extension),
                   "rustc": engine["rustc"], "cargo_lock_sha256": engine["cargo_lock_sha256"],
                   "source_sha256": engine["source_sha256"],
-                  "live_graph_wasm_sha256": sha256(Path("/opt/mia/engine/live-graph.wasm"))},
+                  "live_graph_wasm_sha256": sha256(Path("/opt/mia/engine/live-graph.wasm")),
+                  # The libfaust host (#103): its extension and the pinned libfaust and LLVM it links.
+                  "faust_host": {"extension_sha256": sha256(faust_host), "libfaust": engine["libfaust"]}},
     "system_packages": packages,
 }
 Path(sys.argv[1]).write_text(json.dumps(identity, indent=1, sort_keys=True) + "\n")

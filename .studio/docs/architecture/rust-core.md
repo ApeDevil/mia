@@ -1,6 +1,6 @@
 # Rust core
 
-Mia is migrating parts of its engine to Rust in measured steps, with Python kept as the oracle for each step ([roadmap, issue #76](https://github.com/ApeDevil/mia/issues/76#issuecomment-7649583563)). This page describes the build plumbing that every later step uses, and what has moved so far. The first slice (#82) added the crate and its build. The live Keyboard's graph DSP (#92) is the first behaviour in the crate: it runs in the page as WebAssembly (see [Live graph DSP](#live-graph-dsp-webassembly)). Mia's byte-exact identity primitives (#85) run natively in the server and command line (see [Identity primitives](#identity-primitives)).
+Mia is migrating parts of its engine to Rust in measured steps, with Python kept as the oracle for each step ([roadmap, issue #76](https://github.com/ApeDevil/mia/issues/76#issuecomment-7649583563)). This page describes the build plumbing that every later step uses, and what has moved so far. The first slice (#82) added the crate and its build. The live Keyboard's graph DSP (#92) is the first behaviour in the crate: it runs in the page as WebAssembly (see [Live graph DSP](#live-graph-dsp-webassembly)). Mia's byte-exact identity primitives (#85) run natively in the server and command line (see [Identity primitives](#identity-primitives)). The second crate, `mia-faust` (#103), hosts libfaust's LLVM JIT for Mia's Faust programs (see [Faust host](faust-host.md)).
 
 ## Location and naming
 
@@ -11,6 +11,7 @@ Mia is migrating parts of its engine to Rust in measured steps, with Python kept
 | Python module | `mia_core`, a CPython **abi3** extension (Python ≥ 3.12), built as the wheel `mia_core-<version>-cp312-abi3-*.whl` |
 | Wheel metadata | `.studio/engine/crates/mia-core/pyproject.toml` (maturin backend; read only by the image build) |
 | Live graph DSP | `.studio/engine/crates/mia-core/src/live_graph` (`mod.rs` voices, `math.rs` transcendentals, `wasm.rs` interface), compiled to `/opt/mia/engine/live-graph.wasm` |
+| Faust host crate | `.studio/engine/crates/mia-faust` (package `mia-faust`, module `mia_faust`), linked against the `faust` stage's libfaust and LLVM; see [Faust host](faust-host.md) |
 | Build output | `.studio/engine/target/`, ignored by Git, the image build context and the environment digest |
 
 The top-level module `mia_core` is distinct from the Python source module `tools.mia_core` (Core operation dispatch); only the package-qualified name refers to the latter.
@@ -84,11 +85,7 @@ Where no container runtime exists, [fallback-setup.sh](../../container/fallback-
 
 ## Not yet covered
 
-<<<<<<< HEAD
-The archives and pins are architecture-neutral since X1 ([container](container.md#architectures)), and the WASM module itself is architecture-neutral; hosted CI builds amd64 only. Byte-exact identity primitives (R2) move into the crate next. The offline graph path still renders through Faust; the live DSP shares the crate, not yet the code path.
-=======
-x86_64 build hosts only (the WASM module itself is architecture-neutral). Architecture-neutral archives and pins come in a later piece (X1). The offline graph path still renders through Faust; the live DSP shares the crate, not yet the code path.
->>>>>>> origin/main
+The archives and pins are architecture-neutral since X1 ([container](container.md#architectures)), and the WASM module itself is architecture-neutral; hosted CI builds amd64 only. The offline graph path still renders through Faust, now through Mia's own libfaust host (see [Faust host](faust-host.md)); the live DSP shares the crate, not yet the code path. sfizz still renders through DawDreamer (R4).
 
 ## Live graph DSP (WebAssembly)
 

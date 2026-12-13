@@ -159,34 +159,51 @@ def group_size(frames, per_slot, slots):
     return max(1, min(slots, GROUP_BYTES // max(1, frames * per_slot * 4)))
 
 
-def execute(plan, scratch):
-    """Run the plan (inside the bounded worker): voice groups, damping and summation, then the global program."""
+def _dawdreamer(rate, block):
+    """DawDreamer's render of one program over input rows (the bounded worker's engine)."""
     import dawdreamer as daw
     from .studio import render_frames
+
+    def render(source, rows, frames):
+        engine = daw.RenderEngine(rate, block)
+        processor = engine.make_faust_processor("voices")
+        processor.set_dsp_string(source)
+        if rows:
+            player = engine.make_playback_processor("notes", np.stack(rows))
+            engine.load_graph([(player, []), (processor, ["notes"])])
+        else:
+            engine.load_graph([(processor, [])])
+        return render_frames(engine, frames / rate, rate)
+    return render
+
+
+def _host(rate, block):
+    """Mia's libfaust host (tools.faust_host): the same programs, compiled once per process by program digest."""
+    from . import faust_host
+
+    def render(source, rows, frames):
+        return faust_host.render_mono(source, np.stack(rows) if rows else None, frames, rate, block)
+    return render
+
+
+def execute(plan, programs, beat, render=None):
+    """Run the plan: voice groups, damping and summation, then the global program. `render(source, rows, frames)`
+    renders one program (DawDreamer in the bounded worker by default, or Mia's libfaust host)."""
     rate, frames = plan["sample_rate"], plan["frames"]
-    beat = np.load(scratch / "beat.npy") if plan["beat"] else None
+    render = render or _dawdreamer(rate, plan["block_frames"])
     channels = plan["boundary_channels"]
     mixed = np.zeros((channels, frames), np.float64)
     inputs = plan["voice_inputs"]
     slots = plan["slots"]
     size = plan.get("group") or group_size(frames, len(inputs), slots)
-    sources = {}
     for first in range(0, slots, size):
         count = min(size, slots - first)
-        source = sources.get(count)
-        if source is None:
-            source = sources[count] = (scratch / f"voices{count}.dsp").read_text()
         rows, damps = ([beat.astype(np.float32)] if beat is not None else []), []
         for slot in range(first, first + count):
             signals, damp = slot_signals(plan, slot, frames, inputs)
             rows += signals
             damps.append(damp)
-        engine = daw.RenderEngine(rate, plan["block_frames"])
-        player = engine.make_playback_processor("notes", np.stack(rows))
-        voices = engine.make_faust_processor("voices")
-        voices.set_dsp_string(source)
-        engine.load_graph([(player, []), (voices, ["notes"])])
-        audio = render_frames(engine, frames / rate, rate)
+        audio = render(programs[f"voices{count}.dsp"], rows, frames)
         if audio.shape != (count * channels, frames):
             raise ValueError(f"The voice program returned {audio.shape[0]} channels, expected {count * channels}")
         for index, damp in enumerate(damps):
@@ -196,16 +213,8 @@ def execute(plan, scratch):
             mixed += block * damp
     mixed = mixed.astype(np.float32)
     if plan["global"]:
-        engine = daw.RenderEngine(rate, plan["block_frames"])
         rows = ([beat.astype(np.float32)] if beat is not None else []) + (list(mixed) if slots else [])
-        post = engine.make_faust_processor("global")
-        post.set_dsp_string((scratch / "global.dsp").read_text())
-        if rows:
-            player = engine.make_playback_processor("voices", np.stack(rows))
-            engine.load_graph([(player, []), (post, ["voices"])])
-        else:
-            engine.load_graph([(post, [])])
-        out = render_frames(engine, frames / rate, rate)
+        out = render(programs["global.dsp"], rows, frames)
     else:
         out = mixed
     if out.shape != (plan["channels"], frames):
@@ -216,7 +225,20 @@ def execute(plan, scratch):
 
 
 def run(plan, programs, beat=None, cpu_seconds=60, memory_gib=4):
-    """Execute a plan in the bounded worker subprocess; return float32 PCM (channels x frames)."""
+    """Execute a plan; return float32 PCM (channels x frames). With Mia's libfaust host (#103) the plan runs in this
+    process, its programs compiled once per process and cached by program digest; otherwise in the bounded
+    DawDreamer worker subprocess. MIA_NATIVE_FAUST=check runs both and refuses any difference."""
+    from . import faust_host
+    if faust_host.host() is not None:
+        out = execute(plan, programs, beat, _host(plan["sample_rate"], plan["block_frames"]))
+        if faust_host.checking():
+            faust_host.same(_worker(plan, programs, beat, cpu_seconds, memory_gib), out, "Native Instrument")
+        return out
+    return _worker(plan, programs, beat, cpu_seconds, memory_gib)
+
+
+def _worker(plan, programs, beat, cpu_seconds, memory_gib):
+    """The plan in the bounded DawDreamer worker subprocess (CPU and memory limits)."""
     with tempfile.TemporaryDirectory(prefix="mia-native-") as temp:
         scratch = Path(temp)
         for name, text in programs.items():
@@ -246,7 +268,9 @@ def main():
     resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
     resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 1))
     plan = json.loads((scratch / "plan.json").read_text())
-    np.save(scratch / "out.npy", execute(plan, scratch))
+    beat = np.load(scratch / "beat.npy") if plan["beat"] else None
+    programs = {path.name: path.read_text() for path in scratch.glob("*.dsp")}
+    np.save(scratch / "out.npy", execute(plan, programs, beat))
 
 
 if __name__ == "__main__":
