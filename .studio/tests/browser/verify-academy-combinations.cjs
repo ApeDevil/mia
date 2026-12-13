@@ -146,7 +146,7 @@ async function main() {
       await up(['Ri2', 'Rr2', 'Rm2']);
     }
     r = await waitRun(x => x.stepDone, 'major-minor-major');
-    check('major, minor, major with one finger completes the step, the last rep unaided', r.reps === 3 && r.firstTries === 3 && r.unaided === 1, JSON.stringify(r));
+    check('major, minor, major with one finger completes the step, the hints faded to none', r.reps === 3 && r.firstTries === 3 && r.hint === 3, JSON.stringify(r));
 
     // ---- Root position across both hands ---------------------------------------------------------------------------------
     await open('chords-on-every-degree', 'five-root-position');
