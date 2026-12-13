@@ -1,6 +1,8 @@
 # Optional Piper speech runtime, installed into its own environment inside the image (not into uv.lock).
 # Generated with: uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 --generate-hashes
 # from piper-tts==1.8.0 and onnxruntime==1.32.0, the versions in environment/optional-vocals/README.md.
+# The hashes cover every platform's wheel of each pinned version, so the same file installs on amd64 and arm64
+# (compiling for aarch64-manylinux_2_28 with these versions as constraints gives identical hashes).
 flatbuffers==25.12.19 \
     --hash=sha256:7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4
     # via onnxruntime

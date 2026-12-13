@@ -77,6 +77,14 @@ def image_identity():
         return None
 
 
+def unavailable_engines():
+    """Engines this image's architecture does not provide, with the recorded reason (for example Surge XT on
+    arm64, which has no upstream build). Empty outside the container and on a complete image."""
+    engines = (image_identity() or {}).get("engines") or {}
+    return {name: engine.get("reason", "not built for this architecture") for name, engine in sorted(engines.items())
+            if isinstance(engine, dict) and engine.get("available") is False}
+
+
 def environment():
     """A compact runtime identity: execution mode, image and environment digest, engines and CPU class."""
     from .stages import dsp_target
@@ -89,4 +97,6 @@ def environment():
     if image is not None:
         result.update(os=image.get("os"), python=image.get("python"), uv_lock_sha256=image.get("uv_lock_sha256"),
                       engines=image.get("engines"))
+        if unavailable_engines():
+            result["unavailable_engines"] = unavailable_engines()
     return result

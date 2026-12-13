@@ -8,6 +8,11 @@
 - Projects with sung parts, chord annotations or Productions are still checked in Python; they work as before.
 - `MIA_NATIVE_PROJECT=off` switches back to Python only; `check` runs both and fails on any difference.
 
+## Image recipe for ARM computers (#95)
+
+- Mia's image can now be built for 64-bit ARM machines as well as x86-64, from the same recipe; on x86-64 nothing changes.
+- On ARM, Surge XT is reported as unavailable (there is no ARM build of it), and a song that uses it says so when it is validated. Running Mia on ARM has not been tested on real ARM hardware yet.
+
 ## Identity primitives in Rust (#85)
 
 - Mia now computes its content identities in its Rust core: project revision and resource digests (canonical JSON), SHA-256, the decoded PCM identity of audio, and WAV reading and writing for those identities. Every digest is byte for byte the one Python computed before, so existing projects, renders and caches keep their identities.
