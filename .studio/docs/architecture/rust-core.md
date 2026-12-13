@@ -1,6 +1,6 @@
 # Rust core
 
-Mia is migrating parts of its engine to Rust in measured steps, with Python kept as the oracle for each step ([roadmap, issue #76](https://github.com/ApeDevil/mia/issues/76#issuecomment-7649583563)). This page describes the build plumbing that every later step uses, and what has moved so far. The first slice (#82) added the crate and its build. The live Keyboard's graph DSP (#92) is the first behaviour in the crate: it runs in the page as WebAssembly (see [Live graph DSP](#live-graph-dsp-webassembly)).
+Mia is migrating parts of its engine to Rust in measured steps, with Python kept as the oracle for each step ([roadmap, issue #76](https://github.com/ApeDevil/mia/issues/76#issuecomment-7649583563)). This page describes the build plumbing that every later step uses, and what has moved so far. The first slice (#82) added the crate and its build. The live Keyboard's graph DSP (#92) is the first behaviour in the crate: it runs in the page as WebAssembly (see [Live graph DSP](#live-graph-dsp-webassembly)). Mia's byte-exact identity primitives (#85) run natively in the server and command line (see [Identity primitives](#identity-primitives)).
 
 ## Location and naming
 
@@ -19,12 +19,30 @@ The Python binding sits behind the crate feature `python` (PyO3), which maturin 
 
 `mia-core` is not part of Mia's uv environment definition. `pyproject.toml` and `uv.lock` are unchanged, and uv does not resolve or lock the module. The image installs the wheel into the runtime environment's `site-packages` next to the locked packages.
 
+## Identity primitives
+
+Every content identity in Mia is built from four primitives. `mia-core` implements them byte for byte as Python does, and `tools/identity.py` dispatches to them:
+
+| Primitive | Python oracle | Native (`mia_core`) | Used by |
+|---|---|---|---|
+| Canonical JSON: `json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=…)` | `identity.py_canonical` | `canonical_json`, `canonical_digest` (`src/canonical.rs`) | `mia_sound.canonical`/`digest` (project revisions, sound, graph, proposal and resource digests), `vocal_takes.canonical`, `stages.digest`, `melody_audition` keys |
+| SHA-256 | `hashlib.sha256` | `sha256` (RustCrypto `sha2`, with the CPU's SHA extensions when present) | `identity.sha256` and every digest above |
+| PCM identity: SHA-256 of the decoded samples as float32 little-endian interleaved frames | `identity.py_pcm_identity` | `pcm_identity`, `wav_pcm_identity` (`src/pcm.rs`) | `pcm.identity`: stage artifacts, render outputs, takes, audio analysis |
+| WAV read/write with libsndfile's conversions | `soundfile` | `wav_read`, `wav_write` (`src/wav.rs`) | `pcm.identity` of `.wav` files, master passage excerpts (`stage_store.excerpt`) |
+
+**Canonical format (owner decision D3 on #76).** The format is Python's, unchanged, so no existing revision hash changes. Floats are written as Python's `repr(float)`: the shortest decimal that reads back as the same double and, among those of that length, the one nearest to it. Rust's own shortest formatting picks a different 17th digit for about 0.1 % of doubles (#75: 22 of 20 000), so the core takes Rust's exact fixed-precision formatting at the shortest length whenever that reads back, and keeps the shortest candidate otherwise. Strings follow `ensure_ascii` (`\uXXXX`, lowercase, surrogate pairs), keys sort by code point.
+
+**The switch.** `MIA_NATIVE_IDENTITY` selects the implementation: `auto` (the default) uses the native core when the image carries it, `on` requires it, and `off` uses Python only. The launcher passes the variable from the host into `mia test` and `./music` commands. Inputs the core does not reproduce exactly raise `mia_core.Unsupported`, and the Python implementation handles them, including its own error messages: dict subclasses and dict keys that are not `str`, objects that need `default`, `str` with lone surrogates, integers beyond 128 bits, non-finite floats when `allow_nan` is false, circular or very deep values, WAV files other than RIFF PCM (8/16/24/32 bit) or float (32/64 bit), unreadable files, FLAC and other containers, and float64 signals written as integer PCM (libsndfile converts those in double precision). Integer PCM is written as python-soundfile writes it, with libsndfile's clipping conversion (scale by 2³¹, saturate, round half to even, keep the top bits). Written float WAVs carry `fmt `, `fact` and `data` chunks without libsndfile's timestamped `PEAK` chunk, so their bytes are deterministic; the decoded PCM is identical either way.
+
+**Gates.** `tests/test_native_identity.py` runs in the container: 0 canonical-JSON mismatches in 1 000 000 differential fuzz cases (seeded; `MIA_IDENTITY_FUZZ_CASES` raises the count), on every power of two and its neighbours, on every JSON document in the checkout (fixtures, the legacy-equivalence goldens, schemas, shared resources) and on synthetic projects; SHA-256 equal to `hashlib`; read samples and PCM identity equal to libsndfile for every WAV encoding listed above in mono, stereo and six channels; written FLOAT, PCM_24 and PCM_16 files decoding to the same samples as libsndfile's. The rest of the suite, including the legacy-equivalence goldens, runs through the dispatch with the default switch.
+
 ## Pinned toolchain and dependencies
 
 - **Rust 1.100.1** (`rust-toolchain.toml`). The container installs `rustc`, `cargo` and `rust-std` for `x86_64-unknown-linux-gnu`, and `rust-std` for `wasm32-unknown-unknown`, from the official archives on `static.rust-lang.org`. Each archive is checked against the SHA-256 pinned in the [Containerfile](../../container/Containerfile) ([install-rust-toolchain](../../container/install-rust-toolchain)). rustup is not used in the image. For local development, rustup picks the pinned version from `rust-toolchain.toml`.
 - **Crates** come from `Cargo.lock`, which records a checksum for every crate. The build uses `--locked`: the image build fails if a manifest needs a lock change, and cargo verifies each downloaded crate against its checksum. Updating the lock is a deliberate change, like `uv.lock`.
 - **maturin 1.16.0**, hash-pinned in [engine-build-requirements.txt](../../container/engine-build-requirements.txt) and installed with `--require-hashes`.
 - **PyO3 0.30.1** with `abi3-py312`.
+- **sha2 0.11.3** (RustCrypto) without default features: SHA-256 only.
 
 To change the toolchain, update `rust-toolchain.toml`, the four archive hashes in the Containerfile (published beside each archive as `<archive>.sha256`), and `rust-version` in `engine/Cargo.toml` together.
 
@@ -66,7 +84,7 @@ Where no container runtime exists, [fallback-setup.sh](../../container/fallback-
 
 ## Not yet covered
 
-x86_64 build hosts only (the WASM module itself is architecture-neutral). Architecture-neutral archives and pins come in a later piece (X1). Byte-exact identity primitives (R2) move into the crate next. The offline graph path still renders through Faust; the live DSP shares the crate, not yet the code path.
+x86_64 build hosts only (the WASM module itself is architecture-neutral). Architecture-neutral archives and pins come in a later piece (X1). The offline graph path still renders through Faust; the live DSP shares the crate, not yet the code path.
 
 ## Live graph DSP (WebAssembly)
 

@@ -2,6 +2,11 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Identity primitives in Rust (#85)
+
+- Mia now computes its content identities in its Rust core: project revision and resource digests (canonical JSON), SHA-256, the decoded PCM identity of audio, and WAV reading and writing for those identities. Every digest is byte for byte the one Python computed before, so existing projects, renders and caches keep their identities.
+- `MIA_NATIVE_IDENTITY=off` switches back to the Python implementations, which stay as the reference the Rust code is tested against.
+
 ## Measuring loudness and true peak once (#84)
 
 - A render's analysis is much faster: about 2 s instead of about 21 s for a 2-minute, 10-track song, because the master is measured once and stems no longer get a true-peak measurement.
@@ -12,6 +17,7 @@
 
 - `./music mia …` answers in about 40 ms instead of about 0.8 s while Mia is running, with the same output; without a running Mia it starts about a third faster and smaller.
 - The running Mia stays small: previews, auditions and audio analysis run in a separate worker that ends when idle, so Mia holds about 50–60 MiB after a working session instead of about 230 MiB.
+
 ## Live graph DSP in Rust, compiled to WebAssembly (#92)
 
 - Live synthesized Instruments on the Keyboard use less than half the CPU again (16 voices of a 32-node graph: 48 % → 20 % of the real-time budget on the cloud reference) and sound the same: the difference to before is about 300 dB below the signal.
