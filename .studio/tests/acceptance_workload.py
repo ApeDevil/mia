@@ -85,7 +85,7 @@ class Sampler(threading.Thread):
 
     def run(self):
         while not self.done.is_set():
-            pids = _tree(self.root)
+            pids = [pid for pid in _tree(self.root) if pid != self.root]   # the job's processes, not this driver
             self.peak = max(self.peak, _usage(pids)[0])
             self.largest = max([self.largest] + [_usage([pid])[0] for pid in pids if pid != self.root])
             self.done.wait(.05)
@@ -187,7 +187,8 @@ def render():
             "render_jobs": mia_core.render_job_limit(), "track_workers": track_workers.worker_count(),
             "peak_largest_process_mib": round(max(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * 1024,
                                                   sampler.largest) / 2**20, 1),
-            "peak_sum_mib": round(sampler.peak / 2**20, 1), "master_pcm": masters, "loudness": loudness,
+            "peak_sum_mib": round(sampler.peak / 2**20, 1),
+            "driver_rss_mib": round(_usage([os.getpid()])[0] / 2**20, 1), "master_pcm": masters, "loudness": loudness,
             "analysis": sorted(analysis)[:40]}
 
 

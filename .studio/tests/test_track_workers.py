@@ -83,6 +83,10 @@ def test_worker_bound_counts_admitted_render_jobs(monkeypatch):
     assert track_workers.worker_count() == 2
     monkeypatch.setattr(track_workers, "cores", lambda: 1)
     assert track_workers.worker_count() == 1
+    # One job at a time still leaves a render half the cores (#122 laptop memory budget).
+    monkeypatch.setattr(track_workers, "cores", lambda: 4)
+    monkeypatch.setenv("MIA_RENDER_JOBS", "1")
+    assert track_workers.worker_count() == 2
     monkeypatch.setenv("MIA_RENDER_WORKERS", "6")
     assert track_workers.worker_count() == 6
     for wrong in ("0", "two"):

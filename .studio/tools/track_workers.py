@@ -7,8 +7,8 @@ combines Tracks (sends, buses, mix, master, loudness, delivery, stems and record
 which takes the results in the Production's fixed summation order. Each worker runs the same `processed_track`
 with the same stage requests and store, so samples, stage records and request keys are those of a serial render.
 
-Bounds (Cost-Efficient Design): workers × MIA_RENDER_JOBS ≤ usable cores, so the admitted render jobs together
-never ask for more cores than the machine offers; MIA_RENDER_WORKERS overrides the count (1 renders every Track in
+Bounds (Cost-Efficient Design): workers × max(MIA_RENDER_JOBS, 2) ≤ usable cores, so the admitted render jobs
+together never ask for more cores than the machine offers and one render never takes more than half of them; MIA_RENDER_WORKERS overrides the count (1 renders every Track in
 process). At most `workers + 1` Tracks are in flight and results are taken in order, so audio that finished early
 but is not yet summed stays bounded too. Workers are spawned: never forked from a process that has already run a
 native engine or holds threads (DawDreamer, engine owner thread), and they need no socket in the temporary folder."""
@@ -41,7 +41,10 @@ def worker_count():
             raise ValueError(f"{ENVIRONMENT} must be at least 1")
         return count
     from .mia_core import render_job_limit
-    return max(1, cores() // render_job_limit())
+    # At most half the cores per render, even when one job runs at a time (#122): on PB-8X5 (130 s, 10 Tracks,
+    # 4 vCPU) four workers rendered no faster than two (13.3-14.2 s against 13.9 s) and held 0.3 GiB more, past
+    # the laptop budget of 1.0 GiB.
+    return max(1, cores() // max(render_job_limit(), 2))
 
 
 # Locations a rendering process may have set after start (a job's run, a disposable workspace): a worker uses the
