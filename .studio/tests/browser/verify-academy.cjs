@@ -92,7 +92,7 @@ async function main() {
     await page.waitForSelector(`${root} [data-ac-lesson="sound-and-keys"]`);
     check('the route is #academy', (await page.evaluate(() => location.hash)) === '#academy');
     check('the Academy names no project', (await page.locator('#context').textContent()).trim() === '');
-    check('the lesson is listed as not started', (await page.locator(`${root} [data-ac-lesson-state]`).textContent()).includes('Not started'));
+    check('the lesson is listed as not started', (await page.locator(`${root} [data-ac-lesson="sound-and-keys"] [data-ac-lesson-state]`).textContent()).includes('Not started'));
     const lessons = await probe('lessons');
     check('every lesson validates', lessons.length >= 1 && lessons.every(l => !l.error), JSON.stringify(lessons));
     await page.waitForFunction(() => globalThis.miaAcademyProbe.scales() === 'knowledge');
@@ -243,12 +243,12 @@ async function main() {
       && !(await page.evaluate(() => document.body.classList.contains('musical-keys'))));
     await page.reload();
     await page.goto(`${appURL}#academy`);
-    await page.waitForSelector(`${root} [data-ac-lesson-state]`);
-    check('progress survives a reload', /Completed/.test(await page.locator(`${root} [data-ac-lesson-state]`).textContent()));
+    await page.waitForSelector(`${root} [data-ac-lesson="sound-and-keys"] [data-ac-lesson-state]`);
+    check('progress survives a reload', /Completed/.test(await page.locator(`${root} [data-ac-lesson="sound-and-keys"] [data-ac-lesson-state]`).textContent()));
     check('the Keyboard workspace\'s settings are untouched', (await page.evaluate(() => localStorage.getItem('mia:keyboard-settings'))) === keyboardSettings);
 
     // ---- A synthetic split layout and a layout that cannot play the lesson ---------------------------------------
-    await page.click(`${root} [data-ac="start"]`);
+    await page.click(`${root} [data-ac="start"][data-value="sound-and-keys"]`);
     await page.waitForSelector(`${root} [data-ac-step="home"]`);
     check('a synthetic layout can replace the LYNX v4 for checks', (await probe('useLayout', splitLayout())) === 'split-fixture');
     await page.click(`${root} [data-ac="continue"]`);

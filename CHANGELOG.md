@@ -2,6 +2,13 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Academy musical orientation (#109)
+
+- Four new Academy lessons follow *Sound and keys*: **Higher and lower** (pitch is height, not loudness; which way a melody moves), **Steps and note names** (the eight-step ladder, its letter names, short tunes echoed back), **Octaves and both hands** (why an octave shares a name, the same note in each hand, two keys that sound one note) and **First intervals** (a step, a third, a fifth and an octave from home, one after the other and together).
+- New kinds of practice: *Which one?* questions where you name what you heard (higher, lower, the same, or which interval) without touching a key, and *Find it by name* where Mia shows a note name such as E4 and you find it.
+- Hearing an exercise again at the later hint levels plays it without lighting the keys, so your try still counts as your own. Mia counts tries made with no hint at all separately. Every exercise has **Practise again** once it is done.
+- A key that sounds the same note as the one asked for counts as right, and Mia tells you why.
+
 ## Academy (#108)
 
 - A new **Academy** destination teaches music by ear on your LYNX v4, without opening a project. The first lesson, *Sound and keys*, plays home and a short tune, has you find home, meet one note per finger, climb the home keys with hints that fade as you get it right, find notes by ear and then play freely.
