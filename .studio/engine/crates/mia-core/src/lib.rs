@@ -8,6 +8,7 @@
 pub mod canonical;
 pub mod live_graph;
 pub mod pcm;
+pub mod project;
 pub mod wav;
 
 /// The crate version, as built into the binary.
@@ -173,6 +174,84 @@ mod python {
             } else {
                 Ok(work(bytes))
             }
+        }
+
+        fn outcome<'py>(py: Python<'py>, result: crate::project::Outcome, normalized: bool) -> PyResult<(&'static str, Bound<'py, PyAny>)> {
+            use crate::project::Outcome;
+            Ok(match result {
+                Outcome::Accepted(..) if !normalized => ("accepted", py.None().into_bound(py)),
+                Outcome::Accepted(_, normalized) => {
+                    let bytes = crate::canonical::canonical(&normalized, false).map_err(|e| PyValueError::new_err(e.to_string()))?;
+                    ("accepted", PyBytes::new(py, &bytes).into_any())
+                }
+                Outcome::Refused(message) => ("refused", PyString::new(py, &message).into_any()),
+                Outcome::Unsupported(reason) => ("unsupported", PyString::new(py, &reason).into_any()),
+            })
+        }
+
+        fn schema_of(schema: Option<u8>) -> PyResult<Option<u8>> {
+            match schema {
+                None | Some(1) | Some(2) => Ok(schema),
+                Some(other) => Err(PyValueError::new_err(format!("unknown composition schema {other}"))),
+            }
+        }
+
+        /// Validates a project manifest as composition.read_project does (schema 2 forced with `schema=2`).
+        /// Returns ("accepted", canonical JSON of the normalized document, or None without `normalized`),
+        /// ("refused", message) or ("unsupported", reason). `data` is the manifest's bytes or text.
+        #[pyfunction]
+        #[pyo3(signature = (data, schema=None, normalized=true))]
+        fn project_check<'py>(py: Python<'py>, data: &Bound<'py, PyAny>, schema: Option<u8>, normalized: bool) -> PyResult<(&'static str, Bound<'py, PyAny>)> {
+            let schema = schema_of(schema)?;
+            let result = if let Ok(text) = data.cast::<PyString>() {
+                let text = text_of(text)?;
+                py.detach(|| match crate::project::json::parse_str(text) {
+                    Ok(value) => crate::project::check_value(&value, schema),
+                    Err(crate::project::json::Read::Invalid(m)) => crate::project::Outcome::Refused(m),
+                    Err(crate::project::json::Read::Unsupported(r)) => crate::project::Outcome::Unsupported(r),
+                })
+            } else {
+                with_bytes(py, data, |bytes| crate::project::check(bytes, schema))?
+            };
+            outcome(py, result, normalized)
+        }
+
+        /// project_check of an already decoded manifest (a dict), as ProjectV2.model_validate(value) sees it.
+        #[pyfunction]
+        #[pyo3(signature = (value, schema=None, normalized=true))]
+        fn project_check_value<'py>(py: Python<'py>, value: &Bound<'py, PyAny>, schema: Option<u8>, normalized: bool) -> PyResult<(&'static str, Bound<'py, PyAny>)> {
+            let schema = schema_of(schema)?;
+            if !value.is_instance_of::<PyDict>() {
+                return outcome(py, crate::project::Outcome::Refused("Project manifest must be an object".into()), normalized);
+            }
+            let bytes = canonical_bytes(value, false)?;
+            outcome(py, py.detach(|| crate::project::check(&bytes, schema)), normalized)
+        }
+
+        /// TimeMap conversions of a valid schema 2 manifest, for parity tests: seconds, frames and tempo of
+        /// each beat, and the beat position of each time in seconds.
+        #[pyfunction]
+        fn timemap_probe<'py>(py: Python<'py>, data: &Bound<'py, PyAny>, beats: Vec<f64>, seconds: Vec<f64>) -> PyResult<Bound<'py, PyDict>> {
+            use crate::project::Outcome;
+            let result = with_bytes(py, data, |bytes| crate::project::check(bytes, None))?;
+            let project = match result {
+                Outcome::Accepted(project, _) => project,
+                Outcome::Refused(m) => return Err(PyValueError::new_err(m)),
+                Outcome::Unsupported(r) => return unsupported(&r),
+            };
+            let map = crate::project::TimeMap::of(project.tempo, project.v2.as_ref().and_then(|c| c.time.as_ref()), project.sample_rate as i64);
+            let out = PyDict::new(py);
+            out.set_item("constant", matches!(map, crate::project::TimeMap::Constant { .. }))?;
+            out.set_item("seconds", beats.iter().map(|b| map.seconds(*b)).collect::<Vec<_>>())?;
+            out.set_item("tempo_at", beats.iter().map(|b| map.tempo_at(*b)).collect::<Vec<_>>())?;
+            out.set_item("frame_float_round", beats.iter().map(|b| map.frame_float_round(*b) as i64).collect::<Vec<_>>())?;
+            let frames = PyList::empty(py);
+            for b in &beats {
+                frames.append(map.frame_decimal_half_up(*b).to_string().parse::<i128>().map_err(|e| PyValueError::new_err(e.to_string()))?)?;
+            }
+            out.set_item("frame_decimal_half_up", frames)?;
+            out.set_item("beats", seconds.iter().map(|s| map.beats(*s)).collect::<Vec<_>>())?;
+            Ok(out)
         }
 
         /// SHA-256 (hex) of a bytes-like object.
