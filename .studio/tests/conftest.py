@@ -10,6 +10,17 @@ from tools import paths, studio
 # asks for workers (tests/test_track_workers.py). Set for the whole session, so module fixtures render in process too.
 os.environ["MIA_RENDER_WORKERS"] = "1"
 
+# Every project the suite validates is cross-checked against the native project model (#104,
+# tools/native_project.py) unless the switch is set: MIA_NATIVE_PROJECT=on runs the suite on the native verdicts,
+# off on Python alone. Without the native core the suite runs on Python.
+if "MIA_NATIVE_PROJECT" not in os.environ:
+    try:
+        import mia_core
+        if hasattr(mia_core, "project_check"):
+            os.environ["MIA_NATIVE_PROJECT"] = "check"
+    except ImportError:
+        pass
+
 
 @pytest.fixture
 def synthetic_project(tmp_path, monkeypatch):
@@ -45,3 +56,11 @@ process = voice,voice;
         "license":"CC0-1.0", "clearance":"verified-license"}])
     studio.dump(project_dir/"Composition/project.json", project)
     return studio.load("MP-001")
+
+
+def pytest_terminal_summary(terminalreporter):
+    """Which side decided the projects this session validated (tools/native_project.py)."""
+    from tools import native_project
+    if native_project.counts:
+        terminalreporter.write_line(f"native project model ({native_project.mode()}): "
+                                    + ", ".join(f"{key} {value}" for key, value in sorted(native_project.counts.items())))

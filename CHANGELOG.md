@@ -8,6 +8,12 @@
 - To keep spoken and sung vocals, set `MIA_PROFILE=vocal` in Mia's machine settings and run `mia update` once. Without it, Library → Voices and `vocal_capabilities` say that the vocal add-on is missing and how to add it. Retained takes still play back in every profile.
 - `MIA_PROFILE=core` gives a headless image for scripts and automation; it is what hosted CI tests.
 
+## Project model, TimeMap and operation validation in Rust (#104)
+
+- Mia now reads and checks a project in its Rust core: parsing, the score model, the Tempo and Meter Map and the checks every edit runs. The Python models stay as the reference, and every accepted project gives exactly the same document and revision digest as before.
+- Projects with sung parts, chord annotations or Productions are still checked in Python; they work as before.
+- `MIA_NATIVE_PROJECT=off` switches back to Python only; `check` runs both and fails on any difference.
+
 ## Image recipe for ARM computers (#95)
 
 - Mia's image can now be built for 64-bit ARM machines as well as x86-64, from the same recipe; on x86-64 nothing changes.

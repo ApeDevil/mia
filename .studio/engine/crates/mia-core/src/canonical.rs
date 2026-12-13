@@ -210,7 +210,7 @@ fn layout(digits: &[u8], point: i32, text: &mut String) {
 /// decimal; that one is taken when it reads back as the same double. Otherwise (the nearest decimal falls just
 /// outside the rounding interval, possible at a power of two where the interval is asymmetric) the shortest
 /// candidate is kept: it is the only one of that length on the inside.
-fn shortest_nearest_digits(number: f64) -> (Vec<u8>, i32) {
+pub(crate) fn shortest_nearest_digits(number: f64) -> (Vec<u8>, i32) {
     let shortest = format!("{number:e}");
     let (digits, point) = split_scientific(&shortest);
     if digits.len() >= 2 {

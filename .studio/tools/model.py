@@ -197,7 +197,10 @@ class Project(Strict):
 
 
     @model_validator(mode="after")
-    def relationships(self):
+    def relationships(self, info):
+        from .native_project import trusted
+        if trusted(info):     # the native core already checked these rules (tools/native_project.py)
+            return self
         self.validate_context()
         for track in self.tracks:
             if not track.notes:
