@@ -27,7 +27,7 @@ const byId = Object.fromEntries(LESSONS.map(l => [l.id, validateLesson(l)]));
 const lessonMap = (lesson, layout = LYNX_V4, extra = {}) => mapLayout(layout, {...DEFAULT_SETTINGS, ...lessonSettings(lesson), ...extra}, SCALES);
 
 // ---- The path ----------------------------------------------------------------------------------------------------
-check('the orientation lessons follow the introductory lesson in order', LESSONS.map(l => l.id).join() === ['sound-and-keys', ...ORIENTATION].join(), LESSONS.map(l => l.id));
+check('the orientation lessons follow the introductory lesson in order', LESSONS.slice(0, 5).map(l => l.id).join() === ['sound-and-keys', ...ORIENTATION].join(), LESSONS.map(l => l.id));
 check('each lesson builds on the one before it', ORIENTATION.every((id, i) => byId[id].requires.join() === (i ? ORIENTATION[i - 1] : 'sound-and-keys')));
 check('the lessons are plain data that round-trips through JSON', JSON.stringify(JSON.parse(JSON.stringify(LESSONS))) === JSON.stringify(LESSONS));
 check('every lesson has its own concept', new Set(LESSONS.map(l => byId[l.id].concept)).size === LESSONS.length);
