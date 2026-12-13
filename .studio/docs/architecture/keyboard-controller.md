@@ -60,6 +60,8 @@ Studio → Keyboard puts playing first ([#50](https://github.com/ApeDevil/mia/is
 
 The Studio inspector shows the keyboard's own context while the workspace is open: the keyboard (origin and geometry), counts of switches, notes, controls and unassigned switches, the selected (last pressed or clicked) switch with its cell, code, host character and action, and **Layout and calibration**: every switch counted by what it sends, the problems of the used keys, Calibrate, Import Vial keymap with its layer, Reset (back to LYNXgram) and the legend. Settings, zoom, imported keymaps and calibration are browser-local preferences and survive a restart.
 
+The playable surface is one module, `mia-ui/keyboard-surface.js`, shared with the [Academy](academy.md) ([#108](https://github.com/ApeDevil/mia/issues/108)): binding the layout to this browser's calibration and the effective mapping (`bindLayout`), deciding what a key event means in musical mode (`musicalKey`, the rules below) and drawing the diagram (`keyDiagram`, with hooks for each caller's own key states). The Keyboard adds calibration, selection and shared-code states; the Academy adds demonstrated, expected and played keys. Neither has its own mapping or diagram.
+
 The same panel also opens in the Arrangement's creative dock ([issue #65](https://github.com/ApeDevil/mia/issues/65), [creative dock](creative-workspace.md#creative-dock-in-arrangement)): one Keyboard, one capture and one set of settings, so **Full Keyboard** continues the dock's capture and returning keeps it. In the dock the inspector keeps the arrangement's context and the placement field is the dock's insertion point.
 
 ## Musical mode and safety
