@@ -81,7 +81,7 @@ def test_conversion():
 @pytest.fixture
 def native_voice():
     if not vocal.capabilities()[0]["available"]:
-        pytest.skip("Optional eSpeak NG C library and German/English voice data required")
+        pytest.skip("Vocal add-on (eSpeak NG C library and German/English voice data) required")
 
 
 def test_native_render_cache_stereo_placement_and_full_production(fixture_workspace,native_voice):

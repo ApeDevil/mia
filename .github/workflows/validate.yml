@@ -9,7 +9,8 @@ permissions:
   contents: read
 
 # Every check runs inside the canonical Mia container, built from .studio/container/Containerfile and
-# cached by its environment digest, exactly as `mia` runs it on the workstation.
+# cached by its environment digest, exactly as `mia` runs it on the workstation. CI runs the headless core
+# profile (#105): the studio profile shares all of its files, and the vocal add-on's voice tests skip by name.
 jobs:
   cpu:
     runs-on: ubuntu-24.04
@@ -20,6 +21,7 @@ jobs:
     env:
       MIA_CONTAINER_NETWORK: auto
       MIA_BROWSER_OPEN: '0'
+      MIA_PROFILE: core
     steps:
       - uses: actions/checkout@v6
         with:
@@ -42,7 +44,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/mia-image.tar.zst
-          key: mia-image-${{ steps.environment.outputs.digest }}
+          key: mia-image-core-${{ steps.environment.outputs.digest }}
       - name: Load the cached image
         if: steps.image-cache.outputs.cache-hit == 'true'
         run: zstd -dc "$RUNNER_TEMP/mia-image.tar.zst" | podman load
@@ -50,7 +52,7 @@ jobs:
         if: steps.image-cache.outputs.cache-hit != 'true'
         run: |
           python3 .studio/tools/launcher.py build
-          image="localhost/mia:env-$(printf %.12s '${{ steps.environment.outputs.digest }}')"
+          image="localhost/mia:env-$(printf %.12s '${{ steps.environment.outputs.digest }}')-core"
           podman image inspect "$image" --format 'Image size {{.Size}} bytes'
           podman save "$image" | zstd -T0 -3 -q -o "$RUNNER_TEMP/mia-image.tar.zst"
           ls -lh "$RUNNER_TEMP/mia-image.tar.zst"
@@ -59,7 +61,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/mia-image.tar.zst
-          key: mia-image-${{ steps.environment.outputs.digest }}
+          key: mia-image-core-${{ steps.environment.outputs.digest }}
       - name: Runtime identity and doctor
         run: |
           python3 .studio/tools/launcher.py info
@@ -131,7 +133,7 @@ jobs:
         run: >-
           python3 .studio/tests/junit_gate.py .studio/.cache/ci/all.xml --label "Native engines" --at-least 20
           --select tests/test_sampler_pitch.py --select tests/test_equal_key_overlap.py
-          --select tests/test_stage_dependencies.py --select tests/test_vocal.py
+          --select tests/test_stage_dependencies.py --select tests/test_image_profiles.py
           --select tests/test_ardour_projection.py --select tests/test_oracles.py --select tests/test_launcher.py
           --select tests/test_rust_core.py
       - name: Require the complete suite and report skips
@@ -139,3 +141,4 @@ jobs:
         run: >-
           python3 .studio/tests/junit_gate.py .studio/.cache/ci/all.xml --label "Complete suite" --at-least 400
           --allow-skip "Optional Chiaki" --allow-skip "Optional pinned German Piper" --allow-skip "workstation check"
+          --allow-skip "Vocal add-on"

@@ -9,7 +9,7 @@ loudness normalization and the delivery encodings.
 
 Every stage is identified by its decoded PCM (``tools.pcm``), never by container bytes. The golden digests in
 ``fixtures/legacy-equivalence/goldens.json`` were produced by ``main`` at b8557a8 (Mia 0.9) before any 0.10
-change. They are bound to an environment fingerprint (DSP wheels and the FFmpeg executable); on another
+change. They are bound to an environment fingerprint (DSP wheels and the FFmpeg executable, by checksum); on another
 environment the comparison reports itself unqualified instead of passing or failing silently.
 
 Regenerate only on purpose:  mia shell /opt/mia/venv/bin/python -m tests.legacy_equivalence --write  (from .studio)
@@ -103,6 +103,12 @@ def install(root, monkeypatch):
 
 
 def _locked_ffmpeg():
+    """The FFmpeg the goldens are bound to: the image's pinned /usr/bin/ffmpeg (system-packages.txt), the one
+    production uses. Outside the container, whatever FFmpeg tools.studio would use; the fingerprint then names it."""
+    import shutil
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
     from imageio_ffmpeg import get_ffmpeg_exe
     return get_ffmpeg_exe()
 
@@ -116,7 +122,7 @@ def dsp_target():
 def fingerprint():
     from tools import studio
     versions = {name: importlib.metadata.version(name)
-                for name in ("dawdreamer", "pedalboard", "numpy", "scipy", "soundfile", "imageio-ffmpeg")}
+                for name in ("dawdreamer", "pedalboard", "numpy", "scipy", "soundfile")}
     return {"versions": versions, "ffmpeg_sha256": studio.sha(Path(_locked_ffmpeg())), "dsp_target": dsp_target()}
 
 

@@ -449,7 +449,7 @@ def test_performance_read_results_match_their_declared_contracts(workspace):
 
 
 def test_named_performances_render_distinct_audio_with_one_composition_identity(workspace, monkeypatch):
-    from imageio_ffmpeg import get_ffmpeg_exe
+    from legacy_equivalence import _locked_ffmpeg as get_ffmpeg_exe
     from tools import mia_review
     monkeypatch.setattr(studio, "ffmpeg", get_ffmpeg_exe)
     created, soft = with_performance("Soft")

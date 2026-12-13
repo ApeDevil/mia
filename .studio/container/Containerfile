@@ -1,12 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The canonical Mia execution environment. Build context: the .studio directory.
 #
-#   podman build -f container/Containerfile --target runtime -t localhost/mia:<environment digest> .studio
+#   podman build -f container/Containerfile --target studio -t localhost/mia:env-<environment digest> .studio
 #
 # The image holds software only: Python, the locked Python packages, Mia's Rust core (mia_core), native
-# engines, voice runtimes and Ardour. Mia's source, projects, shared resources, caches, voice models and
-# evidence stay in the workspace and are mounted at the same absolute path (see container/mia). Use
-# `mia build`, which computes the environment digest and labels the image with it.
+# engines, Ardour and, in the vocal add-on, the voice runtimes. Mia's source, projects, shared resources, caches,
+# voice models and evidence stay in the workspace and are mounted at the same absolute path (see container/mia).
+# Use `mia build`, which computes the environment digest and labels the image with it.
+#
+# Profiles (#105, owner decision D8). Three targets share every layer up to `core`, including one Rust core:
+#   core    headless render, analysis, CLI and API. No voice runtimes, no bundled FFmpeg. Hosted CI runs on it.
+#   studio  core plus the browser UI: the default. The UI is served from the mounted source, so this target
+#           adds only its profile record and no layer of files.
+#   vocal   studio plus the voice runtimes (eSpeak NG, Piper, the OpenUtau/DiffSinger runner and .NET).
+# A profile records itself in /opt/mia/identity.json ("profile", "addons") and MIA_IMAGE_PROFILE, so a missing
+# add-on is reported (vocal_capabilities) instead of assumed.
 #
 # Architecture-neutral: every architecture-specific download, path and runtime identifier is derived from
 # TARGETARCH (or `uname -m`) by container/architecture, with a pinned SHA-256 per architecture (amd64, arm64).
@@ -18,12 +26,12 @@ ARG UBUNTU=docker.io/library/ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871
 ARG DOTNET_SDK=mcr.microsoft.com/dotnet/sdk:10.0.404-noble@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff
 ARG DOTNET_RUNTIME=mcr.microsoft.com/dotnet/runtime:10.0.15-noble@sha256:116e9caba2b281671b9157a5ca8d1171ec0868b5cd00272500ab13a6dc384a48
 
-# --- System packages shared by every stage ------------------------------------------------------------
+# --- System packages shared by every stage (the core profile's runtime packages) -----------------------
 FROM ${UBUNTU} AS system
 ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 LC_ALL=C.UTF-8
 COPY container/system-packages.txt container/install-system-packages container/build-network-env container/architecture \
      /opt/mia/build/
-RUN /opt/mia/build/install-system-packages runtime
+RUN /opt/mia/build/install-system-packages core
 
 # --- uv 0.10.12 and Python 3.12.13 (python-build-standalone, as on the workstation) --------------------
 FROM system AS interpreter
@@ -46,16 +54,22 @@ RUN /opt/mia/build/install-system-packages build curl \
 FROM interpreter AS python
 WORKDIR /opt/mia/project
 COPY pyproject.toml uv.lock ./
-RUN . /opt/mia/build/build-network-env && uv sync --frozen --python 3.12.13 --no-install-project \
+# imageio-ffmpeg stays locked (it is the FFmpeg of a fallback installation without one) but is not installed:
+# the image's pinned /usr/bin/ffmpeg is the one Mia uses, so its bundled 165 MiB binary was never called (#74, #105).
+RUN . /opt/mia/build/build-network-env \
+ && uv sync --frozen --python 3.12.13 --no-install-project --no-install-package imageio-ffmpeg \
  && rm -rf /tmp/uv-cache
-# Optional Piper speech runtime: its own environment, hash-pinned, never mixed into the locked one. The
-# requirement file lists the hashes of every platform's wheel, so uv installs the one for this architecture.
-COPY container/piper-requirements.txt environment/test-oracles/requirements.txt /opt/mia/build/
+COPY environment/test-oracles/requirements.txt /opt/mia/build/
 # Test-only oracles (mir_eval) beside, never inside, the runtime environment; `mia test` adds them to PYTHONPATH.
 RUN . /opt/mia/build/build-network-env \
  && uv pip install --python /opt/mia/venv/bin/python --target /opt/mia/test-oracles --no-deps --require-hashes \
       -r /opt/mia/build/requirements.txt \
  && rm -rf /tmp/uv-cache
+
+# --- Piper speech runtime (vocal add-on): its own environment, hash-pinned, never mixed into the locked one --
+# The requirement file lists the hashes of every platform's wheel, so uv installs the one for this architecture.
+FROM interpreter AS piper
+COPY container/piper-requirements.txt /opt/mia/build/
 RUN . /opt/mia/build/build-network-env && uv venv --python 3.12.13 /opt/mia/piper \
  && uv pip install --python /opt/mia/piper/bin/python --require-hashes --no-deps -r /opt/mia/build/piper-requirements.txt \
  && rm -rf /tmp/uv-cache
@@ -139,37 +153,55 @@ RUN . /recipe/build-network-env && export MIA_ARCH_CROSS=1 && . /recipe/architec
 
 FROM ${DOTNET_RUNTIME} AS dotnet-runtime
 
-# --- The canonical runtime image ------------------------------------------------------------------------
-FROM system AS runtime
+# --- core: headless render, analysis, CLI and API --------------------------------------------------------
+FROM system AS core
 COPY --from=python /opt/mia/python /opt/mia/python
 COPY --from=python /opt/mia/venv /opt/mia/venv
-COPY --from=python /opt/mia/piper /opt/mia/piper
 COPY --from=python /opt/mia/test-oracles /opt/mia/test-oracles
 COPY --from=python /opt/mia/project/uv.lock /opt/mia/project/uv.lock
 COPY --from=natives /out/ /opt/mia/runtime/
 # Mia's Rust core: the installed mia_core wheel (into the venv), its build record and licence notices.
 COPY --from=engine /out/site/ /opt/mia/venv/lib/python3.12/site-packages/
 COPY --from=engine /out/engine/ /opt/mia/engine/
-# DiffSinger runtime: runner, .NET runtime, wrapper, provenance and notices. The Chiaki bank is a mounted model.
-COPY --from=diffsinger-runner /out/runner /opt/mia/diffsinger/runner
-COPY --from=dotnet-runtime /usr/share/dotnet /opt/mia/diffsinger/dotnet
-COPY environment/optional-vocals/render environment/optional-vocals/provenance.json \
-     environment/optional-vocals/HEADLESS-LICENSE environment/optional-vocals/OPENUTAU-LICENSE /opt/mia/diffsinger/
 COPY container/write-runtime-identity /opt/mia/build/
 # The runtime root keeps the workstation layout (.studio/.local): Ardour's apt installation appears at
 # root/usr and root/etc so tools/ardour-env and existing `runtime:` references resolve unchanged.
 RUN mkdir -p /opt/mia/runtime/root /opt/mia/models \
  && ln -s /usr /opt/mia/runtime/root/usr && ln -s /etc /opt/mia/runtime/root/etc \
- && ln -s /opt/mia/models/diffsinger/Chiaki /opt/mia/diffsinger/Chiaki \
- && /opt/mia/build/write-runtime-identity /opt/mia/identity.json
+ && /opt/mia/build/write-runtime-identity /opt/mia/identity.json core
 ENV MIA_CONTAINER=1 \
+    MIA_IMAGE_PROFILE=core \
     MIA_RUNTIME_ROOT=/opt/mia/runtime \
     MIA_PYTHON=/opt/mia/venv/bin/python \
-    MIA_PIPER_PYTHON=/opt/mia/piper/bin/python \
-    MIA_PIPER_MODELS=/opt/mia/models/piper \
-    MIA_DIFFSINGER_HOME=/opt/mia/diffsinger \
     PATH=/opt/mia/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     PYTHONDONTWRITEBYTECODE=1 \
     OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
+LABEL io.mia.profile=core
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["/opt/mia/venv/bin/python", "-c", "import json; print(json.dumps(json.load(open('/opt/mia/identity.json')), indent=1))"]
+
+# --- studio (default): core plus the browser UI -------------------------------------------------------------
+# The UI (mia-ui) is part of Mia's source, which is mounted, never copied into an image; the live graph's
+# WebAssembly module is already in core. This target therefore shares every file layer with core and only
+# records its profile.
+FROM core AS studio
+ENV MIA_IMAGE_PROFILE=studio
+LABEL io.mia.profile=studio
+
+# --- vocal add-on: studio plus the voice runtimes -----------------------------------------------------------
+# eSpeak NG, Piper and the DiffSinger runner with its .NET runtime. Voice models are never in an image: they stay
+# in persistent storage and are mounted read-only (the Chiaki bank at /opt/mia/models/diffsinger/Chiaki).
+FROM studio AS vocal
+RUN /opt/mia/build/install-system-packages vocal
+COPY --from=piper /opt/mia/piper /opt/mia/piper
+COPY --from=diffsinger-runner /out/runner /opt/mia/diffsinger/runner
+COPY --from=dotnet-runtime /usr/share/dotnet /opt/mia/diffsinger/dotnet
+COPY environment/optional-vocals/render environment/optional-vocals/provenance.json \
+     environment/optional-vocals/HEADLESS-LICENSE environment/optional-vocals/OPENUTAU-LICENSE /opt/mia/diffsinger/
+RUN ln -s /opt/mia/models/diffsinger/Chiaki /opt/mia/diffsinger/Chiaki \
+ && /opt/mia/build/write-runtime-identity /opt/mia/identity.json vocal
+ENV MIA_IMAGE_PROFILE=vocal \
+    MIA_PIPER_PYTHON=/opt/mia/piper/bin/python \
+    MIA_PIPER_MODELS=/opt/mia/models/piper \
+    MIA_DIFFSINGER_HOME=/opt/mia/diffsinger
+LABEL io.mia.profile=vocal
