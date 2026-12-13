@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Academy (issues 108 and 109): learning music by ear on the artist's own keyboard, without a project. A lesson runs the
+// The Academy (issues 108, 109 and 110): learning music by ear on the artist's own keyboard, without a project. A lesson runs the
 // sound-first loop (listen, explanation, imitation with fading hints, finding by ear, free play) on the same playable
 // surface as Studio → Keyboard (keyboard-surface.js): the configured LYNX v4 layout, this browser's binding and
 // calibration, the effective LYNXtone mapping, the note lifecycle and the one audition host on the page's audio
@@ -53,10 +53,20 @@ export function createAcademy({op}) {
   let speaking = false;
   const now = () => performance.now();
 
+  const calibration = () => (preference('keyboard-calibration', {}) || {})[layout.id] || {};
+  // The surface always plays in the current step's settings: a step can name its own key (root, scale, lower row), so
+  // the lesson runner maps it through mapFor and the surface follows run.settings.
   function remap() {
-    const calibration = (preference('keyboard-calibration', {}) || {})[layout.id] || {};
-    ({mapped, bound, codeToKey} = bindLayout(layout, settings, scales, calibration));
+    if (run) settings = {...run.settings, dynamics: 3};
+    ({mapped, bound, codeToKey} = bindLayout(layout, settings, scales, calibration()));
   }
+  const mapFor = value => bindLayout(layout, {...value, dynamics: 3}, scales, calibration()).mapped;
+  const begin = (index, seed) => startLesson(lesson, mapped, {seed, index, mapFor});
+  // Notes outside the step's scale are the lower keys (a lowered degree): they are spelled with flats (E♭, not D♯),
+  // the scale's own notes as the key spells them.
+  const pitchClass = key => ((key % 12) + 12) % 12;
+  const outOfKey = key => !mapped.scale.steps.includes(pitchClass(key - settings.root));
+  const spell = key => noteName(key, mapped.flats || outOfKey(key));
 
   // ---- Musical keys --------------------------------------------------------------------------------------------
   function enable() {
@@ -205,10 +215,11 @@ export function createAcademy({op}) {
     const entry = lessons.find(l => l.lesson?.id === id);
     if (!entry) return;
     release();
-    lesson = entry.lesson;
+    lesson = entry.lesson; run = null;
     settings = {...lessonSettings(lesson), dynamics: 3};
     remap();
-    run = startLesson(lesson, mapped, {seed: Date.now() >>> 0, index: restart ? 0 : resumeIndex(progress, lesson)});
+    run = begin(restart ? 0 : resumeIndex(progress, lesson), Date.now() >>> 0);
+    remap();
     feedback = {tone: 'info', text: run.index ? `Continuing at step ${run.index + 1} of ${lesson.steps.length}.` : ''};
     if (!enabled) enable();
     draw();
@@ -231,7 +242,11 @@ export function createAcademy({op}) {
       if (effect.type === 'step-done') { progress = recordStep(progress, lesson, before, effect.result, today()); remember('academy-progress', progress); }
       if (effect.type === 'complete') { progress = recordComplete(progress, lesson, today()); remember('academy-progress', progress); feedback = {tone: 'good', text: `Lesson complete: ${lesson.title}.`}; }
     }
-    if (run.index !== before) { stopDemo(); stopSpeech(); marks.clear(); feedback = {tone: 'info', text: ''}; draw(); return; }
+    if (run.index !== before) {
+      // A step in another key: every note ends before the surface plays in the new mapping.
+      if (run.settings.root !== settings.root || run.settings.scale !== settings.scale || run.settings.lowerRow !== settings.lowerRow) release();
+      stopDemo(); stopSpeech(); marks.clear(); feedback = {tone: 'info', text: ''}; draw(); return;
+    }
     // An answer that moved to the next question plays it after a short pause (the last press is still heard). A
     // question by name needs no playing: its name is shown at once.
     if (['press', 'answer'].includes(event.type) && ['by-ear', 'choose'].includes(run.kind) && !run.stepDone && !run.asked && run.question > 0 && run.results.length === run.question) {
@@ -244,7 +259,7 @@ export function createAcademy({op}) {
   function ask() {
     const events = run && question(run);
     if (!events || unreachable(run).length) return;
-    playDemo(demonstration(events, mapped, run.hand, lesson.tempo).schedule, {show: run.revealed});
+    playDemo(demonstration(events, run.mapped, run.hand, lesson.tempo).schedule, {show: run.revealed});
     run = advance(run, {type: 'ask'}).state;
     paintRunner();
   }
@@ -256,11 +271,14 @@ export function createAcademy({op}) {
       // Hearing the target again lights its keys only while the hint still shows keys (replayShows).
       const show = replayShows(run);
       run = advance(run, {type: 'replay'}).state;
-      playDemo(demonstration(targetDemonstration(s.target), mapped, run.hand, lesson.tempo).schedule, {show});
+      playDemo(demonstration(targetDemonstration(s.target), run.mapped, run.hand, lesson.tempo).schedule, {show});
     }
   }
   // The notes a by-name question asks for, by letter and octave ("C4", or "C4 E4 G4" for a sequence or chord).
-  const targetNames = target => target.keys.map(part => part.map(k => noteName(k, mapped.flats)).join(' + ')).join(' ');
+  const targetNames = target => target.keys.map(part => part.map(spell).join(' + ')).join(' ');
+  // What a target's match rule accepts, in words (shown with the hint), or ''.
+  const MATCH_TEXT = {chord: 'Any octave, order or hand of these notes counts.', 'root-position': 'Any octave or order counts, with the chord\'s root as the lowest note.'};
+  const targetWhat = target => (target?.kind === 'sequence' ? (target.parts.some(p => p.length > 1) ? 'chords' : 'notes') : target?.parts[0].length > 1 ? 'chord' : 'note');
 
   // ---- Drawing -------------------------------------------------------------------------------------------------
   const degreeText = action => `${action.altered ? '♭' : ''}${action.degree}`;
@@ -268,8 +286,8 @@ export function createAcademy({op}) {
   const hostKey = id => { const code = bound.get(id); return code ? codeLabel(code) : 'no readable key'; };
   function diagram() {
     return keyDiagram({layout, mapped, bound,
-      labels: (k, action) => action?.type === 'note' ? [degreeText(action), noteName(action.key, mapped.flats)] : ['', ''],
-      name: (k, action) => `${action?.type === 'note' ? `Degree ${degreeText(action)}, ${noteName(action.key, mapped.flats)}` : action ? 'Thumb control (not used in lessons)' : 'Unassigned'}; ${placeText(k) || `switch ${k.label}`}; key ${hostKey(k.id)}`,
+      labels: (k, action) => action?.type === 'note' ? [degreeText(action), spell(action.key)] : ['', ''],
+      name: (k, action) => `${action?.type === 'note' ? `Degree ${degreeText(action)}, ${spell(action.key)}` : action ? 'Thumb control (not used in lessons)' : 'Unassigned'}; ${placeText(k) || `switch ${k.label}`}; key ${hostKey(k.id)}`,
       // Every key carries the three state marks; only the state classes show them, so a state change repaints classes
       // and never replaces a key a pointer is holding.
       marks: (k, {x, y, w, h}) => `<rect class="ac-mark-expect" x="${x - 3}" y="${y - 3}" width="${w + 6}" height="${h + 6}" rx="8"/>
@@ -298,7 +316,7 @@ export function createAcademy({op}) {
     const box = container?.querySelector('[data-ac-status]');
     if (!box) return;
     const keys = [...notes.held, ...notes.sustained].map(n => n.key).sort((a, b) => a - b);
-    const names = [...new Set(keys)].map(k => noteName(k, mapped.flats)), chord = chordName(keys, mapped.flats);
+    const names = [...new Set(keys)].map(spell), chord = chordName(keys, mapped.flats || keys.some(outOfKey));
     box.innerHTML = `<span class="kb-held" data-ac-held>${escape(names.length ? names.join(' ') : 'No notes held')}${chord ? ` · <strong data-ac-chord>${escape(chord)}</strong>` : ''}</span>
       ${demo ? `<span class="badge" data-ac-demo-badge>${icon('play')} ${demo.show ? 'Demonstration' : 'Listen'}</span>` : ''}`;
     const note = container.querySelector('[data-ac-message]');
@@ -370,6 +388,7 @@ export function createAcademy({op}) {
     if (run.kind === 'imitate') {
       actions = `${button('play', 'Hear it', 'listen', {disabled: Boolean(blocked.length), title: replayShows(run) ? 'Play it again with its keys lit' : 'Play it again; no key is lit at this hint level'})}${again}`;
       status = `<p class="ac-hint" data-ac-hint="${escape(want.hint || '')}">${escape(HINT_LABELS[want.hint] || '')}${want.hint === 'hand' && nextKey ? ` Next: <strong>${escape(placeText(nextKey))}</strong>.` : ''}</p>
+        ${MATCH_TEXT[run.target.match] ? `<p class="quiet" data-ac-match="${escape(run.target.match)}">${escape(MATCH_TEXT[run.target.match])}</p>` : ''}
         <p class="quiet" data-ac-reps>${run.reps} of ${s.repeat} done${s.repeat > 1 ? `${run.firstTries ? ` · ${run.firstTries} without a slip` : ''}` : ''}</p>`;
     }
     if (run.kind === 'by-ear' && s.cue === 'name') {
@@ -377,10 +396,11 @@ export function createAcademy({op}) {
       status = `${run.stepDone || blocked.length ? '' : `<p class="ac-prompt" data-ac-prompt>Find <strong>${escape(targetNames(run.target))}</strong></p>`}
         <p class="quiet" data-ac-question>${run.stepDone ? `${s.count} of ${s.count}` : `Note ${run.question + 1} of ${s.count}`} · ${run.firstTries} found by name on the first try</p>`;
     } else if (run.kind === 'by-ear') {
-      const what = run.target?.kind === 'sequence' ? 'notes' : 'note';
+      const what = targetWhat(run.target);
       actions = `${button('play', run.asked || run.question ? 'Play it again' : `Play the ${what}`, 'ask', {cls: run.asked ? '' : 'primary', disabled: run.stepDone || Boolean(blocked.length)})}
         ${run.stepDone ? '' : button('preview', 'Show the answer', 'reveal', {disabled: !run.asked || run.revealed})}${again}`;
-      status = `<p class="quiet" data-ac-question>${run.stepDone ? `${s.count} of ${s.count}` : `Question ${run.question + 1} of ${s.count}`} · ${run.firstTries} found on the first try by ear</p>`;
+      status = `<p class="quiet" data-ac-question>${run.stepDone ? `${s.count} of ${s.count}` : `Question ${run.question + 1} of ${s.count}`} · ${run.firstTries} found on the first try by ear</p>
+        ${MATCH_TEXT[run.target?.match] ? `<p class="quiet" data-ac-match="${escape(run.target.match)}">${escape(MATCH_TEXT[run.target.match])}</p>` : ''}`;
     }
     if (run.kind === 'choose') {
       const options = run.stepDone ? '' : `<div class="tools ac-options" role="group" aria-label="Your answer">${s.options.map(o => {
@@ -398,6 +418,7 @@ export function createAcademy({op}) {
       <p class="eyebrow">${escape(lesson.title)} · step ${run.index + 1} of ${total} · ${escape(KIND_LABELS[kindOf(s)])}</p>
       <ol class="ac-steps" aria-hidden="true">${lesson.steps.map((x, i) => `<li class="${i < run.index ? 'done' : i === run.index ? 'current' : ''}"></li>`).join('')}</ol>
       <h2 tabindex="-1">${escape(s.title || KIND_LABELS[kindOf(s)])}</h2>
+      ${s.tonal ? `<p class="quiet" data-ac-key>${icon('keys')} This step plays in ${escape(mapped.scale.name)} from ${escape(noteName(12 + settings.root, mapped.flats).replace(/\d+$/, ''))}.</p>` : ''}
       <p class="ac-explain" data-ac-explain>${escape(text)}</p>
       ${blocked.length ? `<p class="take-warning" data-ac-unreachable>${icon('warn')} This step cannot be played on this keyboard: ${escape(blocked.join('; '))}. Nothing else is played in its place.</p>` : ''}
       ${unbound.length ? `<p class="take-warning" data-ac-unbound>The outlined key sends no key this browser can read: click it in the diagram, or calibrate it in Studio → Keyboard.</p>` : ''}
@@ -437,7 +458,7 @@ export function createAcademy({op}) {
     if (action === 'leave') { leave(); return; }
     if (action === 'listen') { listen(); return; }
     if (action === 'ask') { ask(); return; }
-    if (action === 'reveal') { const events = question(run); dispatch({type: 'reveal'}); if (events) playDemo(demonstration(events, mapped, run.hand, lesson.tempo).schedule); return; }
+    if (action === 'reveal') { const events = question(run); dispatch({type: 'reveal'}); if (events) playDemo(demonstration(events, run.mapped, run.hand, lesson.tempo).schedule); return; }
     if (action === 'answer') { if (demo) stopDemo(); dispatch({type: 'answer', answer: target.dataset.value}); return; }
     if (action === 'again') { clearTimeout(askTimer); stopDemo(); dispatch({type: 'again'}); return; }
     if (action === 'continue' || action === 'skip') { dispatch({type: action}); return; }
@@ -471,7 +492,7 @@ export function createAcademy({op}) {
       loading ??= loadScales();
       await loading;
       // The scale collection may differ from the built-in fallback: the current step is resolved again through it.
-      if (container === element) { remap(); if (run) run = remapLesson(run, mapped); draw(); }
+      if (container === element) { remap(); if (run) run = remapLesson(run, mapped, {mapFor}); draw(); }
     },
     // Leaving the Academy: musical keys end, every note, demonstration and reading stops. The lesson in progress is
     // kept for this page; its finished steps are already recorded.
@@ -511,10 +532,10 @@ export function createAcademy({op}) {
       speaking: () => speaking,
       // Checks run lessons on synthetic layouts too: a validated mia-keyboard-layout/1 descriptor replaces the built-in
       // LYNX v4 for this page (never stored).
-      useLayout: value => { release(); layout = value ? validateLayout(value) : LYNX_V4; remap(); if (run) run = startLesson(lesson, mapped, {seed: 7, index: run.index}); draw(); return layout.id; },
-      seed: value => { if (run) { run = startLesson(lesson, mapped, {seed: value, index: run.index}); draw(); } },
+      useLayout: value => { release(); layout = value ? validateLayout(value) : LYNX_V4; remap(); if (run) run = begin(run.index, 7); draw(); return layout.id; },
+      seed: value => { if (run) { run = begin(run.index, value); draw(); } },
       // Checks start a step directly (the steps before it are exercised by their own checks).
-      goto: id => { if (!run) return; const index = lesson.steps.findIndex(s => s.id === id); if (index < 0) return; release(); run = startLesson(lesson, mapped, {seed: 7, index}); feedback = {tone: 'info', text: ''}; draw(); },
+      goto: id => { if (!run) return; const index = lesson.steps.findIndex(s => s.id === id); if (index < 0) return; release(); run = begin(index, 7); feedback = {tone: 'info', text: ''}; draw(); },
     }),
   };
   return api;
