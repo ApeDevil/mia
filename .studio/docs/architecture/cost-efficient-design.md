@@ -37,8 +37,8 @@ A limit is a declaration next to the code and a test that fails when the code st
 
 | Declared | Where | Held by |
 |---|---|---|
-| Concurrent render workers; an equal request joins the unfinished job | `DEFAULT_RENDER_JOBS`, `MIA_RENDER_JOBS` in `tools/mia_core.py` | `tests/test_resource_contracts.py` |
-| Track worker processes of one render: workers × `MIA_RENDER_JOBS` ≤ usable cores; at most workers + 1 Tracks in flight | `worker_count`, `MIA_RENDER_WORKERS` in `tools/track_workers.py` | `tests/test_track_workers.py` |
+| Concurrent render workers (1 at ≤ 4 usable cores, else 2); an equal request joins the unfinished job | `default_render_jobs`, `MIA_RENDER_JOBS` in `tools/mia_core.py` | `tests/test_resource_contracts.py` |
+| Track worker processes of one render: workers × max(`MIA_RENDER_JOBS`, 2) ≤ usable cores; at most workers + 1 Tracks in flight | `worker_count`, `MIA_RENDER_WORKERS` in `tools/track_workers.py` | `tests/test_track_workers.py` |
 | Render job queue (queued and running) and cancel before start | `JOB_QUEUE_LIMIT` (8) in `tools/mia_core.py` | `tests/test_job_queue.py` |
 | Request pool, listen backlog and `busy` refusal; per-project lock wait | `POOL_THREADS`, `POOL_QUEUE`, `BACKLOG`, `LOCK_WAIT` in `tools/mia_http.py` | `tests/test_server_concurrency.py` |
 | Open job event streams | `EVENT_CLIENTS` (8) in `tools/mia_http.py` | `tests/test_server_concurrency.py` |
@@ -53,6 +53,7 @@ A limit is a declaration next to the code and a test that fails when the code st
 | Production graph size | `MAX_DEPTH`, `MAX_INSERTS` in `tools/production.py` | the Production schema and routing validation |
 | Voice subprocess time | `timeout` in `tools/vocal.py`, `tools/piper_renderer.py`, `tools/singing.py` | none yet |
 | Test scratch removed after every run | `test` in `tools/launcher.py` | none yet |
+| Laptop budgets: server idle ≤ 80 MiB and ≤ 0.1 % CPU, render peak ≤ 1.0 GiB (PB-8X5), core image < 1.8 GB, offline after the build ([budgets](container.md#laptop-resource-budgets)) | `BUDGETS` in `tools/clean_install.py` | the clean-install acceptance run (not part of `mia test`) |
 | Hosted image built once per environment digest | `Restore the Mia image` in `validate.yml` | the workflow itself |
 
 ## Inventory
@@ -62,7 +63,7 @@ the ones a later change should close; they are kept here rather than hidden.
 
 | Workload | Trigger | Amplification | Bound | Verdict |
 |---|---|---|---|---|
-| Render job | Studio Render, `render` op, CLI | one worker process per started job; a queued job is a record; a render with two or more Tracks to compute starts up to cores ÷ `MIA_RENDER_JOBS` track worker processes for that render | queue of 8 (`JOB_QUEUE_LIMIT`), `MIA_RENDER_JOBS` (2) workers; equal unfinished request joins; track workers bounded per render and stopped with it | bounded (#46, #83, #101) |
+| Render job | Studio Render, `render` op, CLI | one worker process per started job; a queued job is a record; a render with two or more Tracks to compute starts up to cores ÷ max(`MIA_RENDER_JOBS`, 2) track worker processes for that render | queue of 8 (`JOB_QUEUE_LIMIT`), `MIA_RENDER_JOBS` (1 at ≤ 4 cores, else 2) workers; equal unfinished request joins; track workers bounded per render and stopped with it | bounded (#46, #83, #101) |
 | Production audition | Mixer passage | one worker, up to the master stage | same as render jobs | bounded (#46) |
 | Full render, CLI `render --run` | person at the terminal | one in-process render | none beyond the container | accepted: explicit and foreground |
 | Stage and analysis reuse | every render | O(stages) verified reads | exact request keys; corrupt entries recomputed | bounded |
