@@ -2,6 +2,13 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Moving Mia to a new machine (#122)
+
+- `mia workspace export FILE` writes your whole workspace into one private file with a fingerprint of every file; `mia workspace import FILE DIR` unpacks it on another machine only if every file arrived intact, and `mia workspace verify FILE` checks a copy without unpacking. Stop Mia before exporting; keep the file off public storage.
+- `mia status` works again (it failed with an error).
+- On a laptop with four cores or fewer, Mia renders one song at a time and uses at most half the cores for one render, which keeps a 10-track, two-minute render under 1 GiB of memory at the same speed.
+- `python3 .studio/tools/clean_install.py --out REPORT.json` checks a fresh installation from scratch for each image profile, including working without a network, and reports time, size and memory against Mia's laptop budgets.
+
 ## Smaller image, with voices as an add-on (#105)
 
 - Mia's image is about a quarter smaller (1.74 GB instead of 2.31 GB): the voice engines are now an add-on, and an unused copy of FFmpeg is gone. Songs render and sound exactly as before.
