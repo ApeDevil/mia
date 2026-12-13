@@ -8,6 +8,11 @@
 - To keep spoken and sung vocals, set `MIA_PROFILE=vocal` in Mia's machine settings and run `mia update` once. Without it, Library → Voices and `vocal_capabilities` say that the vocal add-on is missing and how to add it. Retained takes still play back in every profile.
 - `MIA_PROFILE=core` gives a headless image for scripts and automation; it is what hosted CI tests.
 
+## Academy (#108)
+
+- A new **Academy** destination teaches music by ear on your LYNX v4, without opening a project. The first lesson, *Sound and keys*, plays home and a short tune, has you find home, meet one note per finger, climb the home keys with hints that fade as you get it right, find notes by ear and then play freely.
+- Keys show the scale step from home (1–8) first and the letter name second. What Mia demonstrates, what to play next and what you played are each drawn with their own mark, not only a colour. A wrong note gets a short plain hint.
+- Progress stays in this browser. Lessons use their own key and registers and never change your Keyboard settings. Read aloud appears only if your browser has a voice that runs on your computer.
 ## Project model, TimeMap and operation validation in Rust (#104)
 
 - Mia now reads and checks a project in its Rust core: parsing, the score model, the Tempo and Meter Map and the checks every edit runs. The Python models stay as the reference, and every accepted project gives exactly the same document and revision digest as before.

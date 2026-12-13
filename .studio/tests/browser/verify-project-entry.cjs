@@ -79,7 +79,7 @@ async function main() {
     check('the default route opens Projects', await hash() === '#projects', await hash());
     check('Projects is the current destination', await page.locator('#nav [aria-current=page]').getAttribute('data-value') === 'Projects');
     const destinations = await page.locator('#nav button').evaluateAll(nodes => nodes.map(node => node.dataset.value));
-    check('the destinations are Projects, Studio, Library, Lab and Masters', destinations.join() === 'Projects,Studio,Library,Lab,Masters', destinations);
+    check('the destinations are Projects, Studio, Library, Lab, Academy and Masters', destinations.join() === 'Projects,Studio,Library,Lab,Academy,Masters', destinations);
     check('every destination has an accessible name', await page.locator('#nav button').evaluateAll(nodes =>
       nodes.every(node => node.textContent.trim() === node.dataset.value)));
     check('the brand links to Projects', await page.locator('.brand').getAttribute('href') === '#projects');

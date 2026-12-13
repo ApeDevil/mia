@@ -21,7 +21,7 @@ import {createJobEvents} from "/job-events.js";
 // SPDX-License-Identifier: GPL-3.0-or-later
 const view=$('view'), inspector=$('inspector');
 // Projects is the starting workspace; the former Home route resolves to it.
-const destinations=[['Projects','folder'],['Studio','arrangement'],['Library','library'],['Lab','lab'],['Masters','master']];
+const destinations=[['Projects','folder'],['Studio','arrangement'],['Library','library'],['Lab','lab'],['Academy','academy'],['Masters','master']];
 const tabs=destinations.map(([name])=>name);
 const parentTab=tab=>['Atlas','Matrix'].includes(tab)?'Library':['Experiments','Construct','Sample'].includes(tab)?'Lab':tab;
 const state={tab:'Projects',project:preference('recent-projects',[])[0]||null,recent:preference('recent-projects',[]),
@@ -107,6 +107,9 @@ function cueRender(seconds){
 }
 // Musical keyboard (#37): browser-local audition and capture; edits go through the same exact-revision Core batch.
 const keyboardPanel=createKeyboardPanel({op,notice,refresh:()=>refreshStudio(),transport});
+// The Academy (issue 108) loads with its first visit, so opening the app fetches none of its modules.
+let academy=null;
+const loadAcademy=()=>(academy??=import('/academy.js').then(module=>{const created=module.createAcademy({op});globalThis.miaAcademyProbe=created.probe;return created;}));
 globalThis.miaKeyboardProbe=keyboardPanel.probe;
 playhead=createPlayhead({transport,op,notice,cue:cueRender,cueable:()=>Boolean(state.detail?.newest_render),detail:()=>state.tab==='Studio'?state.detail:null});
 // Arrangement's creative dock (#65): the Keyboard and the microphone below the arrangement, drafts at an insertion point.
@@ -526,6 +529,8 @@ async function renderWorkspace(tab) {
   // keeps the same Keyboard while it shows it (#65). The dock waits, still connected, while Studio repaints.
   const keysStay=tab==='Studio'&&(state.mode==='Keyboard'||state.mode==='Arrangement'&&dock.holdsKeyboard());
   if(!keysStay)keyboardPanel.unmount();
+  // Leaving the Academy ends its musical keys, notes, demonstration and reading aloud.
+  if(tab!=='Academy')void academy?.then(a=>a.unmount());
   dock.park();
   if(!(tab==='Studio'&&state.mode==='Arrangement'))void dock.leave();
   $('nav').innerHTML=destinations.map(([id,glyph])=>`<button type="button" data-action="nav" data-value="${id}" title="${id}" ${parent===id?'aria-current="page"':''}>${icon(glyph)}<span class="nav-caption">${id}</span></button>`).join('');
@@ -629,6 +634,10 @@ async function renderWorkspace(tab) {
       const roll=view.querySelector('.piano-scroll');if(roll&&rollScroll)[roll.scrollLeft,roll.scrollTop]=rollScroll;
       stopClipWaveforms=drawClipWaveforms(area,detail.project,op);
       transport.refresh();
+    }else if(tab==='Academy'){
+      area.innerHTML=workspaceBar({title:'Academy',context:'<span class="quiet">Learn music by ear on your keyboard · no project needed</span>'})+'<div class="academy-page" id="academy-panel"></div>';
+      const created=await loadAcademy();if(turn!==state.turn)return;
+      await created.mount($('academy-panel'));
     }else if(tab==='Masters'){
       const masters=await op('masters');if(turn!==state.turn)return;state.masters=masters;
       area.innerHTML=workspaceBar({title:'Masters',context:masters.length?`<span class="quiet">${masters.length} accepted recording${masters.length===1?'':'s'}</span>`:''})+(masters.length?

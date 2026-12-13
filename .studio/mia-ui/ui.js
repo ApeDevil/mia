@@ -73,6 +73,8 @@ const paths = {
   // Musical keyboard (#50): silence every note (speaker struck through), calibrate a switch (crosshair), fit to width.
   silence:'M3 9h4l5-4v14l-5-4H3z M16 9l5 6m0-6-5 6', calibrate:'M12 3v4m0 10v4M3 12h4m10 0h4 M7 12a5 5 0 1 0 10 0a5 5 0 1 0 -10 0',
   fit:'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+  // Academy (issue 108): a mortarboard over a page.
+  academy:'M2 9l10-5 10 5-10 5z M6 11v5c2 2 10 2 12 0v-5 M22 9v6',
   // Creative dock (#65): collapse to its bar, expand it again, close it.
   collapse:'M6 9l6 6 6-6', 'expand-up':'M6 15l6-6 6 6', close:'M6 6l12 12M18 6 6 18',
 };
