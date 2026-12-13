@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Academy (#108, #109, #110): the boundary of the browser-only lesson modules, on the checkout itself.
+"""Academy (#108, #109, #110, #111): the boundary of the browser-only lesson modules, on the checkout itself.
 
 Lessons run entirely in the browser (mia-ui/academy*.js, qualified by tests/browser/verify-academy-model.mjs and
 verify-academy.cjs) and need no project. These tests pin what the Core side can see: the modules are served, the model
@@ -11,7 +11,7 @@ import re
 from tools import mia_http, studio
 
 UI = studio.STUDIO / "mia-ui"
-NAMES = ("academy.js", "academy-model.js", "academy-lessons.js", "keyboard-surface.js")
+NAMES = ("academy.js", "academy-model.js", "academy-lessons.js", "academy-practice.js", "keyboard-surface.js")
 
 
 def code(name):
@@ -26,7 +26,7 @@ def test_the_academy_modules_are_served():
 
 
 def test_the_model_and_the_lessons_are_pure_data_and_logic():
-    for name in ("academy-model.js", "academy-lessons.js"):
+    for name in ("academy-model.js", "academy-lessons.js", "academy-practice.js"):
         source = code(name)
         assert not re.search(r"^\s*import\b", source, re.M), name
         assert not re.search(r"\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|EventSource|localStorage|document|window|AudioContext)\b", source), name
@@ -90,4 +90,23 @@ def test_the_combinations_lessons_follow_the_orientation_lessons():
     assert "export const MATCHES = Object.freeze(['pitch', 'chord', 'root-position'])" in model
     assert "mapFor" in model and "export const stepSettings" in model
     for name in ("verify-academy-combinations.mjs", "verify-academy-combinations.cjs"):
+        assert (studio.STUDIO / "tests" / "browser" / name).is_file()
+
+
+def test_adaptive_practice_is_local_and_deterministic():
+    # Adaptive practice (#111): a pure scheduler over the lessons' own steps, qualified by
+    # tests/browser/verify-academy-practice.mjs and .cjs. It reads no clock and no randomness (the view supplies the
+    # day), names no accuracy or reward, and its record lives in the same browser-local progress as the lessons.
+    practice = code("academy-practice.js")
+    assert not re.search(r"Date\.now|Math\.random|new Date\(\)", practice)
+    assert not re.search(r"accuracy|probabil|streak|badge|points", practice, re.I)
+    assert "export const GAPS = Object.freeze([1, 3, 7, 14, 30])" in practice
+    assert "export function planSession" in practice and "export function sessionLesson" in practice
+    academy = code("academy.js")
+    assert "from '/academy-practice.js'" in academy
+    # Export goes through the browser's own download and import through a chosen file: no request, nothing on a server.
+    assert "URL.createObjectURL" in academy and "data-ac-import-file" in academy
+    model = code("academy-model.js")
+    assert "skills" in model and "first: state.first === true" in model
+    for name in ("verify-academy-practice.mjs", "verify-academy-practice.cjs"):
         assert (studio.STUDIO / "tests" / "browser" / name).is_file()

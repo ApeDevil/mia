@@ -7,6 +7,14 @@
 - Mia's browser page and `./music mia …` now talk to a small Rust front that starts and supervises the Python server behind it. Results, refusals and exit statuses are unchanged; the interface files and the session come straight from the front.
 - Other programs on this computer can use Mia through a private socket (`$XDG_RUNTIME_DIR/mia/mia.sock`) with their own token and only the rights they were given: `mia client add NAME read,edit,render`, `mia client list`, `mia client remove NAME`.
 - `MIA_SERVICE_FRONT=0` in the machine settings runs the Python server alone, as before.
+## Academy adaptive practice (#111)
+
+- The Academy has a **Practice** panel above the lessons. Everything you play in a lesson comes back on later days as a short session: due items first, mixed with others from the same lessons and with older ones, never one lesson in a block.
+- Practice is from memory: nothing is outlined, a slip brings one hint back, and **Hear it** / **Play it again** stay available. After a session you can go over the ones you missed at once with every key outlined.
+- Progress is shown as three skills kept apart (finding keys, playing what you hear, naming what you hear) with plain counts: learned means done without help on two different days. Help in a lesson never counts as learned.
+- Weaker items come back sooner; secure ones come back less often and are checked in a key you did not learn them in (G, D, B♭, A or F♯). A missed day or a long break loses nothing: the items simply wait.
+- **Export progress**, **Import progress** and **Clear progress** (both replacing actions ask first). Everything stays in this browser unless you export it.
+
 ## Academy musical orientation (#109)
 
 - Four new Academy lessons follow *Sound and keys*: **Higher and lower** (pitch is height, not loudness; which way a melody moves), **Steps and note names** (the eight-step ladder, its letter names, short tunes echoed back), **Octaves and both hands** (why an octave shares a name, the same note in each hand, two keys that sound one note) and **First intervals** (a step, a third, a fifth and an octave from home, one after the other and together).
