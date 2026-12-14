@@ -2,6 +2,11 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## sfizz Instruments played through Mia's Rust core (#124)
+
+- SFZ Instruments are now driven by Mia's Rust core instead of Python. The audio is bit for bit the same, and renders take about as long as before.
+- sfizz tracks render once more after the update, because their engine identity changed. `MIA_NATIVE_SFIZZ=off` switches back to the Python path. A `mia build` is needed once.
+
 ## Faust programs rendered by Mia's own libfaust host (#103)
 
 - Native Graph Instruments and Faust Instruments now render inside Mia instead of in a separate DawDreamer worker, and each Faust program is compiled only once per Mia process: a repeated render of the same Instrument no longer pays its compile (about 0.03 to 0.12 s per program) or the worker start (about 80 ms).

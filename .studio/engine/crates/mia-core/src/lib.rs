@@ -3,12 +3,15 @@
 //! the live graph DSP that the Keyboard's AudioWorklet runs as WebAssembly ([`live_graph`], #92), and the
 //! byte-exact identity primitives (#85): canonical JSON and its SHA-256 digest, decoded PCM identity, and WAV
 //! read/write with libsndfile's conversions. Python (tools/identity.py) dispatches to the primitives behind the
-//! MIA_NATIVE_IDENTITY switch and keeps its own implementations as the test oracle.
+//! MIA_NATIVE_IDENTITY switch and keeps its own implementations as the test oracle. [`sfizz`] (#124) renders SFZ
+//! Instruments through sfizz's C API (tools/sfizz.py, MIA_NATIVE_SFIZZ).
 
 pub mod canonical;
 pub mod live_graph;
 pub mod pcm;
 pub mod project;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod sfizz;
 pub mod wav;
 
 /// The crate version, as built into the binary.
@@ -43,7 +46,8 @@ mod python {
         #[pymodule_init]
         fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
             module.add("__version__", crate::VERSION)?;
-            module.add("PCM_FORMAT", pcm::FORMAT)
+            module.add("PCM_FORMAT", pcm::FORMAT)?;
+            module.add("SFIZZ_HOST", crate::sfizz::HOST)
         }
 
         /// The version of the native core, for tests and diagnostics.
@@ -299,6 +303,37 @@ mod python {
                 .detach(|| std::fs::read(&path).map_err(wav::Error::Io).and_then(|bytes| wav::pcm_identity(&bytes)))
                 .map_err(wav_error)?;
             Ok((identity.channels, identity.sample_rate, identity.frames, identity.sha256))
+        }
+
+        /// The (2 x frames) float32 PCM, channel-major in native byte order, of an SFZ Instrument rendered through
+        /// sfizz's C API (crate::sfizz, #124): `library` is the sfizz library to open, `path` the SFZ's resolved path
+        /// and `text` the bytes to load under it; `events` are (frame, action, key, velocity, hd velocity) in
+        /// render order, with action 0 note-off, 1 note-on, 2 high-definition note-on.
+        #[pyfunction]
+        fn sfizz_render<'py>(py: Python<'py>, library: String, path: Vec<u8>, text: Vec<u8>, sample_rate: f64,
+                             frames: usize, events: Vec<(i64, u8, i32, i32, f64)>) -> PyResult<Bound<'py, PyBytes>> {
+            use crate::sfizz::{Action, Error, Event};
+            let events = events
+                .into_iter()
+                .map(|(frame, action, key, velocity, hd)| {
+                    let action = match action {
+                        0 => Action::Off,
+                        1 => Action::On,
+                        2 => Action::HdOn,
+                        other => return Err(PyValueError::new_err(format!("unknown sfizz event action {other}"))),
+                    };
+                    Ok(Event { frame, action, key, velocity, hd })
+                })
+                .collect::<PyResult<Vec<_>>>()?;
+            let samples = py
+                .detach(|| crate::sfizz::render(&library, &path, &text, sample_rate, frames, &events))
+                .map_err(|error| match error {
+                    Error::Text => PyValueError::new_err(error.to_string()),
+                    _ => pyo3::exceptions::PyRuntimeError::new_err(error.to_string()),
+                })?;
+            // SAFETY: f32 has no padding; the bytes are the samples in native order, as numpy's float32 reads them.
+            let bytes = unsafe { std::slice::from_raw_parts(samples.as_ptr().cast::<u8>(), samples.len() * 4) };
+            Ok(PyBytes::new(py, bytes))
         }
 
         /// Writes interleaved float32 little-endian samples as a WAV file of `subtype` (FLOAT, PCM_24, PCM_16).
