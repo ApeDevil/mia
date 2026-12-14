@@ -294,6 +294,12 @@ def realization_request(p, track, duration, implementation, runtime_versions):
             # The engine that compiles and runs the program (#103): a host, libfaust or LLVM change is a new request.
             from . import faust_host
             source["faust_host"] = faust_host.identity()
+        elif instrument.engine == "sfizz":
+            # The Rust sfizz host is a new identity (#124, D2); the ctypes adapter keeps the historical request.
+            from . import sfizz
+            sfizz_host = sfizz.identity()
+            if sfizz_host is not None:
+                source["sfizz_host"] = sfizz_host
     request = {"stage": "realize", "material": material, "source": source, "tempo": p.tempo,
                "sample_rate": p.sample_rate, "frames": round(duration * p.sample_rate), "seed": p.seed,
                "implementation": implementation, "runtime": runtime_versions}
