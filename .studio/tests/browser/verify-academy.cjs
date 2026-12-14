@@ -61,7 +61,9 @@ async function main() {
   const codeOf = id => codes[id];
   const press = async id => { await page.keyboard.down(codeOf(id)); await page.keyboard.up(codeOf(id)); };
   const tap = async id => {
-    const box = await page.locator(`${root} [data-kb-key="${id}"] rect`).first().boundingBox();
+    const key = page.locator(`${root} [data-kb-key="${id}"] rect`).first();
+    await key.scrollIntoViewIfNeeded();
+    const box = await key.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down(); await page.mouse.up();
   };

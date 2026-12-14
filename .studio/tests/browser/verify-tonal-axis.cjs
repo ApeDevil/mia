@@ -142,6 +142,8 @@ async function main() {
     check('the chord shows its intervals: a major third, then a minor third', dom.intervals.join() === 'M3,m3' && /C major|· C ·/.test(dom.caption)
       && /major third \(4 half steps\), E–G minor third \(3 half steps\)/.test(dom.caption), dom.caption);
     await shot('chord-expected');
+    const outline = await page.evaluate(sel => getComputedStyle(document.querySelector(`${sel} [data-kb-key="Ri2"] rect.ac-mark-expect`)).fill, root);
+    check('an outlined key keeps its degree and name visible on the keyboard', outline === 'none', outline);
     const pressesBefore = requests.length;
     await down(['Ri2', 'Rm2']);
     dom = await axisDom();

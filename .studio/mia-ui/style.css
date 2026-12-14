@@ -1268,7 +1268,7 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .ac-legend svg { width:14px; height:14px; overflow:visible }
 .ac-legend-text { font-weight:600; color:var(--text) }
 .ac-mark-demo { fill:var(--sound-mark) }
-.ac-mark-expect { fill:none; stroke:var(--intent-mark); stroke-width:2.4; stroke-dasharray:5 3 }
+.ac-mark-expect, .ac-keys .kb-key rect.ac-mark-expect { fill:none; stroke:var(--intent-mark); stroke-width:2.4; stroke-dasharray:5 3 }
 .ac-mark-match { fill:none; stroke:var(--state-positive); stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round }
 .ac-mark-miss { fill:none; stroke:var(--state-error); stroke-width:2.4; stroke-linecap:round }
 .ac-keys .kb-key .ac-mark-demo, .ac-keys .kb-key .ac-mark-expect, .ac-keys .kb-key .ac-mark-match, .ac-keys .kb-key .ac-mark-miss { display:none; pointer-events:none }
