@@ -11,7 +11,7 @@ import re
 from tools import mia_http, studio
 
 UI = studio.STUDIO / "mia-ui"
-NAMES = ("academy.js", "academy-model.js", "academy-lessons.js", "academy-practice.js", "keyboard-surface.js")
+NAMES = ("academy.js", "academy-model.js", "academy-lessons.js", "academy-practice.js", "keyboard-surface.js", "tonal-axis.js")
 
 
 def code(name):
@@ -26,7 +26,7 @@ def test_the_academy_modules_are_served():
 
 
 def test_the_model_and_the_lessons_are_pure_data_and_logic():
-    for name in ("academy-model.js", "academy-lessons.js", "academy-practice.js"):
+    for name in ("academy-model.js", "academy-lessons.js", "academy-practice.js", "tonal-axis.js"):
         source = code(name)
         assert not re.search(r"^\s*import\b", source, re.M), name
         assert not re.search(r"\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|EventSource|localStorage|document|window|AudioContext)\b", source), name
@@ -109,4 +109,18 @@ def test_adaptive_practice_is_local_and_deterministic():
     model = code("academy-model.js")
     assert "skills" in model and "first: state.first === true" in model
     for name in ("verify-academy-practice.mjs", "verify-academy-practice.cjs"):
+        assert (studio.STUDIO / "tests" / "browser" / name).is_file()
+
+
+def test_the_tonal_axis_shows_the_lesson_state_in_pitch_space():
+    # The Tonal Axis (#128): a pure pitch line drawn above the Academy keyboard from the same mapping and lesson state,
+    # qualified by tests/browser/verify-tonal-axis.mjs and .cjs. It adds no request, storage or second mapping.
+    axis = code("tonal-axis.js")
+    assert "export function tonalAxis" in axis and "export function tonalAxisView" in axis
+    assert not re.search(r"Date\.now|Math\.random", axis)
+    academy = code("academy.js")
+    assert "from '/tonal-axis.js'" in academy
+    assert academy.index('class="ac-axis" data-ac-axis') < academy.index("data-ac-surface aria-label")
+    assert "tonalAxis({steps: mapped.scale.steps" in academy and "expected(run)" in academy
+    for name in ("verify-tonal-axis.mjs", "verify-tonal-axis.cjs"):
         assert (studio.STUDIO / "tests" / "browser" / name).is_file()
