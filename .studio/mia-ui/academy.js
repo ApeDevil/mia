@@ -27,6 +27,7 @@ import {FALLBACK_SCALES, createNoteState, noteName, chordName, validateLayout, c
 import {LYNX_V4} from '/lynx-v4-layout.js';
 import {bindLayout, musicalKey, keyDiagram, handTonic} from '/keyboard-surface.js';
 import {createAudition} from '/keyboard-audition.js';
+import {tonalAxis, tonalAxisView} from '/tonal-axis.js';
 import {validateLesson, lessonSettings, startLesson, remapLesson, step as advance, currentStep, expected, unreachable, demonstration,
   targetDemonstration, question, replayShows, readProgress, recordStep, recordComplete, resumeIndex, today, placeText} from '/academy-model.js';
 import {LESSONS} from '/academy-lessons.js';
@@ -66,7 +67,7 @@ export function createAcademy({op}) {
   // The running demonstration: its timers, the notes it sounds and the switches it lights; demoLog keeps the last
   // schedule as played (context time at each start) for checks.
   let demo = null, demoLog = [], demoCount = 0, askTimer = null;
-  let speaking = false;
+  let speaking = false, lastAxis = null;
   const now = () => performance.now();
 
   const calibration = () => (preference('keyboard-calibration', {}) || {})[layout.id] || {};
@@ -353,7 +354,30 @@ export function createAcademy({op}) {
       node.classList.toggle('ac-miss', mark === 'miss');
       node.classList.toggle('ac-quiet', Boolean(allowed && mapped.actions.get(id)?.type === 'note' && !allowed.has(id)));
     }
+    paintAxis(want.switches);
     paintStatus();
+  }
+  const axisHand = () => {
+    const s = run && !run.complete ? currentStep(run) : null;
+    const hands = lesson?.tonal.hands || ['left', 'right'];
+    return s?.hand || s?.target?.hand || (hands.includes('right') ? 'right' : hands[0]);
+  };
+  const answerCuesShown = () => !run || run.complete || run.stepDone
+    || (['by-ear', 'choose'].includes(run.kind) ? run.revealed : run.kind !== 'imitate' || run.hint < 2);
+  function axisStates(expectedSwitches) {
+    const played = {match: [], miss: [], played: []};
+    for (const note of notes.held) played[marks.get(pressed.get(note.source)) || 'played'].push(note.key);
+    return {demo: demo?.show ? [...demo.sounding.values()].map(n => n.key) : [],
+      expect: expectedSwitches.map(id => mapped.actions.get(id)?.key).filter(Number.isInteger), ...played};
+  }
+  function paintAxis(expectedSwitches) {
+    const host = container?.querySelector('[data-ac-axis]');
+    if (!host) return;
+    const axis = tonalAxis({steps: mapped.scale.steps, tonic: 12 * (settings[axisHand()] + 1) + settings.root, scaleName: mapped.scale.name,
+      name: spell, states: axisStates(expectedSwitches), cues: answerCuesShown()});
+    const chord = axis.focus.keys.length > 2 ? chordName(axis.focus.keys, mapped.flats || axis.focus.keys.some(outOfKey)) : '';
+    lastAxis = axis;
+    host.innerHTML = tonalAxisView(axis, {chord, label: 'Where the notes sit in pitch'});
   }
   function paintStatus() {
     const box = container?.querySelector('[data-ac-status]');
@@ -376,6 +400,7 @@ export function createAcademy({op}) {
       </div>
       <p class="kb-mode-note muted ${enabled ? 'on' : ''}">${enabled ? '<strong>Musical keys are on.</strong> Esc leaves; text fields and Ctrl/Alt/⌘ shortcuts keep working.'
         : 'Musical keys are off: keys type as usual. Turn them on, or click and hold a key below.'}</p>
+      <div class="ac-axis" data-ac-axis></div>
       <div class="kb-surface ac-keys" tabindex="0" data-ac-surface aria-label="Musical keyboard: ${escape(layout.name)}">${diagram()}</div>
       <ul class="ac-legend" aria-label="What the marks mean">
         <li><svg viewBox="0 0 14 14" aria-hidden="true"><circle class="ac-mark-demo" cx="7" cy="7" r="4.5"/></svg>Sounding in a demonstration</li>
@@ -662,6 +687,7 @@ export function createAcademy({op}) {
         tries: run.tries ?? null, unaided: run.unaided ?? null, replays: run.replays, answer: run.answer ?? null, chosen: run.chosen ?? null,
         blocked: unreachable(run), same: run.target ? run.target.parts.map(p => p.flatMap(r => r.same || [])) : null},
       expected: () => (run ? expected(run) : {switches: []}),
+      axis: () => lastAxis && JSON.parse(JSON.stringify(lastAxis)),
       demo: () => ({running: Boolean(demo), lit: demo ? [...demo.lit.keys()] : [], log: demoLog.map(e => ({...e}))}),
       marks: () => Object.fromEntries(marks),
       held: () => notes.held.map(n => n.key),
