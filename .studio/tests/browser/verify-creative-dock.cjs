@@ -303,8 +303,8 @@ async function main() {
     // Keep and add: the Recording import, then one audio_clip_add at the insertion point.
     await page.fill(`${D} [data-take-form=keep] input[name=creator]`, 'Mia engineering fixture');
     await page.check(`${D} [data-take-form=keep] input[name=attest]`);
-    check('the add plan names the registration, target and position', /private project Recording/.test(await page.textContent(`${D} [data-dock-mic-plan]`))
-      && /new Audio Track/.test(await page.textContent(`${D} [data-dock-mic-plan]`)));
+    check('the add plan names the target and position, and its documentation the registration', /new Audio Track/.test(await page.textContent(`${D} [data-dock-mic-plan]`))
+      && await page.getAttribute(`${D} [data-dock-mic-plan]`, 'data-doc') === 'dock.keep-take');
     mark = requests.length;
     const micBefore = await inspect();
     await page.click(`${D} [data-take-form=keep] button.primary`);

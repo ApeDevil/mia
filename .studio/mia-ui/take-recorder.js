@@ -174,8 +174,7 @@ export function createTakeRecorder(container, {keep, onTake = () => {}, onChange
         <span class="muted" data-take-sequence-summary>${escape(edited)}</span>
         <span class="muted">Leave the name empty to keep only the original take; the edits stay in the lanes.</span></fieldset>` : ''}
       <button class="primary" ${busy}>${state === 'saving' ? 'Keeping take…' : submit ? escape(submit) : edited ? 'Keep take and edited sequence' : 'Keep take in project'}</button>
-      <button type="button" data-take="discard" ${busy}>Discard take</button></form>
-      <p class="quiet">Keeping registers the complete take as a private project Recording (self-recorded, original); its audio never changes afterwards.</p>`;
+      <button type="button" data-take="discard" ${busy}>Discard take</button></form>`;
   }
 
   function draw() {

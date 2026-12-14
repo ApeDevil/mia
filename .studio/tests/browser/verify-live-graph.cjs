@@ -149,7 +149,8 @@ async function main() {
     await page.click(`${panel} [data-kb=sound][data-value="${T}"]`, {force: true});
     await settle(100);
     check('choosing it explains why and keeps the reference tone', (await probe('sound')).kind === 'reference' && /cannot be played live/.test(await page.locator(`${panel} [data-kb-sound-note]`).textContent()));
-    check('the menu names the Sound Lab route to a native Instrument', /create a native Instrument/.test(await page.locator(`${panel} .kb-sound-make`).textContent()));
+    check('the menu documents the Sound Lab route to a native Instrument', await page.locator(`${panel} .kb-sound-make`).getAttribute('data-doc') === 'keyboard.make-instrument'
+      && /create a native Instrument/.test(await page.evaluate(async () => (await import('/docs-catalog.js')).docEntry('keyboard.make-instrument').text.join(' '))));
     await shot('menu');
 
     const beforePrepare = requests.length;
@@ -166,7 +167,11 @@ async function main() {
     check('the inspector states graph, revision, keys, voices and the reference engine', /synthesized live from graph lead at revision/.test(facts)
       && facts.includes(saved.lead.revision.slice(0, 12)) && /6 voices/.test(facts) && /Faust stays the reference/.test(facts), facts);
     check('the exposed parameters can be varied transiently', await page.locator(slider('brightness')).count() === 1 && await page.locator(slider('release')).count() === 1
-      && /saved nowhere/.test(await page.locator('[data-kb-sound-controls]').textContent()));
+      && await page.evaluate(async () => {
+        const {TARGETS, docEntry} = await import('/docs-catalog.js');
+        return TARGETS.some(([selector, id]) => id === 'keyboard.transient-values' && document.querySelector('[data-kb-sound-controls] .kb-params')?.matches(selector))
+          && /saved nowhere/.test(docEntry('keyboard.transient-values').text.join(' '));
+      }));
 
     // ---- Playing: a C major chord at its pitches, release, voice bound.
     await enable();

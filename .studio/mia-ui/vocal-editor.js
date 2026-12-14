@@ -60,8 +60,7 @@ export function vocalWorkbench(detail,voices,selection) {
   return `<section class="surface vocal-authoring"><h2>Vocal authoring</h2>
     <div class="tools">${parts.flatMap(track=>track.phrases.map(phrase=>
       button(escape(track.name)+' · beat '+phrase.start,'select-vocal-phrase',phrase.id))).join('')}</div>
-    ${!voices?`<p class="quiet">Choose a voice from the local Voice Library to add an independent performer.</p>
-       ${button('Load voice choices','load-vocal-voices')}`: `<details open><summary>Add independent vocal track</summary>
+    ${!voices?`${button('Load voice choices','load-vocal-voices')}`: `<details open><summary>Add independent vocal track</summary>
        ${form('vocal_part_create',select('voice_profile','Voice',voiceOptions(voices),selection.voiceProfile)+
          text('name','Performer or role','','required maxlength="100"')+
          select('bus','Bus',[['classical','Classical'],['electronic','Electronic']],'classical')+
@@ -78,7 +77,7 @@ export function vocalWorkbench(detail,voices,selection) {
         parts.map((track,index)=>`<label class="linked-clip"><input type="checkbox" name="part_${index}">${escape(track.name)}</label>
           ${select('role_'+index,'Range for '+track.name,[['','Unspecified'],...['soprano','alto','tenor','bass'].map(role=>[role,role])],'')}`).join(''),
         'Create ensemble')}</details>`:''}
-    <details><summary>Shared lyrics</summary><p class="quiet">Editing a shared lyric affects every phrase that uses it. Enter one syllable per line.</p>
+    <details><summary data-doc="vocal.shared-lyrics">Shared lyrics</summary><p class="quiet">One syllable per line.</p>
        ${form('vocal_lyrics_add',select('language','Language',[['de','German'],['en','English']],'de')+
          text('text','Canonical words','','required maxlength="1000"')+
          '<label>Syllables <textarea name="syllables" required></textarea></label>','Create shared lyric')}

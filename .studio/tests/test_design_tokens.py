@@ -163,3 +163,12 @@ def test_sidebar_logo_draws_the_brand_asset_whole():
     assert len(shapes.findall(brand)) == 16
     assert shapes.findall(page) == [s.replace(' fill="#a8e4bf"', ' class="logo-dot"') for s in shapes.findall(brand)]
     assert 'viewBox="0 0 1020 208"' in page and 'aria-label="Mia"' in page
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_docs_mode_marks_stand_out_on_every_surface(theme):
+    t = themes()[theme]
+    for surface in ("surface-canvas", "surface-panel", "surface-raised", "surface-header", "surface-lane"):
+        assert contrast(t["docs-mark"], t[surface]) >= 3, surface
+    assert contrast(t["docs-ink"], t["docs-fill"]) >= 4.5
+    assert contrast(t["docs-ink"], t["surface-panel"]) >= 4.5

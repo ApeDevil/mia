@@ -83,8 +83,7 @@ function nativeControls(instrument,usage,scopes,field,scope){
     ${revisions?.length?`<form class="tools" data-instrument-form="native-revision" data-instrument="${escape(instrument.id)}">
       ${field('Graph revision','graph_revision',revisions.map(rev=>[rev.revision,rev.revision.slice(0,12)+(rev.revision===pin.revision?' · pinned':'')+(rev.playable?'':' · not playable')]),pin.revision,true)}
       ${field('Apply to','scope',scopes,'shared',true)}<button>Select graph revision</button></form>`:''}
-    <h4>Offline audition</h4>
-    <p class="quiet">Rendered before playback, not real-time. Choose a gesture, then a key.</p>
+    <h4 data-doc="instrument.offline-audition">Offline audition <small class="quiet">not real-time</small></h4>
     <div class="tools">${field('Gesture','audition_kind',[['note','Single note'],['chord','Chord'],['repeat','Repeated notes'],['velocity','Velocity steps'],['register','Registers'],['polyphony','Polyphony']],scope.audition?.kind||'note')}
       ${field('Octave','audition_base',[[24,'C1'],[36,'C2'],[48,'C3'],[60,'C4'],[72,'C5']],base)}</div>
     <div class="native-keyboard" role="group" aria-label="Audition keys">${keys.map(key=>`<button type="button" class="${[1,3,6,8,10].includes(key%12)?'black':''}"

@@ -18,10 +18,11 @@
     <div id="context-actions" class="context-actions"></div>
     <button id="new-project" type="button" class="primary" aria-haspopup="dialog" title="New Project"></button>
     <span class="local-status" id="local-status"><span class="local-dot" aria-hidden="true"></span><small id="app-version"></small></span>
-    <button id="theme-toggle" type="button"></button><button id="inspector-toggle" type="button" aria-label="Toggle inspector" aria-controls="inspector" title="Toggle inspector"></button>
+    <button id="docs-toggle" type="button" aria-pressed="false" aria-controls="docs-sheet"></button><button id="theme-toggle" type="button"></button><button id="inspector-toggle" type="button" aria-label="Toggle inspector" aria-controls="inspector" title="Toggle inspector"></button>
   </header>
   <div class="panels"><main id="view" aria-label="Workspace"><p class="loading">Loading Mia…</p></main>
-    <aside class="inspect" id="inspector" aria-label="Inspector" hidden></aside></div>
+    <aside class="inspect" id="inspector" aria-label="Inspector" hidden></aside>
+    <aside class="docs-sheet" id="docs-sheet" role="dialog" aria-modal="false" aria-labelledby="docs-sheet-title" hidden></aside></div>
   <footer class="transport" aria-label="Audio transport">
     <div class="transport-source"><small id="playback-kind">MONITOR</small><strong id="playing">Nothing queued</strong></div>
     <div id="transport-controls" class="transport-controls"></div>
@@ -35,14 +36,13 @@
   <form id="new-project-form" method="dialog" novalidate>
     <h2 id="new-project-title">New Project</h2>
     <label class="field">Title <input name="title" id="new-project-name" required maxlength="120" autocomplete="off" aria-describedby="new-project-error"></label>
-    <details class="project-settings"><summary>Project settings</summary>
+    <details class="project-settings"><summary data-doc="new-project.settings">Project settings</summary>
       <div class="settings-grid">
         <label>Tempo (BPM) <input name="tempo" type="number" min="21" max="299" step="any" value="96"></label>
         <label>Kind <select name="kind"></select></label>
         <label>Format <select name="schema_version"><option value="2" selected>Score and vocals (v2)</option><option value="1">Sampler setup (legacy)</option></select></label>
         <label>Project ID <input name="id" placeholder="From the title" autocomplete="off" spellcheck="false" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*"></label>
       </div>
-      <p class="quiet">Defaults: 96 BPM in 4/4, an empty arrangement and an ID made from the title. You can change the tempo later in Studio.</p>
     </details>
     <p id="new-project-error" class="dialog-error" role="alert"></p>
     <div class="dialog-actions"><button type="button" id="new-project-cancel">Cancel</button><button type="submit" class="primary" id="new-project-submit">Create Project</button></div>

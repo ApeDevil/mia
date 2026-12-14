@@ -550,7 +550,7 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
       return `<span class="quiet" data-take-variation-evidence>${state === 'current' ? '' : `${escape(STATE_TEXT[state])}: heard as earlier audio · `}${escape(facts.join(' · '))}</span>`;
     };
     const capture = `<li class="kb-variation" data-take-realization="capture"><label class="choice" title="Add to Studio with the Instrument the capture was played on"><input type="radio" name="take-use" value="capture" ${t.use === 'capture' ? 'checked' : ''}> <strong>As captured</strong></label>
-      <span>${escape(t.sound.kind === 'reference' ? 'Reference tone (audition synthesizer, not an Instrument)' : t.sound.name)}${t.sound.parameters ? ' · with transient values' : ''}</span><span class="quiet">the original and edited lanes above</span></li>`;
+      <span>${escape(t.sound.kind === 'reference' ? 'Reference tone (audition synthesizer, not an Instrument)' : t.sound.name)}${t.sound.parameters ? ' · with transient values' : ''}</span></li>`;
     const items = t.variations.map(v => {
       const state = variationState(v);
       const render = v.mode === 'offline' ? ['needed', 'stale', 'failed'].includes(state) : ['failed', 'stale', 'needed', 'unprepared'].includes(state);
@@ -568,8 +568,7 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
         <button>${icon('add')}<span class="label-text">Add variation</span></button></form>` : '<p class="quiet">No Instrument can realize these notes yet: create one in Sample Lab or Sound Lab.</p>')
         : `<div class="tools">${tool('add', 'Add Instrument variation', 'variation-list', {title: 'Realize the same notes with another Instrument (reads the Instrument list once)'})}${listingError ? `<span class="take-warning">${escape(listingError)}</span>` : ''}</div>`;
     return `<section class="kb-variations" aria-label="Realizations" data-take-variations="${count}"><h3>Realizations</h3>
-      <ul class="kb-variation-list">${capture}${items}</ul>${add}
-      <p class="quiet">A variation plays the current notes (${t.present.notes.length}) with another Instrument; it never changes the notes or the capture. Live reconstructions render in this page and follow edits; an offline realization is Core's production engine, rendered on request (Render), up to ${take.VARIATIONS.offline.seconds} s and ${take.VARIATIONS.offline.notes} notes. Octave and dynamics are preview settings that Add to Studio writes into the notes.</p></section>`;
+      <ul class="kb-variation-list">${capture}${items}</ul>${add}</section>`;
   }
   let listing = null, listingError = '';
   async function loadListing() {

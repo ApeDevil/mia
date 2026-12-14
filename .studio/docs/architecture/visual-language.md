@@ -7,7 +7,7 @@ Mia uses a single visual language across Studio, Library, Lab, Review and Master
 [`mia-ui/tokens.css`](../../mia-ui/tokens.css) is the only file that holds colour values. It has three layers:
 
 - `--ref-*` contains raw values. Components never use these.
-- The semantic tokens (`--surface-*`, `--text-*`, `--border-*`, `--{family}-*`, `--state-*`, `--select`, `--focus`, `--tag-*`) are redefined by each theme.
+- The semantic tokens (`--surface-*`, `--text-*`, `--border-*`, `--{family}-*`, `--state-*`, `--docs-*`, `--select`, `--focus`, `--tag-*`) are redefined by each theme. `--docs-mark`, `--docs-fill` and `--docs-ink` belong to Docs mode only and are never used for an entity or a state.
 - Component rules in `style.css` use only semantic tokens.
 
 Dark is the default and light is the alternative. The theme toggle sits in the context bar. The chosen appearance is a personal preference stored in this browser and is applied before first paint by `theme.js`. Canvas drawings read their tokens at draw time and redraw when the theme changes. [`docs/design/tokens.json`](../design/tokens.json) is a DTCG 2025.10 mirror for design tools; the stylesheet is authoritative.
@@ -49,6 +49,7 @@ Each family defines `mark` (for the stripe, glyph and outline), `fill` (for the 
 | Unverified | a neutral chip reading `Unverified (unknown)`, never a negative result |
 | Warning or error | an operational condition only, shown with an icon or the word `Error` |
 | Running | a pulsing dot, static when reduced motion is requested |
+| Documented (Docs mode only) | a dashed outline in `--docs-mark`, solid on hover and focus, with a help cursor; the open element gets a heavier solid outline |
 
 ## Epistemic scale
 

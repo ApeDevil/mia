@@ -62,7 +62,6 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     <p role="status" class="lab-status muted" data-message></p>
     <section class="lab-timeline surface" data-lab-timeline hidden></section>
     <div data-lab-empty></div>
-    <p class="quiet lab-footnote" data-lab-footnote hidden>Lanes, edits and previews live in this page: they survive switching project or workspace, and reloading or closing the page discards them (Mia asks first). Keep, Save and Add to Studio are the only actions that write.</p>
   </div>`;
   const message = root.querySelector('[data-message]'), owner = root.querySelector('[name=owner]');
   const sourceSelect = root.querySelector('[data-lab-source]'), empty = root.querySelector('[data-lab-empty]');
@@ -721,7 +720,6 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     transformButton.title = transformable ? `Derive a new lane from ${state.span ? `the time range ${clock(state.span.start)}–${clock(state.span.end)} of ` : ''}${laneName(state.lane)}: Audio to Sound or Audio to Melody` : 'Select a lane with audio to transform it';
     importButton.disabled = busy || !owner.value || protectedProject();
     for (const [button, name] of [[transformButton, 'transform'], [saveButton, 'save'], [studioButton, 'studio'], [importButton, 'import']]) button.setAttribute('aria-expanded', String(mode === name));
-    root.querySelector('[data-lab-footnote]').hidden = !state;
   }
   function drawEmpty() {
     if (!owner.value) { empty.innerHTML = '<section class="empty lab-empty"><h2>No project selected</h2><p>Select a project to record a take or open its recorded audio.</p></section>'; return; }
@@ -729,7 +727,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     if (active?.kind === 'recording' && !active.asset.rights.use) { empty.innerHTML = `<section class="empty lab-empty"><h2>${escape(active.asset.name)}</h2><p>Playback and transformation need use permission for this audio. Its provenance is in the inspector.</p></section>`; return; }
     if (recorder.state === 'recording' || recorder.state === 'requesting') { empty.innerHTML = '<section class="empty lab-empty"><p>Recording… The take appears here as the original lane when you stop.</p></section>'; return; }
     empty.innerHTML = `<section class="empty lab-empty"><h2>Start with sound</h2>
-      <p>Record a short whistle or hum, import an authorized file, or choose registered audio as the source. It becomes the original lane; edits and transformations appear as lanes below it on one time ruler.</p>
+      <p data-doc="lab.lanes">Record a short whistle or hum, import an authorized file, or choose registered audio as the source.</p>
       ${rows.length ? `<p class="quiet">This project has ${rows.length} registered ${rows.length === 1 ? 'recording or sample' : 'recordings and samples'}: choose one under Source.</p>` : ''}</section>`;
   }
 
@@ -817,10 +815,9 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     const total = edit.length(state.sequence), gaps = total - state.sequence.placements.reduce((sum, p) => sum + p.end - p.start, 0);
     const asset = active?.kind === 'recording' ? active.asset : null, savedHere = saved?.key === state.key;
     let saving = '';
-    if (asset && mode === 'save' && !savedHere) saving = `<h3>Save as Sample</h3>${form('save-sequence', `<label>Sample name <input name="name" maxlength="120" required value="${escape(asset.name)} · edited"></label>`, 'Save edited sequence as Sample')}
-      <p class="quiet">Saving makes a new immutable Sample from this Recording and the exact slice order, gaps and fades; the Recording stays unchanged and these edits stay editable here.</p>`;
+    if (asset && mode === 'save' && !savedHere) saving = `<h3>Save as Sample</h3>${form('save-sequence', `<label>Sample name <input name="name" maxlength="120" required value="${escape(asset.name)} · edited"></label>`, 'Save edited sequence as Sample')}`;
     else if (asset && mode === 'studio' && savedHere) saving = studioPanel(saved.asset, [0, saved.asset.frames]);
-    else if (active?.kind === 'take') saving = `<p class="quiet">To keep the edited sequence, keep the take: the Keep form names the edited sequence, and Mia saves the original take and a Sample made from these edits.</p>
+    else if (active?.kind === 'take') saving = `<p class="quiet" data-doc="lab.keep-edits">Keep the take to save these edits.</p>
       <div class="tools"><button type="button" class="primary" data-lab="save">${icon('keep')}<span>Keep take…</span></button></div>`;
     return `${heading('Edited sequence', `Audio edit of ${laneName('source')} · page-local`, 'slice')}
       ${facts([['Slices', String(state.slices)], ['Length', clock(state.seconds)], ['Gaps', gaps > 0 ? `${(gaps / rate).toFixed(3)} s of silence` : 'none'],
@@ -832,8 +829,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
         <button>Apply</button></form>` : '<p class="quiet">Select a slice for exact source start, end and position.</p>'}
       ${regionNote(state)}
       ${monitorSection('sequence')}
-      ${disclosure('Edge fades', `${form('fade', `<label>Edge fade (ms) <input name="fade" type="number" min="0" max="50" step="0.5" value="${state.fadeMs}" required></label>`, 'Set fades')}
-        <p class="quiet">Each slice edge that is not a seamless continuation fades over this time to avoid clicks. The source regions stay exact; the fade belongs to the edited sequence.</p>`)}
+      ${disclosure('Edge fades', `${form('fade', `<label>Edge fade (ms) <input name="fade" type="number" min="0" max="50" step="0.5" value="${state.fadeMs}" required></label>`, 'Set fades')}`)}
       ${saving}${asset && !savedHere && mode !== 'save' ? `<div class="tools"><button type="button" data-lab="save" ${protectedProject() || !state.edited ? 'disabled' : ''}>${icon('keep')}<span>Save as Sample…</span></button></div>` : ''}
       ${savedHere && mode !== 'studio' ? `<div class="tools"><button type="button" data-lab="open-saved" data-value="${escape(saved.asset.id)}">Open ${escape(saved.asset.name)} as source</button></div>` : ''}`;
   }
@@ -848,12 +844,11 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
   function soundPanel(lane) {
     const domain = model.timeDomain([{id: 'source'}, {id: 'sequence', kind: 'sequence', parent: 'source'}, ...derived()], lane.id);
     const actions = lane.route === 'local'
-      ? '<p class="quiet">A quick variation made in the page from audio that is not kept. It is for listening and comparing; keep the take and use a Core recipe to save a transformation.</p>'
+      ? '<p class="quiet" data-doc="lab.local-variation">Page-local variation: keep the take to save it.</p>'
       : lane.saved ? (mode === 'studio' ? studioPanel(lane.saved, [0, lane.saved.frames]) : `<p>Saved as <strong>${escape(lane.saved.name)}</strong> (sha256 ${short(lane.saved.sha256)}).</p>
         <div class="tools"><button type="button" data-lab="studio">${icon('send')}<span>Add to Studio…</span></button><button type="button" data-lab="open-saved" data-value="${escape(lane.saved.id)}">Open as source</button></div>`)
       : lane.busy ? `<div class="tools"><span>Processing in Core…</span><button type="button" data-lab="remove" data-lab-cancel="1" data-value="${escape(lane.id)}">Cancel</button></div>`
-      : `<h3>Save as Sample</h3>${form('save-lane', `<input type="hidden" name="lane" value="${escape(lane.id)}"><label>Sample name <input name="name" maxlength="120" required value="${escape(laneName('source'))} · ${escape(lane.name)}"></label>`, 'Save as Sample', protectedProject() ? 'hidden' : '')}
-        <p class="quiet">Saving runs the same recipe again in Core and registers an immutable Sample that pins its source and every step.</p>`;
+      : `<h3>Save as Sample</h3>${form('save-lane', `<input type="hidden" name="lane" value="${escape(lane.id)}"><label>Sample name <input name="name" maxlength="120" required value="${escape(laneName('source'))} · ${escape(lane.name)}"></label>`, 'Save as Sample', protectedProject() ? 'hidden' : '')}`;
     return `${heading(lane.name, `${model.ROUTES.sound} · ${lane.route === 'local' ? 'quick variation in the page' : 'Core recipe preview'}`, 'waves')}
       ${facts([['From', ancestry(lane)], ['Source', escape(lane.provenance || '')], ['Steps', escape(lane.describe)], ['Length', lane.samples ? clock(lane.seconds) : 'processing'], ['Time', escape(domain.text)],
         ['Recipe', lane.spec ? `${escape(lane.spec.asset.name)} frames ${lane.spec.start}–${lane.spec.end}, ${lane.spec.steps.length} ${lane.spec.steps.length === 1 ? 'step' : 'steps'}` : 'page-local, not reproducible in Core']])}
@@ -870,8 +865,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     return disclosure(`Monitor · ${row.state === 'audible' ? 'in All lanes' : escape(row.reason)}`, `<div class="tools lab-monitor-controls">
       <label class="stem-knob">Monitor gain (dB) <input type="range" min="-24" max="6" step=".5" value="${db}" data-lab-gain="${escape(laneId)}"><output data-lab-gain-value>${db > 0 ? '+' : ''}${db}</output></label>
       <label class="choice"><input type="checkbox" data-lab-monitor="mute" data-lane="${escape(laneId)}" ${row.mute ? 'checked' : ''}> Mute</label>
-      <label class="choice"><input type="checkbox" data-lab-monitor="solo" data-lane="${escape(laneId)}" ${row.solo ? 'checked' : ''}> Solo</label></div>
-      <p class="quiet">Heard when the monitor plays All lanes. Temporary listening only: it changes nothing in the lane, Save or Add to Studio.</p>`);
+      <label class="choice"><input type="checkbox" data-lab-monitor="solo" data-lane="${escape(laneId)}" ${row.solo ? 'checked' : ''}> Solo</label></div>`);
   }
   function soundSection(lane) {
     const list = instrumentList?.project === owner.value ? instrumentList : null;
@@ -897,7 +891,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       if (row && !row.available) status += `<p class="take-warning">${escape(row.name)} ${escape(row.reason)}.</p>`;
       if (row && row.digest !== chosen.digest) status += `<p class="take-warning">${escape(chosen.name)} changed in the project since it was chosen. Choose it again to hear its current version.</p>`;
       if (result) status += disclosure('Limitations', `<ul class="quiet">${result.limitations.map(item => `<li>${escape(item)}</li>`).join('')}</ul>`);
-    } else status = '<p class="quiet">A plain tone on this device for checking pitch and timing, not an Instrument. Choose an Instrument to hear the melody played by it; Core renders it offline.</p>';
+    } else status = '<p class="quiet" data-doc="lab.melody-audition">Reference tone, not an Instrument.</p>';
     return `<h3>Sound</h3>
       <div class="tools lab-sound">
         <label>Played by <select name="melody-sound" data-melody-sound><option value="reference" ${value === 'reference' ? 'selected' : ''}>Reference tone · quick, on this device</option>
@@ -908,8 +902,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
           `<option value="${v}" ${String(velocity ?? '') === v ? 'selected' : ''}>${label}</option>`).join('')}</select></label></div>
       ${list?.error ? `<p class="take-warning">The Instrument list could not be read: ${escape(list.error)}</p>` : !list ? '<p class="quiet">Reading Instruments…</p>' : !(list.rows || []).length ? '<p class="quiet">No Instruments are available. Create one in Studio or Sound Lab, or make a sampled Instrument from a kept Recording.</p>' : ''}
       ${status}
-      <div class="tools"><button type="button" data-lab="melody-variation" data-value="${escape(lane.id)}">${icon('duplicate')}<span>Add Instrument variation</span></button></div>
-      <p class="quiet">Octave and dynamics apply to this audition and to Add to Studio. The notes, their timing and confidence stay unchanged.</p>`;
+      <div class="tools"><button type="button" data-lab="melody-variation" data-value="${escape(lane.id)}">${icon('duplicate')}<span>Add Instrument variation</span></button></div>`;
   }
   function adjustForm(lane) {
     const v = lane.variation || {};
@@ -917,16 +910,14 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       <label>Gain (dB) <input name="gainDb" type="number" step="0.5" min="-24" max="24" value="${v.gainDb ?? 0}" required></label>
       <label>Fade in (s) <input name="fadeIn" type="number" step="0.01" min="0" max="5" value="${v.fadeIn ?? 0}" required></label>
       <label>Fade out (s) <input name="fadeOut" type="number" step="0.01" min="0" max="5" value="${v.fadeOut ?? 0}" required></label>
-      <label>Playback rate <input name="playbackRate" type="number" step="0.01" min="0.25" max="4" value="${v.playbackRate ?? 1}" required></label>`, 'Apply to this lane')}
-      <p class="quiet">Recomputed on this device from the audio the variation was made from. While All lanes loops, only this lane changes.</p>`);
+      <label>Playback rate <input name="playbackRate" type="number" step="0.01" min="0.25" max="4" value="${v.playbackRate ?? 1}" required></label>`, 'Apply to this lane')}`);
   }
   function melodyPanel(lane) {
     const analysis = lane.analysis;
     const head = `${heading(lane.name, `${model.ROUTES.melody} · on this device`, 'pattern', 'f-intent')}`;
     if (lane.state === 'analysing') return `${head}${facts([['From', ancestry(lane)]])}
       <div class="tools"><span>Transcribing on this device…</span><progress data-melody-progress max="1" value="${lane.progress || 0}"></progress>
-        <button type="button" data-lab="remove" data-lab-cancel="1" data-value="${escape(lane.id)}">Cancel</button></div>
-      <p class="quiet">Nothing is written. The page stays usable while the worker runs.</p>`;
+        <button type="button" data-lab="remove" data-lab-cancel="1" data-value="${escape(lane.id)}">Cancel</button></div>`;
     const result = analysis.result;
     return `${head}
       ${facts([['From', ancestry(lane)], ['Source', escape(analysis.provenance.text)], ['Result', `${result.status === 'ok' ? '<span class="badge proposal">Proposed · not added</span> ' : ''}${escape(melodySummary(result))}`],
@@ -964,7 +955,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     if (route === 'sound') {
       if (core) {
         const defaults = model.RECIPES[recipeOp].defaults;
-        body = `<p class="quiet">Runs an existing Core recipe on ${escape(audio.label)} without saving. The result appears as a lane below; ${audio.spec.steps.length ? `it continues this lane's recipe (${audio.spec.steps.length} ${audio.spec.steps.length === 1 ? 'step' : 'steps'}); ` : ''}Save as Sample keeps it.</p>
+        body = `<p class="quiet" data-doc="lab.recipe">${escape(audio.label)}${audio.spec.steps.length ? ` · continues ${audio.spec.steps.length} ${audio.spec.steps.length === 1 ? 'step' : 'steps'}` : ''}</p>
           ${pendingSteps.length ? `<ol class="lab-steps">${pendingSteps.map((item, i) => `<li>${escape(model.describeStep(item))} <button type="button" data-lab="remove-step" data-value="${i}" aria-label="Remove step ${i + 1}">${icon('delete')}</button></li>`).join('')}</ol>` : ''}
           <form class="tools lab-form" data-sample-form="add-step"><label>Operation <select name="operation">${Object.entries(model.RECIPES).map(([key, value]) => `<option value="${key}" ${key === recipeOp ? 'selected' : ''}>${value.label}</option>`).join('')}</select></label>
             ${Object.entries(defaults).map(([key, value]) => `<label>${key.replaceAll('_', ' ')} <input name="${key}" type="number" step="${['db', 'semitones', 'speed'].includes(key) ? 'any' : '1'}" value="${value}" required></label>`).join('')}
@@ -975,17 +966,15 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
           ${form('variation', `<label>Gain (dB) <input name="gainDb" type="number" step="0.5" min="-24" max="24" value="0" required></label>
             <label>Fade in (s) <input name="fadeIn" type="number" step="0.01" min="0" max="5" value="0" required></label>
             <label>Fade out (s) <input name="fadeOut" type="number" step="0.01" min="0" max="5" value="0" required></label>
-            <label>Playback rate <input name="playbackRate" type="number" step="0.01" min="0.25" max="4" value="1" required></label>`, 'Preview as new lane')}
-          <p class="quiet">Playback rate changes pitch and length together.</p>`;
+            <label>Playback rate <input name="playbackRate" type="number" step="0.01" min="0.25" max="4" value="1" required></label>`, 'Preview as new lane')}`;
       }
     } else {
       const pyin = active?.kind === 'recording' && state.lane === 'source';
-      body = `<p class="quiet">Turns one whistled or hummed line of ${escape(audio.label)} (${length.toFixed(2)} s) into proposed notes in a lane below. Nothing is written until you add the notes to Studio.</p>
+      body = `<p class="quiet" data-doc="lab.melody-route">${escape(audio.label)} (${length.toFixed(2)} s). Nothing is written until you add the notes to Studio.</p>
         <div class="tools"><button type="button" class="primary" data-lab="run-melody" ${length > LIMIT_SECONDS + 1e-6 ? 'disabled' : ''}>${icon('pattern')}<span>Transcribe on this device</span></button></div>
         ${length > LIMIT_SECONDS + 1e-6 ? `<p class="take-warning">Select at most ${LIMIT_SECONDS} s: drag a range on the original.</p>` : ''}
         ${disclosure('Detailed acoustic analysis (pYIN)', pyin
-          ? `<p class="quiet">The heavier Core analysis of the kept Recording: pitch contour, note candidates, onsets, tempo and key estimates, and a transcription Proposal. It runs on the original (or its selected range) only.</p>
-             <div class="tools"><button type="button" data-lab="run-evidence" ${derived().some(item => item.kind === 'evidence' && item.state === 'analysing') ? 'disabled title="An analysis is already running"' : ''}>${icon('observe')}<span>Analyse in Core</span></button></div>`
+          ? `<div class="tools"><button type="button" data-lab="run-evidence" ${derived().some(item => item.kind === 'evidence' && item.state === 'analysing') ? 'disabled title="An analysis is already running"' : ''}>${icon('observe')}<span>Analyse in Core</span></button></div>`
           : `<p class="quiet">Available for the original lane of a kept Recording: it analyses the registered audio itself, not page-local edits or previews.${active?.kind === 'recording' ? ' Select the original lane to use it.' : ' Keep the take first.'}</p>`)}`;
     }
     return `${heading(title, `${clock(length)} · ${escape(audio.spec ? 'kept audio' : 'page-local audio')}`, 'branch')}${routes}${body}
@@ -1001,7 +990,6 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
          ${text('evidence', 'Rights evidence')}${text('license', 'License')}${text('recording_rights', 'Recording rights')}
          ${text('composition_rights', 'Composition rights')}<label>Attribution <input name="attribution"></label>
          ${['use', 'modify', 'commercial', 'redistribute'].map(name => `<label class="choice"><input type="checkbox" name="${name}"> Allow ${name}</label>`).join('')}`, 'Register recording')}
-      <p class="quiet">The original bytes are kept unchanged with their rights declaration; Mia works on a PCM copy.</p>
       <div class="tools"><button type="button" data-lab="close-mode">Close</button></div>`;
   }
   // Add to Studio for kept audio: an Audio Clip of the range, or a one-sample Instrument.
@@ -1020,7 +1008,6 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
         ${project_.audio_clips.map(c => `<option value="${escape(c.id)}">${escape(project_.audio_tracks.find(t => t.id === c.track)?.name || c.id)} · beat ${c.start}</option>`).join('')}</select></label>`, 'Replace Clip source') : ''}
       ${disclosure('Make a sampled Instrument', `${form('instrument', `${hidden}<label>Instrument name <input name="name" maxlength="120" value="${escape(selectedSegment && target.id === active?.asset?.id ? selectedSegment.name : target.name)}" required></label>
         <label>Assign to <select name="track_id"><option value="">Create without assignment</option>${trackChoices}</select></label><label>Pitch mapping <select name="mode"><option value="native">Native pitch</option><option value="chromatic">Chromatic</option></select></label><label>Root MIDI key <input name="root_key" type="number" min="0" max="127" value="60" required></label><label>Tune in cents <input name="tune_cents" type="number" step="any" min="-100" max="100" value="0" required></label>`, 'Create one-sample Instrument')}
-        <p class="quiet">A chromatic Instrument plays melodies; Audio to Melody notes can then be added to a Track that uses it.</p>
         ${destinations.length ? form('replace', `${hidden}<label>Instrument replacement scope <select name="destination" required><option value="">Choose destination</option>
           ${destinations.map(([id, label]) => `<option value="${escape(id)}">${escape(label)}</option>`).join('')}</select></label>`, 'Apply sample replacement') : ''}`, true)}
       <div class="tools"><button type="button" data-lab="close-mode">Close</button></div>`;

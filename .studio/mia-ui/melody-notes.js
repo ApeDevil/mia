@@ -134,8 +134,7 @@ export function createMelodyHandoff({op}) {
       <label>Dynamics <select name="velocity">${DYNAMICS.map(([v, label]) => `<option value="${v}" ${String(settings.velocity ?? '') === v ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
       <label>Pattern name <input name="name" maxlength="80" value="${escape(settings.name || `Melody ${stamp()}`)}"></label>
       <label class="choice"><input type="checkbox" name="extend" ${settings.extend ? 'checked' : ''}> Append a Section if the melody passes the end of the arrangement</label>
-      <button>Prepare notes</button></form>
-      <p class="quiet">Performed timing keeps the timing you played, converted through the project's tempo from the insertion point. Snapping is optional.</p>`;
+      <button>Prepare notes</button></form>`;
   }
 
   function planView(lane) {
@@ -151,8 +150,7 @@ export function createMelodyHandoff({op}) {
       ${plan.merged.length ? `<p class="quiet">${plan.merged.length} notes snapped onto an earlier note's start and are left out.</p>` : ''}
       ${plan.outside.length ? `<p class="take-warning">${plan.outside.length} notes are left out: ${escape(plan.outside[0].reason)}${plan.outside.length > 1 ? ' and others' : ''}.</p>` : ''}
       <div class="tools"><button type="button" class="primary" data-melody="commit">Add ${plan.events.length} notes to the project</button>
-        <button type="button" data-melody="discard-plan">Discard</button></div>
-      <p class="quiet">Adds one Pattern and one Clip as a single revision; Undo restores the previous revision.</p></div>`;
+        <button type="button" data-melody="discard-plan">Discard</button></div></div>`;
   }
 
   // values: the Prepare form. earlier: the lane comes from an earlier version of its source.

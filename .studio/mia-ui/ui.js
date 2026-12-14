@@ -76,6 +76,7 @@ const paths = {
   // Academy (issue 108): a mortarboard over a page.
   academy:'M2 9l10-5 10 5-10 5z M6 11v5c2 2 10 2 12 0v-5 M22 9v6',
   // Creative dock (#65): collapse to its bar, expand it again, close it.
+  docs:'M4 4h6a2 2 0 012 2v14a2 2 0 00-2-2H4z M20 4h-6a2 2 0 00-2 2v14a2 2 0 012-2h6z',
   collapse:'M6 9l6 6 6-6', 'expand-up':'M6 15l6-6 6 6', close:'M6 6l12 12M18 6 6 18',
 };
 export const icon = name => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name] || paths.clip}"/></svg>`;

@@ -45,6 +45,7 @@
   /* Operational states: always with an icon and a word. */
   --state-warning:#ebdb58; --state-error:#f26a61; --state-positive:#78d694;
   --state-error-surface:#3a1d1b; --state-warning-surface:#33300f;
+  --docs-mark:#bdf03a; --docs-fill:#27300d; --docs-ink:#e4f8b0;
   --meter-low:#6f7b86; --meter-mid:#d9dde1; --meter-hot:var(--state-warning); --meter-clip:var(--state-error);
   --data-heat:#dcb978; --data-trace:var(--text-2);
 
@@ -74,6 +75,7 @@
   --analysis-ink:#3a4148; --analysis-line:#6c737a;
   --state-warning:#887000; --state-error:#c22826; --state-positive:#21763c;
   --state-error-surface:#fdeceb; --state-warning-surface:#fbf6d9;
+  --docs-mark:#4f7300; --docs-fill:#eef6d2; --docs-ink:#2c4000;
   --meter-low:#9aa3ab; --meter-mid:#3a4148;
   --data-heat:#8a5a00;
   --tag-red:#c23b33; --tag-orange:#b85f12; --tag-yellow:#8f7a00; --tag-lime:#4f7d1f; --tag-cyan:#0f7894;

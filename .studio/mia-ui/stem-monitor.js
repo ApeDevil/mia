@@ -190,8 +190,7 @@ export function monitorMarkup(state, detail, production) {
   const renders=complete.map((render,i)=>`<option value="${escape(render.run||'base')}" ${i===chosen?'selected':''}>${escape(render.run||'Project render')} · r${render.revision??'?'}${render.current?' · current':''}</option>`).join('');
   const info=state.manifest, active=state.deck;
   const authored=[...detail.project.tracks,...(detail.project.vocal_tracks||[]),...(detail.project.audio_tracks||[])];
-  return `<section class="surface stem-monitor"><div class="section-heading"><h2>Stem monitor</h2><span class="badge">Temporary listening</span></div>
-    <p class="quiet">Post-track stems with monitor trim and stereo balance. The master has its own audio and processing.</p>
+  return `<section class="surface stem-monitor"><div class="section-heading"><h2 data-doc="stems.monitor">Stem monitor</h2><span class="badge">Temporary listening</span></div>
     <form class="tools" id="monitor-prepare"><label>Render <select name="run">${renders}</select></label><button>Inspect stem set</button></form>
     ${info?`<p class="quiet">${info.source===detail.revision?'Current render':'Earlier render · playhead follows only an exact score match'} · r${info.revision} · ${info.sample_rate} Hz · decoded PCM budget ${size(info.pcm_budget)}</p>
       <form class="tools" id="monitor-load">${info.stems.map(item=>`<label class="stem-choice"><input type="checkbox" name="stem" value="${escape(item.id)}" ${state.selected.includes(item.id)?'checked':''}>${escape(item.name)} · ${size(item.decoded_bytes)}</label>`).join('')}

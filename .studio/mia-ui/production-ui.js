@@ -47,8 +47,7 @@ export function createProductionUI({escape, op, redraw, notice, listen = () => {
           <label>Start from <select name="derive">${options([["legacy", "Legacy (exact copy)"], ["blank", "Blank (unity, no processing)"]], "legacy")}</select></label><button>Create</button></form>
         ${active ? `<form class="tools" data-production-form="duplicate"><label>Copy of ${escape(active.name)} <input name="name" maxlength="100" value="${escape(active.name + " copy")}"></label><button>${icon("duplicate")} Duplicate</button></form>
         <form class="tools" data-production-form="rename"><label>Rename <input name="name" maxlength="100" required value="${escape(active.name)}"></label><button>Rename</button></form>
-        <button type="button" data-action="production" data-value="remove">${icon("delete")} Remove ${escape(active.name)}</button>` : ""}
-        <p class="quiet">Composition and Performances stay unchanged. The selected Production decides how the next render is mixed and mastered.</p></div></details>`}`;
+        <button type="button" data-action="production" data-value="remove">${icon("delete")} Remove ${escape(active.name)}</button>` : ""}</div></details>`}`;
   }
 
   // ---- Processor parameters and their measured behaviour -------------------------------------------------
@@ -245,7 +244,7 @@ export function createProductionUI({escape, op, redraw, notice, listen = () => {
     const production = working(detail);
     const header = `<section class="surface production-header f-structure"><div class="section-heading"><div>${icon("structure")}
       <h2>${production ? escape(production.name) : "Legacy production"}</h2></div><div class="tools">${toolbar(detail)}</div></div>
-      ${production ? "" : `<p class="quiet">Legacy renders from each Track's mix settings, ensemble overrides and the project mastering, exactly as in 0.9. Create a Production to mix with groups, aux returns, automation and explicit master processing.</p>`}</section>`;
+      ${production ? "" : `<p class="quiet" data-doc="production.legacy">Mixed from each Track's settings.</p>`}</section>`;
     if (!production) return `<div id="production-mixer-root">${header}</div>`;
     const editable = !detail.protected;
     const source = meterSource(review, committed);
@@ -257,7 +256,6 @@ export function createProductionUI({escape, op, redraw, notice, listen = () => {
       : source.state === "measured" ? `<span class="badge good">Meters: current render</span>`
       : `<span class="badge historical" title="${escape((source.render.outdated || []).join(", "))}">Meters: earlier render · ${escape((source.render.outdated || ["outdated"])[0])}</span>`;
     const pendingBar = staged ? `<div class="mixer-pending" role="status"><span class="badge pending">${staged.parts.size} unapplied ${staged.parts.size === 1 ? "part" : "parts"}</span>
-      <span class="quiet">Staged in the browser only. Apply validates them together as one revision; render to hear them.</span>
       <button type="button" class="primary" data-action="production" data-value="apply">Apply as one revision</button>
       <button type="button" data-action="production" data-value="discard">Discard</button></div>` : "";
     const channelStrips = trackList(p).map(track => {
@@ -297,7 +295,7 @@ export function createProductionUI({escape, op, redraw, notice, listen = () => {
     const addBus = editable ? `<form class="strip strip-add" data-production-form="add-bus"><h3>New bus</h3><label>Name <input name="name" maxlength="100" required></label>
       <label>Kind <select name="kind">${options([["group", "Group"], ["aux", "Aux return"]], "group")}</select></label><button>${icon("add")} Stage bus</button></form>` : "";
     return `<div id="production-mixer-root">` + header + `<section class="workspace-section production-mixer" aria-label="Mixer">
-      <div class="mixer-status">${status}<span class="quiet">Measured levels of the rendered strips (channel and bus outputs before master trim). Mute and solo are temporary monitoring.</span></div>
+      <div class="mixer-status">${status}</div>
       ${pendingBar}${auditionBar(detail, production)}
       <div class="mixer-strips" role="group" aria-label="Channel strips">${channelStrips}<span class="strip-divider" aria-hidden="true"></span>${busStrips}${masterStrip}${addBus}</div>
       ${inspectorPanel(detail, production, editable)}${intelligence.panel(detail, committed, editable, source && {render: {...source.render, state: source.state}})}</section></div>`;
@@ -389,14 +387,13 @@ export function createProductionUI({escape, op, redraw, notice, listen = () => {
         ${options(Object.keys(registry || {}).filter(n => !n.startsWith("legacy.")).map(n => [n, PROCESSOR_LABEL[n] || n]), "peak")}</select></label><button>${icon("add")} Stage insert</button></form></section>`;
     if (what === "delivery") {
       const m = production.master;
-      return `<section class="surface strip-inspector"><div class="section-heading"><h3>Master · loudness and delivery</h3>${close}</div>
+      return `<section class="surface strip-inspector"><div class="section-heading"><h3 data-doc="production.delivery">Master · loudness and delivery</h3>${close}</div>
         <form class="parameter-grid" data-production-form="master">
           <label>Loudness <select name="mode" ${editable ? "" : "disabled"}>${options(LOUDNESS, m.loudness.mode)}</select></label>
           <label>Target <span class="quiet">LUFS</span><input type="number" name="target_lufs" min="-30" max="-8" step="0.1" value="${m.loudness.target_lufs}"></label>
           <label>True-peak ceiling <span class="quiet">dBTP</span><input type="number" name="max_true_peak" min="-6" max="-0.1" step="0.1" value="${m.loudness.max_true_peak}"></label>
           <label>Ceiling exceeded <select name="peak_policy">${options([["limit-gain", "Reduce gain and report"], ["refuse", "Refuse the render"]], m.loudness.peak_policy)}</select></label>
-          ${editable ? "<button>Stage</button>" : ""}</form>
-        <p class="quiet">Gain-only modes never add dynamics processing; a target that gain alone cannot reach is reported in Review, not forced.</p></section>`;
+          ${editable ? "<button>Stage</button>" : ""}</form></section>`;
     }
     if (what === "lanes") return lanesPanel(detail, production, key, name, editable, close);
     const index = Number(what), insert = target.inserts?.[index];
@@ -454,9 +451,8 @@ export function createProductionUI({escape, op, redraw, notice, listen = () => {
     const free = targets.filter(row => !lanes.some(l => sameTarget(l.target, row.target)));
     const addForm = editable && free.length ? `<form class="tools" data-production-form="add-lane" data-owner="${escape(key)}"><label>Automate <select name="target">
       ${options(free.map((row, i) => [String(targets.indexOf(row)), row.label]), String(targets.indexOf(free[0])))}</select></label><button>${icon("add")} Stage lane</button></form>` : "";
-    return `<section class="surface strip-inspector"><div class="section-heading"><h3>${escape(name)} · automation</h3>${close}</div>
-      ${rows || `<p class="quiet">No automation on this strip.</p>`}${addForm}
-      <p class="quiet">Lanes belong to this Production, not the score. Applying a curve also applies the other staged mixer changes, as one revision.</p></section>`;
+    return `<section class="surface strip-inspector"><div class="section-heading"><h3 data-doc="production.automation">${escape(name)} · automation</h3>${close}</div>
+      ${rows || `<p class="quiet">No automation on this strip.</p>`}${addForm}</section>`;
   }
 
   // Curve Apply commits the lane points together with any staged strip edits.
