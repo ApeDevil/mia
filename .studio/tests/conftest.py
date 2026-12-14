@@ -18,6 +18,15 @@ try:
 except ImportError:
     pass
 
+# Likewise every sfizz render renders through Mia's Rust sfizz host and the ctypes adapter, bit-identically
+# (tools/sfizz.py, #124).
+try:
+    import mia_core
+    if hasattr(mia_core, "sfizz_render"):
+        os.environ.setdefault("MIA_NATIVE_SFIZZ", "check")
+except ImportError:
+    pass
+
 # Every project the suite validates is cross-checked against the native project model (#104,
 # tools/native_project.py) unless the switch is set: MIA_NATIVE_PROJECT=on runs the suite on the native verdicts,
 # off on Python alone. Without the native core the suite runs on Python.
