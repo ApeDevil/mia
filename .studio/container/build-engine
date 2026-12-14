@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Build and test Mia's Rust core in the container's engine stage (docs/architecture/rust-core.md).
 
-Runs `cargo test` on the locked workspace, builds the mia_core abi3 wheel with maturin, installs it into OUT/site
+Runs `cargo test` on the locked workspace, builds the mia_core and mia_faust (libfaust host, #103) abi3 wheels with
+maturin, installs them into OUT/site
 (copied over the runtime venv's site-packages), compiles the same crate's live graph DSP to WebAssembly as
 OUT/engine/live-graph.wasm (served to the page's AudioWorklet, #92), builds the service front executable
 OUT/engine/mia-front (#114), collects the licence notices of the Rust standard library and
@@ -11,7 +12,7 @@ the test outcome and the checksums of the wheel and the WASM module. A failing t
 the image carries a passing record for the checkout's exact crate sources.
 
 Usage: build-engine WORKSPACE OUT TOOLCHAIN_PREFIX MATURIN   (crates must already be fetched)"""
-import hashlib, json, re, shutil, subprocess, sys
+import hashlib, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 
 workspace, out, toolchain, maturin = (Path(arg) for arg in sys.argv[1:5])
@@ -50,6 +51,14 @@ run(maturin, "build", "--release", "--locked", "--offline", "--manifest-path", "
 wheel = next(wheels.glob("mia_core-*.whl"))
 run("uv", "pip", "install", "--python", sys.executable, "--no-deps", "--target", out / "site", wheel)
 
+# Mia's libfaust host (#103): linked statically against the faust stage's libfaust and LLVM, so it needs only the
+# runtime's libc, libstdc++, zlib, zstd and tinfo ("linux" platform tag: those are outside the manylinux policy).
+run(maturin, "build", "--release", "--locked", "--offline", "--manifest-path", "crates/mia-faust/Cargo.toml",
+    "--compatibility", "linux", "--strip", "--out", wheels)
+faust_wheel = next(wheels.glob("mia_faust-*.whl"))
+run("uv", "pip", "install", "--python", sys.executable, "--no-deps", "--target", out / "site", faust_wheel)
+libfaust = Path(os.environ.get("MIA_LIBFAUST_PREFIX", "/opt/mia/faust"))
+
 # The live graph DSP for the page: the same crate without the Python binding, for wasm32 (no imports, no runtime).
 run("cargo", "build", "--release", "--locked", "--offline", "--target", "wasm32-unknown-unknown", "-p", "mia-core", "--lib")
 wasm = out / "engine/live-graph.wasm"
@@ -67,6 +76,8 @@ notices = out / "engine/notices"
 # toolchain-wide COPYRIGHT.html covers rustc and LLVM, which never reach the image).
 shutil.copytree(toolchain / "share/doc/rust/licenses", notices / "rust-std/licenses")
 shutil.copy2(toolchain / "share/doc/rust/COPYRIGHT-library.html", notices / "rust-std")
+# libfaust (Faust compiler, LGPL-2.1-or-later) and LLVM (Apache-2.0 with LLVM exception), linked into mia_faust.
+shutil.copytree(libfaust / "notices", notices / "libfaust")
 metadata = json.loads(run("cargo", "metadata", "--format-version", "1", "--all-features", "--locked", "--offline", capture=True))
 crates = []
 for package in sorted(metadata["packages"], key=lambda p: (p["name"], p["version"])):
@@ -99,12 +110,14 @@ record = {
     "source_sha256": source_digest(workspace),
     "cargo_test": {"passed": passed, "failed": failed, "ignored": ignored},
     "wheel": {"file": wheel.name, "sha256": sha256(wheel)},
+    "faust_wheel": {"file": faust_wheel.name, "sha256": sha256(faust_wheel)},
+    "libfaust": json.loads((libfaust / "build.json").read_text()),
     "live_graph_wasm": {"file": wasm.name, "target": "wasm32-unknown-unknown", "bytes": wasm.stat().st_size,
                         "sha256": sha256(wasm)},
     "service_front": {"file": front.name, "bytes": front.stat().st_size, "sha256": sha256(front)},
     "third_party_crates": crates,
 }
 (out / "engine/build.json").write_text(json.dumps(record, indent=1, sort_keys=True) + "\n")
-print(f"mia_core: cargo test {passed} passed; wheel {wheel.name}; {wasm.name} {wasm.stat().st_size} bytes; "
+print(f"mia_core: cargo test {passed} passed; wheels {wheel.name}, {faust_wheel.name}; {wasm.name} {wasm.stat().st_size} bytes; "
       f"{front.name} {front.stat().st_size} bytes; "
       f"{len(crates)} third-party crate notices")

@@ -290,6 +290,10 @@ def realization_request(p, track, duration, implementation, runtime_versions):
             source["dependencies"] = definition_dependencies(instrument, p)
         except Unqualified as error:
             source["unqualified"] = str(error)
+        if instrument.engine == "faust":
+            # The engine that compiles and runs the program (#103): a host, libfaust or LLVM change is a new request.
+            from . import faust_host
+            source["faust_host"] = faust_host.identity()
     request = {"stage": "realize", "material": material, "source": source, "tempo": p.tempo,
                "sample_rate": p.sample_rate, "frames": round(duration * p.sample_rate), "seed": p.seed,
                "implementation": implementation, "runtime": runtime_versions}
@@ -306,8 +310,10 @@ def native_implementation():
     """Implementation identity of native Graph Instrument realizations: their own modules' source."""
     from . import native_graph, native_instruments, native_primitives, native_voices, timemap
     from .studio import render_frames
+    from . import faust_host
     return {"version": 1, "code": code(native_graph, native_instruments, native_primitives, native_voices, timemap,
-                                       render_frames)}
+                                       render_frames, faust_host),
+            "faust": faust_host.identity()}
 
 
 def unqualified_reason(track, p):

@@ -10,6 +10,14 @@ from tools import paths, studio
 # asks for workers (tests/test_track_workers.py). Set for the whole session, so module fixtures render in process too.
 os.environ["MIA_RENDER_WORKERS"] = "1"
 
+# Where the image carries Mia's libfaust host, every Faust realization in the suite renders through it and through
+# DawDreamer and must be bit-identical (tools/faust_host.py, #103). An explicit setting on the host wins.
+try:
+    import mia_faust  # noqa: F401
+    os.environ.setdefault("MIA_NATIVE_FAUST", "check")
+except ImportError:
+    pass
+
 # Every project the suite validates is cross-checked against the native project model (#104,
 # tools/native_project.py) unless the switch is set: MIA_NATIVE_PROJECT=on runs the suite on the native verdicts,
 # off on Python alone. Without the native core the suite runs on Python.

@@ -92,6 +92,27 @@ def test_runtime_identity_records_the_rust_core(record):
     import mia_core
     assert core["extension_sha256"] == sha256(Path(mia_core.__file__).parent / "mia_core.abi3.so")
     assert "mia_core" not in identity["engines"] and "rust_core" not in identity["engines"]
+    import mia_faust
+    host = core["faust_host"]
+    assert host["extension_sha256"] == sha256(Path(mia_faust.__file__).parent / "mia_faust.abi3.so")
+    assert host["libfaust"] == record["libfaust"]
+
+
+def test_libfaust_host_is_installed_with_the_pinned_libfaust_and_llvm(record):
+    """#103: mia_faust links libfaust 2.85.9 built from pinned source against LLVM 15.0.7 (DawDreamer 0.9.0's)."""
+    import mia_faust
+    assert mia_faust.__version__ == importlib.metadata.version("mia-faust") == workspace_version()
+    assert Path(mia_faust.__file__).is_relative_to("/opt/mia/venv")
+    assert [path.name for path in Path(mia_faust.__file__).parent.glob("*.so")] == ["mia_faust.abi3.so"]
+    built = record["libfaust"]
+    assert built["faust"] == "2.85.9" and built["llvm"] == "15.0.7"
+    assert built["backend"] == "llvm" and built["library"] == "static"
+    assert built["faust_source_sha256"] == "0cd00968f81357b78df64c25aad12ec94bd4b75bd489ca0449fe7f7b1ad0efe1"
+    assert mia_faust.libfaust_version() == f"{built['faust']} (LLVM {built['llvm']})"
+    assert record["faust_wheel"]["file"].startswith(f"mia_faust-{workspace_version()}-cp312-abi3-")
+    notices = BUILD / "notices/libfaust"
+    assert (notices / "faust/COPYING.txt").stat().st_size > 0 and (notices / "llvm/copyright").stat().st_size > 0
+    assert not Path("/opt/mia/faust").exists(), "libfaust and LLVM archives stay in the build stages"
 
 
 def wasm_sections(data):

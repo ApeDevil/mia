@@ -2,6 +2,12 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Faust programs rendered by Mia's own libfaust host (#103)
+
+- Native Graph Instruments and Faust Instruments now render inside Mia instead of in a separate DawDreamer worker, and each Faust program is compiled only once per Mia process: a repeated render of the same Instrument no longer pays its compile (about 0.03 to 0.12 s per program) or the worker start (about 80 ms).
+- The audio is bit for bit what DawDreamer rendered, so songs sound exactly as before. Renders of Faust tracks are made once more after the update, because their engine identity changed.
+- `MIA_NATIVE_FAUST=off` switches back to DawDreamer. A `mia build` is needed once.
+
 ## Moving Mia to a new machine (#122)
 
 - `mia workspace export FILE` writes your whole workspace into one private file with a fingerprint of every file; `mia workspace import FILE DIR` unpacks it on another machine only if every file arrived intact, and `mia workspace verify FILE` checks a copy without unpacking. Stop Mia before exporting; keep the file off public storage.

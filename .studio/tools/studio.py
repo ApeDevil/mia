@@ -270,13 +270,13 @@ def _raw_track(p,t,duration, *, vocal_evidence=None, use_vocal_cache=True, lane_
         if vocal_evidence is not None:
             vocal_evidence[t.id] = records
         return pcm
-    import dawdreamer as daw
     time_map = TimeMap.of(p)
     # DawDreamer receives the initial tempo only (host tempo for tempo-synced plugins); every note is scheduled in
     # seconds through the TimeMap, so a Tempo Map moves events, not the engine clock.
     i=next(i for i in p.instruments if i.id==t.instrument)
     lanes = _lanes(t.notes)
     if i.engine=='sfizz':
+        import dawdreamer as daw
         from .sfizz import render
         started = time.monotonic()
         parts = [render(safe_path(i.path,p),notes,time_map,p.sample_rate,duration) for notes in lanes]
@@ -297,18 +297,14 @@ def _raw_track(p,t,duration, *, vocal_evidence=None, use_vocal_cache=True, lane_
         started = time.monotonic()
         for notes, voices in zip(lanes, budget):
             faust_guard(t.id, voices, notes, time_map)
-            engine=daw.RenderEngine(p.sample_rate,512);engine.set_bpm(p.tempo)
-            proc=engine.make_faust_processor(t.id);proc.set_dsp(str(safe_path(i.path,p)));proc.num_voices=voices;proc.release_length=4
-            for n in notes:
-                offset = getattr(n, 'offset_ms', 0)
-                proc.add_midi_note(n.pitch,n.velocity,time_map.performed_seconds(n.beat, offset),time_map.duration_seconds(n.beat, n.duration))
-            for key,value in i.parameters.items():proc.set_parameter(key,value)
-            engine.load_graph([(proc,[])])
-            outputs.append(render_frames(engine, duration, p.sample_rate))
+            performed = [(n.pitch, n.velocity, time_map.performed_seconds(n.beat, getattr(n, 'offset_ms', 0)),
+                          time_map.duration_seconds(n.beat, n.duration)) for n in notes]
+            outputs.append(_faust_lane(p, t, i, voices, performed, duration))
         if lane_evidence is not None and len(lanes) > 1:
             lane_evidence[t.id] = {"engine": "faust", "lanes": len(lanes), "voices": budget, "notes": [len(n) for n in lanes],
                                    "seconds": time.monotonic() - started}
         return outputs[0] if len(outputs) == 1 else np.sum(outputs, axis=0, dtype=np.float32)
+    import dawdreamer as daw
     engine=daw.RenderEngine(p.sample_rate,512);engine.set_bpm(p.tempo)
     if len(lanes) > 1:
         raise ValueError(f"Track {t.id}: Surge XT has no qualified execution lanes for equal-key overlap")
@@ -321,14 +317,46 @@ def _raw_track(p,t,duration, *, vocal_evidence=None, use_vocal_cache=True, lane_
     engine.load_graph([(proc,[])])
     return render_frames(engine, duration, p.sample_rate)
 
+def _faust_lane(p, t, i, voices, performed, duration):
+    """One execution lane of a Faust Instrument: notes (pitch, velocity, start s, length s) on `voices` voices. Mia's
+    libfaust host renders it with DawDreamer's semantics when selected (tools.faust_host, #103), else DawDreamer."""
+    from . import faust_host
+    definition = safe_path(i.path, p)
+    if faust_host.host() is not None:
+        # DawDreamer's set_dsp reads the file line by line and ends every line with a newline.
+        code = definition.read_bytes().decode()
+        code = code if code.endswith("\n") or not code else code + "\n"
+        frames = round(duration * p.sample_rate)
+        if i.parameters:
+            # DawDreamer refuses every parameter here: set_parameter runs before its (lazy) compile, which the voice
+            # count change has reset. The host keeps that behaviour rather than render what DawDreamer never did.
+            raise RuntimeError(f"Failed to set parameter: {next(iter(i.parameters))}")
+        out = faust_host.render_poly(code, voices, performed, frames, p.sample_rate)
+        if not faust_host.checking():
+            return out
+    import dawdreamer as daw
+    engine=daw.RenderEngine(p.sample_rate,512);engine.set_bpm(p.tempo)
+    proc=engine.make_faust_processor(t.id);proc.set_dsp(str(definition));proc.num_voices=voices;proc.release_length=4
+    for pitch, velocity, start, length in performed:
+        proc.add_midi_note(pitch, velocity, start, length)
+    for key,value in i.parameters.items():proc.set_parameter(key,value)
+    engine.load_graph([(proc,[])])
+    reference = render_frames(engine, duration, p.sample_rate)
+    if faust_host.checking():
+        return faust_host.same(reference, out, f"Faust Instrument on track {t.id}")
+    return reference
+
+
 def realization_code():
     """Implementation digest of a Track realization: the engine adapters and every helper module they execute, so a
     change to an adapter, the time map, take replay or clip rendering invalidates reuse (render_project and the
     Sample Lab melody audition share it)."""
     from . import stages as stage_ids, vocal as vocal_module, audio_tracks as audio_module
     from . import sfizz as sfizz_module, timemap as timemap_module, vocal_takes as takes_module
-    return stage_ids.code(_raw_track,raw_track,check_raw_output,render_frames,_lanes,faust_voice_budget,faust_guard,
-                          vocal_module.render_track,vocal_module.synthesize,audio_module,sfizz_module,timemap_module,takes_module)
+    from . import faust_host as faust_module
+    return stage_ids.code(_raw_track,raw_track,check_raw_output,render_frames,_lanes,faust_voice_budget,faust_guard,_faust_lane,
+                          vocal_module.render_track,vocal_module.synthesize,audio_module,sfizz_module,timemap_module,takes_module,
+                          faust_module)
 
 def realize_track(p,t,duration, **kwargs):
     """A Track's realization: native Graph Instruments through their voice renderer (0.13), every other source

@@ -16,7 +16,9 @@ bash environment/build-sfizz.sh
 # Mia's Rust core, as the engine stage builds it (hash-pinned maturin, locked crates, cargo test first).
 uv venv -q --python 3.12.13 .cache/maturin
 uv pip install -q --python .cache/maturin/bin/python --require-hashes --no-deps -r container/engine-build-requirements.txt
-(cd engine && cargo test --workspace --locked --release)
+# mia-faust (#103) links the faust stage's libfaust and LLVM 15, so the fallback tests mia-core and mia-front only and renders
+# Faust through DawDreamer (MIA_NATIVE_FAUST=auto).
+(cd engine && cargo test -p mia-core -p mia-front --locked --release)
 .cache/maturin/bin/maturin build --release --locked --manifest-path engine/crates/mia-core/Cargo.toml --out .cache/engine-wheels
 uv pip install --python .venv/bin/python --no-deps --reinstall .cache/engine-wheels/mia_core-*.whl
 # The live graph DSP for the page (tools/mia_http.py serves .cache/engine/live-graph.wasm in a fallback).
