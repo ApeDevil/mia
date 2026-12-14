@@ -1,0 +1,469 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+export const DOCS = Object.freeze({
+  'docs-mode': {title: 'Docs mode', text: [
+    'While Docs mode is on, every marked element explains itself instead of acting: click it, or focus it and press Enter, to read about it here. Nothing is played, edited or saved.',
+    'Use it now performs a marked button’s normal action once. Esc closes this sheet; Esc again, or the Docs button, leaves Docs mode.'],
+    see: ['header.nav', 'transport']},
+
+  'destination.projects': {title: 'Projects', text: [
+    'The starting workspace: every project in the creative workspace, with its title, kind and revision. Open one to make it the active project for Studio, Lab and Masters.',
+    'The creative workspace lives outside the application; its location is shown under the projects.'], see: ['header.new-project', 'project.select']},
+  'destination.studio': {title: 'Studio', text: [
+    'The arrangement of the active project: Sections, Tracks and the Clips placed on them, with the Editor, Mixer and Review views.',
+    'Every edit is applied to the exact current revision and validated; undo and redo create new validated revisions.'],
+    see: ['studio.arrangement', 'studio.inspector', 'performance.select', 'production.select']},
+  'destination.library': {title: 'Library', text: [
+    'Reusable resources: Sound Objects, Primitives and voices, shown as a grid, an Atlas of measured features or a Matrix of morphology against frequency bands.'],
+    see: ['library.matrix', 'project.select']},
+  'destination.lab': {title: 'Lab', text: [
+    'Where material is made: Experiments render sound variations, Sound Lab builds parametric graphs and Sample Lab records, imports and edits audio in page-local lanes.'],
+    see: ['lab.lanes', 'soundlab.canvas']},
+  'destination.academy': {title: 'Academy', text: [
+    'Learn music by ear on your keyboard. Lessons need no project and never touch one; progress stays in this browser.'],
+    see: ['academy.method', 'academy.keyboard', 'academy.progress']},
+  'destination.masters': {title: 'Masters', text: [
+    'The managed view of audio a human explicitly accepted, bound to its exact revision and render checksum. Tests and measurements never accept a master.']},
+
+  'header.nav': {title: 'Workspaces', text: [
+    'Projects, Studio, Library, Lab, Academy and Masters. The highlighted one is open; on a narrow screen the menu button folds them into a list.']},
+  'header.brand': {title: 'Mia', text: ['The Mia mark returns to Projects.']},
+  'header.context': {title: 'Context', text: ['Names what the current workspace is working on, such as the active project, and holds its context actions.']},
+  'header.new-project': {title: 'New Project', text: [
+    'Creates an empty project in the creative workspace. Only the title is required; nothing musical is invented to fill it.'],
+    see: ['new-project.settings']},
+  'new-project.settings': {title: 'Project settings', text: [
+    'Defaults: 96 BPM in 4/4, an empty arrangement and an ID made from the title. You can change the tempo later in Studio.',
+    'Score and vocals (v2) is the current format; the legacy sampler setup exists for older projects.']},
+  'header.local-status': {title: 'Local status', text: [
+    'The dot shows that Mia is running on this machine. The code names the running source commit; an asterisk means the source has local changes. Hover for the branch, environment and workspace.']},
+  'header.theme': {title: 'Appearance', text: ['Switches between the dark and light themes. The choice is kept in this browser only.']},
+  'header.inspector': {title: 'Inspector toggle', text: ['Shows or hides the inspector beside the workspace. It appears only where the workspace has something to inspect.'], see: ['studio.inspector']},
+  'header.docs': {title: 'Docs', text: ['Turns Docs mode on or off.'], see: ['docs-mode']},
+  'workspace.tabs': {title: 'Views', text: ['The views of this workspace. They show the same project or material in different ways; switching never changes it.']},
+  'project.select': {title: 'Active project', text: [
+    'The project this workspace reads and writes. Patterns, Recordings and Instruments belong to their project; choosing another project changes nothing in either.']},
+
+  transport: {title: 'Transport', text: [
+    'The one monitor for everything Mia plays: renders, auditions, takes and previews share it, so starting one stops the other. Space plays or pauses.'],
+    see: ['transport.kind', 'transport.seek', 'transport.volume']},
+  'transport.kind': {title: 'Playback kind', text: [
+    'What the transport holds: a project render, an audition of material, a take or a preview. The playhead follows the arrangement only for a render bound to the current revision.']},
+  'transport.playing': {title: 'Now queued', text: ['The name of the audio on the transport, or Nothing queued.']},
+  'transport.controls': {title: 'Play controls', text: ['Play, pause, stop and return to the start of the queued audio.']},
+  'transport.seek': {title: 'Position', text: ['The playback position in the queued audio. Drag or use the arrow keys to move; the times show the position and the length.']},
+  'transport.time': {title: 'Time readouts', text: ['Elapsed time and total length of the queued audio, in minutes and seconds.']},
+  'transport.waveform': {title: 'Audition waveform', text: ['A small waveform of the auditioned audio with the current position.']},
+  'transport.volume': {title: 'Monitor volume', text: ['The listening level in this browser. It is temporary monitoring and never changes a render, a mix or a master.']},
+
+  'studio.arrangement': {title: 'Arrangement', text: [
+    'Sections run along the ruler and Tracks down the side; each block is a Clip that places a pinned Pattern revision, an Audio Clip or a vocal phrase.',
+    'Click to select, drag to move, double-click to open. Arrow keys move between Clips and ? lists every shortcut.'],
+    see: ['studio.track', 'studio.ruler', 'studio.inspector']},
+  'studio.track': {title: 'Track', text: ['A Track plays its Clips with one Instrument or voice. Its colour lives in the project presentation file, never in the score.']},
+  'studio.clip': {title: 'Clip', text: ['A placement of material on a Track. A Clip pins one Pattern revision; existing Clips keep their pinned revision when the Pattern changes.'], see: ['pattern.revision']},
+  'studio.section': {title: 'Section', text: ['A named span of the arrangement, such as a verse or chorus. Sections structure the song and never move material by themselves.']},
+  'studio.ruler': {title: 'Ruler', text: ['Bars and beats through the Tempo and Meter Map, or elapsed time when Time is chosen. Click to set the position.'], see: ['time.tempo', 'time.meter']},
+  'studio.playhead': {title: 'Playhead', text: ['Shown only when the audio on the transport was rendered from this exact composition revision, so its position matches what you hear.']},
+  'studio.inspector': {title: 'Inspector', text: ['Shows and edits what is selected: the project, a Section, Track, Clip, Pattern, tempo or meter point. With nothing selected it shows the project facts.']},
+  'studio.resources': {title: 'Resources', text: ['The Patterns of this project. Drag or place one to add a Clip; v2 compositions only.']},
+  'studio.revision': {title: 'Creative revision', text: [
+    'The number of the composition revision you are editing. Every validated edit, undo and redo makes a new revision; renders and analyses name the revision they came from.']},
+  'studio.render-state': {title: 'Render state', text: [
+    'Whether a render of exactly this revision exists. Outdated means the newest render was made from an earlier revision; Rendering and Render queued show a job in progress.']},
+  'studio.follow': {title: 'Follow', text: ['Scrolls the arrangement with the playhead while audio plays. The badge beside it says whether there is a current render to follow.']},
+  'studio.undo': {title: 'Undo and redo', text: ['Undo and redo create new validated revisions from the exact current one; nothing is erased from the history.']},
+  'studio.snap': {title: 'Snap', text: ['The grid that moves and new events align to, in beats or triplets. Hold Alt while dragging to bypass it.']},
+  'studio.detail-editor': {title: 'Detail editor', text: ['Shows or hides the editor for the selected Pattern, Clip or vocal phrase below the arrangement.']},
+  'studio.sections-index': {title: 'Song sections', text: ['Jumps to a Section of the arrangement. The menu beside the timeline appends a new Section at the end.']},
+  'dock.keyboard': {title: 'Keyboard in the Arrangement', text: [
+    'Opens the creative dock with the musical keyboard: play along with the song or a loop, capture what you play and add it as notes at the insertion point.']},
+  'understanding.panel': {title: 'Understanding', text: [
+    'Musical analysis of the selection: Observations with their category, status and source revision, and inert Proposals you may apply. Estimates are hypotheses, not facts.'],
+    see: ['understanding.analyse', 'understanding.alternatives']},
+  'understanding.overlay': {title: 'Analysis overlay', text: ['Draws kept analysis results over the arrangement. It only shows; it never changes the composition.']},
+  'notice': {title: 'Messages', text: ['Short results and problems of the last action appear here, and fade when they are no longer current.']},
+  'projects.search': {title: 'Find projects', text: ['Filters the projects by title or ID as you type. It changes nothing.']},
+  'projects.sort': {title: 'Sort', text: ['Orders the projects by name or by revision.']},
+  'projects.open-studio': {title: 'Open Studio', text: ['Makes this the active project and opens its arrangement in Studio.']},
+  'projects.details': {title: 'Details', text: ['Shows the project’s facts, notes and history without opening Studio.']},
+  'library.search': {title: 'Search', text: ['Finds resources by name, tag or description as you type.']},
+  'library.filters': {title: 'Filters', text: ['Narrows the sounds by definition, morphology and the frequency band that holds most of their measured power, and sets the order.']},
+  'library.audition': {title: 'Audition', text: ['Plays the resource’s retained preview on the transport. Temporary listening; nothing is written.']},
+  'library.inspect': {title: 'Inspect', text: ['Shows the resource in the inspector: its measured profile, source and provenance, and what it can be used for.']},
+  'library.kind': {title: 'Resource kind', text: ['Sounds, Instruments, Samples, recorded audio, voices, Patterns and Primitives. Shared resources belong to Shared; project resources stay with their project.']},
+  'keyboard.settings': {title: 'Where settings live', text: [
+    'Scales come from the knowledge collection, or a built-in fallback when it cannot be read. Settings, layouts and calibration stay in this browser.']},
+  'keyboard.sound-facts': {title: 'Sound', text: [
+    'What the keys play now. The reference tone is Mia’s light audition synthesizer on this device; choose an Instrument in the toolbar to play its actual samples or graph, or render the project to hear any Instrument through its engine.']},
+  'keyboard.panic': {title: 'All notes off', text: ['Releases every held and sustained note at once, and stops a demonstration or reading aloud.']},
+  'keyboard.instrument': {title: 'Instrument', text: ['What the keyboard plays: the reference tone, a sampled Instrument or a native graph Instrument of this project. Ready means it plays at once; Live means its sound is being prepared in this page.'],
+    see: ['keyboard.make-instrument']},
+  'keyboard.capture': {title: 'Capture', text: ['Records what you play in this page. Nothing is written until you add the notes to the project as one Pattern and one Clip.'], see: ['capture.written']},
+  'keyboard.perform': {title: 'Playing settings', text: ['Dynamics sets the velocity of every note, the sustain latch keeps the pedal down until pressed again, Lower keys chooses what the lower row plays, and the volume is the audition level in this browser.']},
+  'keyboard.register': {title: 'Registers', text: ['The octave each hand plays in. Steps move a hand up or down by an octave; the highlighted step is the current one.']},
+  'keyboard.tonal': {title: 'Root and scale', text: ['The keys play the degrees of this scale from this root. Changing them remaps the keys; the readout lists the notes now in reach.']},
+  'keyboard.status': {title: 'Keyboard status', text: ['Sustain state, how many voices are sounding of the limit, and the current dynamic and velocity.']},
+  'keyboard.size': {title: 'Keyboard size', text: ['Fits the diagram to the width or makes it smaller or larger. Display only.']},
+  'studio.create-pattern': {title: 'Create Pattern', text: ['Makes an empty Pattern of the given length in beats. It belongs to this project and can be placed as Clips.']},
+  'studio.instruments': {title: 'Instruments', text: ['The project’s Instruments: graph, sampled and sound-font Instruments with their exact sources. Changing a shared Instrument changes every Track that uses it; a variation changes one Track.']},
+  'vocal.lyrics-form': {title: 'Create shared lyric', text: ['A lyric in one language that phrases can share, one syllable per line.'], see: ['vocal.shared-lyrics']},
+  'production.create': {title: 'New Production', text: ['Creates a Production from the legacy mix as an exact copy, or blank at unity with no processing.']},
+  'studio.append-section': {title: 'Append section', text: ['Adds a named Section after the last one.']},
+  'review.compare': {title: 'A/B compare', text: ['Two renders on one clock for temporary listening.'], see: ['review.match-loudness']},
+  'soundlab.graph-source': {title: 'Graph source', text: ['Which project owns the graph, which saved graph is open and the contract it is checked against. Private graphs stay with their project unless promoted.']},
+  'soundlab.save': {title: 'Save graph', text: ['Saves the edited graph as a new acoustic revision. Node layout is not part of the revision. Undo, redo and discard act on unsaved edits only.']},
+  'soundlab.nodes': {title: 'Nodes and connections', text: ['Add nodes from the Primitives and connect an output to an input with a depth and offset. Each connection carries one kind of signal.'], see: ['soundlab.legend']},
+  'soundlab.node': {title: 'Node inspector', text: ['The selected node’s parameters. Default restores a parameter; Expose makes it a live parameter of the Instrument.']},
+  'soundlab.validate': {title: 'Validate and preview', text: ['Validate checks the graph against its contract and shows each node’s scope; Render graph preview renders it offline.'], see: ['soundlab.preview']},
+  'lab.source': {title: 'Source', text: ['The project and the recorded audio the Lab works on. Choosing changes nothing in either.']},
+  'lab.record': {title: 'Record a take', text: ['Records up to 30 s from the chosen microphone into a page-local Draft lane. Nothing is written until you keep the take.'], see: ['take.keep']},
+  'lab.transform': {title: 'Transform', text: ['Derives a new lane from the selected lane: Audio to Sound (Core recipes) or Audio to Melody (notes).'], see: ['lab.recipe', 'lab.melody-route']},
+  'lab.save': {title: 'Keep or save', text: ['Keeps an unkept take as a Recording, or saves the selected lane as an immutable Sample.']},
+  'lab.studio': {title: 'Add to Studio', text: ['Places kept audio as an Audio Clip, or makes a sampled Instrument from it, as one composition revision.']},
+  'masters.review': {title: 'Open Studio Review', text: ['Masters lists only explicitly accepted audio. Review renders and their measurements in Studio first.']},
+  'academy.practise': {title: 'Practise', text: ['Starts a practice session now, even before the next review is due.']},
+  'performance.create': {title: 'New Performance', text: ['Creates a named Performance to shape the selected material with dynamics, timing and articulation directives. The score stays unchanged.']},
+  'studio.render': {title: 'Render', text: [
+    'Renders exactly this revision with the selected Performance and Production. When such a render already exists, rendering again produces the same result.']},
+  'studio.timeline-tools': {title: 'Timeline navigation', text: ['Zoom, fit and jump to the start, the end, the playhead or the selected Clip. Navigation never changes the composition.']},
+  'studio.add-sampler-track': {title: 'Add sampler track', text: [
+    'Adds a Track to a legacy sampler project from the sound selected in the Library or Atlas. Supply MIDI note events in quarter-note beats.'],
+    see: ['studio.chromatic-reference']},
+  'studio.chromatic-reference': {title: 'Chromatic reference', text: ['Enter a known root key for the sound. Positive cents raise playback pitch.']},
+  'studio.add-notes': {title: 'Add notes to the project', text: [
+    'Adds one Pattern and one Clip as a single revision; Undo restores the previous revision.']},
+
+  'pattern.revision': {title: 'Pattern revision', text: [
+    'Events are timed in local quarter-note beats from the Pattern’s start. Every edit makes a new revision; existing Clips keep their pinned revision until you update them.']},
+  'pattern.roll': {title: 'Pattern editor', text: [
+    'Double-click a lane to add an event. Drag to move, use the right edge to resize, or Shift-drag to duplicate. Hold Alt to bypass snap.',
+    'Arrow keys move the focused note in time or pitch; with Shift they change its length or velocity.']},
+  'time.tempo': {title: 'Tempo point', text: [
+    'Tempo is stated in its unit and checked as quarter notes per minute (20–300).',
+    'Keeping musical positions moves sound in time; a ripple keeps later material at its elapsed time.']},
+  'time.meter': {title: 'Meter point', text: ['Meter changes relabel bars and never move material. A change must sit on a bar line.']},
+
+  'performance.select': {title: 'Performance', text: [
+    'The Performance decides how the next render interprets the score. Neutral plays it exactly as written.',
+    'The composition stays unchanged; selecting a Performance is saved.'], see: ['performance.neutral']},
+  'performance.neutral': {title: 'Neutral', text: [
+    'Neutral plays the score exactly as written. Create or select a Performance in the toolbar to shape this material without changing it.']},
+  'performance.vocal': {title: 'Vocal expression', text: [
+    'Sung on the 480-tick grid by DiffSinger. A retained take stays selected for the written phrase; a phrase this Performance changes is sung again.']},
+  'performance.level-shape': {title: 'Level shape', text: ['Gain before Track effects: level only, timbre unchanged.']},
+  'performance.curve': {title: 'Expression curve', text: ['Beats count from the start of the target; the first and last values hold outside the points.']},
+  'performance.suggest': {title: 'Suggest expression', text: ['Rule-based alternatives for the selected material. They are inert: nothing changes until you apply one.']},
+
+  'production.select': {title: 'Production', text: [
+    'The Production decides how the next render is mixed and mastered. Composition and Performances stay unchanged.'], see: ['production.legacy', 'production.mixer']},
+  'production.legacy': {title: 'Legacy production', text: [
+    'Legacy renders from each Track’s mix settings, ensemble overrides and the project mastering. Create a Production to mix with groups, aux returns, automation and explicit master processing.']},
+  'production.mixer': {title: 'Mixer', text: [
+    'Measured levels of the rendered strips (channel and bus outputs before master trim). Mute and solo are temporary monitoring.'],
+    see: ['production.meter', 'production.fader', 'production.staged']},
+  'production.meter': {title: 'Strip meter', text: ['The measured level of this strip in the render the Mixer shows. It describes that render, not a live signal.']},
+  'production.fader': {title: 'Fader', text: ['The strip’s gain. Moving it stages a change in this browser; Apply writes the staged changes as one revision.']},
+  'production.inserts': {title: 'Inserts', text: ['Processors on this strip, in order. Click one to inspect or automate it.']},
+  'production.staged': {title: 'Unapplied changes', text: [
+    'Staged in the browser only. Apply validates them together as one revision; render to hear them.']},
+  'production.delivery': {title: 'Loudness and delivery', text: [
+    'Gain-only modes never add dynamics processing; a target that gain alone cannot reach is reported in Review, not forced.']},
+  'production.automation': {title: 'Automation', text: [
+    'Lanes belong to this Production, not the score. Applying a curve also applies the other staged mixer changes, as one revision.']},
+  'production.measure': {title: 'Measure the render', text: [
+    'Reads the strip meters, master measurement and premaster spectrum of the render the Mixer shows. Its measurements come from a render, never from a simulation; they are measurements, not judgments.']},
+  'production.jobs': {title: 'Production activity', text: ['Renders and other long jobs. A pulsing dot is running; a queued job starts when the one before it is done.']},
+
+  'stems.monitor': {title: 'Stem monitor', text: [
+    'Post-track stems with monitor trim and stereo balance. The master has its own audio and processing. Everything here is temporary listening.']},
+  'review.measurements': {title: 'Delivery measurements', text: [
+    'Measurements of each delivered master: integrated loudness (LUFS, BS.1770), true peak (4× oversampled), loudness range, peak-to-loudness ratio and stereo correlation.',
+    'They describe the signal; they do not rank artistic quality. Play keeps the listening position between renders of one composition.']},
+  'review.match-loudness': {title: 'Compare renders', text: [
+    'Both renders play on one clock; switching changes only which one you hear. Matching lowers the louder render to the quieter one’s measured integrated loudness and never boosts, so it cannot clip. Nothing is saved.']},
+
+  'understanding.analyse': {title: 'Analyse', text: ['Estimates rank hypotheses about the authored score. They are not judgements of quality.']},
+  'understanding.alternatives': {title: 'Alternatives', text: ['Alternatives are inert until you apply one. They are variations, not improvements.']},
+  'understanding.harmonize-bass': {title: 'Harmonize and Bass line', text: [
+    'Both add a new Track only when you apply an alternative. They are possibilities, not improvements.']},
+  'understanding.realization': {title: 'Realization', text: [
+    'Compares the authored score with the render of the same revision. Measured values carry the estimator’s limits.']},
+  'understanding.evidence': {title: 'Retained evidence', text: [
+    'Observations kept as evidence stay exactly as computed. Their currency says whether the score, knowledge and analysis code still match.']},
+  'understanding.annotations': {title: 'Annotations', text: [
+    'Annotations cite material and are never retargeted. Their status says whether that material is still placed as cited.']},
+  'understanding.storage': {title: 'Preview storage', text: [
+    'Previews of Proposals render the whole project in a detached copy and are kept for reuse, within a storage budget.']},
+  'acoustic.analysis': {title: 'Analysis', text: [
+    'Pitch, note, onset, tempo and key evidence of the selected frames. Measurements are solid; estimates are hollow or dashed and are hypotheses, not facts.']},
+  'acoustic.transcribe': {title: 'Transcribe', text: [
+    'Offers measured, quantized and quantized-with-Performance alternatives. Nothing is written until you apply one; the project tempo never changes.']},
+
+  'dock.microphone': {title: 'Microphone', text: [
+    'Record against the song (up to 30 s from the insertion point, placed where you sang), or a free take of up to 30 s without the song.',
+    'The microphone is never played back while recording. The take appears in the Draft lane.'], see: ['dock.listen', 'dock.keep-take']},
+  'dock.listen': {title: 'Listen', text: ['Plays the take alone on the transport, not with the arrangement.']},
+  'dock.keep-take': {title: 'Keep and add', text: [
+    'Keeping registers the complete take as a private project Recording (self-recorded, original) with the rights below; the count-in and every pass stay in it.',
+    'Then one Audio Clip is placed as one composition revision that Undo removes; the Recording stays registered.']},
+  'take.keep': {title: 'Keep the take', text: [
+    'Keeping registers the complete take as a private project Recording (self-recorded, original); its audio never changes afterwards. Leave the edited sequence name empty to keep only the original take.']},
+
+  'keyboard.surface': {title: 'Musical keyboard', text: [
+    'Your keyboard as an instrument: each key shows the note or control it plays and the key that plays it. Turn on musical keys, or click and hold a key.'],
+    see: ['keyboard.musical-keys', 'keyboard.calibration']},
+  'keyboard.musical-keys': {title: 'Musical keys', text: [
+    'While musical keys are on, keys play notes. Esc leaves; text fields and Ctrl/Alt/⌘ shortcuts keep working.']},
+  'keyboard.make-instrument': {title: 'Make your own Instrument', text: [
+    'Record or import audio in Sample Lab and turn it into a sample Instrument; or build a graph in Sound Lab, save it and create a native Instrument from it (it plays synthesized live when its nodes qualify), or render it into a sample Instrument; then choose it here.',
+    'Nothing is registered from this menu.']},
+  'keyboard.transient-values': {title: 'Transient values', text: [
+    'Live parameters of the graph Instrument. They play new notes at once and are saved nowhere; they lock while capturing.']},
+  'keyboard.calibration': {title: 'Layout and calibration', text: [
+    'A key is identified by its position code (KeyboardEvent.code), a host position rather than the switch: switches that send the same code cannot be told apart, and a character printed by a German or other host layout is not the code.',
+    'A keymap saved by Vial (.vil) binds every switch from its matrix cell on the chosen layer.']},
+  'keyboard.recording': {title: 'Capturing', text: ['Recording what you play in this page; nothing is written until you add the notes.']},
+  'keyboard.sound-state': {title: 'Sound state', text: ['Ready when the chosen Instrument can play at once; Live while its sound is being prepared in this page.']},
+  'capture.written': {title: 'What a capture writes', text: [
+    'Written: each note’s key, start, length and velocity. The listed details cannot be represented in a Pattern and are left out.']},
+  'capture.variations': {title: 'Realizations', text: [
+    'A variation plays the current notes with another Instrument; it never changes the notes or the capture. Live reconstructions render in this page and follow edits; an offline realization is rendered by Core on request, within its length and note limits.',
+    'Octave and dynamics are preview settings that Add to Studio writes into the notes.']},
+  'instrument.offline-audition': {title: 'Offline audition', text: ['Rendered before playback, not real-time. Choose a gesture, then a key.']},
+
+  'lab.lanes': {title: 'Lanes', text: [
+    'The chosen source becomes the original lane; edits and transformations appear as lanes below it on one time ruler.',
+    'Lanes, edits and previews live in this page: they survive switching project or workspace, and reloading or closing the page discards them (Mia asks first).',
+    'Keep, Save and Add to Studio are the only actions that write.']},
+  'lab.import': {title: 'Import a recording', text: [
+    'Registers an authorized local audio file. The original bytes are kept unchanged with their rights declaration; Mia works on a PCM copy.']},
+  'lab.keep-edits': {title: 'Keep the edits', text: [
+    'To keep the edited sequence, keep the take: the Keep form names the edited sequence, and Mia saves the original take and a Sample made from these edits.']},
+  'lab.save-sequence': {title: 'Save as Sample', text: [
+    'Saving makes a new immutable Sample from this Recording and the exact slice order, gaps and fades; the Recording stays unchanged and these edits stay editable here.']},
+  'lab.edge-fade': {title: 'Edge fades', text: [
+    'Each slice edge that is not a seamless continuation fades over this time to avoid clicks. The source regions stay exact; the fade belongs to the edited sequence.']},
+  'lab.local-variation': {title: 'Page-local variation', text: [
+    'A quick variation made in the page from audio that is not kept. It is for listening and comparing; keep the take and use a Core recipe to save a transformation.']},
+  'lab.local-preview': {title: 'Preview as new lane', text: ['Gain, fades and playback rate, computed in the page. Playback rate changes pitch and length together.']},
+  'lab.recipe': {title: 'Core recipe', text: [
+    'Runs an existing Core recipe on this audio without saving. The result appears as a lane below and continues the lane’s own recipe; Save as Sample keeps it.']},
+  'lab.save-lane': {title: 'Save lane as Sample', text: [
+    'Saving runs the same recipe again in Core and registers an immutable Sample that pins its source and every step.']},
+  'lab.lane-monitor': {title: 'Lane monitor', text: [
+    'Heard when the monitor plays All lanes. Temporary listening only: it changes nothing in the lane, Save or Add to Studio.']},
+  'lab.adjust-variation': {title: 'Adjust variation', text: [
+    'Recomputed on this device from the audio the variation was made from. While All lanes loops, only this lane changes.']},
+  'lab.melody-route': {title: 'Audio to Melody', text: [
+    'Turns one whistled or hummed line into proposed notes in a lane below, on this device. Nothing is written until you add the notes to Studio.']},
+  'lab.melody-transcribing': {title: 'Transcribing', text: ['Nothing is written. The page stays usable while the worker runs.']},
+  'lab.melody-audition': {title: 'Melody audition', text: [
+    'Without an Instrument the melody plays as a plain tone on this device, for checking pitch and timing. Choose an Instrument to hear it played by that Instrument; Core renders it offline.',
+    'Octave and dynamics apply to this audition and to Add to Studio. The notes, their timing and confidence stay unchanged.']},
+  'lab.melody-timing': {title: 'Prepare notes', text: [
+    'Performed timing keeps the timing you played, converted through the project’s tempo from the insertion point. Snapping is optional.']},
+  'lab.pyin': {title: 'Detailed acoustic analysis', text: [
+    'The heavier Core analysis of the kept Recording: pitch contour, note candidates, onsets, tempo and key estimates, and a transcription Proposal. It runs on the original (or its selected range) only.']},
+  'lab.make-instrument': {title: 'Make a sampled Instrument', text: [
+    'A chromatic Instrument plays melodies; Audio to Melody notes can then be added to a Track that uses it.']},
+
+  'soundlab.canvas': {title: 'Graph canvas', text: ['The nodes of the sound graph and their connections. Drag a node to arrange it; layout is never part of the acoustic revision.'], see: ['soundlab.legend']},
+  'soundlab.legend': {title: 'Line legend', text: ['How the line and outline styles of the graph read: the kind of signal a connection carries and the scope a node runs in.']},
+  'soundlab.preview': {title: 'Preview', text: [
+    'An offline preview, rendered before playback (not real-time): for a native Instrument, one note, key 60 at velocity 100, held for half the duration.']},
+  'soundlab.native-instrument': {title: 'Native Instrument', text: [
+    'The Instrument pins this exact revision. Later graph revisions change it only when you select them.']},
+  'library.matrix': {title: 'Matrix', text: [
+    'Authored morphology against frequency bands containing at least 20% of measured power. A sound can appear in several cells.']},
+  'vocal.shared-lyrics': {title: 'Shared lyrics', text: ['Editing a shared lyric affects every phrase that uses it.']},
+  'vocal.voices': {title: 'Voices', text: ['Choose a voice from the local Voice Library to add an independent performer.']},
+
+  'academy.method': {title: 'How lessons work', text: [
+    'Every lesson starts with sound: listen first, then play what you heard with fewer and fewer hints, then find it by ear.',
+    'Keys are named by their step from home (1–8) first and their letter name second. Progress stays in this browser; nothing here touches a project.']},
+  'academy.lesson': {title: 'Lesson', text: ['A lesson card: its steps, the hands it uses and your progress. Lessons after it open once it is done.']},
+  'academy.practice': {title: 'Practice', text: ['Short review sessions drawn from what you learned, spaced over days.']},
+  'academy.progress': {title: 'Progress', text: ['Export saves this browser’s Academy progress to a file; Import replaces it from such a file (asked first); Clear removes it.']},
+  'academy.keyboard': {title: 'Lesson keyboard', text: [
+    'The playable keyboard of the lesson. Marks show what sounds in a demonstration, what to play now and whether you played it.'], see: ['academy.legend', 'academy.tonal-axis']},
+  'academy.legend': {title: 'Marks', text: ['What each mark on the lesson keyboard means.']},
+  'academy.tonal-axis': {title: 'Tonal Axis', text: ['The lesson’s notes on one pitch line, drawn from the same state as the keyboard.']},
+  'academy.status': {title: 'Lesson status', text: ['What the lesson heard you play, and what comes next.']},
+});
+
+export const TARGETS = Object.freeze([
+  ['#docs-toggle', 'header.docs'],
+  ['.performance-menu form', 'performance.create'],
+  ['#sort', 'library.filters'],
+  ['[data-action=browse-sounds]', 'destination.library'],
+  ['.kb-sound-pop', 'keyboard.instrument'],
+  ['p[role=status]', 'notice'],
+  ['[data-action=understanding][data-value=realization]', 'understanding.realization'],
+  ['[data-action=understanding][data-value=evidence]', 'understanding.evidence'],
+  ['[data-action=understanding][data-value=annotations]', 'understanding.annotations'],
+  ['[data-action=understanding][data-value=storage]', 'understanding.storage'],
+  ['[data-graph-action=duplicate], [data-graph-action=remove], [data-graph-form=expose]', 'soundlab.node'],
+  ['[data-graph-form=add], [data-graph-form=connect], [data-graph-action=remove-wire], .graph-workbench details > summary', 'soundlab.nodes'],
+  ['#notice', 'notice'],
+  ['#project-search', 'projects.search'],
+  ['#project-sort', 'projects.sort'],
+  ['[data-action=open-studio]', 'projects.open-studio'],
+  ['[data-action=open-project]', 'projects.details'],
+  ['.project-tile-head .badge', 'studio.render-state'],
+  ['#query', 'library.search'],
+  ['.library-filters', 'library.filters'],
+  ['[data-action=play]', 'library.audition'],
+  ['[data-action=select]', 'library.inspect'],
+  ['[data-action=resource-kind]', 'library.kind'],
+  ['[data-kb=toggle], [data-ac=toggle]', 'keyboard.musical-keys'],
+  ['[data-kb=panic], [data-ac=panic]', 'keyboard.panic'],
+  ['.kb-sound > summary, [data-kb=sound]', 'keyboard.instrument'],
+  ['[data-kb=capture-start]', 'keyboard.capture'],
+  ['.kb-perform', 'keyboard.perform'],
+  ['.kb-register', 'keyboard.register'],
+  ['.kb-tonal', 'keyboard.tonal'],
+  ['.kb-status', 'keyboard.status'],
+  ['.kb-zoom', 'keyboard.size'],
+  ['[data-kb-sound]', 'keyboard.sound-facts'],
+  ['.graph-instruments > summary, [data-action=graph-library]', 'studio.instruments'],
+  ['.vocal-form', 'vocal.lyrics-form'],
+  ['.production-menu form', 'production.create'],
+  ['.section-append form', 'studio.append-section'],
+  ['.ab-compare', 'review.compare'],
+  ['.graph-head-row', 'soundlab.save'],
+  ['.graph-head > .tools:first-child', 'soundlab.graph-source'],
+  ['[data-compose-form=pattern_create]', 'studio.create-pattern'],
+  ['.graph-parameter', 'soundlab.node'],
+  ['.graph-preview .tools', 'soundlab.validate'],
+  ['.lab-field', 'lab.source'],
+  ['.lab-record-slot', 'lab.record'],
+  ['[data-lab=import]', 'lab.import'],
+  ['[data-lab=transform]', 'lab.transform'],
+  ['[data-lab=save]', 'lab.save'],
+  ['[data-lab=studio]', 'lab.studio'],
+  ['.masters-empty [data-action=studio-mode]', 'masters.review'],
+  ['[data-ac=practise]', 'academy.practise'],
+  ['#nav-toggle', 'header.nav'],
+  ['#nav [data-value=Projects]', 'destination.projects'],
+  ['#nav [data-value=Studio]', 'destination.studio'],
+  ['#nav [data-value=Library]', 'destination.library'],
+  ['#nav [data-value=Lab]', 'destination.lab'],
+  ['#nav [data-value=Academy]', 'destination.academy'],
+  ['#nav [data-value=Masters]', 'destination.masters'],
+  ['.app-header .brand', 'header.brand'],
+  ['#context', 'header.context'],
+  ['#new-project', 'header.new-project'],
+  ['#local-status', 'header.local-status'],
+  ['#theme-toggle', 'header.theme'],
+  ['#inspector-toggle', 'header.inspector'],
+  ['.workspace-tabs', 'workspace.tabs'],
+  ['.workspace-bar h1', '@destination'],
+  ['#project', 'project.select'],
+  ['#playback-kind', 'transport.kind'],
+  ['#playing', 'transport.playing'],
+  ['#transport-controls', 'transport.controls'],
+  ['#seek', 'transport.seek'],
+  ['#current-time', 'transport.time'],
+  ['#total-time', 'transport.time'],
+  ['#monitor', 'transport.waveform'],
+  ['.transport .volume', 'transport.volume'],
+  ['button.track-head', 'studio.track'],
+  ['.ruler-row .track-head', 'studio.ruler'],
+  ['.section-row .track-head, .section-marker, [data-command=jump_section]', 'studio.section'],
+  ['.tempo-point', 'time.tempo'],
+  ['.meter-point', 'time.meter'],
+  ['.time-row .track-head', 'time.tempo'],
+  ['.music-block', 'studio.clip'],
+  ['.section-index > summary, .section-append > summary', 'studio.sections-index'],
+  ['#follow-playhead', 'studio.follow'],
+  ['#playhead-status', 'studio.playhead'],
+  ['[data-command=toggle_time]', 'studio.ruler'],
+  ['[data-command=composition_undo], [data-command=composition_redo]', 'studio.undo'],
+  ['#compose-snap, #compose-roll-snap', 'studio.snap'],
+  ['#resources-toggle', 'studio.resources'],
+  ['#editor-toggle', 'studio.detail-editor'],
+  ['[data-action=creative-dock][data-value=keyboard]', 'dock.keyboard'],
+  ['[data-action=creative-dock][data-value=microphone]', 'dock.microphone'],
+  ['[data-action=understanding][data-value=overlay]', 'understanding.overlay'],
+  ['[data-disclosure^=understanding] > summary', 'understanding.panel'],
+  ['.performance-menu > summary', 'performance.select'],
+  ['.production-menu > summary', 'production.select'],
+  ['#arrangement-ruler', 'studio.ruler'],
+  ['.playhead-handle', 'studio.playhead'],
+  ['[data-action=render-project]', 'studio.render'],
+  ['.context-revision', 'studio.revision'],
+  ['#context-actions .badge', 'studio.render-state'],
+  ['[data-command^=jump_], [data-command^=zoom_], [data-command=fit]', 'studio.timeline-tools'],
+  ['[id=add-sound]', 'studio.add-sampler-track'],
+  ['#sampler-tuning', 'studio.chromatic-reference'],
+  ['[data-kb=commit], [data-melody=commit]', 'studio.add-notes'],
+  ['.piano-roll[data-editable=true]', 'pattern.roll'],
+  ['[data-compose-form=tempo_point_set]', 'time.tempo'],
+  ['[data-compose-form=meter_point_set]', 'time.meter'],
+  ['#performance-select', 'performance.select'],
+  ['[data-parameter="dynamics.curve"]', 'performance.level-shape'],
+  ['.curve-edit > summary', 'performance.curve'],
+  ['.proposal-request', 'performance.suggest'],
+  ['#production-select', 'production.select'],
+  ['.strip-meter', 'production.meter'],
+  ['.strip-fader', 'production.fader'],
+  ['.strip-inserts', 'production.inserts'],
+  ['.mixer-pending', 'production.staged'],
+  ['[data-value=intel-measure]', 'production.measure'],
+  ['.production-activity > summary', 'production.jobs'],
+  ['.job-dot', 'production.jobs'],
+  ['.review-table', 'review.measurements'],
+  ['[data-action=understanding][data-value=analyse]', 'understanding.analyse'],
+  ['[data-understanding-form=proposal]', 'understanding.alternatives'],
+  ['[data-understanding-form=harmonize], [data-understanding-form=bass]', 'understanding.harmonize-bass'],
+  ['.transcribe-form', 'acoustic.transcribe'],
+  ['[data-dock=mic-listen]', 'dock.listen'],
+  ['[data-take-form=keep]', 'take.keep'],
+  ['.kb-mode-note', 'keyboard.musical-keys'],
+  ['.kb-params', 'keyboard.transient-values'],
+  ['[data-kb-diagnostics] > summary', 'keyboard.calibration'],
+  ['[data-kb-recording]', 'keyboard.recording'],
+  ['[data-kb-sound-state]', 'keyboard.sound-state'],
+  ['.kb-variation-list', 'capture.variations'],
+  ['.native-keyboard', 'instrument.offline-audition'],
+  ['[data-sample-form=import]', 'lab.import'],
+  ['[data-sample-form=save-sequence]', 'lab.save-sequence'],
+  ['[data-sample-form=fade]', 'lab.edge-fade'],
+  ['[data-sample-form=variation]', 'lab.local-preview'],
+  ['[data-sample-form=save-lane]', 'lab.save-lane'],
+  ['.lab-monitor-controls', 'lab.lane-monitor'],
+  ['[data-sample-form=adjust-variation]', 'lab.adjust-variation'],
+  ['[data-melody-progress]', 'lab.melody-transcribing'],
+  ['[data-lab=melody-variation]', 'lab.melody-audition'],
+  ['.melody-place', 'lab.melody-timing'],
+  ['[data-lab=run-evidence]', 'lab.pyin'],
+  ['[data-sample-form=instrument]', 'lab.make-instrument'],
+  ['.graph-legend', 'soundlab.legend'],
+  ['[data-action=load-vocal-voices]', 'vocal.voices'],
+  ['.matrix', 'library.matrix'],
+  ['[data-ac-lesson]', 'academy.lesson'],
+  ['.ac-practice-line', 'academy.practice'],
+  ['[data-ac=export], [data-ac=import], [data-ac=clear]', 'academy.progress'],
+  ['[data-ac-surface]', 'academy.keyboard'],
+  ['.ac-legend', 'academy.legend'],
+  ['[data-ac-axis]', 'academy.tonal-axis'],
+  ['[data-ac-status]', 'academy.status'],
+  ['.kb-surface:not([data-ac-surface])', 'keyboard.surface'],
+]);
+
+export const AREAS = Object.freeze([
+  ['.transport', 'transport'],
+  ['.arrangement-grid, #arrangement-scroll', 'studio.arrangement'],
+  ['#inspector', 'studio.inspector'],
+  ['#resource-panel', 'studio.resources'],
+  ['.production-mixer', 'production.mixer'],
+  ['.stem-monitor', 'stems.monitor'],
+  ['.acoustic-evidence', 'acoustic.analysis'],
+  ['[data-lab-timeline]', 'lab.lanes'],
+  ['.graph-center', 'soundlab.canvas'],
+]);
+
+export function docEntry(id) {
+  const entry = DOCS[id] || DOCS['docs-mode'];
+  return {title: entry.title, text: [].concat(entry.text), see: entry.see || []};
+}

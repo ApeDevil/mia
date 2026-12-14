@@ -33,7 +33,7 @@ export function createProductionIntelligence({escape, op, notice}) {
     const entry = mine(measured, detail, production) ? measured : null;
     const run = `<button type="button" data-action="production" data-value="intel-measure" ${busy ? "disabled" : ""}>${icon("observe")} ${entry ? "Measure again" : "Measure the current render"}</button>`;
     if (!render) return `<p class="quiet">Render this Production first; its measurements come from a render, never from a simulation.</p>`;
-    if (!entry) return `<div class="tools">${run}</div><p class="quiet">Reads the strip meters, master measurement and premaster spectrum of the render the Mixer shows${render.state === "outdated" ? " (an earlier render: render again for the current state)" : ""}. Measurements, not judgments.</p>`;
+    if (!entry) return `<div class="tools">${run}</div>${render.state === "outdated" ? '<p class="quiet">An earlier render: render again for the current state.</p>' : ""}`;
     const observation = entry.result.observation;
     const header = `<p>${icon("structure")} <code title="${escape(observation.id)}">${short(observation.id)}</code> · production-mix v${observation.method.version}
       · measured · source r${observation.source.project_revision} <code>${short(observation.source.revision)}</code> ${currencyBadge(entry.result.currency)}

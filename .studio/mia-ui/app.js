@@ -18,6 +18,7 @@ import {createKeyboardPanel} from "/keyboard-panel.js";
 import {createCreativeDock, DOCK_LIMITS} from "/creative-dock.js";
 import {continueStrip,projectDirectory,projectDetails,projectSelect,mixer,reviewMarkup} from "/workspace.js";
 import {createJobEvents} from "/job-events.js";
+import {createDocsMode} from "/docs-mode.js";
 // SPDX-License-Identifier: GPL-3.0-or-later
 const view=$('view'), inspector=$('inspector');
 // Projects is the starting workspace; the former Home route resolves to it.
@@ -280,8 +281,7 @@ function atlas(items) {
 function matrix(items) {
   const groups=['impulse','attack-decay','sustained','pulsating','swelling','evolving'];
   const labels=['20–60','60–250','250–500','500–2k','2–4k','4–8k','8–20k'];
-  return `<p class="muted">Authored morphology × bands containing at least 20% of measured power. A sound can appear in several cells.</p>
-  <div class="matrix"><table><thead><tr><th>Morphology</th>${labels.map(x=>`<th>${x} Hz</th>`).join('')}</tr></thead><tbody>
+  return `<div class="matrix"><table><thead><tr><th>Morphology</th>${labels.map(x=>`<th>${x} Hz</th>`).join('')}</tr></thead><tbody>
   ${groups.map(g=>`<tr><th>${g}</th>${labels.map((_,i)=>`<td>${items.filter(s=>s.morphology===g&&s.preview?.profile?.band_energy[i]>=.2).map(s=>button(escape(s.name),'select',s.id)).join('')||'·'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 function fillLibrary() {
@@ -349,7 +349,6 @@ function samplerForm(detail){
   const graphTracks=p.tracks.filter(track=>p.instruments.some(instrument=>
     instrument.id===track.instrument&&instrument.assets.some(id=>assets.has(id))));
   return p.schema_version===1&&!detail.protected?`<form id="add-sound" class="surface"><h3>Add sampler track</h3>
-    <p class="muted">Select a sound in the Library or Atlas. Supply MIDI note events in quarter-note beats.</p>
     <p>${escape(state.selected?.name||'No sound selected')}</p>
     ${graph&&graphTracks.length?`<label>Destination <select name="replace_track" aria-label="Sampler destination">
       ${options([['','Add new track'],...graphTracks.map(track=>[track.id,'Replace '+track.name])])}</select></label>`:''}
@@ -361,7 +360,6 @@ function samplerForm(detail){
       <legend>Chromatic reference</legend>
       <label>Root MIDI key <input type="number" name="root_key" min="0" max="127" step="1" required></label>
       <label>Tune (cents) <input type="number" name="tune_cents" min="-100" max="100" step="any" value="0" required></label>
-      <p class="muted">Enter a known root key. Positive cents raise playback pitch.</p>
     </fieldset>
     <button ${state.selected?.preview?'':'disabled'}>Add selected sound</button></form>`:'';
 }
@@ -564,7 +562,7 @@ async function renderWorkspace(tab) {
         if(!projects.some(p=>p.id===state.project))state.project=projects[0]?.id||null;
         const detail=state.project?await op('project',{project_id:state.project}):null;
         if(turn!==state.turn)return;
-        $('library-content').innerHTML=`<div class="tools">${projectSelect(projects,state.project)}<span class="quiet">Patterns belong to this project.</span></div>`+
+        $('library-content').innerHTML=`<div class="tools">${projectSelect(projects,state.project)}</div>`+
           (detail?.project.patterns?.length?detail.project.patterns.filter((a,_,all)=>!all.some(b=>a.id===b.id&&b.revision>a.revision))
             .map(p=>`<div class="record"><div>${icon('pattern')}<span><strong>${escape(p.name)}</strong><small>r${p.revision} · ${p.duration} beats</small></span></div>${iconButton('pattern','Open in Editor','library-pattern',p.id)}</div>`).join('')
               :'<p class="empty">This project has no reusable Patterns.</p>');
@@ -635,7 +633,7 @@ async function renderWorkspace(tab) {
       stopClipWaveforms=drawClipWaveforms(area,detail.project,op);
       transport.refresh();
     }else if(tab==='Academy'){
-      area.innerHTML=workspaceBar({title:'Academy',context:'<span class="quiet">Learn music by ear on your keyboard · no project needed</span>'})+'<div class="academy-page" id="academy-panel"></div>';
+      area.innerHTML=workspaceBar({title:'Academy'})+'<div class="academy-page" id="academy-panel"></div>';
       const created=await loadAcademy();if(turn!==state.turn)return;
       await created.mount($('academy-panel'));
     }else if(tab==='Masters'){
@@ -1238,6 +1236,7 @@ function closeShortcuts(){$('shortcut-sheet')?.remove();shortcutReturn?.focus?.(
 $('nav-toggle').innerHTML=icon('menu');$('inspector-toggle').innerHTML=icon('inspect');
 function showTheme(){const next=theme()==='dark'?'light':'dark';$('theme-toggle').innerHTML=icon(next==='light'?'sun':'moon');
   $('theme-toggle').title=$('theme-toggle').ariaLabel=`Switch to ${next} appearance`;}
+createDocsMode({toggle:$('docs-toggle'),sheet:$('docs-sheet'),destination:()=>parentTab(state.tab)});
 showTheme();$('theme-toggle').onclick=()=>{setTheme(theme()==='dark'?'light':'dark');showTheme();renderWorkspace(state.tab).catch(()=>{});};
 $('nav-toggle').onclick=()=>setNavMenu($('nav-toggle').getAttribute('aria-expanded')!=='true');$('inspector-toggle').onclick=()=>togglePanel('inspector');
 addEventListener('hashchange',readRoute);

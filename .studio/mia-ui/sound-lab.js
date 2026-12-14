@@ -173,8 +173,7 @@ export function createSoundLab(op,notice,audition,chart,resourcesChanged,useInSt
         <div><dt>Left peak</dt><dd>${current.left.peak.toFixed(3)}</dd></div><div><dt>Right peak</dt><dd>${current.right.peak.toFixed(3)}</dd></div>
         <div><dt>Correlation</dt><dd>${current.stereo.correlation==null?'Unavailable':current.stereo.correlation.toFixed(2)}</dd></div>
         <div><dt>Mono sum change</dt><dd>${current.stereo.mono_sum_loss_db==null?'Unavailable':current.stereo.mono_sum_loss_db.toFixed(1)+' dB'}</dd></div></dl>`:'';
-    return `<section class="surface graph-preview"><h2>Preview</h2>
-      ${native()?'<p class="quiet">Offline preview, rendered before playback (not real-time): one note, key 60 at velocity 100, held for half the duration.</p>':''}
+    return `<section class="surface graph-preview"><h2 data-doc="soundlab.preview">Preview${native()?' <small class="quiet">offline, not real-time</small>':''}</h2>
       <div class="tools">${action('Validate graph','validate')}${action('Render graph preview','render')}
         ${current?action('Audition current','audition','current'):''}${previous?action('Audition previous','audition','previous'):''}</div>
       ${current?`<p>${previewStale?'Preview of earlier edits. ':''}${current.state==='silent'?'Silent output.':`Peak ${current.peak.toFixed(3)} · ${current.duration.toFixed(2)} s`}</p>
@@ -183,8 +182,7 @@ export function createSoundLab(op,notice,audition,chart,resourcesChanged,useInSt
       </section>`;
   }
   function nativeResources(){
-    return `<details class="surface graph-resources"><summary>Native Instrument</summary>
-      <p class="quiet">The Instrument pins this exact revision. Later graph revisions change it only when you select them.</p>
+    return `<details class="surface graph-resources"><summary data-doc="soundlab.native-instrument">Native Instrument</summary>
       <form class="tools" data-graph-form="native-instrument">
         ${field('Instrument name','instrument_name',saved.name,'required maxlength="120"')}
         ${field('Voices','voices',graph.channels===2?4:8,'required type="number" min="1" max="64" step="1"')}

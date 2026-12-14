@@ -407,7 +407,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
         <div class="tools">${changed ? `<label class="dock-field">Audio <select name="dock-mic-audio"><option value="original" ${micAudio === 'original' ? 'selected' : ''}>Original pass</option><option value="edited" ${micAudio === 'edited' ? 'selected' : ''}>Edited (Audio Editor)</option></select></label>` : ''}
           <label class="dock-field">Place at <select name="dock-mic-where"><option value="captured" ${micWhere === 'captured' ? 'selected' : ''}>Where it was recorded (${escape(`bar ${map.label(placed.start)}`)})</option><option value="insertion" ${micWhere === 'insertion' ? 'selected' : ''}>The insertion point (${escape(`bar ${map.label(anchor())}`)})</option></select></label>
           <label class="dock-field">Place on <select name="dock-mic-track"><option value="">New Audio Track</option>${tracks.map(t => `<option value="${escape(t.id)}" ${t.id === micTrack ? 'selected' : ''}>${escape(t.name)}</option>`).join('')}</select></label></div>
-        <p class="quiet" data-dock-mic-plan>Keeping registers the complete take as a private project Recording (self-recorded, original) with the rights below; the count-in and every pass stay in it. Then one Audio Clip of ${escape(material)} is placed on ${escape(target)} at ${escape(where(at))}, as one composition revision that Undo removes; the Recording stays registered.</p>
+        <p class="quiet" data-dock-mic-plan data-doc="dock.keep-take">Adds ${escape(material)} to ${escape(target)} at ${escape(where(at))}.</p>
         ${recorder?.keepForm({submit: 'Keep and add to the arrangement'}) || ''}`
         : `<p class="quiet">${detail.protected ? 'This reference project is protected: the take can be heard and edited, not added.' : 'Use a v2 composition to add the take.'}</p>`}</div>`;
   }
@@ -433,14 +433,13 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
           <button type="button" data-dock="mic-listen">${icon('play')}<span class="label-text">Listen</span></button>
           <button type="button" data-dock="expand" title="Trim, edit, turn into notes (Audio to Melody) or a sampled Instrument in Sample Lab; the take stays">${icon('audio')}<span class="label-text">Edit in Sample Lab</span></button>
           <button type="button" data-dock="mic-discard">${icon('delete')}<span class="label-text">Discard</span></button></div>
-        <p class="quiet">Listen plays the take alone on the transport, not with the arrangement.</p>
         ${writable() ? `<h3>Add to the arrangement</h3>
           <label class="dock-field">Place on <select name="dock-mic-track"><option value="">New Audio Track</option>${tracks.map(t => `<option value="${escape(t.id)}" ${t.id === micTrack ? 'selected' : ''}>${escape(t.name)}</option>`).join('')}</select></label>
-          <p class="quiet" data-dock-mic-plan>Keeping registers the complete take as a private project Recording (self-recorded, original) with the rights below. Then one Audio Clip of the whole take is placed on ${escape(target)} at ${escape(where(span.start))}, as one composition revision that Undo removes; the Recording stays registered.</p>
+          <p class="quiet" data-dock-mic-plan data-doc="dock.keep-take">Adds the whole take to ${escape(target)} at ${escape(where(span.start))}.</p>
           ${recorder?.keepForm({submit: 'Keep and add to the arrangement'}) || ''}`
           : `<p class="quiet">${detail.protected ? 'This reference project is protected: the take can be heard and edited, not added.' : 'Use a v2 composition to add the take.'}</p>`}</div>`;
     } else if (!recorder || recorder.state === 'idle') {
-      body = `<p class="quiet dock-empty">Record against the song above (up to 30 s from the insertion point, placed where you sang), or record a free take of up to 30 s here without the song. The microphone is never played back while recording. The take appears in the Draft lane.</p>`;
+      body = `<p class="quiet dock-empty" data-doc="dock.microphone">Record with the song or a free take, up to 30 s.</p>`;
     }
     if (unplaced) body += `<div class="dock-take surface take-warning" data-dock-unplaced><p>The take was kept as Recording ${escape(unplaced.name)} but not placed: ${escape(unplaced.error)}</p>
       <div class="tools"><button type="button" data-dock="mic-place-again">${icon('send')}<span class="label-text">Place it at ${escape(where(anchor()))}</span></button></div></div>`;

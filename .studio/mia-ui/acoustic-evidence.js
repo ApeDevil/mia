@@ -92,8 +92,7 @@ export function createAcousticEvidence({op}) {
         ${consistent.map(c => `<option value="${c.bpm}">${c.bpm} BPM candidate (estimated)</option>`).join("")}</select></label>
       <label>Start at beat <input type="number" name="anchor" min="0" step="any" value="0" required></label>
       <fieldset><legend>Grids</legend>${["1/8", "1/16", "1/8T"].map(g => `<label class="choice"><input type="checkbox" name="grid" value="${g}" ${g === "1/16" ? "checked" : ""}> ${g}</label>`).join("")}</fieldset>
-      <button>Transcribe…</button>
-      <p class="quiet">Offers measured, quantized and quantized-with-Performance alternatives. Nothing is written until you apply one; the project tempo never changes.</p></form>`;
+      <button>Transcribe…</button></form>`;
   }
 
   function proposalMarkup(detail, inspected, writable) {
@@ -145,8 +144,7 @@ export function createAcousticEvidence({op}) {
       <h3>Transcribe</h3>${transcription && transcription.proposal.scope.subject.id === asset.id ? proposalMarkup(detail, transcription, writable) : ""}
       ${transcribeForm(detail, entry.items, writable)}` : "";
     return `<section class="surface acoustic-evidence"><h2>Analysis</h2>
-      <p class="quiet">Pitch, note, onset, tempo and key evidence of frames ${selection[0]}–${selection[1]} (${seconds.toFixed(2)} s).
-        Measurements are solid; estimates are hollow or dashed and are hypotheses, not facts.</p>
+      <p class="quiet">Pitch, note, onset, tempo and key evidence of frames ${selection[0]}–${selection[1]} (${seconds.toFixed(2)} s).</p>
       <div class="tools"><button type="button" data-sample="acoustic">${entry ? "Analyse again" : "Analyse selection"}</button></div>${body}</section>`;
   }
 

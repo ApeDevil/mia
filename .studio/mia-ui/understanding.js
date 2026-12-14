@@ -151,8 +151,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
     return `${sourceLine(detail)}<p class="quiet">Scope: ${escape(target.label)}</p>
       ${entry ? `<p>Computed from <code>${short(entry.revision)}</code> ${currencyLabel(entry, detail)}</p>` +
         entry.items.map(item => observationMarkup(item, p)).join("") : ""}
-      <div class="tools">${btn(entry ? "Analyse again" : "Analyse selection", "analyse")}</div>
-      <p class="quiet">Estimates rank hypotheses about the authored score. They are not judgements of quality.</p>`;
+      <div class="tools">${btn(entry ? "Analyse again" : "Analyse selection", "analyse")}</div>`;
   }
 
   function inspector(detail) {
@@ -229,8 +228,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
         <label>Largest extent, beats${number("duration", pattern.duration, 0.25, 256, 0.25)}</label></fieldset>
       <label>Application <select name="mode"><option value="family">Derive a new Pattern; nothing existing changes</option>
         <option value="revision">New revision of this Pattern on its Clips</option></select></label>
-      <button>Generate alternatives</button>
-      <p class="quiet">Alternatives are inert until you apply one. They are variations, not improvements.</p></form>`;
+      <button>Generate alternatives</button></form>`;
   }
 
   function decisionMarkup(detail, inspected) {
@@ -303,7 +301,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
         <label>Instrument <select name="instrument">${instruments}</select></label>
         <label>Rhythm from Track <select name="rhythm_track"><option value="">None</option>${detail.project.tracks.map(t => `<option value="${escape(t.id)}">${escape(t.name)}</option>`).join("")}</select></label></fieldset>
       <button>Bass line…</button></form>` : "";
-    return harmonize || bass ? `${harmonize}${bass}<p class="quiet">Both add a new Track only when you apply an alternative. They are possibilities, not improvements.</p>` : "";
+    return harmonize || bass ? `${harmonize}${bass}` : "";
   }
 
   function proposalMarkup(detail, inspected) {
@@ -395,7 +393,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
   function realization(detail) {
     bind(detail);
     const r = realizationResult?.project === detail.project.id ? realizationResult : null;
-    let body = `<p class="quiet">Compares the authored score with the render of the same revision. Measured values carry the estimator's limits.</p>`;
+    let body = "";
     if (r) {
       const o = r.result.observation;
       const render = o.result?.render;
@@ -412,13 +410,13 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
       if (o.assumptions.length) body += `<small>Assumes: ${o.assumptions.map(escape).join("; ")}</small>`;
       body += `<details><summary>Evidence</summary>${json(o)}</details>`;
     }
-    return `<section class="surface realization-panel"><h2>Realization</h2>${body}
+    return `<section class="surface realization-panel"><h2 data-doc="understanding.realization">Realization</h2>${body}
       <div class="tools">${btn(r ? "Compare again" : "Compare score and render", "realization")}</div></section>`;
   }
 
   function evidencePanel(detail) {
     const e = evidenceResult?.project === detail.project.id ? evidenceResult.result.evidence : null;
-    let body = `<p class="quiet">Observations kept as evidence stay exactly as computed. Their currency says whether the score, knowledge and analysis code still match.</p>`;
+    let body = "";
     if (e && !e.length) body += `<p class="quiet">No Observation has been kept as evidence yet.</p>`;
     if (e?.length) body += `<table class="evidence-list"><thead><tr><th>Method</th><th>Computed from</th><th>Currency</th></tr></thead><tbody>
       ${e.map(item => item.readable ? `<tr data-observation="${escape(item.id)}"><td>${escape(item.method.id)} v${item.method.version}
@@ -428,7 +426,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
           ${item.currency.changed.length ? escape(item.currency.changed.join(", ")) : ""}
           ${item.currency.status === "current" ? "" : `<small>${escape(item.currency.reason || "")}</small>`}</td></tr>`
         : `<tr><td colspan="3">${escape(item.id)}: unreadable record</td></tr>`).join("")}</tbody></table>`;
-    return `<section class="surface evidence-panel"><h2>Retained analysis evidence</h2>${body}
+    return `<section class="surface evidence-panel"><h2 data-doc="understanding.evidence">Retained analysis evidence</h2>${body}
       <div class="tools">${btn(e ? "Check again" : "Show retained evidence", "evidence")}</div></section>${annotationPanel(detail)}${storagePanel(detail)}`;
   }
 
@@ -443,13 +441,13 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
   function annotationPanel(detail) {
     const r = annotationResult?.project === detail.project.id ? annotationResult.result : null;
     const text = v => escape(v ? v.text || v.label || v.symbol || (v.tonic ? `${v.tonic} ${v.mode}` : JSON.stringify(v)) : "");
-    let body = `<p class="quiet">Annotations cite material and are never retargeted. Their status says whether that material is still placed as cited.</p>`;
+    let body = "";
     if (r && !r.annotations.length) body += `<p class="quiet">This revision has no annotations.</p>`;
     if (r?.annotations.length) body += `<table class="annotation-list"><thead><tr><th>Annotation</th><th>Status</th><th>Asserted by</th></tr></thead><tbody>
       ${r.annotations.map(a => `<tr data-annotation="${escape(a.id)}"><td>${escape(a.kind)} · ${text(a.value)} <small>${escape(a.target || "")}</small></td>
         <td><span class="badge ${{current: "good", historical: "historical"}[a.status] || "warning"}">${ANNOTATION_STATUS[a.status] || escape(a.status)}</span>
           ${a.reason ? `<small>${escape(a.reason)}</small>` : ""}</td><td>${attribution(a)}</td></tr>`).join("")}</tbody></table>`;
-    return `<section class="surface annotation-panel"><h2>Annotations</h2>${body}
+    return `<section class="surface annotation-panel"><h2 data-doc="understanding.annotations">Annotations</h2>${body}
       <div class="tools">${btn(r ? "Check again" : "Show annotations", "annotations")}</div></section>`;
   }
 
@@ -461,8 +459,8 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
       <p class="quiet">This project: ${r.previews.length} preview${r.previews.length === 1 ? "" : "s"}, ${mib(r.unique_bytes)};
         ${mib(r.reclaimable_unreferenced_bytes)} no longer referenced, ${mib(r.reclaimable_intermediate_bytes)} of intermediate render files.
         ${escape(r.policy)}</p>`
-      : `<p class="quiet">Previews of Proposals render the whole project in a detached copy and are kept for reuse.</p>`;
-    return `<section class="surface preview-storage"><h2>Preview storage</h2>${body}
+      : "";
+    return `<section class="surface preview-storage"><h2 data-doc="understanding.storage">Preview storage</h2>${body}
       <div class="tools">${btn(r ? "Check again" : "Show preview storage", "storage")}</div></section>`;
   }
 

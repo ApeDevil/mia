@@ -103,9 +103,9 @@ export function abMarkup(ab) {
     ${ready?`<div class="tools">${button(icon('play')+' Play both','ab-play')}${button(icon('stop')+' Stop','ab-stop')}
       <button type="button" data-action="ab-choose" data-value="0" aria-pressed="${ab.active===0}">Hear A</button>
       <button type="button" data-action="ab-choose" data-value="1" aria-pressed="${ab.active===1}">Hear B</button>
-      <label><input type="checkbox" id="ab-match" ${ab.match?'checked':''} ${ab.matchable===false?'disabled':''}> Match loudness</label></div>
+      <label data-doc="review.match-loudness"><input type="checkbox" id="ab-match" ${ab.match?'checked':''} ${ab.matchable===false?'disabled':''}> Match loudness</label></div>
       ${ab.waves?.every(Boolean)?waveCompare(ab):''}
-      <p class="quiet">Both renders play on one clock; switching changes only which one you hear. Matching lowers the louder render to the quieter one's measured integrated loudness and never boosts, so it cannot clip. Nothing is saved.${ab.matchable===false?' Loudness was not measured for both renders, so matching is unavailable.':''}</p>`:''}</section>`;
+      ${ab.matchable===false?'<p class="quiet">Loudness was not measured for both renders, so matching is unavailable.</p>':''}`:''}</section>`;
 }
 
 export function reviewMarkup(detail, production, jobs, jobRows, realization='', ab=null) {
@@ -151,7 +151,7 @@ export function reviewMarkup(detail, production, jobs, jobRows, realization='', 
   const renderCards=rows?`<div class="table-scroll"><table class="review-table"><caption class="sr-only">Render candidates with delivery measurements</caption>
     <thead><tr><th scope="col">Candidate</th><th scope="col">Status</th><th scope="col" class="num">Integrated LUFS</th><th scope="col" class="num">True peak dBTP</th>
     <th scope="col" class="num">LRA LU</th><th scope="col" class="num">PLR dB</th><th scope="col" class="num">Correlation</th><th scope="col">Targets</th><th scope="col">Listen</th></tr></thead>
-    <tbody>${rows}</tbody></table></div><p class="quiet">Measurements of each delivered master (BS.1770 loudness, 4× oversampled true peak). They describe the signal; they do not rank artistic quality. Play keeps the listening position between renders of one composition.</p>`:'';
+    <tbody>${rows}</tbody></table></div>`:'';
   return `<div class="review-layout"><section class="surface review-state"><div><h2>Production review</h2>
     <p class="quiet">Creative r${p.revision} · ${detail.acceptance.length?'Acceptance recorded':'Pending artistic acceptance'}</p></div>
     ${detail.renderable?(detail.current_candidate?iconButton('render','Render again','render-project'):iconButton('render','Render candidate','render-project','','primary')):''}</section>

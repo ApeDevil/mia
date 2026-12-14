@@ -196,7 +196,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
   function patternEditor(p,pattern,event,versions,editable) {
     if(!pattern)return '<p>Select a Pattern or Clip to inspect its events.</p>';
     return `<section class="surface"><h3>${escape(title(pattern))} · Pattern</h3>
-       <p class="muted">Local quarter-note beats · r${pattern.revision} · ${pattern.duration} beats. Existing Clips keep their pinned revision.</p>
+       <p class="muted" data-doc="pattern.revision">r${pattern.revision} · ${pattern.duration} beats</p>
        <label>Revision <select id="compose-pattern-revision">${[...versions].reverse().map(a=>option(a.revision,"r"+a.revision,pattern.revision)).join('')}</select></label>
        ${btn("Duplicate Pattern","pattern_duplicate")}
        ${form("pattern_edit",`<label>Name <input name="name" value="${escape(pattern.name)}" maxlength="100" required></label>`,"Rename")}
@@ -205,7 +205,6 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
        ${btn('Pitch down','pitch_down')}${btn('Pitch up','pitch_up')}${event?btn('Focus note','roll_focus'):''}
        <label>Snap <select id="compose-roll-snap">${snapOptions()}</select></label></div>
        ${roll(pattern.events,pattern.duration,{selected:event?.id,editable,zoom:selection.rollZoom,pitchOffset:selection.pitchOffset,step:(selection.snap==='bar'?4:Number(selection.snap))||1})}
-       ${editable?'<p class="quiet">Double-click a lane to add an event. Drag to move, use the right edge to resize, or Shift-drag to duplicate. Hold Alt to bypass snap.</p>':''}
        <details><summary>Event list</summary><table class="composition-events"><thead><tr><th>Event</th><th>Kind</th><th>Beat</th><th>Gate</th><th>Key</th><th>Velocity</th></tr></thead>
        <tbody>${pattern.events.map((e,i)=>`<tr ${e.id===event?.id?'class="selected"':''}><td>${btn('Event '+(i+1),"event",e.id)}</td><td>${e.kind}</td><td>${e.beat}</td><td>${e.duration}</td><td>${e.key}</td><td>${e.velocity}</td></tr>`).join('')}</tbody></table></details>
        ${form("event_add",eventFields(),"Add event")}
@@ -292,8 +291,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
         (editable?form('tempo_point_set',`<input type="hidden" name="point_id" value="${escape(point.id||'')}">`+
           (index?field('At beat','beat',point.beat,0):'<input type="hidden" name="beat" value="0">')+field('Tempo','bpm',point.bpm,1,1200)+choose('Unit','unit',units,point.unit||'1/4')+
           (last?'':choose('Transition','transition',[["step","Step"],["linear","Linear ramp"]],point.transition||'step'))+preserve,'Apply tempo')+
-          (index?btn('Remove tempo change','tempo_point_remove'):''):'')+
-        `<p class="quiet">Tempo is stated in its unit and checked as quarter notes per minute (20–300). Keeping musical positions moves sound in time; a ripple keeps later material at its elapsed time.</p>`;
+          (index?btn('Remove tempo change','tempo_point_remove'):''):'');
     }
     if(selection.context==='meterPoint') {
       const map=timeMap(p), points=p.time?.meter||[{id:null,beat:0,numerator:Number(p.meter.split('/')[0]),denominator:Number(p.meter.split('/')[1])}];
@@ -303,8 +301,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
         (editable?form('meter_point_set',`<input type="hidden" name="point_id" value="${escape(point.id||'')}"><input type="hidden" name="beat" value="${point.beat}">`+
           field('Beats in bar','numerator',point.numerator,1,64,1)+choose('Beat unit','denominator',[1,2,4,8,16,32].map(d=>[String(d),String(d)]),String(point.denominator))+
           `<label>Grouping <input name="grouping" value="${escape((point.grouping||[]).join('+'))}" placeholder="e.g. 2+2+3"></label>`,'Apply meter')+
-          (first?'':btn('Remove meter change','meter_point_remove')):'')+
-        `<p class="quiet">Meter changes relabel bars and never move material. A change must sit on a bar line.</p>`;
+          (first?'':btn('Remove meter change','meter_point_remove')):'');
     }
     if(selection.context==='section'&&p.sections[selection.section]) {
       const section=p.sections[selection.section];

@@ -449,7 +449,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
   }
   function soundFacts() {
     const sound = audition.sound;
-    if (sound.identity.kind === 'reference') return 'The keys play the reference tone, Mia’s light audition synthesizer on this device. It is not an Instrument of the project: choose an Instrument in the toolbar to play its actual samples, or render the project to hear any Instrument through its engine.';
+    if (sound.identity.kind === 'reference') return 'The reference tone: Mia’s audition synthesizer on this device, not an Instrument of the project.';
     const c = sound.capabilities;
     if (sound.identity.kind === 'graph') {
       const p = sound.program;
@@ -500,7 +500,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
         <ul class="kb-sound-list" data-kb-sound-list>${reference ? `<li class="kb-sound-group" role="presentation">Reference</li>${reference}` : ''}
           ${picker.loading && !listing ? '<li class="quiet">Reading the Instruments…</li>' : picker.error ? `<li class="take-warning">${escape(picker.error)}</li>` : groups}</ul>
         ${picker.note ? `<p class="quiet" data-kb-sound-note>${escape(picker.note)}</p>` : ''}
-        <p class="quiet kb-sound-make">Make your own: record or import audio in Sample Lab and turn it into a sample Instrument; or build a graph in Sound Lab, save it and create a native Instrument from it (it plays synthesized live when its nodes qualify), or render it into a sample Instrument; then choose it here. Nothing is registered from this menu.</p>
+        <p class="quiet kb-sound-make" data-doc="keyboard.make-instrument">Make your own:</p>
         <div class="tools">${['Sample', 'Construct'].map(v => `<button type="button" data-action="nav" data-value="${v}">${icon(v === 'Sample' ? 'audio' : 'graph')}<span class="label-text">${v === 'Sample' ? 'Open Sample Lab' : 'Open Sound Lab'}</span></button>`).join('')}</div>
       </div></details>`;
   }
@@ -542,7 +542,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     return `<form class="kb-params" data-kb-form="sound-params" aria-label="Transient values of ${escape(sound.identity.name)}">
       ${exposed.map(row => slider('parameter', row.id, row.label, row.unit, row.allowed, sound.values[index.get(row.node)][row.parameter], row.integer)).join('')}
       ${p.macros.map(m => slider('macro', m.id, m.label, '', m.range, live.macros?.[m.id] ?? m.value, false)).join('')}
-      <p class="quiet">Transient: plays new notes at once, saved nowhere${recorder.recording ? '; locked while capturing' : ''}.</p>
+      ${recorder.recording ? '<p class="quiet">Locked while capturing.</p>' : ''}
       ${sound.identity.parameters ? `<button type="button" data-kb="sound-params-reset">${icon('undo')}<span class="label-text">Use the Instrument’s values</span></button>` : ''}</form>`;
   }
   function setSoundValue(name, raw) {
@@ -706,7 +706,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
         ${cells ? `<label class="kb-file">${icon('import')}<span class="label-text">Import Vial keymap…</span><input type="file" accept=".vil,.json,application/json" data-kb-import="keymap"></label>
           <label class="kb-layer">Layer <input type="number" name="vil-layer" min="0" max="31" step="1" value="${Number(preference('keyboard-vil-layer', 0)) || 0}"></label>` : ''}
         ${calibrated || note ? '<button type="button" data-kb="reset-calibration">Reset calibration</button>' : ''}</div>
-      <p class="quiet">A key is identified by its position code (KeyboardEvent.code), a host position rather than the switch: switches that send the same code cannot be told apart, and a character printed by a German or other host layout is not the code.${cells ? ' A keymap saved by Vial (.vil) binds every switch from its matrix cell on the chosen layer.' : ''}</p></details>`;
+</details>`;
   }
 
   function calibrationView() {
@@ -750,8 +750,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       ${plan.outside.length ? `<p class="take-warning">${plan.outside.length} notes are left out: ${escape(plan.outside[0].reason)}.</p>` : ''}
       <p class="quiet" data-kb-plan-heard>Auditioned: ${escape(plan.heard)}. Plays on: <strong>${escape(plan.plays)}</strong> through its production engine when the project is rendered.</p>
       ${plan.warnings.map(w => `<p class="take-warning" data-kb-plan-warning>${escape(w)}</p>`).join('')}
-      <div class="tools">${kbButton('add', `Add ${plan.events.length} notes`, 'commit', {cls: 'primary'})}<button type="button" data-kb="discard-plan">Discard</button></div>
-      <p class="quiet">One Pattern and one Clip as a single revision; Undo restores the previous revision.</p></div>`;
+      <div class="tools">${kbButton('add', `Add ${plan.events.length} notes`, 'commit', {cls: 'primary'})}<button type="button" data-kb="discard-plan">Discard</button></div></div>`;
   }
   // Capture tools live in the workspace toolbar. Below the keyboard, the capture editor (keyboard-take-view.js) shows a
   // finished capture; this section transfers the chosen notes into the project and shows what was added.
@@ -760,7 +759,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     let body = '';
     if (capture?.original.notes.length) {
       const r = capture.report;
-      body += `<p class="quiet">Written: each note's key, start, length and velocity. Not representable: ${escape(r.unsupported.join('; '))}${r.pedal ? '; the sustain pedal itself (choose how it shapes the notes under Sustain)' : ''}.</p>`;
+      body += `<p class="quiet" data-doc="capture.written">Not representable: ${escape(r.unsupported.join('; '))}${r.pedal ? '; the sustain pedal itself (choose how it shapes the notes under Sustain)' : ''}.</p>`;
       body += placementForm() + planView();
     }
     if (added) body += `<div class="kb-added surface" data-kb-added><p>Added ${added.events} notes to ${escape(added.target)}. You auditioned ${escape(added.heard)}; to hear them on <strong>${escape(added.instrument || 'the Instrument')}</strong> through its production engine, render the project.</p>
@@ -930,7 +929,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       ${diagnostics()}
       <details class="kb-legend-box"><summary>Legend</summary><p class="quiet kb-legend">Top line: note or control; bottom line: the key that plays it, or what the switch sends instead (mouse, layer, mod+, custom, — nothing).${layout.keys.some(k => k.finger) ? ' Stripe: finger (index, middle, ring, pinky, thumb). Bar: home key.' : ''} Outline: the tonic. Dashed: no readable key. Orange: a shared code.</p></details>
       <h3>Sound</h3><p class="quiet" data-kb-sound>${soundFacts()}</p><div data-kb-sound-controls>${soundControls()}</div>
-      <p class="quiet">${scaleSource === 'knowledge' ? 'Scales from the knowledge collection.' : 'Scales: built-in fallback (the knowledge collection was not read).'} Settings, layouts and calibration stay in this browser.</p>
+      <p class="quiet" data-doc="keyboard.settings">${scaleSource === 'knowledge' ? 'Scales from the knowledge collection.' : 'Scales: built-in fallback (the knowledge collection was not read).'}</p>
 </div>`;
   }
   function paintInspector() {

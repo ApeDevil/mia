@@ -490,9 +490,7 @@ export function createAcademy({op}) {
         ${button('delete', 'Clear progress', 'clear', {disabled: !met.length && !Object.keys(progress.lessons).length})}</div>${confirm}</section>`;
   }
   function overview() {
-    return `<section class="ac-overview" aria-label="Lessons"><div class="ac-intro"><h2>Learn by ear on your keyboard</h2>
-      <p>Every lesson starts with sound: listen first, then play what you heard with fewer and fewer hints, then find it by ear. Keys are named by their step from home (1–8) first and their letter name second.</p>
-      <p class="quiet">Progress stays in this browser. Nothing here touches a project.</p></div>
+    return `<section class="ac-overview" aria-label="Lessons"><div class="ac-intro"><h2 data-doc="academy.method">Learn by ear on your keyboard</h2></div>
       ${practicePanel()}
       <div class="ac-lessons">${lessons.map(lessonCard).join('')}</div></section>`;
   }

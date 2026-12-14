@@ -86,8 +86,7 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
         <form class="tools" data-performance-form="performance_create"><label>New Performance <input name="name" maxlength="100" required placeholder="Name"></label><button>Create</button></form>
         ${active ? `<form class="tools" data-performance-form="performance_duplicate"><label>Copy of ${escape(active.name)} <input name="name" maxlength="100" value="${escape(active.name + " copy")}"></label><button>${icon("duplicate")} Duplicate</button></form>
         <form class="tools" data-performance-form="performance_edit"><label>Rename <input name="name" maxlength="100" required value="${escape(active.name)}"></label><button>Rename</button></form>
-        <button type="button" data-action="performance" data-value="remove">${icon("delete")} Remove ${escape(active.name)}</button>` : ""}
-        <p class="quiet">Composition stays unchanged. Selecting a Performance is saved and decides what the next render plays.</p></div></details>`}`;
+        <button type="button" data-action="performance" data-value="remove">${icon("delete")} Remove ${escape(active.name)}</button>` : ""}</div></details>`}`;
   }
 
   // ---- Expression lanes: what the selected Performance plays, beside each Track ----------------------
@@ -203,7 +202,7 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
     const scope = aims.length > 1 ? `<label>Applies to <select name="scope">${aims.map((aim, i) =>
       `<option value="${i}">${TARGET[aim.kind]}</option>`).join("")}</select></label>` : `<input type="hidden" name="scope" value="0">`;
     const form = (parameter, fields, label) => `<form class="tools performance-form" data-performance-form="directive_add" data-parameter="${parameter}">${scope}${fields}<button>${label}</button></form>`;
-    if (aims[0].kind.startsWith("vocal")) return `<details class="performance-author"><summary>${icon("add")} Add expression</summary>
+    if (aims[0].kind.startsWith("vocal")) return `<details class="performance-author" data-doc="performance.vocal"><summary>${icon("add")} Add expression</summary>
       ${form("vocal.level", `<label>Level dB <input type="number" name="db" value="-3" min="-24" max="12" step="0.5" required></label>`, "Change level")}
       ${form("vocal.breathiness", `<label>Breath <input type="number" name="amount" value="30" min="-100" max="100" step="5" required></label>`, "Set breath")}
       ${form("vocal.tension", `<label>Tension <input type="number" name="amount" value="20" min="-100" max="100" step="5" required></label>`, "Set tension")}
@@ -212,7 +211,6 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
         <label>Length % <input type="number" name="length" value="60" min="0" max="100" step="5" required></label>`, "Set vibrato")}
       ${form("timing.onset", `<label>Onset ms <input type="number" name="ms" value="-20" min="-500" max="500" step="1" required></label>`, "Shift onset")}
       ${form("timing.gate", `<label>Gate × <input type="number" name="factor" value="0.9" min="0.05" max="4" step="0.05" required></label>`, "Change gate")}
-      <small class="quiet">Sung on the 480-tick grid by DiffSinger. A retained take stays selected for the written phrase; a phrase this Performance changes is sung again.</small>
       </details>`;
     return `<details class="performance-author"><summary>${icon("add")} Add expression</summary>
       ${form("dynamics.level", `<label>Dynamic <select name="mark">${MARKS.map(m => `<option ${m === "mf" ? "selected" : ""}>${m}</option>`).join("")}</select></label>`, "Set dynamic")}
@@ -222,8 +220,7 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
       ${form("articulation", `<label>Articulation <select name="name">${ARTICULATIONS.map(a => `<option>${a}</option>`).join("")}</select></label>`, "Articulate")}
       ${["clip", "section"].includes(aims[0].kind) ? `<form class="tools performance-form" data-performance-form="directive_add" data-parameter="dynamics.curve">
         <input type="hidden" name="scope" value="0"><label>Level from dB <input type="number" name="from" value="0" min="-36" max="12" step="0.5" required></label>
-        <label>to dB <input type="number" name="to" value="-6" min="-36" max="12" step="0.5" required></label><button>Shape level</button>
-        <small class="quiet">Gain before Track effects: level only, timbre unchanged.</small></form>` : ""}
+        <label>to dB <input type="number" name="to" value="-6" min="-36" max="12" step="0.5" required></label><button>Shape level</button></form>` : ""}
       </details>`;
   }
 
@@ -236,7 +233,7 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
     if (!aims.length) return "";
     const active = selected(p);
     if (!active) return `<section class="performance-panel"><h3>${icon("expression")} Performance</h3>
-      <p class="quiet">Neutral plays the score exactly as written. Create or select a Performance in the toolbar to shape this material without changing it.</p></section>`;
+      <p class="quiet" data-doc="performance.neutral">Neutral plays the score exactly as written.</p></section>`;
     load(detail, active.id);
     const status = statuses.get(key(detail, active.id));
     const report = new Map((status?.directives || []).map(d => [d.directive, d]));
@@ -268,8 +265,7 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
       ${curves.markup({key: `perf|${active.id}|${d.id}`, label: LABEL[d.parameter], unit: level ? "dB" : "",
         valueLabel: level ? "Level" : "Amount", low: level ? -36 : -100, high: level ? 12 : 100, step: level ? 0.5 : 1,
         span: length, points: d.value.points.map(p => ({beat: p.beat, value: p[field]})), minimum: 1,
-        disabled: detail.protected || d.provenance.source === "proposal"})}
-      <small class="quiet">Beats count from the start of the target; the first and last values hold outside the points.</small></details>`;
+        disabled: detail.protected || d.provenance.source === "proposal"})}</details>`;
   }
 
   // ---- Performance Proposals: inert alternatives that only add directives -------------------------------
@@ -281,8 +277,7 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
     if (!aim || detail.protected) return "";
     const inspected = suggestions.get(aimKey(detail, aim));
     if (!inspected) return `<form class="tools performance-form proposal-request" data-performance-form="proposal_generate">
-      <button>${icon("expression")} Suggest expression</button>
-      <small class="quiet">Rule-based alternatives for this ${TARGET[aim.kind].toLowerCase()}. Nothing changes until you apply one.</small></form>`;
+      <button>${icon("expression")} Suggest expression</button></form>`;
     const record = inspected.proposal, state = inspected.applicability.state;
     const offered = record.alternatives.filter(a => a.status === "offered");
     const preview = id => {
