@@ -1226,7 +1226,7 @@ function openShortcuts(){
     <dl>${row(['Space'],'Play or pause the monitor')+row(['←','→'],'Previous or next Clip in the Track')+row(['↑','↓'],'Nearest Clip in the Track above or below')+
       row(['Home','End'],'First or last Clip in the Track')+row(['Enter'],'Select the focused Clip')+row(['Esc'],'Cancel a drag, close this sheet, or clear the selection')+
       row(['Delete'],'Remove the selected Clip or note')+row(['←','→','↑','↓'],'In the Pattern editor: move the focused note in time or pitch; with Shift, change length or velocity')+
-      row(['Ctrl','Z'],'Undo (a new revision)')+row(['Ctrl','Shift','Z'],'Redo')+row(['Ctrl','Y'],'Redo')+row(['?'],'Show this sheet')+row(['Esc'],'In Studio Keyboard: leave musical keys and release every note')}</dl>
+      row(['Ctrl','Z'],'Undo (a new revision)')+row(['Ctrl','Shift','Z'],'Redo')+row(['Ctrl','Y'],'Redo')+row(['Ctrl','D'],'Docs mode on or off')+row(['?'],'Show this sheet')+row(['Esc'],'In Studio Keyboard: leave musical keys and release every note')}</dl>
     <p class="quiet">Edits are applied to the exact current revision; undo and redo create new validated revisions.</p></div></div>`);
   $('shortcut-close').onclick=closeShortcuts;
   $('shortcut-sheet').onclick=event=>{if(event.target.id==='shortcut-sheet')closeShortcuts();};

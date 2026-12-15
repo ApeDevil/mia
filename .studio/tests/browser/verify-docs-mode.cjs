@@ -159,6 +159,15 @@ async function main() {
     check('Esc closes the workspace sheet', await sheetTitle() === null && await docsOn());
     await page.keyboard.press('Escape');
     check('Esc with no sheet leaves Docs mode', !await docsOn());
+    await page.keyboard.press('Control+d');
+    check('Ctrl+D turns Docs mode on', await docsOn() && await page.locator('#docs-toggle[aria-pressed=true]').count() === 1);
+    await explains('#theme-toggle', 'header.theme', 'the theme toggle after Ctrl+D');
+    await page.keyboard.press('Control+d');
+    check('Ctrl+D leaves Docs mode and closes the sheet', !await docsOn() && await sheetTitle() === null);
+    await page.keyboard.press('Meta+d');
+    check('⌘D turns Docs mode on', await docsOn());
+    await page.keyboard.press('Meta+d');
+    check('⌘D turns Docs mode off', !await docsOn());
 
     // ---- Use it now: one action through the sheet, Docs mode stays on.
     await toggleDocs(true);
