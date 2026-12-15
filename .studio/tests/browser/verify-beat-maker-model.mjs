@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The Beat Maker's rhythm model (#134), without a browser: exact step positions of straight, triplet and 3:4 Rings,
+// holds as gates, rests, resizing, the loop schedule (adjacent windows, long runs without drift, the window bound),
+// the Tempo Map (a tempo change inside the cycle, other meters), counting and the Pattern Event shape. Run:
+//   node .studio/tests/browser/verify-beat-maker-model.mjs
+import {timeMap} from '../../mia-ui/musical-time.js';
+import * as model from '../../mia-ui/beat-maker-model.js';
+
+const results = [];
+const check = (name, ok, detail = '') => {
+  results.push({name, ok: Boolean(ok), detail: String(detail).slice(0, 300)});
+  if (!ok) throw new Error(`${name} failed ${detail}`);
+};
+const near = (a, b, tolerance = 1e-9) => Math.abs(a - b) <= tolerance;
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+try {
+  const flat = {tempo: 120, meter: '4/4', beats: 32};
+  const waltz = {tempo: 90, meter: '3/4', beats: 30};
+  const compound = {tempo: 120, meter: '6/8', beats: 24};
+  const stepped = {tempo: 120, meter: '4/4', beats: 32, time: {tempo: [{id: 'a', beat: 0, bpm: 120}, {id: 'b', beat: 2, bpm: 60}], meter: [{id: 'm', beat: 0, numerator: 4, denominator: 4}]}};
+  const map = timeMap(flat);
+
+  // ---- Straight, triplet and three against four.
+  const straight = model.PRESETS.straight.make();
+  const t1 = model.timingOf(straight, map, 0);
+  check('one bar of 4/4 at 120 BPM is a 2 s cycle of 4 beats', t1.cycle.beats === 4 && near(t1.cycle.seconds, 2) && t1.cycle.signature === '4/4', JSON.stringify(t1.cycle));
+  const eighths = t1.events.filter(e => e.ring === 1);
+  check('eight straight steps fall on every half beat', same(eighths.map(e => e.onset), [0, .5, 1, 1.5, 2, 2.5, 3, 3.5]) && eighths.every((e, i) => near(e.seconds, i * .25)), JSON.stringify(eighths.map(e => e.seconds)));
+  check('accents are louder than hits', t1.events.find(e => e.ring === 0 && e.step === 0).velocity === model.VELOCITY.accent && t1.events.find(e => e.ring === 0 && e.step === 1).velocity === model.VELOCITY.hit);
+
+  const triplet = model.PRESETS.triplet.make();
+  const t2 = model.timingOf(triplet, map, 0), trip = t2.events.filter(e => e.ring === 1);
+  check('the shuffled triplet strikes steps 0 and 2 of every beat', same(trip.map(e => e.step), [0, 2, 3, 5, 6, 8, 9, 11]), JSON.stringify(trip.map(e => e.step)));
+  check('triplet steps sit at exact thirds of a beat', trip.every(e => near(e.onset, e.step / 3)) && near(trip[1].seconds, 2 / 3 * .5));
+  check('a held stroke lasts its step and the hold (two thirds of a beat)', near(trip[0].gate, 2 / 3) && near(trip[0].gateSeconds, 1 / 3) && near(trip[1].gate, 1 / 3), `${trip[0].gate} ${trip[1].gate}`);
+
+  const poly = model.PRESETS.polyrhythm.make();
+  const t3 = model.timingOf(poly, map, 0);
+  const threes = t3.events.filter(e => e.ring === 1).map(e => e.onset), fours = t3.events.filter(e => e.ring === 0).map(e => e.onset);
+  check('three across a bar of four: onsets 0, 4/3, 8/3', near(threes[0], 0) && near(threes[1], 4 / 3) && near(threes[2], 8 / 3), JSON.stringify(threes));
+  check('the two Rings meet only on the downbeat', threes.filter(a => fours.some(b => near(a, b))).length === 1);
+
+  // ---- Rests and holds.
+  const quiet = model.ring({id: 'q', steps: 4, hits: [0, 2]});
+  const qe = model.ringEvents(quiet, 4);
+  check('rests make no Event and a stroke without a hold lasts one step', qe.length === 2 && qe.every(e => near(e.gate, 1)), JSON.stringify(qe));
+  check('Hold on the first step is refused', model.strike(quiet, 0, 'hold').refused);
+  check('Hold after a rest is refused', Boolean(model.strike(model.ring({id: 'r', steps: 4, hits: [0]}), 2, 'hold').refused));
+  const held = model.strike(quiet, 1, 'hold').ring;
+  check('Hold extends the stroke before it', held.cells[1] === 'hold' && near(model.ringEvents(held, 4)[0].gate, 2));
+  const unstruck = model.strike(held, 0, 'hit').ring;
+  check('applying a step’s own stroke rests it, and its hold goes with it', unstruck.cells[0] === 'rest' && unstruck.cells[1] === 'rest', JSON.stringify(unstruck.cells));
+  check('a chain of holds is one long gate', near(model.ringEvents(model.ring({id: 'h', steps: 8, hits: [0], holds: [1, 2, 3]}), 4)[0].gate, 2));
+
+  // ---- Resizing keeps strokes that stay on a step.
+  const four = model.ring({id: 'f', steps: 4, hits: [0, 1, 2, 3]});
+  check('4 → 8 keeps every stroke on the even steps', same(model.resize(four, 8).cells, ['hit', 'rest', 'hit', 'rest', 'hit', 'rest', 'hit', 'rest']));
+  check('4 → 3 keeps only the downbeat', same(model.resize(four, 3).cells, ['hit', 'rest', 'rest']));
+  check('a hold whose stroke disappears becomes a rest', same(model.resize(model.ring({id: 'x', steps: 4, hits: [1], holds: [2]}), 2).cells, ['rest', 'rest']));
+  check('steps are bounded', model.resize(four, 99).steps === model.BEAT_LIMITS.maxSteps && model.resize(four, 0).steps === model.BEAT_LIMITS.minSteps);
+
+  // ---- The loop schedule.
+  const all = model.scheduleWindow(t1, 10, 10, 14);
+  check('two passes of the cycle schedule every stroke twice', all.length === 2 * t1.events.length && all.filter(e => e.pass === 1).length === t1.events.length);
+  const pieces = [];
+  for (let from = 10; from < 14; from += 0.12) pieces.push(...model.scheduleWindow(t1, 10, from, Math.min(14, from + 0.12)));
+  check('adjacent windows schedule each stroke exactly once', pieces.length === all.length && same(pieces.map(e => e.at), all.map(e => e.at)), `${pieces.length} vs ${all.length}`);
+  const late = model.scheduleWindow(t1, 10, 10 + 1000 * 2, 10 + 1000 * 2 + 0.3);
+  check('pass 1000 starts exactly 1000 cycles after the origin (no drift)', late[0].pass === 1000 && late[0].at === 10 + 1000 * 2 + 0, JSON.stringify(late[0]));
+  check('a stalled page never schedules more than the window bound', model.scheduleWindow(t1, 0, 0, 1e6).length === model.BEAT_LIMITS.window);
+  check('an empty rhythm schedules nothing', model.scheduleWindow(model.timingOf(model.rhythm({rings: [model.ring({id: 'e', steps: 4})]}), map, 0), 0, 0, 10).length === 0);
+  const ph = model.phaseAt(t1, 10, 10 + 2 * 7 + 0.5, map);
+  check('the phase names the pass and the fraction of the cycle', ph.pass === 7 && near(ph.fraction, .25) && near(ph.seconds, .5), JSON.stringify(ph));
+
+  // ---- Tempo Map and meter.
+  const ts = model.timingOf(straight, timeMap(stepped), 0);
+  check('a tempo change inside the cycle moves the steps after it', near(ts.cycle.seconds, 1 + 2) && near(ts.events.find(e => e.ring === 1 && e.step === 4).seconds, 1) && near(ts.events.find(e => e.ring === 1 && e.step === 6).seconds, 2), JSON.stringify(ts.events.filter(e => e.ring === 1).map(e => e.seconds)));
+  check('a held gate across the change is measured in seconds there', near(model.timingOf(model.rhythm({rings: [model.ring({id: 'g', steps: 4, hits: [1], holds: [2]})]}), timeMap(stepped), 0).events[0].gateSeconds, .5 + 1));
+  check('the phase turns evenly in beats where the tempo changes', near(model.phaseAt(ts, 0, 2, timeMap(stepped)).fraction, .75));
+  const w = model.cycleOf(timeMap(waltz), 0, 2);
+  check('two bars of 3/4 at 90 BPM: 6 beats, 4 s, 6 counts', w.beats === 6 && near(w.seconds, 4) && w.counts === 6 && w.countsPerBar === 3);
+  const c68 = model.cycleOf(timeMap(compound), 0, 1);
+  check('a bar of 6/8 has 3 beats and six counted eighths', c68.beats === 3 && c68.counts === 6, JSON.stringify(c68));
+  const from = model.cycleOf(map, 6, 1);
+  check('a loop from the middle of the arrangement starts at the insertion point', from.start === 6 && from.label === '2.3' && near(from.seconds, 2), JSON.stringify(from));
+
+  // ---- Counting.
+  const bar = model.cycleOf(map, 0, 1), two = model.cycleOf(map, 0, 2);
+  const labels = (steps, c = bar) => Array.from({length: steps}, (_, i) => model.countOf(steps, c, i).label);
+  check('eighths count 1 & 2 & 3 & 4 &', same(labels(8), ['1', '&', '2', '&', '3', '&', '4', '&']));
+  check('triplets count 1 trip let', same(labels(12).slice(0, 6), ['1', 'trip', 'let', '2', 'trip', 'let']));
+  check('sixteenths count 1 e & a', same(labels(16).slice(0, 4), ['1', 'e', '&', 'a']));
+  check('quarters count the beats and halves the beats they fall on', same(labels(4), ['1', '2', '3', '4']) && same(labels(2), ['1', '3']));
+  check('three across four counts its own steps', same(labels(3), ['1', '2', '3']) && !model.countOf(3, bar, 1).onCount);
+  check('two bars count bar:beat', same(labels(8, two).slice(3, 6), ['1:4', '2:1', '2:2']));
+  check('the outer scale marks every count and the bar lines', model.countMarks(two).length === 8 && model.countMarks(two).filter(m => m.bar).length === 2);
+  check('6/8 eighths count 1 to 6', same(labels(6, c68), ['1', '2', '3', '4', '5', '6']));
+
+  // ---- Pattern material.
+  const pattern = model.patternOf(poly, 4);
+  check('the rhythm is Pattern Events in onset order with trigger keys', pattern.extent === 4 && pattern.events.every((e, i, a) => !i || a[i - 1].onset <= e.onset) && pattern.events.every(e => Object.keys(e).join() === 'onset,gate,key,velocity') && new Set(pattern.events.map(e => e.key)).size === 2, JSON.stringify(pattern));
+  const muted = {...poly, rings: [poly.rings[0], {...poly.rings[1], muted: true}]};
+  check('a muted Ring is left out', model.patternOf(muted, 4).events.length === 4);
+  check('at most four Rings', model.rhythm({rings: Array.from({length: 6}, (_, i) => model.ring({id: `r${i}`, steps: 2}))}).rings.length === 4);
+
+  console.log(JSON.stringify({ok: true, checks: results.length}, null, 1));
+} catch (error) {
+  console.log(JSON.stringify({ok: false, error: error.message, results}, null, 1));
+  process.exitCode = 1;
+}

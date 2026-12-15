@@ -131,7 +131,7 @@ async function main() {
     await open(empty);
     const actions = await page.$$eval('.studio-panel-actions .dock-action', nodes => nodes.map(n => ({value: n.dataset.value, label: n.textContent.trim(),
       shown: n.querySelector('.label-text').getBoundingClientRect().width > 1, icon: Boolean(n.querySelector('svg.icon')), pressed: n.getAttribute('aria-pressed')})));
-    check('Arrangement offers Keyboard and Microphone actions with icon and label', actions.length === 2 && actions[0].label === 'Keyboard' && actions[1].label === 'Microphone'
+    check('Arrangement offers Keyboard, Microphone and Beat Maker actions with icon and label', actions.map(a => a.label).join() === 'Keyboard,Microphone,Beat Maker'
       && actions.every(a => a.icon && a.pressed === 'false') && (width <= 880 || actions.every(a => a.shown)), JSON.stringify(actions));
     check('a closed dock adds no Draft lane or panel', !(await page.$(D)) && !(await page.$('#draft-row')));
     await shot('closed');

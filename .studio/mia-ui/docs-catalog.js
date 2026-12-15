@@ -210,6 +210,24 @@ export const DOCS = Object.freeze({
   'dock.microphone': {title: 'Microphone', text: [
     'Record against the song (up to 30 s from the insertion point, placed where you sang), or a free take of up to 30 s without the song.',
     'The microphone is never played back while recording. The take appears in the Draft lane.'], see: ['dock.listen', 'dock.keep-take']},
+  'dock.beats': {title: 'Beat Maker', text: [
+    'A circle of rhythm in the creative dock. Each Ring divides the same loop of bars into equal steps; the playhead turns over every Ring at once, so straight, triplet and three-against-four rhythms line up where they meet.',
+    'The rhythm lives in this page: playing it writes nothing to the project.'], see: ['beats.circle', 'beats.stroke', 'beats.rings', 'beats.play']},
+  'beats.circle': {title: 'Beat circle', text: [
+    'The loop runs clockwise from the top. The outer scale marks the counted beats of the meter (the bar line is longer); each Ring’s steps sit at equal angles.',
+    'A filled dot is struck, a ringed one accented, a hollow one rests, and an arc holds the stroke before it for longer. Click a step to apply the chosen stroke (Shift: Hold, Alt: Accent); click it again to rest.',
+    'Keyboard: Left and Right move along a Ring, Up and Down to the Ring outside or inside, Enter or Space applies the stroke and Delete rests.'], see: ['beats.stroke']},
+  'beats.stroke': {title: 'Stroke', text: [
+    'What a click on a step does: Hit, Accent (louder), Hold (the stroke before it lasts through this step) or Rest (silence).',
+    'A struck step sounds until its step and its holds end, so a rest is always silent.']},
+  'beats.rings': {title: 'Rings', text: [
+    'Up to four Rings, outermost first. Steps (1 to 24) divide the loop: 4 in a bar of 4/4 are quarter notes, 8 are eighths, 12 are eighth-note triplets, 3 lays three even strokes across the bar.',
+    'Changing the steps keeps every stroke that still falls on a step. Each Ring plays the click or a percussive Sound Object of the Shared library, prepared once and checked by its checksum; mute and remove are per Ring.']},
+  'beats.presets': {title: 'Start from', text: ['Replaces the Rings with a straight, a shuffled triplet or a three-against-four rhythm; the sounds chosen for the first Rings stay.']},
+  'beats.play': {title: 'Play the loop', text: [
+    'Loops the rhythm on the shared transport from the dock’s insertion point, at the tempo and meter the composition’s Tempo Map gives there. Edits are heard from the next step; Stop silences every stroke at once.',
+    'The transport’s Play, Stop and volume control the loop too; loading another source stops it.'], see: ['transport', 'beats.bars']},
+  'beats.bars': {title: 'Bars', text: ['How many bars of the meter at the insertion point one turn of the circle lasts.']},
   'dock.listen': {title: 'Listen', text: ['Plays the take alone on the transport, not with the arrangement.']},
   'dock.keep-take': {title: 'Keep and add', text: [
     'Keeping registers the complete take as a private project Recording (self-recorded, original) with the rights below; the count-in and every pass stay in it.',
@@ -429,6 +447,13 @@ export const TARGETS = Object.freeze([
   ['[data-understanding-form=harmonize], [data-understanding-form=bass]', 'understanding.harmonize-bass'],
   ['.transcribe-form', 'acoustic.transcribe'],
   ['[data-dock=mic-listen]', 'dock.listen'],
+  ['[data-action=creative-dock][data-value=beats], [data-dock=tool][data-value=beats]', 'dock.beats'],
+  ['.beat-step, [data-beat-circle]', 'beats.circle'],
+  ['[data-beat=stroke]', 'beats.stroke'],
+  ['.beat-ring-row, [data-beat=add-ring]', 'beats.rings'],
+  ['[data-beat=preset]', 'beats.presets'],
+  ['[data-beat=play], [data-beat=stop], [data-beat-where]', 'beats.play'],
+  ['[name=beat-bars]', 'beats.bars'],
   ['[data-take-form=keep]', 'take.keep'],
   ['.kb-mode-note', 'keyboard.musical-keys'],
   ['.kb-params', 'keyboard.transient-values'],
@@ -472,6 +497,7 @@ export const AREAS = Object.freeze([
   ['.acoustic-evidence', 'acoustic.analysis'],
   ['[data-lab-timeline]', 'lab.lanes'],
   ['.graph-center', 'soundlab.canvas'],
+  ['[data-beat-maker]', 'dock.beats'],
 ]);
 
 export function docEntry(id) {
