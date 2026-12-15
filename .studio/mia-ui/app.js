@@ -16,6 +16,7 @@ import {createPlayhead} from "/playhead.js";
 import {timeMap} from "/musical-time.js";
 import {createKeyboardPanel} from "/keyboard-panel.js";
 import {createCreativeDock, DOCK_LIMITS} from "/creative-dock.js";
+import {createArrangementCreator} from "/arrangement-create.js";
 import {continueStrip,projectDirectory,projectDetails,projectSelect,mixer,reviewMarkup} from "/workspace.js";
 import {createJobEvents} from "/job-events.js";
 import {createDocsMode} from "/docs-mode.js";
@@ -321,7 +322,9 @@ const performanceUI=createPerformanceUI({escape,op,notice,redraw:refreshStudio,e
 const productionUI=createProductionUI({escape,op,notice,redraw:refreshStudio,listen:(name,query,source)=>transport.load(name,audioURL(query),null,source),jobEvents});
 // A/B listening state is temporary and local to this page.
 const ab={slots:[null,null],active:0,match:true,matchable:null,graph:null,context:null,buffers:[null,null],held:[]};
-const composition=createCompositionEditor({escape,op,notice,redraw:refreshStudio,understanding,performance:performanceUI,production:productionUI,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,
+const creator=createArrangementCreator({currentDetail:()=>state.tab==='Studio'&&state.mode==='Arrangement'?state.detail:null,
+  snap:()=>composition.selection.snap,begin:choice=>dock.begin(choice)});
+const composition=createCompositionEditor({creation:creator,escape,op,notice,redraw:refreshStudio,understanding,performance:performanceUI,production:productionUI,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,
   playhead,playbackBeat:detail=>playhead.beat(detail),draftLane:(detail,percent)=>dock.laneMarkup(detail,percent)});
 setupStudioGestures({composition,currentDetail:()=>state.tab==='Studio'?state.detail:null,notice});
 let instrumentSelection={};
@@ -780,6 +783,7 @@ const actions = {
   'experiment-play':value=>{const [id,i]=value.split(':');const exp=state.experiments.find(e=>e.id===id);const v=exp.variants[i];audition(exp.source.name+' · '+v.changes[exp.parameter],v.audio?audioURL(v.audio):previewURL(v.preview),v.preview);},
   panel:key=>togglePanel(key),
   'creative-dock':tool=>dock.toggle(tool),
+  'arrangement-create':(_,control)=>creator.open(control),
   'studio-mode':mode=>navigate('Studio',mode),
   'sample-source':id=>{state.sampleSource=id;return navigate('Sample');},
   'resource-kind':kind=>{state.kind=kind;return navigate('Library');},
@@ -988,7 +992,7 @@ const actions = {
     {kind:'Arrangement',project:job.project,revision:job.revision,source:job.source});}
 };
 document.addEventListener('click',async e=>{
-  if(state.tab==='Studio'&&dock.onLaneClick(e))return;
+  if(state.tab==='Studio'&&(dock.onLaneClick(e)||creator.onLaneClick(e)))return;
   const el=e.target.closest('[data-action]');if(!el)return;
   try{await actions[el.dataset.action](el.dataset.value,el);}catch(err){notice(err.message,true);}
 });
@@ -1167,7 +1171,7 @@ document.addEventListener('keydown',async event=>{
   }
   if(event.key==='Escape'&&$('shortcut-sheet')){closeShortcuts();return;}
   if(event.defaultPrevented||event.target.closest('input,textarea,select,[contenteditable=true]'))return;
-  if(state.tab==='Studio'&&dock.onLaneKey(event))return;
+  if(state.tab==='Studio'&&(dock.onLaneKey(event)||creator.onKey(event)))return;
   if(event.key==='?'&&!event.ctrlKey&&!event.metaKey){event.preventDefault();openShortcuts();return;}
   // Arrow keys move focus between Clips without changing the selection; Enter or Space selects.
   const block=event.target.closest?.('.music-block,.section-marker');
