@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The Beat Maker's rhythm model (#134), without a browser: exact step positions of straight, triplet and 3:4 Rings,
 // holds as gates, rests, resizing, the loop schedule (adjacent windows, long runs without drift, the window bound),
-// the Tempo Map (a tempo change inside the cycle, other meters), counting and the Pattern Event shape. Run:
+// the Tempo Map (a tempo change inside the cycle, other meters), counting and the Pattern Event shape; and (issue 135)
+// the rhythm as Patterns, Clips and Tracks, read back and revised. Run:
 //   node .studio/tests/browser/verify-beat-maker-model.mjs
 import {timeMap} from '../../mia-ui/musical-time.js';
 import * as model from '../../mia-ui/beat-maker-model.js';
@@ -103,6 +104,56 @@ try {
   const muted = {...poly, rings: [poly.rings[0], {...poly.rings[1], muted: true}]};
   check('a muted Ring is left out', model.patternOf(muted, 4).events.length === 4);
   check('at most four Rings', model.rhythm({rings: Array.from({length: 6}, (_, i) => model.ring({id: `r${i}`, steps: 2}))}).rings.length === 4);
+
+  // ---- The arrangement (issue 135).
+  const line = model.ringLine(triplet.rings[1], {index: 1, bars: 2, sound: 'graph-paper-snap'});
+  check('a Ring is written into its Pattern description and read back', line === 'Beat Maker rhythm · ring 2 · 2 bars · 12 steps · x-xx-xx-xx-x · key 42 · sound graph-paper-snap'
+    && same(model.readRingLine(line), {index: 1, bars: 2, steps: 12, cells: triplet.rings[1].cells, key: 42, sound: 'graph-paper-snap'}), line);
+  check('another description is not a Beat Maker Ring', model.readRingLine('Melody from a take') === null && model.readRingLine('Beat Maker rhythm · ring 1 · 1 bar · 4 steps · xx · key 36') === null);
+  check('a read hold with nothing to hold is a rest', same(model.readRingLine('Beat Maker rhythm · ring 1 · 1 bar · 4 steps · -x-. · key 36').cells, ['rest', 'hit', 'hold', 'rest']));
+  const triggers = model.ringTriggers(triplet.rings[1], 4);
+  check('trigger Events in beats rounded to a millionth: held gates meet the next stroke exactly', triggers.every(e => e.kind === 'trigger')
+    && same(triggers.slice(0, 2), [{kind: 'trigger', beat: 0, duration: 0.666667, key: 42, velocity: 92}, {kind: 'trigger', beat: 0.666667, duration: 0.333333, key: 42, velocity: 92}])
+    && triggers.at(-1).beat + triggers.at(-1).duration === 4, JSON.stringify(triggers));
+  const plan = model.arrangePlan({value: straight, beats: 4, anchor: 4, arrangement: 8, repeats: 1, targets: [{instrument: 'kit'}, {track: 'hats'}], sounds: i => ['graph-low-punch', ''][i]});
+  check('Add: a new Track (authored as percussion) for a sound, the chosen Track for the other, one Pattern and Clip per Ring',
+    same(plan.steps.map(s => s.action), ['instrument_track_create', 'track_context_set', 'pattern_create', 'clip_place', 'pattern_create', 'clip_place'])
+    && same(plan.steps[1].args, {track_id: {$ref: [0, 'id']}, roles: ['percussion'], pitchedness: 'unpitched'}) && plan.steps[5].args.track === 'hats' && plan.steps[3].args.start === 4
+    && plan.steps[2].args.description.endsWith('sound graph-low-punch') && plan.steps[2].args.events.every(e => e.kind === 'trigger'), JSON.stringify(plan.steps.map(s => s.action)));
+  let refused = '';
+  try { model.arrangePlan({value: straight, beats: 4, anchor: 4, arrangement: 8, repeats: 2, targets: [{track: 'a'}, {track: 'b'}]}); } catch (error) { refused = error.message; }
+  check('a loop past the end is refused with the remedy', refused.includes('would end at beat 12') && refused.includes('Extend'), refused);
+  const extended = model.arrangePlan({value: straight, beats: 4, anchor: 4, arrangement: 8, repeats: 2, extend: true, targets: [{track: 'a'}, {track: 'b'}]});
+  check('Extend appends one Section exactly as long as needed and places the loop twice', same(extended.steps[0], {action: 'section_append', args: {name: 'Beat', duration: 4}})
+    && same(extended.steps.filter(s => s.action === 'clip_place').map(s => s.args.start), [4, 8, 4, 8]));
+  check('a silent or muted rhythm and too many repeats are refused', [() => model.arrangePlan({value: model.rhythm({rings: [model.ring({id: 'q', steps: 4})]}), beats: 4, anchor: 0, arrangement: 8, targets: []}),
+    () => model.arrangePlan({value: straight, beats: 4, anchor: 0, arrangement: 99, repeats: 9, targets: [{track: 'a'}, {track: 'b'}]})].every(f => { try { f(); return false; } catch { return true; } }));
+  const project = {beats: 8, patterns: [
+    {id: 'pa', revision: 1, duration: 4, description: model.ringLine(straight.rings[0], {index: 0, bars: 1, sound: 'graph-low-punch'}), events: model.ringTriggers(straight.rings[0], 4).map((e, i) => ({id: `a${i}`, ...e}))},
+    {id: 'pb', revision: 1, duration: 4, description: model.ringLine(straight.rings[1], {index: 1, bars: 1}), events: model.ringTriggers(straight.rings[1], 4).map((e, i) => ({id: `b${i}`, ...e}))},
+    {id: 'pm', revision: 1, duration: 4, description: 'A melody', events: []}],
+    clips: [{id: 'c1', pattern: 'pa', pattern_revision: 1, track: 't1', start: 0, duration: 4}, {id: 'c2', pattern: 'pb', pattern_revision: 1, track: 't2', start: 0, duration: 4},
+      {id: 'c3', pattern: 'pa', pattern_revision: 1, track: 't1', start: 4, duration: 4}, {id: 'c4', pattern: 'pm', pattern_revision: 1, track: 't3', start: 0, duration: 4}]};
+  const placed = model.placedRhythm(project, 'c2');
+  check('a placed rhythm gathers the Beat Maker Clips starting together, in Ring order, with their other placements', placed.start === 0 && same(placed.rings.map(r => r.clip), ['c1', 'c2'])
+    && same(placed.rings[0].others, ['c3']) && model.placedRhythm(project, 'c4') === null, JSON.stringify(placed.rings.map(r => r.clip)));
+  const reopened = model.rhythmOfPlaced(placed);
+  check('it opens as the same Rings', same(reopened.value.rings.map(r => r.cells), straight.rings.map(r => r.cells)) && reopened.value.bars === 1);
+  const edited = {...reopened.value, rings: [reopened.value.rings[0], model.strike(reopened.value.rings[1], 3, 'hit').ring]};
+  const revise = model.revisePlan({value: edited, beats: 4, anchor: 0, origins: reopened.origins, sources: reopened.origins.map(o => o.source), sounds: i => ['graph-low-punch', ''][i]});
+  check('Update derives only the changed Ring and moves only this Clip', same(revise.steps.map(s => s.action), ['pattern_derive', 'clip_update']) && same(revise.kept, [0])
+    && revise.steps[1].args.clip_id === 'c2' && same(revise.steps[1].args.pattern_revision, {$ref: [0, 'revision']}), JSON.stringify(revise.steps));
+  check('surviving Events keep their identities', revise.steps[0].args.events.length === 7 && revise.steps[0].args.events.filter(e => e.id).length === 7);
+  const everywhere = model.revisePlan({value: {...edited, rings: [model.strike(edited.rings[0], 1, 'hit').ring, edited.rings[1]]}, beats: 4, anchor: 0, origins: reopened.origins, sources: reopened.origins.map(o => o.source), everywhere: true, sounds: i => ['graph-low-punch', ''][i]});
+  check('with every placement chosen, the other Clips move too', everywhere.steps.some(s => s.action === 'clip_update_many' && same(s.args.clip_ids, ['c1', 'c3'])));
+  check('nothing changed is refused', (() => { try { model.revisePlan({value: reopened.value, beats: 4, anchor: 0, origins: reopened.origins, sources: reopened.origins.map(o => o.source), sounds: i => ['graph-low-punch', ''][i]}); return false; } catch (error) { return error.message.includes('no Ring changed'); } })());
+  const tracks = {instruments: [{id: 'n', sample_pitch: {mode: 'native'}}, {id: 'c', sample_pitch: {mode: 'chromatic', root_key: 60}}, {id: 's'}],
+    tracks: [{id: 'a', instrument: 'n'}, {id: 'b', instrument: 'c'}, {id: 'd', instrument: 's'}, {id: 'e', instrument: 's'}], track_context: [{track: 'e', pitchedness: 'unpitched'}, {track: 'b', pitchedness: 'unpitched'}]};
+  check('percussion Tracks: native samplers and unpitched Tracks, never a chromatic sampler', same(model.percussionTracks(tracks).map(t => t.id), ['a', 'e']));
+  const sound = {resource: 'graph-low-punch', owner: null};
+  const assets = [{id: 'g1', origin_kind: 'graph-sound', source: 'graph-low-punch', sound_owner: null, sample_pitch: {mode: 'native'}}, {id: 'g2', origin_kind: 'graph-sound', source: 'graph-low-punch', sound_owner: null, sample_pitch: {mode: 'chromatic'}}];
+  check('a native sampler of the same Sound Object is reused', model.soundInstrument({instruments: [{id: 'i2', engine: 'sfizz', sample_pitch: {mode: 'chromatic'}, assets: ['g2']}, {id: 'i1', engine: 'sfizz', sample_pitch: {mode: 'native'}, assets: ['g1']}]}, assets, sound)?.id === 'i1'
+    && model.soundInstrument({instruments: []}, assets, sound) === null);
 
   console.log(JSON.stringify({ok: true, checks: results.length}, null, 1));
 } catch (error) {

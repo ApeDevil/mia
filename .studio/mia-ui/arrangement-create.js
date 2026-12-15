@@ -2,10 +2,12 @@
 import {escape, icon} from '/ui.js';
 import {beatAt, clamp, snapBeat} from '/musical-edit.js';
 import {timeMap} from '/musical-time.js';
+import {percussionTracks, placedRhythm} from '/beat-maker-model.js';
 
 export const CREATE_TOOLS = Object.freeze([
   Object.freeze({id: 'microphone', label: 'Voice', glyph: 'voice', does: 'Record with the microphone'}),
   Object.freeze({id: 'keyboard', label: 'LYNXtone', glyph: 'keys', does: 'Play and capture notes'}),
+  Object.freeze({id: 'beats', label: 'Beat Maker', glyph: 'beats', does: 'Draw a rhythm in circles'}),
 ]);
 
 const round = value => Math.round(value * 1000) / 1000;
@@ -18,7 +20,9 @@ export function creationTargets(project, trackId, melodyTargets) {
   const playable = instruments.filter(instrument => !instrument.reason);
   const ownInstrument = (project.tracks || []).find(track => track.id === trackId)?.instrument;
   const instrument = playable.find(item => item.id === ownInstrument) || playable[0];
+  const percussion = percussionTracks(project).find(track => track.id === trackId);
   return {
+    beats: percussion ? {value: `track:${percussion.id}`, label: `Track ${percussion.name}`} : {value: '', label: 'new percussion Tracks'},
     microphone: audio ? {value: audio.id, label: `Audio Track ${audio.name}`} : {value: '', label: 'a new Audio Track'},
     keyboard: pitched ? {value: `track:${pitched.id}`, label: `Track ${pitched.name}`}
       : instrument ? {value: `instrument:${instrument.id}`, label: `a new Track playing ${instrument.name}`}
@@ -51,7 +55,7 @@ export function createArrangementCreator({currentDetail, snap, begin, loadTarget
     if (!writable(detail)) return '';
     return `<div class="arrange-row lane-row create-row${empty ? ' empty-arrangement' : ''}">
       <button type="button" class="track-head create-head" data-doc="studio.create" data-action="arrangement-create" data-track="" data-beat="${beatOf(detail)}" aria-label="${escape(describe(detail.project, '', beatOf(detail)))}">
-        <i class="stripe" aria-hidden="true"></i>${icon('add')}<span class="name"><strong>Add</strong><small>Voice · LYNXtone</small></span></button>
+        <i class="stripe" aria-hidden="true"></i>${icon('add')}<span class="name"><strong>Add</strong><small>Voice · LYNXtone · Beat Maker</small></span></button>
       <div class="track-lane create-lane" data-create-lane>${empty ? '<span class="create-hint" aria-hidden="true">Choose where the music starts</span>' : ''}${controlMarkup(detail, '')}</div></div>`;
   }
 
@@ -133,6 +137,17 @@ export function createArrangementCreator({currentDetail, snap, begin, loadTarget
 
   return {
     controlMarkup: (detail, trackId) => writable(detail) ? controlMarkup(detail, trackId) : '',
+    // A Clip the Beat Maker placed opens there again, with the other Rings placed with it.
+    async editRhythm(clipId) {
+      const detail = currentDetail();
+      const placed = writable(detail) && placedRhythm(detail.project, clipId);
+      if (placed) await begin({tool: 'beats', beat: placed.start, target: {value: '', label: ''}, edit: clipId});
+    },
+    rhythmMarkup(detail, clipId) {
+      if (!writable(detail)) return '';
+      const placed = placedRhythm(detail.project, clipId);
+      return placed ? `<button type="button" data-doc="beats.edit" data-action="beat-edit" data-value="${escape(clipId)}">${icon('beats')}<span class="label-text">Edit in Beat Maker</span></button>` : '';
+    },
     rowMarkup,
     open,
     close,

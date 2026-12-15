@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The Beat Maker (issue 134): a circular rhythm editor and loop audition in the creative dock.
+"""The Beat Maker (issues 134 and 135): a circular rhythm editor, loop audition and its rhythm in the arrangement.
 
-It adds no Core operation, schema or route and writes nothing: the rhythm is page-local, the loop plays on the page's
-one AudioContext as a deck of the shared transport, and the only Core operations it calls read the Shared library and
-prepare a Sound Object's preview. Its timing model is checked without a browser by
-tests/browser/verify-beat-maker-model.mjs and its behaviour by tests/browser/verify-beat-maker.cjs."""
+It adds no Core operation, schema or route. The rhythm is page-local until Add or Update, which write it only through
+existing revision-checked composition operations (a graph sample Instrument per sound, then one composition_apply);
+the loop plays on the page's one AudioContext as a deck of the shared transport, alone or over the current render.
+Its model is checked without a browser by tests/browser/verify-beat-maker-model.mjs and its behaviour by
+tests/browser/verify-beat-maker.cjs and tests/browser/verify-beat-maker-arrangement.cjs."""
 import re
 
 from tools import mia_http, studio
@@ -30,13 +31,34 @@ def test_the_model_is_pure_and_bounded():
         assert bound in model
 
 
-def test_the_beat_maker_reads_only_and_writes_nothing():
+def test_the_beat_maker_writes_only_through_existing_revision_checked_operations():
     editor = code("beat-maker.js")
-    assert set(re.findall(r"op\('([a-z_]+)'", editor)) == {"library", "sound"}
+    assert set(re.findall(r"op\('([a-z_]+)'", editor)) == {
+        "library", "sound", "graph_sound_preview",
+        "composition_inspect", "graph_instrument_create", "composition_apply", "composition_undo"}
+    # Every write carries the exact revision it was prepared against.
+    for call in ("op('graph_instrument_create', {project_id: current.project.id, revision: current.revision",
+                 "op('composition_apply', {project_id: project, revision: current.revision, steps: plan.steps})",
+                 "op('composition_undo', {project_id: added.project, revision: added.revision})"):
+        assert call in editor
     sources = "".join(code(name) for name in MODULES)
-    assert not re.search(r"composition_apply|composition_[a-z]+'|'render[_']|XMLHttpRequest|WebSocket|sendBeacon|EventSource|localStorage", sources)
+    # Rendering stays the app's own action (a button with data-action="render-project"); nothing here starts one.
+    assert not re.search(r"op\('render|XMLHttpRequest|WebSocket|sendBeacon|EventSource|localStorage", sources)
     assert len(re.findall(r"\bfetch\(", sources)) == 0
-    assert "fetchDecoded('/audio?' + new URLSearchParams({preview: preview.key}), {sha256: preview.sha256" in editor
+    assert "fetchDecoded('/audio?' + new URLSearchParams(preview.audio || {preview: preview.key}), {sha256: preview.sha256" in editor
+    # The song under the loop is the render of exactly this revision, within the decoded audio budget.
+    assert "fetchDecoded('/audio?' + query, {label: 'The render', limit: PCM_BUDGET})" in editor
+    assert "detail?.current_candidate ? `${detail.project.id}|${detail.revision}|" in editor
+
+
+def test_the_rhythm_becomes_trigger_patterns_on_percussion_tracks():
+    model = code("beat-maker-model.js")
+    for action in ("'instrument_track_create'", "'track_context_set'", "'pattern_create'", "'clip_place'", "'section_append'",
+                   "'pattern_derive'", "'clip_update'", "'clip_update_many'"):
+        assert action in model
+    assert "kind: 'trigger'" in model
+    assert "roles: ['percussion'], pitchedness: 'unpitched'" in model
+    assert "sample_pitch: {mode: 'native'}" in code("beat-maker.js")
 
 
 def test_the_loop_uses_the_page_clock_and_the_shared_transport():
@@ -48,20 +70,22 @@ def test_the_loop_uses_the_page_clock_and_the_shared_transport():
     assert "requestAnimationFrame" not in audio and "scheduleWindow(" in audio
 
 
-def test_the_dock_offers_the_beat_maker_but_the_arrangement_choice_does_not_yet():
+def test_the_dock_and_the_arrangement_choice_offer_the_beat_maker():
     dock = code("creative-dock.js")
     assert "['beats', 'Beat Maker', 'beats']" in dock
-    assert "createBeatMaker({op, transport, anchor: () => anchor()})" in dock
+    assert "createBeatMaker({op, transport, anchor: () => anchor(), refresh:" in dock
     assert dock.count("beats.unmount()") >= 3
+    assert "beatsBlock(" in dock
     create = code("arrangement-create.js")
-    assert "'beats'" not in create and "Beat Maker" not in create
+    assert "id: 'beats', label: 'Beat Maker'" in create
 
 
 def test_the_beat_maker_is_documented_for_docs_mode():
     catalog = (UI / "docs-catalog.js").read_text()
-    for entry in ("'dock.beats'", "'beats.circle'", "'beats.stroke'", "'beats.rings'", "'beats.play'", "'beats.bars'", "'beats.presets'"):
+    for entry in ("'dock.beats'", "'beats.circle'", "'beats.stroke'", "'beats.rings'", "'beats.play'", "'beats.bars'", "'beats.presets'",
+                  "'beats.song'", "'beats.add'", "'beats.edit'"):
         assert entry in catalog
     editor = (UI / "beat-maker.js").read_text()
     assert "Shift: Hold" not in editor and "Left and Right move along a Ring" not in editor
-    for name in ("verify-beat-maker-model.mjs", "verify-beat-maker.cjs"):
+    for name in ("verify-beat-maker-model.mjs", "verify-beat-maker.cjs", "verify-beat-maker-arrangement.cjs"):
         assert (studio.STUDIO / "tests" / "browser" / name).is_file()

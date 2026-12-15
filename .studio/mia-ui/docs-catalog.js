@@ -77,12 +77,14 @@ export const DOCS = Object.freeze({
   'studio.sections-index': {title: 'Song sections', text: ['Jumps to a Section of the arrangement. The menu beside the timeline appends a new Section at the end.']},
   'studio.create': {title: 'Add music here', text: [
     'A + follows the pointer along each Track at the snap grid; click it, or the empty lane, to add music at that position. The Add row starts a new Track. Focus a + and use the arrow keys to move it by a beat (Shift: a bar), then Enter.',
-    'Choose Voice or LYNXtone: the creative dock opens with its insertion point there and the Track it will add to. Nothing is written until you add the take or notes; Esc closes the choice.'],
-    see: ['studio.create-voice', 'studio.create-lynxtone', 'dock.keyboard', 'dock.microphone']},
+    'Choose Voice, LYNXtone or Beat Maker: the creative dock opens with its insertion point there and the Track it will add to. Nothing is written until you add the take, notes or rhythm; Esc closes the choice.'],
+    see: ['studio.create-voice', 'studio.create-lynxtone', 'studio.create-beats', 'dock.keyboard', 'dock.microphone', 'dock.beats']},
   'studio.create-voice': {title: 'Voice', text: [
     'Opens the microphone in the creative dock at this position. On an Audio Track the take is added to that Track; elsewhere to a new Audio Track.'], see: ['dock.microphone', 'dock.keep-take']},
   'studio.create-lynxtone': {title: 'LYNXtone', text: [
     'Opens the keyboard in the creative dock at this position. On a pitched Track the notes are added to that Track; elsewhere to a new Track playing a project Instrument. Without a project Instrument you can capture, but adding waits for one.'], see: ['dock.keyboard']},
+  'studio.create-beats': {title: 'Beat Maker', text: [
+    'Opens the Beat Maker in the creative dock with its loop starting at this position. On a percussion Track the first Ring is added to that Track; every other Ring gets a new percussion Track playing its sound.'], see: ['dock.beats', 'beats.add']},
   'dock.keyboard': {title: 'Keyboard in the Arrangement', text: [
     'Opens the creative dock with the musical keyboard: play along with the song or a loop, capture what you play and add it as notes at the insertion point.']},
   'understanding.panel': {title: 'Understanding', text: [
@@ -212,7 +214,7 @@ export const DOCS = Object.freeze({
     'The microphone is never played back while recording. The take appears in the Draft lane.'], see: ['dock.listen', 'dock.keep-take']},
   'dock.beats': {title: 'Beat Maker', text: [
     'A circle of rhythm in the creative dock. Each Ring divides the same loop of bars into equal steps; the playhead turns over every Ring at once, so straight, triplet and three-against-four rhythms line up where they meet.',
-    'The rhythm lives in this page: playing it writes nothing to the project.'], see: ['beats.circle', 'beats.stroke', 'beats.rings', 'beats.play']},
+    'The rhythm lives in this page until you add it: playing it writes nothing to the project.'], see: ['beats.circle', 'beats.stroke', 'beats.rings', 'beats.play', 'beats.add']},
   'beats.circle': {title: 'Beat circle', text: [
     'The loop runs clockwise from the top. The outer scale marks the counted beats of the meter (the bar line is longer); each Ring’s steps sit at equal angles.',
     'A filled dot is struck, a ringed one accented, a hollow one rests, and an arc holds the stroke before it for longer. Click a step to apply the chosen stroke (Shift: Hold, Alt: Accent); click it again to rest.',
@@ -222,12 +224,24 @@ export const DOCS = Object.freeze({
     'A struck step sounds until its step and its holds end, so a rest is always silent.']},
   'beats.rings': {title: 'Rings', text: [
     'Up to four Rings, outermost first. Steps (1 to 24) divide the loop: 4 in a bar of 4/4 are quarter notes, 8 are eighths, 12 are eighth-note triplets, 3 lays three even strokes across the bar.',
-    'Changing the steps keeps every stroke that still falls on a step. Each Ring plays the click or a percussive Sound Object of the Shared library, prepared once and checked by its checksum; mute and remove are per Ring.']},
+    'Changing the steps keeps every stroke that still falls on a step. Each Ring plays the click or a percussive Sound Object, prepared once and checked by its checksum; mute and remove are per Ring.',
+    'Percussion Sound Objects can become the Ring’s Instrument in the project. The click and the sounds under Audition only are for listening: give such a Ring a percussion Sound Object or a percussion Track before adding it.']},
   'beats.presets': {title: 'Start from', text: ['Replaces the Rings with a straight, a shuffled triplet or a three-against-four rhythm; the sounds chosen for the first Rings stay.']},
   'beats.play': {title: 'Play the loop', text: [
     'Loops the rhythm on the shared transport from the dock’s insertion point, at the tempo and meter the composition’s Tempo Map gives there. Edits are heard from the next step; Stop silences every stroke at once.',
     'The transport’s Play, Stop and volume control the loop too; loading another source stops it.'], see: ['transport', 'beats.bars']},
-  'beats.bars': {title: 'Bars', text: ['How many bars of the meter at the insertion point one turn of the circle lasts.']},
+  'beats.bars': {title: 'Bars', text: ['How many bars of the meter at the insertion point one turn of the circle lasts. A placed rhythm keeps its length while it is open.']},
+  'beats.song': {title: 'With the song', text: [
+    'Plays the loop over the current render of this revision: the passage of the song under the loop repeats with it, on the same clock and from the same start. Without a render of this revision, render the project first.',
+    'If the loop passes the end of the render it plays alone.']},
+  'beats.add': {title: 'Add to Arrangement', text: [
+    'Each sounding Ring becomes a Pattern of percussion triggers on its own Track, placed as Clips from the loop’s start, Times in a row. A new Track plays the Ring’s percussion Sound Object as a sampler at its own pitch; the project keeps one such Instrument per sound. Choose an existing percussion Track instead in the Ring’s menu.',
+    'Everything is one revision and one Undo step; registering a new Instrument is a revision before it, and stays after Undo. A loop that passes the end of the arrangement is added only with Extend, which appends a Section exactly long enough.',
+    'Muted and silent Rings are left out. The Patterns are ordinary Patterns: duplicate, move or update their Clips in the inspector.'], see: ['beats.edit', 'studio.clip']},
+  'beats.edit': {title: 'Edit in Beat Maker', text: [
+    'Opens a rhythm the Beat Maker placed, with every Ring placed at the same position, at its start. Edit it and listen as before.',
+    'Update writes the next revision of each Ring’s Pattern and moves only this placement to it; tick the other placements to move them too. Every other Clip keeps its revision. A muted Ring is left as it is, a removed Ring keeps its Clip, a new Ring is added at the rhythm’s start.',
+    'Stop editing keeps the Rings in the page as a new rhythm.'], see: ['beats.add']},
   'dock.listen': {title: 'Listen', text: ['Plays the take alone on the transport, not with the arrangement.']},
   'dock.keep-take': {title: 'Keep and add', text: [
     'Keeping registers the complete take as a private project Recording (self-recorded, original) with the rights below; the count-in and every pass stay in it.',
@@ -411,6 +425,7 @@ export const TARGETS = Object.freeze([
   ['[data-action=arrangement-create], .create-lane, .create-menu-where', 'studio.create'],
   ['[data-create-tool=microphone]', 'studio.create-voice'],
   ['[data-create-tool=keyboard]', 'studio.create-lynxtone'],
+  ['[data-create-tool=beats]', 'studio.create-beats'],
   ['[data-action=creative-dock][data-value=keyboard]', 'dock.keyboard'],
   ['[data-action=creative-dock][data-value=microphone]', 'dock.microphone'],
   ['[data-action=understanding][data-value=overlay]', 'understanding.overlay'],
@@ -454,6 +469,9 @@ export const TARGETS = Object.freeze([
   ['[data-beat=preset]', 'beats.presets'],
   ['[data-beat=play], [data-beat=stop], [data-beat-where]', 'beats.play'],
   ['[name=beat-bars]', 'beats.bars'],
+  ['.beat-song', 'beats.song'],
+  ['[data-beat=add], [data-beat-arrange], [name=beat-track], [name=beat-repeats], [name=beat-extend], [data-beat=undo]', 'beats.add'],
+  ['[data-beat=update], [data-beat=edit-stop], [name=beat-everywhere], [data-action=beat-edit]', 'beats.edit'],
   ['[data-take-form=keep]', 'take.keep'],
   ['.kb-mode-note', 'keyboard.musical-keys'],
   ['.kb-params', 'keyboard.transient-values'],

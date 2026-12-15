@@ -336,7 +336,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
         `<div class="clip-forms">${form("clip_move",trackSelect(p,clip.track)+field("At beat","start",clip.start),"Move Clip")}
         ${form("clip_duplicate",trackSelect(p,clip.track)+field("Copy at beat","start",clip.start+clip.duration),"Duplicate Clip")}
         <details><summary>Clip boundaries</summary>${form("clip_resize",field("At beat","start",clip.start)+field("Source start","source_start",clip.source_start)+field("Length","duration",clip.duration,.001),"Apply boundaries")}</details></div>
-        <div class="tools">${btn("Create independent variation","clip_unique")}${btn("Remove Clip","clip_remove")}
+        <div class="tools">${creation?.rhythmMarkup?.(detail,clip.id)||''}${btn("Create independent variation","clip_unique")}${btn("Remove Clip","clip_remove")}
         ${latest>clip.pattern_revision?btn("Use latest revision on Clip","clip_latest"):""}
         ${pattern?.id===clip.pattern&&pattern.revision!==clip.pattern_revision?btn("Use viewed revision on Clip","clip_update"):""}</div>`+
         `<details><summary>Apply a revision to selected Clips</summary>
