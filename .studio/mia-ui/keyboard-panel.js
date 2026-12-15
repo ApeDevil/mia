@@ -1204,6 +1204,12 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       if (plan) { plan = null; message = 'The insertion point moved: prepare the notes again to add them.'; drawStatus(); }
       drawTransfer();
     },
+    setTarget(value) {
+      if (!value || value === placement.target) return;
+      placement = {...placement, target: value};
+      if (plan) { plan = null; message = 'The target changed: prepare the notes again to add them.'; drawStatus(); }
+      drawTransfer();
+    },
     draft() {
       const project = detail?.project.id ?? null;
       if (recorder.recording) return {project, state: 'recording', seconds: recorder.seconds, anchor: placement.anchor, notes: [], count: capturedNotes, sound: soundName()};

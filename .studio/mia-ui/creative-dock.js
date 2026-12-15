@@ -73,6 +73,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
   let tool = DOCK_TOOLS.some(([id]) => id === saved.tool) ? saved.tool : 'keyboard';
   let detail = null, attachedProject = null, attached = false, keyboardHeld = false, message = '';
   const insertion = new Map();                 // project → beat (page-local, never written)
+  const keyboardTargets = new Map();
   // The microphone: Sample Lab's recorder in this dock's slot, created when the tool is shown and disposed on leaving.
   let recorder = null, take = null, takeProject = null, peaks = null, listenUrl = null, replaceAsked = false;
   let added = null, unplaced = null, placing = false, micTrack = '', micAudio = 'original', micWhere = 'captured';
@@ -599,6 +600,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
       keyboardHeld = true;
       await keyboard.mount(keyboardHost, detail, {dock: true});
       keyboard.setAnchor(anchor());
+      applyKeyboardTarget();
       overdub.setDetail(detail);
       overdub.mount(root.querySelector('[data-dock-overdub]'));
     } else if (keyboardHeld) { keyboardHeld = false; overdub.release(); overdub.unmount(); keyboard.unmount(); }
@@ -621,6 +623,11 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     tool = next; open = true; collapsed = false; save();
     // Studio repaints with the dock in its new state (attach shows the tool).
     await onLayout();
+  }
+
+  function applyKeyboardTarget() {
+    const target = keyboardTargets.get(projectId());
+    if (target && keyboardHeld) { keyboard.setTarget(target); keyboardTargets.delete(projectId()); }
   }
 
   keyboard.observe(() => { if (attached) { paintLane(); syncAnchorFromKeyboard(); } });
@@ -729,6 +736,16 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
       if (open && tool === next && !collapsed) return api.close();
       if (!open) closeEditor();
       return setTool(next);
+    },
+    async begin({tool: next, beat, target}) {
+      if (!detail || !DOCK_TOOLS.some(([id]) => id === next)) return;
+      if (next === 'keyboard') { if (target.value) keyboardTargets.set(projectId(), target.value); }
+      else micTrack = target.value;
+      setAnchor(beat);
+      message = `${next === 'keyboard' ? 'LYNXtone' : 'Voice'} at ${where(anchor())}, on ${target.label}.${target.missing ? ` ${target.missing}` : ''}`;
+      if (!open) closeEditor();
+      if (open && tool === next && !collapsed) { applyKeyboardTarget(); paintBar(); paintMicrophone(); return; }
+      await setTool(next);
     },
     async close() {
       if (recorder) await recorder.finish();

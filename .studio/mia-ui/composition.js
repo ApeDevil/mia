@@ -5,7 +5,7 @@ import {audioClipPlacement, quarterBpm, timeMap} from "/musical-time.js";
 import {vocalPhraseMarkup} from "/vocal-editor.js";
 
 // UI selection is ephemeral. Every edit is sent to the shared Core.
-export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, playhead, voices, vocalAudition, understanding, performance, production, draftLane}) {
+export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, playhead, voices, vocalAudition, understanding, performance, production, draftLane, creation}) {
   const selection = {project:null, audioClip:null, clip:null, pattern:null, revision:null, event:null, track:null, context:"track", snap:preference("snap","0"), zoom:0, rollZoom:48, pitchOffset:0, time:false, phrase:null, vocalNote:null, section:null};
   let preview, saving=false;
 
@@ -71,7 +71,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       return `<div class="arrange-row lane-row ${kind} ${familyClass(family[kind]||'pattern')} ${tag}">
       <button class="track-head" type="button" data-action="composition" data-command="track" data-value="${escape(track.id)}" aria-pressed="${selection.context==='track'&&selection.track===track.id}">
       <i class="stripe" aria-hidden="true"></i>${icon(glyph[kind]||'instrument')}<span class="name"><strong>${escape(track.name)}</strong><small>${escape([source,track.bus].filter(Boolean).join(' · '))}</small></span>${tag?'<i class="tag-dot" aria-hidden="true"></i>':''}</button>
-      <div class="track-lane" data-track="${escape(track.id)}" data-track-kind="${kind}">${material}</div></div>`;
+      <div class="track-lane" data-track="${escape(track.id)}" data-track-kind="${kind}">${material}${creation?.controlMarkup(detail,track.id)||''}</div></div>`;
     };
     function block(item,kind,label,content,row=0,extra='') {
       const glyphs={pattern:'pattern',rhythmic:'trigger',vocal:'sung',audio:'audio'};
@@ -126,7 +126,8 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
           ${p.sections.map((s,i)=>`<button type="button" class="music-block section-marker" data-action="composition" data-command="section" data-value="${i}" aria-pressed="${selection.section===i}" style="--at:${percent(s.start)}%;--length:${percent(s.end-s.start)}%">${escape(s.name)}</button>`).join('')}</div></div>
         ${p.schema_version===2?timeLanes(p,percent):''}
         ${understanding?.overlayRow(detail,percent)||''}
-        ${rows.join('')||'<p class="empty">This project has no arranged tracks.</p>'}
+        ${rows.join('')||(creation?.rowMarkup(detail,true)?'':'<p class="empty">This project has no arranged tracks.</p>')}
+        ${creation?.rowMarkup(detail,!rows.length)||''}
         ${draftLane?.(detail,percent)||''}
         ${regular?'':`<div class="bar-line-layer" aria-hidden="true">${map.barLines(0,p.beats-1e-9).map(b=>`<i style="left:${percent(b)}%"></i>`).join('')}</div>`}
         <div class="playhead-layer" aria-hidden="true"><div id="arrangement-playhead" hidden></div></div>

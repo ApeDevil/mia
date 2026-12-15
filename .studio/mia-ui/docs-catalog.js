@@ -75,6 +75,14 @@ export const DOCS = Object.freeze({
   'studio.snap': {title: 'Snap', text: ['The grid that moves and new events align to, in beats or triplets. Hold Alt while dragging to bypass it.']},
   'studio.detail-editor': {title: 'Detail editor', text: ['Shows or hides the editor for the selected Pattern, Clip or vocal phrase below the arrangement.']},
   'studio.sections-index': {title: 'Song sections', text: ['Jumps to a Section of the arrangement. The menu beside the timeline appends a new Section at the end.']},
+  'studio.create': {title: 'Add music here', text: [
+    'A + follows the pointer along each Track at the snap grid; click it, or the empty lane, to add music at that position. The Add row starts a new Track. Focus a + and use the arrow keys to move it by a beat (Shift: a bar), then Enter.',
+    'Choose Voice or LYNXtone: the creative dock opens with its insertion point there and the Track it will add to. Nothing is written until you add the take or notes; Esc closes the choice.'],
+    see: ['studio.create-voice', 'studio.create-lynxtone', 'dock.keyboard', 'dock.microphone']},
+  'studio.create-voice': {title: 'Voice', text: [
+    'Opens the microphone in the creative dock at this position. On an Audio Track the take is added to that Track; elsewhere to a new Audio Track.'], see: ['dock.microphone', 'dock.keep-take']},
+  'studio.create-lynxtone': {title: 'LYNXtone', text: [
+    'Opens the keyboard in the creative dock at this position. On a pitched Track the notes are added to that Track; elsewhere to a new Track playing a project Instrument. Without a project Instrument you can capture, but adding waits for one.'], see: ['dock.keyboard']},
   'dock.keyboard': {title: 'Keyboard in the Arrangement', text: [
     'Opens the creative dock with the musical keyboard: play along with the song or a loop, capture what you play and add it as notes at the insertion point.']},
   'understanding.panel': {title: 'Understanding', text: [
@@ -382,6 +390,9 @@ export const TARGETS = Object.freeze([
   ['#compose-snap, #compose-roll-snap', 'studio.snap'],
   ['#resources-toggle', 'studio.resources'],
   ['#editor-toggle', 'studio.detail-editor'],
+  ['[data-action=arrangement-create], .create-lane, .create-menu-where', 'studio.create'],
+  ['[data-create-tool=microphone]', 'studio.create-voice'],
+  ['[data-create-tool=keyboard]', 'studio.create-lynxtone'],
   ['[data-action=creative-dock][data-value=keyboard]', 'dock.keyboard'],
   ['[data-action=creative-dock][data-value=microphone]', 'dock.microphone'],
   ['[data-action=understanding][data-value=overlay]', 'understanding.overlay'],
