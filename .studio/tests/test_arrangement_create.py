@@ -25,10 +25,13 @@ def test_creating_reaches_no_core_operation_or_network_itself():
     assert "import('/melody-plan.js')" in source
 
 
-def test_only_voice_and_lynxtone_are_offered_until_beat_maker_exists():
-    tools = re.findall(r"id: '([a-z]+)', label: '([A-Za-z]+)'", code("arrangement-create.js"))
-    assert tools == [("microphone", "Voice"), ("keyboard", "LYNXtone")]
-    assert "beat" not in " ".join(label.lower() for _, label in tools)
+def test_voice_lynxtone_and_the_beat_maker_are_offered():
+    tools = re.findall(r"id: '([a-z]+)', label: '([A-Za-z ]+)'", code("arrangement-create.js"))
+    assert tools == [("microphone", "Voice"), ("keyboard", "LYNXtone"), ("beats", "Beat Maker")]
+    # Issue 135: the Beat Maker's target and a placed rhythm come from its pure model, with no request.
+    assert "from '/beat-maker-model.js'" in (UI / "arrangement-create.js").read_text()
+    assert "'beat-edit':clip=>creator.editRhythm(clip)" in (UI / "app.js").read_text()
+    assert "creation?.rhythmMarkup?.(detail,clip.id)" in (UI / "composition.js").read_text()
 
 
 def test_studio_hands_the_choice_to_the_creative_dock():
@@ -46,6 +49,6 @@ def test_studio_hands_the_choice_to_the_creative_dock():
 
 def test_the_affordance_is_documented_for_docs_mode():
     catalog = (UI / "docs-catalog.js").read_text()
-    for entry in ("'studio.create'", "'studio.create-voice'", "'studio.create-lynxtone'"):
+    for entry in ("'studio.create'", "'studio.create-voice'", "'studio.create-lynxtone'", "'studio.create-beats'"):
         assert entry in catalog
     assert 'data-doc="studio.create"' in (UI / "arrangement-create.js").read_text()

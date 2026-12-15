@@ -1286,6 +1286,16 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .beat-steps input { width:3.5em; text-align:center }
 .beat-steps button.icon-only, .beat-ring-row button.icon-only { width:28px; min-height:27px; padding:0 }
 .beat-ring-row select { max-width:12em }
+.beat-song, .beat-check, .beat-times { display:inline-flex; align-items:center; gap:4px; font-size:var(--text-md) }
+.beat-times input { width:3.5em; text-align:center }
+.beat-arrange { display:grid; gap:6px; padding-top:var(--space-2); border-top:1px solid var(--border) }
+.beat-arrange-where { display:flex; align-items:center; gap:6px; margin:0; color:var(--text-2); font-size:var(--text-sm); font-variant-numeric:tabular-nums }
+.beat-targets { list-style:none; margin:0; padding:0; display:grid; gap:4px }
+.beat-targets li { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
+.beat-targets select { max-width:16em }
+.beat-target-text { color:var(--text-2); font-size:var(--text-sm) }
+.beat-arrange-actions, .beat-added { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 }
+.beat-added { font-size:var(--text-sm) }
 /* The arrangement keeps a usable height while the dock is open; the dock shrinks first. */
 .studio-center:has(> .creative-dock) > .arrangement-scroll { min-height:120px }
 @media (max-width:880px) {

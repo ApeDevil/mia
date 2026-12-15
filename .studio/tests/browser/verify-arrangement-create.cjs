@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Creating in the Arrangement (issue 133) on synthetic projects: the + at a lane position and the Add row, the Voice and
-// LYNXtone choice, the creative dock opened at that position with the compatible Track, capture and Add through the
+// LYNXtone choice (Beat Maker: verify-beat-maker-arrangement.cjs), the creative dock opened at that position with the compatible Track, capture and Add through the
 // existing revision-checked operations, Undo, cancel without edits, selection, transport, keyboard and focus, Docs mode
 // and legacy projects. Run against a disposable workspace:
 //   MIA_UI_URL=http://127.0.0.1:8791/ MIA_THEME=dark MIA_VIEWPORT=1280x900 node verify-arrangement-create.cjs
@@ -128,8 +128,8 @@ async function main() {
     let mark = requests.length;
     await clickLaneAt('.create-lane', 2.2, emptyBefore.project.beats);
     let items = await menuItems();
-    check('clicking the empty lane opens the choice of Voice and LYNXtone, and no Beat Maker yet', items.map(i => i.tool).join() === 'microphone,keyboard'
-      && /Voice/.test(items[0].text) && /LYNXtone/.test(items[1].text) && !(await page.textContent('.create-menu')).includes('Beat'), JSON.stringify(items));
+    check('clicking the empty lane opens the choice of Voice, LYNXtone and Beat Maker (issue 135)', items.map(i => i.tool).join() === 'microphone,keyboard,beats'
+      && /Voice/.test(items[0].text) && /LYNXtone/.test(items[1].text) && /Beat Maker/.test(items[2].text), JSON.stringify(items));
     check('the choice names the position (snapped to the nearest beat) and the target', (await page.textContent('.create-menu-where')).includes('bar 1.3')
       && /new Audio Track/.test(items[0].text) && /needs a project Instrument/.test(items[1].text), JSON.stringify(items));
     check('the first choice has the focus', await page.evaluate(() => document.activeElement?.dataset.createTool) === 'microphone');

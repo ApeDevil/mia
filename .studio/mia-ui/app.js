@@ -784,6 +784,7 @@ const actions = {
   panel:key=>togglePanel(key),
   'creative-dock':tool=>dock.toggle(tool),
   'arrangement-create':(_,control)=>creator.open(control),
+  'beat-edit':clip=>creator.editRhythm(clip),
   'studio-mode':mode=>navigate('Studio',mode),
   'sample-source':id=>{state.sampleSource=id;return navigate('Sample');},
   'resource-kind':kind=>{state.kind=kind;return navigate('Library');},
