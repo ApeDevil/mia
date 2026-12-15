@@ -1247,6 +1247,45 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .create-menu [data-create-tool=microphone] > .icon { color:var(--audio-mark) }
 .create-menu [data-create-tool=keyboard] > .icon { color:var(--intent-mark) }
 .create-menu .create-missing { color:var(--state-warning) }
+/* Beat Maker: concentric Rings of equal steps, one playhead. Struck steps fill, rests stay hollow, a hold is an arc. */
+.beat-maker { display:grid; gap:var(--space-2) }
+.beat-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
+.beat-toolbar button { min-height:27px; padding:2px 8px; font-size:var(--text-md) }
+.beat-transport, .beat-presets, .beat-bars { display:inline-flex; align-items:center; gap:6px }
+.beat-strokes { margin:0 }
+.beat-where { color:var(--text-2); font-size:var(--text-sm); font-variant-numeric:tabular-nums }
+.beat-body { display:flex; flex-wrap:wrap; gap:var(--space-4); align-items:flex-start }
+.beat-circle { height:clamp(180px,calc(var(--creative-height,340px) - 120px),340px); width:auto; max-width:100%; aspect-ratio:1; flex:0 0 auto; overflow:visible; touch-action:manipulation }
+.beat-mark { stroke:var(--text-3); stroke-width:1 }
+.beat-mark.bar { stroke:var(--text); stroke-width:2 }
+.beat-mark-label { fill:var(--text-2); font-size:11px; text-anchor:middle; dominant-baseline:central; font-variant-numeric:tabular-nums }
+.beat-track { fill:none; stroke:var(--border); stroke-width:1.5 }
+.beat-hold { fill:none; stroke:var(--composition-mark); stroke-width:6; stroke-linecap:round; opacity:.75; pointer-events:none }
+.beat-step { cursor:pointer; outline:none }
+.beat-hit-area { fill:transparent }
+.beat-dot { fill:var(--surface-panel); stroke:var(--text-3); stroke-width:1.5 }
+.beat-dot.on-count { stroke:var(--text-2); stroke-width:2 }
+.beat-step[data-cell=hit] .beat-dot { fill:var(--composition-mark); stroke:var(--composition-mark) }
+.beat-step[data-cell=accent] .beat-dot { fill:var(--composition-ink); stroke:var(--composition-mark); stroke-width:3 }
+.beat-step[data-cell=hold] .beat-dot { fill:var(--composition-mark); stroke:none }
+.beat-step:hover .beat-dot { stroke:var(--text) }
+.beat-step:focus-visible .beat-hit-area { stroke:var(--focus); stroke-width:2 }
+.beat-step.now .beat-dot { stroke:var(--playhead); stroke-width:3 }
+.beat-ring.muted .beat-step, .beat-ring.muted .beat-hold { opacity:.4 }
+.beat-playhead { stroke:var(--playhead); stroke-width:2; stroke-linecap:round; pointer-events:none }
+.beat-count { fill:var(--text); text-anchor:middle; pointer-events:none }
+.beat-count-main { font-size:30px; font-weight:620; font-variant-numeric:tabular-nums }
+.beat-count-sub { font-size:13px; fill:var(--text-2) }
+.beat-side { display:grid; gap:var(--space-2); align-content:start; min-width:min(100%,280px); flex:1 1 280px }
+.beat-rings { list-style:none; margin:0; padding:0; display:grid; gap:4px }
+.beat-ring-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:3px 4px; border-radius:var(--radius-sm) }
+.beat-ring-row.current { background:var(--surface-hover) }
+.beat-ring-name { display:inline-flex; align-items:center; gap:6px; min-width:64px; font-size:var(--text-md) }
+.beat-swatch { width:10px; height:10px; border-radius:50%; border:2px solid var(--composition-mark); background:color-mix(in oklab,var(--composition-mark) calc(100% - var(--ring) * 30%),transparent) }
+.beat-steps { display:inline-flex; align-items:center; gap:2px }
+.beat-steps input { width:3.5em; text-align:center }
+.beat-steps button.icon-only, .beat-ring-row button.icon-only { width:28px; min-height:27px; padding:0 }
+.beat-ring-row select { max-width:12em }
 /* The arrangement keeps a usable height while the dock is open; the dock shrinks first. */
 .studio-center:has(> .creative-dock) > .arrangement-scroll { min-height:120px }
 @media (max-width:880px) {

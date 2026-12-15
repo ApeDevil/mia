@@ -22,6 +22,7 @@ const paths = {
   link:'M10 8l2-2a4 4 0 016 6l-2 2m-2 2-2 2a4 4 0 01-6-6l2-2m1 5 6-6',
   // Entity, state and action glyphs shared with the design reference.
   trigger:'M4 7h3v3H4zm6 0h3v3h-3zm6 0h3v3h-3zM4 14h3v3H4zm12 0h3v3h-3z',
+  beats:'M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0 M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M12 3v9',
   sung:'M9 18V6l10-2v12 M4 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0 M14 16a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0',
   spoken:'M4 5h16v10H10l-5 4v-4H4z M8 9h8M8 12h5',
   audio:'M2 12h2l2-5 3 10 3-13 3 15 3-9 2 4h2',
