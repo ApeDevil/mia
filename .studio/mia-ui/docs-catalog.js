@@ -2,7 +2,7 @@
 export const DOCS = Object.freeze({
   'docs-mode': {title: 'Docs mode', text: [
     'While Docs mode is on, every marked element explains itself instead of acting: click it, or focus it and press Enter, to read about it here. Nothing is played, edited or saved.',
-    'Use it now performs a marked button’s normal action once. Esc closes this sheet; Esc again, or the Docs button, leaves Docs mode.'],
+    'Use it now performs a marked button’s normal action once. Esc closes this sheet; Esc again, the Docs button or Ctrl+D (⌘D on a Mac) leaves Docs mode.'],
     see: ['header.nav', 'transport']},
 
   'destination.projects': {title: 'Projects', text: [
@@ -38,7 +38,7 @@ export const DOCS = Object.freeze({
     'The dot shows that Mia is running on this machine. The code names the running source commit; an asterisk means the source has local changes. Hover for the branch, environment and workspace.']},
   'header.theme': {title: 'Appearance', text: ['Switches between the dark and light themes. The choice is kept in this browser only.']},
   'header.inspector': {title: 'Inspector toggle', text: ['Shows or hides the inspector beside the workspace. It appears only where the workspace has something to inspect.'], see: ['studio.inspector']},
-  'header.docs': {title: 'Docs', text: ['Turns Docs mode on or off.'], see: ['docs-mode']},
+  'header.docs': {title: 'Docs', text: ['Turns Docs mode on or off. Ctrl+D (⌘D on a Mac) does the same from anywhere.'], see: ['docs-mode']},
   'workspace.tabs': {title: 'Views', text: ['The views of this workspace. They show the same project or material in different ways; switching never changes it.']},
   'project.select': {title: 'Active project', text: [
     'The project this workspace reads and writes. Patterns, Recordings and Instruments belong to their project; choosing another project changes nothing in either.']},

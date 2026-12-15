@@ -21,6 +21,8 @@ export function documentedTarget(element, destination) {
   return {id: destinationDoc(destination), element: null};
 }
 
+const isDocsShortcut = event => event.type === 'keydown' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'd';
+
 const disabledAt = (x, y) => [...document.querySelectorAll(':disabled')].filter(element => {
   const box = element.getBoundingClientRect();
   return box.width && box.height && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
@@ -80,7 +82,7 @@ export function createDocsMode({toggle, sheet, destination = () => ''}) {
     on = Boolean(value);
     root.dataset.docs = on ? 'on' : 'off';
     toggle.setAttribute('aria-pressed', String(on));
-    toggle.title = toggle.ariaLabel = on ? 'Leave Docs mode' : 'Docs mode: explain what you click';
+    toggle.title = toggle.ariaLabel = on ? 'Leave Docs mode (Ctrl+D)' : 'Docs mode: explain what you click (Ctrl+D)';
     if (on) {
       refresh();
       observer = new MutationObserver(() => { pending ||= requestAnimationFrame(refresh); });
@@ -118,6 +120,13 @@ export function createDocsMode({toggle, sheet, destination = () => ''}) {
       open(documentedTarget(document.activeElement, destination()));
     }
   };
+  const toggleShortcut = event => {
+    if (!isDocsShortcut(event)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!event.repeat) set(!on);
+  };
+  window.addEventListener('keydown', toggleShortcut, true);
   for (const type of POINTER_EVENTS) window.addEventListener(type, guard, true);
   for (const type of VALUE_EVENTS) window.addEventListener(type, guardValue, true);
   for (const type of KEY_EVENTS) window.addEventListener(type, guardKey, true);
