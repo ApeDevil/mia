@@ -2,6 +2,10 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## The Tonal Axis on every LYNXtone keyboard (#140)
+
+- The pitch line from the Academy now sits directly above the keys wherever LYNXtone appears: Studio → Keyboard, the LYNXtone keyboard in the Arrangement, and the Academy. It shows one octave of your current root and scale, the notes you hold as you play them, and the chord with its intervals; root, scale and register changes move it with the keys.
+
 ## sfizz Instruments played through Mia's Rust core (#124)
 
 - SFZ Instruments are now driven by Mia's Rust core instead of Python. The audio is bit for bit the same, and renders take about as long as before.

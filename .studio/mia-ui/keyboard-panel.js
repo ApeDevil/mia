@@ -13,7 +13,7 @@ import {DEFAULT_SETTINGS, DYNAMICS, FALLBACK_SCALES, CHROMATIC, RESERVED_CODES, 
   diagnose, survey, vilBinding, applyControl, createNoteState, noteName, chordName,
   tonalChoices, rootNames, scaleNotes} from '/keyboard-model.js';
 import {LYNX_V4} from '/lynx-v4-layout.js';
-import {editable, bindLayout, musicalKey, keyDiagram, handTonic} from '/keyboard-surface.js';
+import {editable, bindLayout, musicalKey, keyDiagram, handTonic, playableKeys, paintTonalAxis} from '/keyboard-surface.js';
 import {createAudition, referenceSound} from '/keyboard-audition.js';
 import {createSoundLibrary} from '/live-instrument.js';
 import {MAX_CAPTURE_NOTES, MAX_CAPTURE_SECONDS, createRecorder, performedNotes, placedNotes, noteRequests, buildCapturePlan} from '/keyboard-capture.js';
@@ -74,6 +74,8 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
   let inspectorEl = null, reveal = null;
   let calibrating = null;                 // {keys: [...ids], index}
   let message = '', profile = null, mapped = null, codeToKey = new Map(), bound = new Map();
+  // The hand whose register the Tonal Axis starts from: the hand that began what sounds now, so a two-hand chord keeps one axis.
+  let axisHand = 'right', lastAxis = null;
   const pressedKeys = new Map();          // source → layout key id (for highlighting)
   const controlSources = new Map();       // source → control held (sustain)
   const audition = createAudition({gain: preference('keyboard-gain', 0.5)});
@@ -213,6 +215,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
   function press(source, id, action, at) {
     if (selected !== id) { selected = id; queueMicrotask(paintSelected); }
     if (action.type === 'note') {
+      if (!notes.held.length && !notes.sustained.length) axisHand = profile.layout.keys.find(k => k.id === id)?.hand || axisHand;
       notes.press(source, action.key, velocity(), at);
       pressedKeys.set(source, id);
     } else if (action.control === 'sustain') {
@@ -656,7 +659,17 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     if (!container) return;
     const active = new Set(pressedKeys.values());
     for (const node of container.querySelectorAll('[data-kb-key]')) node.classList.toggle('held', active.has(node.dataset.kbKey));
+    paintAxis();
     drawStatus();
+  }
+  // The Tonal Axis above the keys: the held and sustained notes on one octave of the current scale, from the register of
+  // the hand that began them.
+  function paintAxis() {
+    const hands = registerHands();
+    if (!hands.length) return;
+    lastAxis = paintTonalAxis(container.querySelector('[data-kb-axis]'), {mapped, settings, hand: hands.includes(axisHand) ? axisHand : hands.at(-1),
+      name: key => noteName(key, mapped.flats), states: {played: [...notes.held, ...notes.sustained].map(n => n.key)},
+      chord: keys => chordName(keys, mapped.flats), label: 'Where the notes sit in pitch', legend: false});
   }
   function drawStatus() {
     const box = container?.querySelector('[data-kb-status]');
@@ -894,7 +907,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       ${calibrationView()}
       <div class="kb-instrument${hands.length === 2 ? ' two-hands' : ''}" data-kb-instrument>
         ${hands.includes('left') ? registerView('left') : ''}
-        <div class="kb-surface" tabindex="0" data-kb-surface aria-label="Musical keyboard: ${escape(profile.name)}">${diagram()}</div>
+        ${playableKeys({diagram: diagram(), attrs: `tabindex="0" data-kb-surface aria-label="Musical keyboard: ${escape(profile.name)}"`})}
         ${hands.includes('right') ? registerView('right') : ''}</div>
       ${tonalView()}
       <div class="kb-foot"><div class="kb-status tools" data-kb-status></div>
@@ -1231,7 +1244,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       voices: () => audition.voices, sounding: () => audition.sounding, stats: () => ({...audition.stats, scheduling: audition.stats.scheduling.slice(), log: audition.stats.log.slice()}),
       latency: () => audition.latency(), analyser: () => audition.analyser, context: () => audition.context,
       actions: () => Object.fromEntries([...mapped.actions].map(([id, a]) => [id, {...a, code: bound.get(id) || null}])),
-      settings: () => ({...settings}), profile: () => profileId, selected: () => selected, codes: () => Object.fromEntries(codeToKey), capture: () => capture && {notes: sourceNotes(), report: capture.report}, take: () => editor.probe(),
+      settings: () => ({...settings}), axis: () => lastAxis, profile: () => profileId, selected: () => selected, codes: () => Object.fromEntries(codeToKey), capture: () => capture && {notes: sourceNotes(), report: capture.report}, take: () => editor.probe(),
       recording: () => recorder.recording, plan: () => plan && {events: plan.events, steps: plan.steps},
       sound: () => ({...audition.sound.identity, family: audition.sound.family, capabilities: audition.sound.capabilities, bytes: audition.sound.bytes || 0}),
       sounds: () => ({size: sounds.size, bytes: sounds.bytes, keys: sounds.keys(), preparing: sounds.preparing, stats: {...sounds.stats}}),

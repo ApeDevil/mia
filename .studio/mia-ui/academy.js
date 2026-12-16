@@ -25,9 +25,8 @@
 import {escape, icon, preference, remember} from '/ui.js';
 import {FALLBACK_SCALES, createNoteState, noteName, chordName, validateLayout, codeLabel} from '/keyboard-model.js';
 import {LYNX_V4} from '/lynx-v4-layout.js';
-import {bindLayout, musicalKey, keyDiagram, handTonic} from '/keyboard-surface.js';
+import {bindLayout, musicalKey, keyDiagram, handTonic, playableKeys, paintTonalAxis} from '/keyboard-surface.js';
 import {createAudition} from '/keyboard-audition.js';
-import {tonalAxis, tonalAxisView} from '/tonal-axis.js';
 import {validateLesson, lessonSettings, startLesson, remapLesson, step as advance, currentStep, expected, unreachable, demonstration,
   targetDemonstration, question, replayShows, readProgress, recordStep, recordComplete, resumeIndex, today, placeText} from '/academy-model.js';
 import {LESSONS} from '/academy-lessons.js';
@@ -373,11 +372,8 @@ export function createAcademy({op}) {
   function paintAxis(expectedSwitches) {
     const host = container?.querySelector('[data-ac-axis]');
     if (!host) return;
-    const axis = tonalAxis({steps: mapped.scale.steps, tonic: 12 * (settings[axisHand()] + 1) + settings.root, scaleName: mapped.scale.name,
-      name: spell, states: axisStates(expectedSwitches), cues: answerCuesShown()});
-    const chord = axis.focus.keys.length > 2 ? chordName(axis.focus.keys, mapped.flats || axis.focus.keys.some(outOfKey)) : '';
-    lastAxis = axis;
-    host.innerHTML = tonalAxisView(axis, {chord, label: 'Where the notes sit in pitch'});
+    lastAxis = paintTonalAxis(host, {mapped, settings, hand: axisHand(), name: spell, states: axisStates(expectedSwitches), cues: answerCuesShown(),
+      chord: keys => chordName(keys, mapped.flats || keys.some(outOfKey)), label: 'Where the notes sit in pitch'});
   }
   function paintStatus() {
     const box = container?.querySelector('[data-ac-status]');
@@ -400,8 +396,7 @@ export function createAcademy({op}) {
       </div>
       <p class="kb-mode-note muted ${enabled ? 'on' : ''}">${enabled ? '<strong>Musical keys are on.</strong> Esc leaves; text fields and Ctrl/Alt/⌘ shortcuts keep working.'
         : 'Musical keys are off: keys type as usual. Turn them on, or click and hold a key below.'}</p>
-      <div class="ac-axis" data-ac-axis></div>
-      <div class="kb-surface ac-keys" tabindex="0" data-ac-surface aria-label="Musical keyboard: ${escape(layout.name)}">${diagram()}</div>
+      ${playableKeys({diagram: diagram(), classes: 'ac-keys', attrs: `tabindex="0" data-ac-surface aria-label="Musical keyboard: ${escape(layout.name)}"`, axisAttrs: 'data-ac-axis'})}
       <ul class="ac-legend" aria-label="What the marks mean">
         <li><svg viewBox="0 0 14 14" aria-hidden="true"><circle class="ac-mark-demo" cx="7" cy="7" r="4.5"/></svg>Sounding in a demonstration</li>
         <li><svg viewBox="0 0 14 14" aria-hidden="true"><rect class="ac-mark-expect" x="1.5" y="1.5" width="11" height="11" rx="3"/></svg>Play this now</li>

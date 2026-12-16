@@ -87,11 +87,11 @@ async function main() {
 
     const placement = await page.evaluate(sel => {
       const axisBox = document.querySelector(`${sel} [data-ac-axis]`).getBoundingClientRect();
-      const keys = document.querySelector(`${sel} [data-ac-surface]`).getBoundingClientRect();
-      return {axisBottom: axisBox.bottom, keysTop: keys.top, axisLeft: axisBox.left, axisRight: axisBox.right, page: document.documentElement.scrollWidth};
+      const frame = document.querySelector(`${sel} [data-ac-surface]`), keys = frame.querySelector('[data-kb-diagram]').getBoundingClientRect();
+      return {inFrame: frame.contains(document.querySelector(`${sel} [data-ac-axis]`)), axisBottom: axisBox.bottom, keysTop: keys.top, axisLeft: axisBox.left, axisRight: axisBox.right, page: document.documentElement.scrollWidth};
     }, root);
-    check('the axis sits directly above the keyboard, inside the page width', placement.axisBottom <= placement.keysTop + 1 && placement.keysTop - placement.axisBottom < 40
-      && placement.axisRight <= width && placement.page <= width, JSON.stringify(placement));
+    check('the axis sits directly above the keys in the keyboard frame, inside the page width', placement.inFrame && placement.axisBottom <= placement.keysTop + 1
+      && placement.keysTop - placement.axisBottom < 40 && placement.axisRight <= width && placement.page <= width, JSON.stringify(placement));
     let dom = await axisDom();
     check('free play shows C major from C4 to C5 at offsets 0 2 4 5 7 9 11 12', dom.scale.join() === '0,2,4,5,7,9,11,12' && dom.names.join(' ') === 'C4 D E F G A B C5'
       && dom.degrees.join('') === '12345678', JSON.stringify(dom));

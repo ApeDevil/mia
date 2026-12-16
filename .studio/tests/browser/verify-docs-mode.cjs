@@ -198,7 +198,7 @@ async function main() {
     check('a lesson starts again in normal mode', true);
     await toggleDocs(true);
     await page.waitForFunction(() => document.querySelector('#academy-panel [data-ac-surface]')?.dataset.doc === 'academy.keyboard');
-    const box = await page.locator('#academy-panel [data-ac-surface]').boundingBox();
+    const box = await page.locator('#academy-panel [data-ac-surface] [data-kb-diagram]').boundingBox();
     const sounding = () => page.evaluate(() => document.querySelectorAll('#academy-panel .kb-key.down, #academy-panel .kb-key.on, #academy-panel [data-down]').length);
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     check('the lesson keyboard opens its sheet and plays nothing', await sheetEntry() === 'academy.keyboard' && await sounding() === 0);

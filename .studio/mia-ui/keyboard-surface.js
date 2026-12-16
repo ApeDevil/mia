@@ -11,6 +11,7 @@
 // makes a request or stores anything.
 import {escape} from '/ui.js';
 import {binding, codeIndex, mapLayout, noteName} from '/keyboard-model.js';
+import {tonalAxis, tonalAxisView} from '/tonal-axis.js';
 
 // One diagram key unit in SVG user units.
 export const UNIT = 44;
@@ -84,5 +85,22 @@ export function keyDiagram({layout, mapped, bound = new Map(), zoom = 1, labels,
       aria-label="${escape(label || layout.name)}: ${keys.length} switches">${modules.join('')}${body}${hands}</svg>`;
 }
 
-// The tonic of a hand's register as a name (the text under each LYNXtone hand).
-export const handTonic = (settings, mapped, hand) => noteName(12 * (settings[hand] + 1) + settings.root, mapped.flats);
+// The tonic of a hand's register: the key its degree 1 plays, and its name (the text under each LYNXtone hand).
+export const registerTonic = (settings, hand) => 12 * (settings[hand] + 1) + settings.root;
+export const handTonic = (settings, mapped, hand) => noteName(registerTonic(settings, hand), mapped.flats);
+
+// The playable keys with the Tonal Axis (issue 128) directly above them, inside the one keyboard frame: every LYNXtone
+// surface draws its keys through this, so the axis is part of the keyboard wherever it appears. `attrs` are the
+// frame's own attributes (its data hook, tabindex and accessible name), `classes` its extra class names and `axisAttrs`
+// an extra data hook for the axis host.
+export const playableKeys = ({diagram, attrs, classes = '', axisAttrs = ''}) =>
+  `<div class="kb-surface${classes ? ` ${classes}` : ''}" ${attrs}><div class="kb-axis" data-kb-axis ${axisAttrs}></div>${diagram}</div>`;
+
+// The Tonal Axis of the effective mapping, one octave up from `hand`'s register tonic, with the notes `states` names
+// ({demo, expect, match, miss, played}: lists of keys) drawn into `host`. It reads only the state it is given, so a
+// key press repaints the axis and nothing else. Returns the axis model.
+export function paintTonalAxis(host, {mapped, settings, hand, name, states = {}, cues = true, chord = () => '', label, legend = true}) {
+  const axis = tonalAxis({steps: mapped.scale.steps, tonic: registerTonic(settings, hand), scaleName: mapped.scale.name, name, states, cues});
+  if (host) host.innerHTML = tonalAxisView(axis, {chord: axis.focus.keys.length > 2 ? chord(axis.focus.keys) : '', label, legend});
+  return axis;
+}

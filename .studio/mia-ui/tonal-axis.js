@@ -120,7 +120,7 @@ export function focusText(axis, chord = '') {
   return `${focus.names.join(' ')}${chord ? ` · ${chord}` : ''}${degrees ? ` · degrees ${degrees}` : ''} · ${steps}`;
 }
 
-export function tonalAxisView(axis, {chord = '', label = 'Tonal axis'} = {}) {
+export function tonalAxisView(axis, {chord = '', label = 'Tonal axis', legend: withLegend = true} = {}) {
   const positions = axis.positions.map(p => `<span class="ta-position ${p.inScale ? 'scale' : 'chromatic'}${p.endpoint ? ' endpoint' : ''}" style="left:${percent(p.offset)}" data-ta-offset="${p.offset}">
       <span class="ta-tick"></span>${p.inScale ? `<span class="ta-degree">${p.degree}</span><span class="ta-name">${text(p.name)}</span>` : ''}</span>`).join('');
   const gaps = axis.gaps.map(g => `<span class="ta-gap ${g.kind}" style="left:${percent(g.from)};width:${percent(g.size)}" data-ta-gap="${g.from}-${g.to}"
@@ -142,7 +142,7 @@ export function tonalAxisView(axis, {chord = '', label = 'Tonal axis'} = {}) {
       <div class="ta-line" aria-hidden="true">${positions}${notes}</div>
       <div class="ta-gaps" aria-hidden="true">${gaps}</div>
     </div>
-    <p class="ta-legend"><span>Spaced by pitch: each tick is one half step.</span>${legend}</p>
+    ${withLegend ? `<p class="ta-legend"><span>Spaced by pitch: each tick is one half step.</span>${legend}</p>` : ''}
     <figcaption class="ta-caption"><span data-ta-caption>${text(caption)}</span><span class="sr-only" data-ta-summary>${text(summary || 'No notes sounding.')}</span></figcaption>
   </figure>`;
 }
