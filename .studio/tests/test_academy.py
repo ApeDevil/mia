@@ -119,8 +119,23 @@ def test_the_tonal_axis_shows_the_lesson_state_in_pitch_space():
     assert "export function tonalAxis" in axis and "export function tonalAxisView" in axis
     assert not re.search(r"Date\.now|Math\.random", axis)
     academy = code("academy.js")
-    assert "from '/tonal-axis.js'" in academy
-    assert academy.index('class="ac-axis" data-ac-axis') < academy.index("data-ac-surface aria-label")
-    assert "tonalAxis({steps: mapped.scale.steps" in academy and "expected(run)" in academy
+    assert "playableKeys({diagram: diagram()" in academy and "axisAttrs: 'data-ac-axis'" in academy
+    assert "paintTonalAxis(host, {mapped, settings" in academy and "expected(run)" in academy
     for name in ("verify-tonal-axis.mjs", "verify-tonal-axis.cjs"):
         assert (studio.STUDIO / "tests" / "browser" / name).is_file()
+
+
+def test_every_lynxtone_surface_draws_the_tonal_axis_above_its_keys():
+    # Issue 140: the axis is part of the shared keyboard frame, ahead of the diagram, and every LYNXtone surface (Studio
+    # Keyboard, which the Arrangement dock mounts, and the Academy) draws its keys through it; none draws the axis itself.
+    surface = code("keyboard-surface.js")
+    assert "from '/tonal-axis.js'" in surface
+    frame = surface[surface.index("export const playableKeys"):]
+    assert frame.index("data-kb-axis") < frame.index("${diagram}")
+    callers = [name for name in ("keyboard-panel.js", "academy.js") if "playableKeys({diagram: diagram()" in code(name)]
+    assert callers == ["keyboard-panel.js", "academy.js"]
+    for path in UI.glob("*.js"):
+        if path.name not in ("keyboard-surface.js", "tonal-axis.js"):
+            assert "from '/tonal-axis.js'" not in code(path.name), path.name
+            assert "keyDiagram(" not in code(path.name) or path.name in callers, path.name
+    assert (studio.STUDIO / "tests" / "browser" / "verify-tonal-axis-surfaces.cjs").is_file()

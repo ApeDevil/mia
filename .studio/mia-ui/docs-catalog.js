@@ -251,7 +251,10 @@ export const DOCS = Object.freeze({
 
   'keyboard.surface': {title: 'Musical keyboard', text: [
     'Your keyboard as an instrument: each key shows the note or control it plays and the key that plays it. Turn on musical keys, or click and hold a key.'],
-    see: ['keyboard.musical-keys', 'keyboard.calibration']},
+    see: ['keyboard.tonal-axis', 'keyboard.musical-keys', 'keyboard.calibration']},
+  'keyboard.tonal-axis': {title: 'Tonal Axis', text: [
+    'One octave of the current scale from the tonic of the hand that began what sounds, spaced by half steps, with its degrees and note names. The notes you hold or sustain are marked on it; a chord shows its intervals. A note in another octave is marked with an arrow, a note outside the scale with its name.'],
+    see: ['keyboard.tonal', 'keyboard.register']},
   'keyboard.musical-keys': {title: 'Musical keys', text: [
     'While musical keys are on, keys play notes. Esc leaves; text fields and Ctrl/Alt/⌘ shortcuts keep working.']},
   'keyboard.make-instrument': {title: 'Make your own Instrument', text: [
@@ -503,6 +506,7 @@ export const TARGETS = Object.freeze([
   ['[data-ac-axis]', 'academy.tonal-axis'],
   ['[data-ac-status]', 'academy.status'],
   ['.kb-surface:not([data-ac-surface])', 'keyboard.surface'],
+  ['[data-kb-axis]:not([data-ac-axis])', 'keyboard.tonal-axis'],
 ]);
 
 export const AREAS = Object.freeze([

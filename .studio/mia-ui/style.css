@@ -1138,7 +1138,7 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .kb-perform button { min-height:28px; font-size:var(--text-sm) }
 .kb-instrument { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; align-items:stretch }
 .kb-instrument.two-hands { grid-template-columns:auto minmax(0,1fr) auto }
-.kb-instrument > .kb-surface { min-width:0; display:flex; align-items:center }
+.kb-instrument > .kb-surface { min-width:0; display:flex; flex-direction:column; justify-content:center }
 .kb-register { display:flex; flex-direction:column; align-items:stretch; gap:1px; margin:0; padding:2px 3px; min-width:44px;
   border:1px solid var(--border-subtle); border-radius:var(--radius); background:var(--surface-panel) }
 .kb-register-hand { font-size:var(--text-xs); color:var(--text-3); text-align:center }
@@ -1348,7 +1348,7 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .ac-keys .kb-key.ac-quiet { opacity:.45 }
 .ac-prompt { font-size:var(--text-md) }
 .ac-prompt strong { font-size:1.25em; letter-spacing:.02em }
-.ac-axis { width:100%; max-width:760px; margin-inline:auto }
+.kb-axis { width:100%; max-width:760px; margin-inline:auto; padding-bottom:var(--space-1) }
 .ta { margin:0; display:grid; gap:2px }
 .ta-track { position:relative; margin-inline:22px }
 .ta-intervals { position:relative; height:24px }
