@@ -10,6 +10,8 @@ UI = Path(__file__).resolve().parents[1] / "mia-ui"
 TOKENS = UI / "tokens.css"
 MIRROR = Path(__file__).resolve().parents[1] / "docs" / "design" / "tokens.json"
 FAMILIES = ("intent", "composition", "sound", "voice", "audio")
+AREAS = ("nav", "arrangement", "notes", "lynxtone", "voice", "beats", "mixer", "resources", "monitor", "review")
+LEVELS = ("base", "group", "raised", "hover", "press")
 COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|oklch|oklab)\(")
 
 # Machado, Oliveira and Fernandes (2009), severity 1.0, applied in linear sRGB. Qualification only.
@@ -172,3 +174,72 @@ def test_docs_mode_marks_stand_out_on_every_surface(theme):
         assert contrast(t["docs-mark"], t[surface]) >= 3, surface
     assert contrast(t["docs-ink"], t["docs-fill"]) >= 4.5
     assert contrast(t["docs-ink"], t["surface-panel"]) >= 4.5
+
+
+def mix(base, lift, amount):
+    """CSS color-mix(in srgb, base, lift amount%): interpolation of gamma-encoded sRGB channels."""
+    share = float(amount.rstrip("%")) / 100
+    return "#" + "".join(f"{round(255 * (a * (1 - share) + b * share)):02x}" for a, b in zip(rgb(base), rgb(lift)))
+
+
+def area_surfaces(t, area):
+    base = t[f"area-{area}"]
+    levels = {"base": base}
+    for level in LEVELS[1:]:
+        levels[level] = mix(base, t[f"area-{level}-lift"], t[f"area-{level}-amount"])
+    return levels
+
+
+def test_every_area_scope_resolves_one_area_base():
+    found = blocks()
+    scope = found["[data-area]"]
+    assert {"surface-canvas", "surface-lane", "surface-panel", "surface-header", "surface-raised", "surface-hover"} <= set(scope)
+    for area in AREAS:
+        assert found[f"[data-area={area}]"] == {"area-base": f"var(--area-{area})"}, area
+    for theme in ("dark", "light"):
+        assert {f"area-{area}" for area in AREAS} <= set(themes()[theme]), theme
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_text_states_and_marks_stay_legible_on_every_area(theme):
+    t = themes()[theme]
+    for area in AREAS:
+        levels = area_surfaces(t, area)
+        for level in ("base", "group", "raised"):
+            surface = levels[level]
+            where = (theme, area, level)
+            assert contrast(t["text"], surface) >= 7, where
+            assert contrast(t["text-2"], surface) >= 4.5, where
+            assert contrast(t["text-3"], surface) >= 3.5, where
+            # Disabled stays readable as a word, yet reads quieter than the quietest enabled text.
+            assert 2 <= contrast(t["text-disabled"], surface) < contrast(t["text-3"], surface), where
+            for state in ("state-warning", "state-error", "state-positive"):
+                assert contrast(t[state], surface) >= 4.5, (where, state)
+            assert contrast(t["focus"], surface) >= 3, where
+            assert contrast(t["select"], surface) >= 3, where
+            assert contrast(t["docs-mark"], surface) >= 3, where
+            for family in FAMILIES + ("structure",):
+                assert contrast(t[f"{family}-mark"], surface) >= 3, (where, family)
+            for tag in ("red", "orange", "yellow", "lime", "cyan", "blue", "purple", "pink", "grey"):
+                assert contrast(t[f"tag-{tag}"], surface) >= 3, (where, tag)
+        assert contrast(t["text"], levels["hover"]) >= 7, (theme, area, "hover")
+        assert contrast(t["text"], levels["press"]) >= 7, (theme, area, "press")
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_areas_are_subtle_and_distinct(theme):
+    t = themes()[theme]
+    bases = {area: oklab(t[f"area-{area}"], CVD["normal"]) for area in AREAS}
+    neutral = oklab(t["surface-panel"], CVD["normal"])
+    for area, lab in bases.items():
+        # A tint, not a colour: chroma stays far below every entity mark.
+        assert (lab[1] ** 2 + lab[2] ** 2) ** .5 < .035, (theme, area)
+        assert abs(lab[0] - neutral[0]) < .08, (theme, area)
+
+    def distance(a, b):
+        return 100 * sum((x - y) ** 2 for x, y in zip(bases[a], bases[b])) ** .5
+    assert min(distance("review", area) for area in AREAS if area != "review") >= 1.6, theme
+    side_by_side = ("arrangement", "notes", "lynxtone", "voice", "beats", "resources")
+    for i, a in enumerate(side_by_side):
+        for b in side_by_side[i + 1:]:
+            assert distance(a, b) >= .6, (theme, a, b)

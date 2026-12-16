@@ -67,3 +67,18 @@ def test_the_interaction_model_is_specified():
     assert "## Unified Studio interaction model" in page
     for view in ("`#studio?view=Editor", "`#studio?view=Keyboard", "`#studio?view=Mixer", "`#studio?view=Review"):
         assert view in page
+
+
+def test_every_studio_view_and_tool_has_a_workspace_area():
+    model = code("studio-model.js")
+    views = dict(re.findall(r"(\w+): '(\w+)'", re.search(r"VIEW_AREAS = Object\.freeze\(\{([^}]*)\}", model)[1]))
+    tools = dict(re.findall(r"(\w+): '(\w+)'", re.search(r"TOOL_AREAS = Object\.freeze\(\{([^}]*)\}", model)[1]))
+    assert set(views) == set(re.findall(r"'(\w+)'", re.search(r"STUDIO_VIEWS = Object\.freeze\(\[([^\]]*)\]", model)[1]))
+    assert set(tools) == set(re.findall(r"'(\w+)'", re.search(r"STUDIO_TOOLS = Object\.freeze\(\[([^\]]*)\]", model)[1]))
+    tokens = (UI / "tokens.css").read_text()
+    for area in {*views.values(), *tools.values(), "nav", "resources", "monitor"}:
+        assert f"[data-area={area}]" in tokens, area
+    page = (UI / "index.html").read_text()
+    assert 'class="app-header" data-area="nav"' in page and 'data-area="monitor"' in page and 'id="inspector" aria-label="Inspector" data-area="resources"' in page
+    assert "view.dataset.area=VIEW_AREAS[state.mode]" in code("app.js")
+    assert code("creative-dock.js").count("root.dataset.area = TOOL_AREAS[tool];") == 2

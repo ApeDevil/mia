@@ -38,6 +38,7 @@ import {assemble, recipeStep} from '/audio-edit.js';
 import {movePlacement, setPlacement} from '/capture-placement.js';
 import {pageContext} from '/page-audio.js';
 import {createBeatMaker} from '/beat-maker.js';
+import {TOOL_AREAS} from '/studio-model.js';
 
 export const DOCK_TOOLS = Object.freeze([['keyboard', 'Keyboard', 'keys'], ['microphone', 'Microphone', 'voice'], ['beats', 'Beat Maker', 'beats']]);
 const EXPANDS = Object.freeze({keyboard: ['Full Keyboard', 'Open the full Keyboard workspace'], microphone: ['Sample Lab', 'Open Sample Lab']});
@@ -603,6 +604,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
   // ---- Frame ------------------------------------------------------------------------------------------------
   function frame() {
     root.classList.toggle('collapsed', collapsed);
+    root.dataset.area = TOOL_AREAS[tool];
     root.innerHTML = `<div data-dock-bar></div><div class="creative-dock-body" data-dock-body ${collapsed ? 'hidden' : ''}>
       <div data-dock-overdub class="overdub" ${tool === 'keyboard' ? '' : 'hidden'}></div><div data-dock-keyboard ${tool === 'keyboard' ? '' : 'hidden'}></div><div data-dock-voice class="overdub" ${tool === 'microphone' ? '' : 'hidden'}></div><div data-dock-microphone ${tool === 'microphone' ? '' : 'hidden'}></div><div data-dock-beats ${tool === 'beats' ? '' : 'hidden'}></div></div>`;
     keyboardHost = root.querySelector('[data-dock-keyboard]');
@@ -613,6 +615,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     if (!detail || !attached) return;
     if (!root.querySelector('[data-dock-bar]')) frame();
     root.classList.toggle('collapsed', collapsed);
+    root.dataset.area = TOOL_AREAS[tool];
     root.querySelector('[data-dock-body]').hidden = collapsed;
     root.querySelector('[data-dock-keyboard]').hidden = tool !== 'keyboard';
     root.querySelector('[data-dock-overdub]').hidden = tool !== 'keyboard';

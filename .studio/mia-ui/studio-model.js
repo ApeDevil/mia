@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 export const STUDIO_VIEWS = Object.freeze(['Arrangement', 'Editor', 'Keyboard', 'Mixer', 'Review']);
 export const STUDIO_TOOLS = Object.freeze(['keyboard', 'microphone', 'beats']);
+export const VIEW_AREAS = Object.freeze({Arrangement: 'arrangement', Editor: 'notes', Keyboard: 'lynxtone', Mixer: 'mixer', Review: 'review'});
+export const TOOL_AREAS = Object.freeze({keyboard: 'lynxtone', microphone: 'voice', beats: 'beats'});
 
 export function readStudioRoute(params) {
   const asked = params.get('view');
