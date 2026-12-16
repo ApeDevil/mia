@@ -6,6 +6,10 @@
 
 - The pitch line from the Academy now sits directly above the keys wherever LYNXtone appears: Studio → Keyboard, the LYNXtone keyboard in the Arrangement, and the Academy. It shows one octave of your current root and scale, the notes you hold as you play them, and the chord with its intervals; root, scale and register changes move it with the keys.
 
+## Docs explanations open beside what you click
+
+- In Docs mode the explanation now opens right next to the control you clicked, below it when there is room and otherwise above or beside it, instead of in the top-right corner. It never covers the control and stays inside the window; for a large area it opens at the pointer.
+
 ## sfizz Instruments played through Mia's Rust core (#124)
 
 - SFZ Instruments are now driven by Mia's Rust core instead of Python. The audio is bit for bit the same, and renders take about as long as before.
