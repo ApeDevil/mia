@@ -48,9 +48,18 @@ async function main() {
     const target = page.locator(selector).first();
     await target.scrollIntoViewIfNeeded();
     const box = await target.boundingBox();
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    const at = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.click(...at);
     check(`${name} opens its sheet instead of acting`, await sheetEntry() === entry && writes.length === before,
       `${await sheetEntry()} · ${writes.slice(before)}`);
+    const near = await page.evaluate(([x, y]) => {
+      const sheet = document.getElementById('docs-sheet'), s = sheet.getBoundingClientRect();
+      const dx = Math.max(s.left - x, 0, x - s.right), dy = Math.max(s.top - y, 0, y - s.bottom);
+      return {covers: !dx && !dy, distance: Math.round(Math.hypot(dx, dy)), side: sheet.dataset.side,
+        inView: s.left >= 0 && s.top >= 0 && s.right <= innerWidth && s.bottom <= innerHeight};
+    }, at);
+    check(`${name} is explained beside it, not over it`, near.side && near.inView && !near.covers
+      && near.distance <= Math.max(box.width, box.height) / 2 + 12, JSON.stringify(near));
   };
   const visibleText = selector => page.evaluate(sel => (document.querySelector(sel)?.innerText || '').replace(/\s+/g, ' ').trim().length, selector);
   const title = `Docs check ${Date.now().toString(36)}`;

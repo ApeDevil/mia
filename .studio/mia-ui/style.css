@@ -1413,7 +1413,7 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 [data-docs=on] [data-doc-area] { cursor:help }
 [data-docs=on] [data-doc-area]:hover:not(:has([data-doc]:hover)) { outline:1px dashed var(--docs-mark); outline-offset:-1px }
 [data-docs=on] [data-doc-area][data-doc-open] { outline:2px solid var(--docs-mark); outline-offset:-2px }
-.docs-sheet { position:absolute; top:8px; right:8px; max-height:calc(100% - 16px); z-index:40; width:min(360px,calc(100% - 16px)); overflow:auto; display:flex; flex-direction:column; gap:10px; padding:12px 14px; background:var(--surface-panel); border:1px solid var(--docs-mark); border-radius:var(--radius-lg); box-shadow:var(--shadow-pop) }
+.docs-sheet { position:fixed; top:8px; left:8px; max-height:min(70vh,calc(100vh - 16px)); z-index:40; width:min(360px,calc(100vw - 16px)); overflow:auto; display:flex; flex-direction:column; gap:10px; padding:12px 14px; background:var(--surface-panel); border:1px solid var(--docs-mark); border-radius:var(--radius-lg); box-shadow:var(--shadow-pop) }
 .docs-sheet[hidden] { display:none }
 .docs-sheet-head { display:flex; align-items:center; gap:6px }
 .docs-sheet-head h2 { flex:1; margin:0; font-size:var(--text-lg); color:var(--docs-ink) }
