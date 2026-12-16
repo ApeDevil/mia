@@ -99,8 +99,10 @@ async function main() {
   };
   // The focus ring and its halo stand out from the area behind the focused control.
   const focusRing = async (selector, label) => {
+    await page.keyboard.press('Shift');
+    await page.$eval(selector, e => e.focus());
+    await page.keyboard.press('Shift');
     const outcome = await page.$eval(selector, e => {
-      e.focus();
       const style = getComputedStyle(e), ring = miaAreaProbe.parse(style.outlineColor);
       return {visible: e.matches(':focus-visible'), width: parseFloat(style.outlineWidth), ratio: ring && miaAreaProbe.contrast(ring, miaAreaProbe.backdrop(e.parentElement))};
     });
@@ -146,8 +148,8 @@ async function main() {
     });
     check('a selected Clip keeps its inset outline on the Arrangement tone', selection.ratio >= 3, JSON.stringify(selection));
     await focusRing('[data-command=zoom_in]', 'Arrangement toolbar');
-    await focusRing('#resource-panel button', 'resource panel');
-    await focusRing('.transport button', 'transport');
+    await focusRing('#resource-panel button:not(:disabled)', 'resource panel');
+    await focusRing('#volume', 'transport');
 
     // Disabled controls read quieter than enabled ones and keep their word.
     const disabled = await page.$$eval('#view button:disabled, .transport button:disabled', nodes => nodes.filter(n => n.offsetParent).map(n => {
@@ -164,7 +166,7 @@ async function main() {
       await page.waitForFunction(value => document.getElementById('creative-dock')?.dataset.area === value, expected);
       await settle(500);
       tones[expected] = await examine('#creative-dock', expected, `creative dock (${tool})`);
-      await focusRing('#creative-dock .creative-dock-bar button', `creative dock (${tool})`);
+      await focusRing('#creative-dock .creative-dock-bar button:not(:disabled)', `creative dock (${tool})`);
       await shot(`dock-${tool}`);
     }
     await page.click('#creative-dock [data-dock=close]');
