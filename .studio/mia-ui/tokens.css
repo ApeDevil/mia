@@ -2,6 +2,7 @@
    Mia design tokens. The only file in the interface that holds colour values.
    Layers: --ref-* (raw, never used by components) -> semantic (redefined per theme) -> component rules in style.css.
    Colour says what something is (entity family); outline, icon and wording say what is happening (state).
+   Area tone ([data-area]) says where you are and never stands for an entity or a state.
    Mirror: docs/design/tokens.json (checked by tests/test_design_tokens.py). */
 :root {
   --ref-neutral-0:#0f1113; --ref-neutral-1:#15181b; --ref-neutral-2:#1b1f23; --ref-neutral-3:#22272c; --ref-neutral-4:#2d3339;
@@ -15,6 +16,15 @@
   --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-6:24px; --space-8:32px;
   --radius-sm:3px; --radius:5px; --radius-lg:7px;
   --track-head:184px;
+
+  --type-panel-title:640 var(--text-md)/1.3 var(--font-ui);
+  --type-control:400 var(--text-md)/1.25 var(--font-ui);
+  --type-label:400 var(--text-sm)/1.3 var(--font-ui);
+  --type-caption:600 var(--text-xs)/1.3 var(--font-ui);
+  --type-figure:400 var(--text-xs)/1.3 var(--font-code);
+  --control-compact:28px; --pad-compact:2px var(--space-2);
+  --bar-pad:var(--space-1) var(--space-2); --bar-gap:var(--space-1);
+  --panel-pad:var(--space-2) var(--space-3); --panel-gap:var(--space-2);
 }
 
 :root, [data-theme=dark] {
@@ -43,7 +53,7 @@
   --analysis-ink:#c9d1d9; --analysis-line:#8d98a3;
 
   /* Operational states: always with an icon and a word. */
-  --state-warning:#ebdb58; --state-error:#f26a61; --state-positive:#78d694;
+  --state-warning:#ebdb58; --state-error:#f4716a; --state-positive:#78d694;
   --state-error-surface:#3a1d1b; --state-warning-surface:#33300f;
   --docs-mark:#bdf03a; --docs-fill:#27300d; --docs-ink:#e4f8b0;
   --meter-low:#6f7b86; --meter-mid:#d9dde1; --meter-hot:var(--state-warning); --meter-clip:var(--state-error);
@@ -53,6 +63,13 @@
   --tag-red:#e0645c; --tag-orange:#e38a3e; --tag-yellow:#d8c24a; --tag-lime:#93c55a; --tag-cyan:#4fb6d3;
   --tag-blue:#6f8ff0; --tag-purple:#a782e6; --tag-pink:#e07bb5; --tag-grey:#9aa3ab;
   --shadow-pop:0 8px 24px #0000008c;
+
+  --area-nav:#111315; --area-arrangement:#181e26; --area-notes:#1c1b29; --area-lynxtone:#142322; --area-voice:#261b20;
+  --area-beats:#221c2b; --area-mixer:#20231b; --area-resources:#1c1e21; --area-monitor:#101214; --area-review:#28201b;
+  --area-group-lift:var(--ref-white); --area-group-amount:3%;
+  --area-raised-lift:var(--ref-white); --area-raised-amount:7%;
+  --area-hover-lift:var(--ref-white); --area-hover-amount:12%;
+  --area-press-lift:var(--ref-black); --area-press-amount:28%;
 }
 
 [data-theme=light] {
@@ -73,7 +90,7 @@
   --audio-mark:#932959; --audio-fill:#ffdce8; --audio-fill-hi:#fac8d8; --audio-ink:#5e233b;
   --structure-mark:#7a715e; --structure-fill:#ebe7e1; --structure-fill-hi:#dbd7ce; --structure-ink:#3f3a2f;
   --analysis-ink:#3a4148; --analysis-line:#6c737a;
-  --state-warning:#887000; --state-error:#c22826; --state-positive:#21763c;
+  --state-warning:#766200; --state-error:#c22826; --state-positive:#21763c;
   --state-error-surface:#fdeceb; --state-warning-surface:#fbf6d9;
   --docs-mark:#4f7300; --docs-fill:#eef6d2; --docs-ink:#2c4000;
   --meter-low:#9aa3ab; --meter-mid:#3a4148;
@@ -81,6 +98,12 @@
   --tag-red:#c23b33; --tag-orange:#b85f12; --tag-yellow:#8f7a00; --tag-lime:#4f7d1f; --tag-cyan:#0f7894;
   --tag-blue:#3558c4; --tag-purple:#7448b8; --tag-pink:#b23d82; --tag-grey:#6c737a;
   --shadow-pop:0 8px 24px #0000002e;
+  --area-nav:#f3f3f0; --area-arrangement:#eef2f7; --area-notes:#f2f1f9; --area-lynxtone:#edf6f4; --area-voice:#f9f1f4;
+  --area-beats:#f7eff8; --area-mixer:#f2f4ec; --area-resources:#f2f3f4; --area-monitor:#efefeb; --area-review:#f7ecdf;
+  --area-group-lift:var(--ref-white); --area-group-amount:70%;
+  --area-raised-lift:var(--ref-black); --area-raised-amount:3%;
+  --area-hover-lift:var(--ref-black); --area-hover-amount:7%;
+  --area-press-lift:var(--ref-white); --area-press-amount:50%;
 }
 
 /* Family scopes: components read --fam-*; one class sets which family. */
@@ -93,3 +116,17 @@
 .tag-red { --tag:var(--tag-red) } .tag-orange { --tag:var(--tag-orange) } .tag-yellow { --tag:var(--tag-yellow) }
 .tag-lime { --tag:var(--tag-lime) } .tag-cyan { --tag:var(--tag-cyan) } .tag-blue { --tag:var(--tag-blue) }
 .tag-purple { --tag:var(--tag-purple) } .tag-pink { --tag:var(--tag-pink) } .tag-grey { --tag:var(--tag-grey) }
+
+[data-area] {
+  --area-group:color-mix(in srgb,var(--area-base),var(--area-group-lift) var(--area-group-amount));
+  --area-raised:color-mix(in srgb,var(--area-base),var(--area-raised-lift) var(--area-raised-amount));
+  --area-hover:color-mix(in srgb,var(--area-base),var(--area-hover-lift) var(--area-hover-amount));
+  --area-press:color-mix(in srgb,var(--area-base),var(--area-press-lift) var(--area-press-amount));
+  --surface-canvas:var(--area-press); --surface-lane:var(--area-base); --surface-panel:var(--area-group); --surface-header:var(--area-group);
+  --surface-raised:var(--area-raised); --surface-hover:var(--area-hover);
+}
+[data-area=nav] { --area-base:var(--area-nav); } [data-area=arrangement] { --area-base:var(--area-arrangement); }
+[data-area=notes] { --area-base:var(--area-notes); } [data-area=lynxtone] { --area-base:var(--area-lynxtone); }
+[data-area=voice] { --area-base:var(--area-voice); } [data-area=beats] { --area-base:var(--area-beats); }
+[data-area=mixer] { --area-base:var(--area-mixer); } [data-area=resources] { --area-base:var(--area-resources); }
+[data-area=monitor] { --area-base:var(--area-monitor); } [data-area=review] { --area-base:var(--area-review); }

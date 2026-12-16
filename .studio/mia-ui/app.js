@@ -17,7 +17,7 @@ import {timeMap} from "/musical-time.js";
 import {createKeyboardPanel} from "/keyboard-panel.js";
 import {createCreativeDock, DOCK_LIMITS} from "/creative-dock.js";
 import {createArrangementCreator, creationTargets} from "/arrangement-create.js";
-import {STUDIO_VIEWS, readStudioRoute, studioRouteParams, toolForSelection} from "/studio-model.js";
+import {STUDIO_VIEWS, VIEW_AREAS, readStudioRoute, studioRouteParams, toolForSelection} from "/studio-model.js";
 import {placedRhythm} from "/beat-maker-model.js";
 import {continueStrip,projectDirectory,projectDetails,projectSelect,mixer,reviewMarkup} from "/workspace.js";
 import {createJobEvents} from "/job-events.js";
@@ -546,13 +546,13 @@ function studioFrame(projects, detail, production){
   if(state.mode==='Editor')return heading+`<div class="studio-page editor-page">
     ${project.schema_version===2?composition.patterns(detail):''}<div class="detail-stack"><div id="detail-content">${composition.editor(detail)+studioInstruments(detail)}</div>
       ${vocalWorkbench(detail,state.vocalVoices,composition.selection)}</div></div>`;
-  return heading+`<div class="studio-body"><aside class="resource-panel" id="resource-panel" ${panels.resources?'':'hidden'}>
+  return heading+`<div class="studio-body"><aside class="resource-panel" id="resource-panel" data-area="resources" ${panels.resources?'':'hidden'}>
     <div class="resize-handle" data-resize="resources" title="Drag to resize resources"></div><div class="section-heading"><h2>Resources</h2></div>
     <div id="resource-content">${project.schema_version===2?composition.patterns(detail):'<p class="quiet">Pattern placements require a v2 composition.</p>'}</div>
     <div class="tools">${iconButton('library','Open Library','nav','Library')}${iconButton('sung','Open voices','voices')}${iconButton('voice','Vocal authoring','open-vocal-editor')}</div></aside>
     <div class="studio-center">${composition.toolbar(detail)}${composition.progress(detail)}
     ${composition.arrange(detail)}
-    <section class="detail-dock" id="detail-dock" ${panels.editor?'':'hidden'}><div class="resize-handle" data-resize="editor" title="Drag to resize editor"></div>
+    <section class="detail-dock" id="detail-dock" data-area="notes" ${panels.editor?'':'hidden'}><div class="resize-handle" data-resize="editor" title="Drag to resize editor"></div>
       <div class="section-heading"><h2>Detail editor</h2>${button('Close','panel','editor')}</div>
       <div id="detail-content">${composition.editor(detail)+studioInstruments(detail)}</div></section>
     ${dock.open?'<div id="creative-dock-slot"></div>':''}</div></div>`;
@@ -590,6 +590,7 @@ async function renderWorkspace(tab) {
   if(!(tab==='Studio'&&state.mode==='Arrangement'))void dock.leave();
   $('nav').innerHTML=destinations.map(([id,glyph])=>`<button type="button" data-action="nav" data-value="${id}" title="${id}" ${parent===id?'aria-current="page"':''}>${icon(glyph)}<span class="nav-caption">${id}</span></button>`).join('');
   view.className=tab==='Studio'?'studio-view':'';
+  if(tab==='Studio')view.dataset.area=VIEW_AREAS[state.mode];else delete view.dataset.area;
   contextBar();
   inspector.innerHTML='';
   if(repaintInspector(parent))showInspector();

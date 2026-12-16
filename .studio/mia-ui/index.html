@@ -7,7 +7,7 @@
 </head>
 <body>
 <div class="shell">
-  <header class="app-header">
+  <header class="app-header" data-area="nav">
     <button id="nav-toggle" type="button" aria-label="Workspaces menu" aria-controls="nav" aria-expanded="false" title="Workspaces"></button>
     <a class="brand" href="#projects" aria-label="Mia" title="Projects">
     <!-- Harmonic-ribbon wordmark from docs/brand/mia-harmonic-ribbon.svg, coloured by the theme tokens (tests keep the paths equal). -->
@@ -21,9 +21,9 @@
     <button id="docs-toggle" type="button" aria-pressed="false" aria-controls="docs-sheet"></button><button id="theme-toggle" type="button"></button><button id="inspector-toggle" type="button" aria-label="Toggle inspector" aria-controls="inspector" title="Toggle inspector"></button>
   </header>
   <div class="panels"><main id="view" aria-label="Workspace"><p class="loading">Loading Mia…</p></main>
-    <aside class="inspect" id="inspector" aria-label="Inspector" hidden></aside>
+    <aside class="inspect" id="inspector" aria-label="Inspector" data-area="resources" hidden></aside>
     <aside class="docs-sheet" id="docs-sheet" role="dialog" aria-modal="false" aria-labelledby="docs-sheet-title" hidden></aside></div>
-  <footer class="transport" aria-label="Audio transport">
+  <footer class="transport" aria-label="Audio transport" data-area="monitor">
     <div class="transport-source"><small id="playback-kind">MONITOR</small><strong id="playing">Nothing queued</strong></div>
     <div id="transport-controls" class="transport-controls"></div>
     <div class="seek-group"><output id="current-time">0:00</output><input id="seek" type="range" min="0" max="1" value="0" step="any" aria-label="Playback position" disabled><output id="total-time">0:00</output></div>

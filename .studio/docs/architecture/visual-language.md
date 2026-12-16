@@ -22,6 +22,32 @@ Dark is the default and light is the alternative. The theme toggle sits in the c
 
 The colour-vision simulation is a qualification tool and not an interface feature.
 
+## Workspace areas
+
+A subtle tone says where you are; it never says what something is or what is happening ([#145](https://github.com/ApeDevil/mia/issues/145)). The tone sits behind everything else: entity families, Track colours, selection, focus and state cues keep their own colours and their non-colour cues on every area. An area is also always named by a heading, a title, a pressed view tab or a landmark label, so the tone is never the only cue.
+
+| Area | Where | Dark base | Light base |
+| --- | --- | --- | --- |
+| `nav` | application header | `#111315` | `#f3f3f0` |
+| `arrangement` | Studio Arrangement (bar, toolbar, lanes) | `#181e26` | `#eef2f7` |
+| `notes` | detail editor and the Editor view | `#1c1b29` | `#f2f1f9` |
+| `lynxtone` | the Keyboard tool and the Keyboard view | `#142322` | `#edf6f4` |
+| `voice` | the Microphone tool | `#261b20` | `#f9f1f4` |
+| `beats` | the Beat Maker tool | `#221c2b` | `#f7eff8` |
+| `mixer` | the Mixer view | `#20231b` | `#f2f4ec` |
+| `resources` | resource panel and inspector | `#1c1e21` | `#f2f3f4` |
+| `monitor` | transport | `#101214` | `#efefeb` |
+| `review` | the Review view, a muted warm tone of its own | `#28201b` | `#f7ecdf` |
+
+An element joins an area with `data-area`: the header, inspector and transport in `index.html`, the Studio workspace by its view (`VIEW_AREAS` in `studio-model.js`), the creative dock by its tool (`TOOL_AREAS`), the resource panel and the detail editor by their markup. Elsewhere the shell stays neutral. Within an area, `tokens.css` derives four levels from the base and points the shell surface tokens at them, so components keep using `--surface-*`:
+
+- **Base** (`--area-base`): the area itself, its lanes and bars (`--surface-lane`).
+- **Grouped** (`--area-group`): cards, track headers and grouped toolbars (`--surface-panel`, `--surface-header`).
+- **Raised** (`--area-raised`) and **hover** (`--area-hover`): controls and their hover (`--surface-raised`, `--surface-hover`).
+- **Pressed** (`--area-press`): a pressed control (`--surface-canvas`).
+
+In the dark theme the levels lift towards white; in the light theme cards lift towards white and controls step towards black, as the neutral light surfaces do. `tests/test_design_tokens.py` checks every area and level in both themes: text, quiet text, state words, focus, selection, Docs marks, entity marks and Track colours keep their contrast; disabled text stays readable yet quieter than quiet text; tones stay tints (OKLab chroma below 0.035); areas shown side by side differ; Review differs from every other area. `tests/browser/verify-workspace-areas.cjs` checks the running Studio: each area's tone, name and text contrast against what is actually behind it, the focus ring, the selected Clip's outline and disabled controls.
+
 ## Entity families
 
 | Family | Material | Glyph |
@@ -81,8 +107,8 @@ Personal preferences stay in the browser. These are the theme, zoom, panel sizes
 
 ## Typography, spacing and icons
 
-- **Type:** system UI type at 11, 12, 13, 14, 15, 18 and 22 px. Numbers in rulers, revisions, facts and meters use tabular numerals.
-- **Spacing:** 4, 8, 12 and 16 px.
+- **Type:** system UI type at 11, 12, 13, 14, 15, 18 and 22 px. Numbers in rulers, revisions, facts and meters use tabular numerals. Roles: `--type-panel-title` (13 px semibold: panel and dock titles), `--type-control` (13 px: compact bar controls), `--type-label` (12 px), `--type-caption` (11 px semibold: small capitals such as MONITOR) and `--type-figure` (11 px monospace: ruler and position figures).
+- **Spacing:** 4, 8, 12 and 16 px. Compact Studio density: bars pad `--bar-pad` (4 × 8 px) with `--bar-gap` (4 px), their controls are `--control-compact` (28 px) high with `--pad-compact` (2 × 8 px), and panels pad `--panel-pad` (8 × 12 px) with `--panel-gap` (8 px).
 - **Radius:** 3, 5 and 7 px.
 - **Icons:** original line icons on a 24-unit grid in `ui.js`. Icon-only controls have accessible names and tooltips.
 
