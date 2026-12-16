@@ -16,7 +16,9 @@ import {createPlayhead} from "/playhead.js";
 import {timeMap} from "/musical-time.js";
 import {createKeyboardPanel} from "/keyboard-panel.js";
 import {createCreativeDock, DOCK_LIMITS} from "/creative-dock.js";
-import {createArrangementCreator} from "/arrangement-create.js";
+import {createArrangementCreator, creationTargets} from "/arrangement-create.js";
+import {STUDIO_VIEWS, readStudioRoute, studioRouteParams, toolForSelection} from "/studio-model.js";
+import {placedRhythm} from "/beat-maker-model.js";
 import {continueStrip,projectDirectory,projectDetails,projectSelect,mixer,reviewMarkup} from "/workspace.js";
 import {createJobEvents} from "/job-events.js";
 import {createDocsMode} from "/docs-mode.js";
@@ -122,6 +124,7 @@ const dock=createCreativeDock({op,token:session,keyboard:keyboardPanel,transport
   // A voice take's route (#67): Sample Lab opens the take with the chosen pass selected for that transformation.
   expand:(tool,options={})=>tool==='keyboard'?navigate('Studio','Keyboard'):(state.sampleSource=null,state.sampleIntent=options.route||null,navigate('Sample')),
   onLayout:()=>state.tab==='Studio'&&state.mode==='Arrangement'?renderWorkspace('Studio'):undefined,
+  changed:()=>toolChanged(),
   closeEditor:()=>{if(panels.editor)togglePanel('editor');},
   // Playing along (#66) may use the stem set loaded in Review when it is current: its verified buffers, Mute, Solo and
   // levels move to the Keyboard's clock (the stem deck is then released by the transport).
@@ -323,7 +326,7 @@ const productionUI=createProductionUI({escape,op,notice,redraw:refreshStudio,lis
 // A/B listening state is temporary and local to this page.
 const ab={slots:[null,null],active:0,match:true,matchable:null,graph:null,context:null,buffers:[null,null],held:[]};
 const creator=createArrangementCreator({currentDetail:()=>state.tab==='Studio'&&state.mode==='Arrangement'?state.detail:null,
-  snap:()=>composition.selection.snap,begin:choice=>dock.begin(choice)});
+  snap:()=>composition.selection.snap,begin:choice=>{toolOpener=creator.control;return dock.begin(choice);}});
 const composition=createCompositionEditor({creation:creator,escape,op,notice,redraw:refreshStudio,understanding,performance:performanceUI,production:productionUI,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,
   playhead,playbackBeat:detail=>playhead.beat(detail),draftLane:(detail,percent)=>dock.laneMarkup(detail,percent)});
 setupStudioGestures({composition,currentDetail:()=>state.tab==='Studio'?state.detail:null,notice});
@@ -399,6 +402,7 @@ function chooseProject(id){
 }
 function route(tab,mode=state.mode) {
   const parent=parentTab(tab);
+  if(parent==='Studio')return '#studio?'+new URLSearchParams(studioRouteParams({view:mode,project:state.project,tool:dock.open&&!dock.collapsed?dock.tool:null}));
   const section=parent==='Studio'?mode:tab===parent?'':tab;
   return '#'+routeName(parent)+new URLSearchParams({...(section?{view:section}:{}),
     ...(state.project&&(['Projects','Studio'].includes(parent)||tab==='Sample'||parent==='Library'&&['pattern','recording'].includes(state.kind))?{project:state.project}:{}),
@@ -424,7 +428,11 @@ function readRoute(){
   }
   if(args.get('project'))chooseProject(args.get('project'));
   if(tab==='Sample')state.sampleSource=args.get('asset');
-  if(parent==='Studio')state.mode=studioModes.includes(args.get('view'))?args.get('view'):'Arrangement';
+  if(parent==='Studio'){
+    const studio=readStudioRoute(args);
+    state.mode=studio.view;
+    if(studio.tool)return dock.request(studio.tool).then(()=>renderWorkspace(tab));
+  }
   return renderWorkspace(tab);
 }
 function navigate(tab, mode=state.mode, replace=false) {
@@ -432,7 +440,39 @@ function navigate(tab, mode=state.mode, replace=false) {
   if(location.hash!==path) history[replace?'replaceState':'pushState'](null,'',path);
   return readRoute();
 }
-const studioModes=['Arrangement','Editor','Keyboard','Mixer','Review'];
+// Tools are not history: opening, switching or closing one rewrites the current address, so a reload or a copied
+// link reopens it while Back and Forward move between destinations, views and projects.
+function toolChanged(){
+  if(state.tab!=='Studio'||state.mode!=='Arrangement')return;
+  const path=route('Studio','Arrangement');
+  if(location.hash!==path)history.replaceState(null,'',path);
+  if(!dock.open)returnFocus();
+}
+let toolOpener=null;
+function openerSelector(element){
+  if(!element?.dataset)return null;
+  if(element.classList.contains('lane-create'))return `.lane-create[data-track="${CSS.escape(element.dataset.track||'')}"]`;
+  if(element.dataset.action)return `[data-action="${CSS.escape(element.dataset.action)}"]`+(element.dataset.value?`[data-value="${CSS.escape(element.dataset.value)}"]`:'');
+  return null;
+}
+function returnFocus(){
+  const selector=openerSelector(toolOpener);
+  toolOpener=null;
+  const target=(selector&&view.querySelector(selector))||view.querySelector('.music-block[aria-pressed=true]')||$('arrangement-scroll');
+  target?.focus({preventScroll:true});
+}
+async function openTool(tool,control){
+  toolOpener=control;
+  const detail=state.detail, p=detail?.project;
+  if(dock.open&&dock.tool===tool&&!dock.collapsed)return dock.close();
+  const {track,rhythm}=toolForSelection(p,composition.selection,tool,placedRhythm);
+  if(rhythm)return creator.editRhythm(rhythm);
+  if(!track||detail.protected||p.schema_version!==2)return dock.toggle(tool);
+  const targets=creationTargets(p,track,(await import('/melody-plan.js')).melodyTargets);
+  if(state.detail!==detail)return;
+  return dock.begin({tool,beat:dock.anchor,target:targets[tool]});
+}
+const studioScroll=new Map();
 const resourceKinds=[['sound-object','Sounds'],['instrument','Instruments'],['sample','Samples'],['recording','Recorded audio'],['voice','Voices'],['pattern','Patterns'],['primitive','Primitives']];
 // View tabs carry the same glyph wherever the view is named (#41).
 const studioModeGlyphs={Arrangement:'arrangement',Editor:'pattern',Keyboard:'keys',Mixer:'mixer',Review:'observe'};
@@ -489,7 +529,7 @@ function renderStudioSelection(){
 }
 function studioFrame(projects, detail, production){
   const project=detail.project;
-  const tabs=viewTabs(studioModes.map(value=>[value,value,studioModeGlyphs[value]]),state.mode,'studio-mode','Studio views');
+  const tabs=viewTabs(STUDIO_VIEWS.map(value=>[value,value,studioModeGlyphs[value]]),state.mode,'studio-mode','Studio views');
   // Only a render bound to the current source can be played from the toolbar; older candidates stay in Review.
   const current=detail.current_candidate;
   const candidate=current?button(icon('play')+'<span class="label-text">Play current render</span>','render-media',
@@ -517,12 +557,26 @@ function studioFrame(projects, detail, production){
       <div id="detail-content">${composition.editor(detail)+studioInstruments(detail)}</div></section>
     ${dock.open?'<div id="creative-dock-slot"></div>':''}</div></div>`;
 }
+// Each project keeps where its timeline and piano roll were scrolled for this page, across views, tools and projects.
+function rememberStudioScroll(){
+  const shown=state.detail?.project.id, timeline=$('arrangement-scroll'), roll=view.querySelector('.piano-scroll');
+  if(!shown||!(timeline||roll))return;
+  const saved=studioScroll.get(shown)||{};
+  if(timeline)saved.arrangement=[timeline.scrollLeft,timeline.scrollTop];
+  if(roll)saved.roll=[roll.scrollLeft,roll.scrollTop];
+  studioScroll.set(shown,saved);
+}
+function restoreStudioScroll(project){
+  const saved=studioScroll.get(project), timeline=$('arrangement-scroll'), roll=view.querySelector('.piano-scroll');
+  if(timeline&&saved?.arrangement)[timeline.scrollLeft,timeline.scrollTop]=saved.arrangement;
+  if(roll&&saved?.roll)[roll.scrollLeft,roll.scrollTop]=saved.roll;
+}
 let stopClipWaveforms;
 async function renderWorkspace(tab) {
   state.tab=tab;
   if(tab==='Atlas'||tab==='Matrix')state.kind='sound-object';
-  const parent=parentTab(tab), wasStudio=$('arrangement-scroll'), scroll=wasStudio&&[wasStudio.scrollLeft,wasStudio.scrollTop];
-  const previousRoll=view.querySelector('.piano-scroll'), rollScroll=previousRoll&&[previousRoll.scrollLeft,previousRoll.scrollTop];
+  const parent=parentTab(tab);
+  rememberStudioScroll();
   const turn=++state.turn;
   stopClipWaveforms?.();
   stopClipWaveforms=null;
@@ -631,8 +685,7 @@ async function renderWorkspace(tab) {
       if(state.mode==='Keyboard')void keyboardPanel.mount($('keyboard-panel'),detail,{inspector,revealInspector:()=>{if(panels.inspector)togglePanel('inspector');}});
       if(state.mode==='Arrangement')void dock.attach($('creative-dock-slot'),detail);
       renderStudioSelection();renderPanels();contextBar();
-      const timeline=$('arrangement-scroll');if(timeline&&scroll) [timeline.scrollLeft,timeline.scrollTop]=scroll;
-      const roll=view.querySelector('.piano-scroll');if(roll&&rollScroll)[roll.scrollLeft,roll.scrollTop]=rollScroll;
+      restoreStudioScroll(detail.project.id);
       stopClipWaveforms=drawClipWaveforms(area,detail.project,op);
       transport.refresh();
     }else if(tab==='Academy'){
@@ -782,9 +835,9 @@ const actions = {
   reset:()=>{state.zoom=1;state.dx=state.dy=0;fillLibrary();},
   'experiment-play':value=>{const [id,i]=value.split(':');const exp=state.experiments.find(e=>e.id===id);const v=exp.variants[i];audition(exp.source.name+' · '+v.changes[exp.parameter],v.audio?audioURL(v.audio):previewURL(v.preview),v.preview);},
   panel:key=>togglePanel(key),
-  'creative-dock':tool=>dock.toggle(tool),
+  'creative-dock':(tool,control)=>openTool(tool,control),
   'arrangement-create':(_,control)=>creator.open(control),
-  'beat-edit':clip=>creator.editRhythm(clip),
+  'beat-edit':(clip,control)=>{toolOpener=control;return creator.editRhythm(clip);},
   'studio-mode':mode=>navigate('Studio',mode),
   'sample-source':id=>{state.sampleSource=id;return navigate('Sample');},
   'resource-kind':kind=>{state.kind=kind;return navigate('Library');},

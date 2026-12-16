@@ -70,10 +70,11 @@ export function takePeaks(take, bins = 160) {
 // transport (listening to a take is an Audition on it). playheadBeat(detail): the arrangement beat of the audible,
 // timing-verified render, or undefined. selectionStart(detail): {beat, label} of the arrangement selection, or null.
 // refresh(): repaints Studio after an edit. expand(tool): opens the full workspace of a tool. onLayout(): the dock
-// opened, closed or collapsed. closeEditor(): makes room by closing the detail editor when the dock opens.
+// opened, closed or collapsed. changed(): Studio has repainted after the open tool changed or the dock closed.
+// closeEditor(): makes room by closing the detail editor when the dock opens.
 // stems: the stem monitor's loaded set for playing along (overdub.js).
 export function createCreativeDock({op, token, keyboard, transport, playheadBeat = () => undefined, selectionStart = () => null,
-  refresh = async () => {}, expand = () => {}, onLayout = () => {}, closeEditor = () => {}, stems}) {
+  refresh = async () => {}, expand = () => {}, onLayout = () => {}, changed = () => {}, closeEditor = () => {}, stems}) {
   const saved = preference('creative-dock', {}) || {};
   let open = Boolean(saved.open), collapsed = Boolean(saved.collapsed);
   let tool = DOCK_TOOLS.some(([id]) => id === saved.tool) ? saved.tool : 'keyboard';
@@ -347,13 +348,13 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
 
   // ---- The dock's own bar -----------------------------------------------------------------------------------
   function barMarkup() {
-    const tabs = DOCK_TOOLS.map(([id, label, glyph]) => `<button type="button" data-dock="tool" data-value="${id}" aria-pressed="${id === tool}" title="${escape(label)}">${icon(glyph)}<span class="label-text">${escape(label)}</span></button>`).join('');
+    const [, label, glyph] = DOCK_TOOLS.find(([id]) => id === tool);
     const beat = anchor(), head = playheadBeat(detail), chosen = selectionStart(detail);
     const map = timeMap(detail.project);
     const expand = EXPANDS[tool];
     return `<div class="resize-handle" data-resize="creative" title="Drag to resize the creative dock"></div>
       <div class="creative-dock-bar" role="toolbar" aria-label="Creative dock">
-        <div class="workspace-tabs" role="group" aria-label="Creative tools">${tabs}</div>
+        <h2 class="dock-title" data-dock-title="${tool}">${icon(glyph)}<span>${escape(label)}</span></h2>
         <span class="toolbar-divider"></span>
         <div class="dock-insert" role="group" aria-label="Insertion point">
           <label title="Where a draft starts in the arrangement, in quarter-note beats">${icon('pin')}<span class="label-text">Insert at</span>
@@ -642,14 +643,16 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     } else beats.unmount();
     paintLane();
   }
-  async function setTool(next) {
+  async function setTool(next, {layout = true} = {}) {
     if (next === tool && open && !collapsed) return;
     // Switching never loses material: a running keyboard capture or microphone recording stops and is kept.
     if (recorder && tool === 'microphone' && next !== 'microphone') await recorder.finish();
     if (tool === 'microphone' && next !== 'microphone') await voiceStopped();
     tool = next; open = true; collapsed = false; save();
+    if (!layout) return;
     // Studio repaints with the dock in its new state (attach shows the tool).
     await onLayout();
+    changed();
   }
 
   function applyKeyboardTarget() {
@@ -675,7 +678,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     if (action === 'insert-playhead') { const beat = playheadBeat(detail); if (beat !== undefined) setAnchor(beat, {from: 'at the playhead'}); return; }
     if (action === 'insert-selection') { const chosen = selectionStart(detail); if (chosen) setAnchor(chosen.beat, {from: `at the start of ${chosen.label}`}); return; }
     if (action === 'expand') { void (async () => { if (recorder && tool === 'microphone') await recorder.finish(); expand(tool); })(); return; }
-    if (action === 'collapse') { void (async () => { if (recorder && !collapsed) await recorder.finish(); collapsed = !collapsed; save(); await onLayout(); })(); return; }
+    if (action === 'collapse') { void (async () => { if (recorder && !collapsed) await recorder.finish(); collapsed = !collapsed; save(); await onLayout(); changed(); })(); return; }
     if (action === 'close') { void api.close(); return; }
     if (action === 'mic-listen') { listen(); return; }
     if (action === 'mic-discard') { replaceAsked = false; releaseListening(); if (micDraft()?.key) setPlacement(micDraft().key, null); if (recorder) recorder.discard(); else { take = null; takeProject = null; } message = 'Take discarded. Nothing was kept.'; paintMicrophone(); paintLane(); paintBar(); return; }
@@ -707,6 +710,11 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     replaceAsked = 'free';
     mountMicrophone();
   }, true);
+  root.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !event.target.closest('.creative-dock-bar') || event.target.matches('input,select,textarea')) return;
+    event.preventDefault();
+    void api.close();
+  });
   root.addEventListener('change', event => {
     if (event.target.name === 'dock-insert') { setAnchor(event.target.value, {from: 'by its beat'}); return; }
     if (event.target.name === 'dock-mic-track') { micTrack = event.target.value; paintMicrophone(); }
@@ -752,6 +760,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     get open() { return open; },
     get collapsed() { return collapsed; },
     get tool() { return tool; },
+    get anchor() { return anchor(); },
     holdsKeyboard,
     laneMarkup,
     onLaneClick,
@@ -793,7 +802,10 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
       releaseListening();
       root.remove();
       await onLayout();
+      changed();
     },
+    // A Studio route names the open tool: Studio paints the dock with it, as a link or a reload asked.
+    async request(next) { if (DOCK_TOOLS.some(([id]) => id === next)) await setTool(next, {layout: false}); },
     // Before Studio repaints: wait in the parking place, still connected.
     park() { if (root.isConnected || recorder) parkDock(); },
     // Studio Arrangement painted: move into its slot and show the tool for this project.

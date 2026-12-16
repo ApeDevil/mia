@@ -7,6 +7,8 @@ import {vocalPhraseMarkup} from "/vocal-editor.js";
 // UI selection is ephemeral. Every edit is sent to the shared Core.
 export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, playhead, voices, vocalAudition, understanding, performance, production, draftLane, creation}) {
   const selection = {project:null, audioClip:null, clip:null, pattern:null, revision:null, event:null, track:null, context:"track", snap:preference("snap","0"), zoom:0, rollZoom:48, pitchOffset:0, time:false, phrase:null, vocalNote:null, section:null};
+  const fresh={audioClip:null,clip:null,pattern:null,revision:null,event:null,track:null,context:"track",phrase:null,vocalNote:null,section:null,zoom:0,rollZoom:48,pitchOffset:0};
+  const viewOfProject=new Map();
   let preview, saving=false;
 
   function btn(label, action, value="") {
@@ -16,7 +18,8 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
   function state(detail) {
     const p=detail.project;
     if(selection.project!==p.id){
-      Object.assign(selection,{project:p.id,audioClip:null,clip:null,pattern:null,revision:null,event:null,track:null,context:"track",phrase:null,vocalNote:null,section:null,zoom:0,rollZoom:48,pitchOffset:0});
+      if(selection.project)viewOfProject.set(selection.project,Object.fromEntries(Object.keys(fresh).map(key=>[key,selection[key]])));
+      Object.assign(selection,fresh,viewOfProject.get(p.id),{project:p.id});
       preview=null;
     }
     const clip=p.clips?.find(c=>c.id===selection.clip);
