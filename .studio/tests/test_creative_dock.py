@@ -49,7 +49,8 @@ def test_the_keyboard_panel_exposes_the_dock_surface_without_writing():
 def test_studio_wires_the_dock_into_the_arrangement_only():
     app = (UI / "app.js").read_text()
     assert 'from "/creative-dock.js"' in app
-    assert "'creative-dock':tool=>dock.toggle(tool)" in app
+    assert "'creative-dock':(tool,control)=>openTool(tool,control)" in app
+    assert "return dock.toggle(tool);" in app
     assert "${dock.actions()}" in app and "creative-dock-slot" in app
     assert "if(state.mode==='Arrangement')void dock.attach(" in app
     # Delete and Undo inside the dock never edit the arrangement.

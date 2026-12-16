@@ -30,14 +30,14 @@ def test_voice_lynxtone_and_the_beat_maker_are_offered():
     assert tools == [("microphone", "Voice"), ("keyboard", "LYNXtone"), ("beats", "Beat Maker")]
     # Issue 135: the Beat Maker's target and a placed rhythm come from its pure model, with no request.
     assert "from '/beat-maker-model.js'" in (UI / "arrangement-create.js").read_text()
-    assert "'beat-edit':clip=>creator.editRhythm(clip)" in (UI / "app.js").read_text()
+    assert "'beat-edit':(clip,control)=>{toolOpener=control;return creator.editRhythm(clip);}" in (UI / "app.js").read_text()
     assert "creation?.rhythmMarkup?.(detail,clip.id)" in (UI / "composition.js").read_text()
 
 
 def test_studio_hands_the_choice_to_the_creative_dock():
     app = (UI / "app.js").read_text()
     assert 'from "/arrangement-create.js"' in app
-    assert "begin:choice=>dock.begin(choice)" in app
+    assert "begin:choice=>{toolOpener=creator.control;return dock.begin(choice);}" in app
     assert "'arrangement-create':(_,control)=>creator.open(control)" in app
     dock = code("creative-dock.js")
     begin = dock[dock.index("async begin("):dock.index("async close()")]

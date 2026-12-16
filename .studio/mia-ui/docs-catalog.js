@@ -86,7 +86,8 @@ export const DOCS = Object.freeze({
   'studio.create-beats': {title: 'Beat Maker', text: [
     'Opens the Beat Maker in the creative dock with its loop starting at this position. On a percussion Track the first Ring is added to that Track; every other Ring gets a new percussion Track playing its sound.'], see: ['dock.beats', 'beats.add']},
   'dock.keyboard': {title: 'Keyboard in the Arrangement', text: [
-    'Opens the creative dock with the musical keyboard: play along with the song or a loop, capture what you play and add it as notes at the insertion point.']},
+    'Opens the creative dock with the musical keyboard: play along with the song or a loop, capture what you play and add it as notes at the insertion point.',
+    'With a Track or Clip selected, the tool works on that Track. The same button closes it again; so does Esc on the dock’s bar, and the focus returns to where you opened it.']},
   'understanding.panel': {title: 'Understanding', text: [
     'Musical analysis of the selection: Observations with their category, status and source revision, and inert Proposals you may apply. Estimates are hypotheses, not facts.'],
     see: ['understanding.analyse', 'understanding.alternatives']},
@@ -465,7 +466,7 @@ export const TARGETS = Object.freeze([
   ['[data-understanding-form=harmonize], [data-understanding-form=bass]', 'understanding.harmonize-bass'],
   ['.transcribe-form', 'acoustic.transcribe'],
   ['[data-dock=mic-listen]', 'dock.listen'],
-  ['[data-action=creative-dock][data-value=beats], [data-dock=tool][data-value=beats]', 'dock.beats'],
+  ['[data-action=creative-dock][data-value=beats]', 'dock.beats'],
   ['.beat-step, [data-beat-circle]', 'beats.circle'],
   ['[data-beat=stroke]', 'beats.stroke'],
   ['.beat-ring-row, [data-beat=add-ring]', 'beats.rings'],

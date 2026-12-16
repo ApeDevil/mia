@@ -258,7 +258,7 @@ async function main() {
     check('the Arrangement shows the added Clip while the dock stays open', await page.isVisible(`.track-lane[data-track="${track}"] .music-block`) && await page.isVisible(`${D} [data-kb-added]`));
     // Ctrl+Z inside the dock never undoes the arrangement.
     await page.focus(`${D} [data-dock=insert-playhead]`).catch(() => page.focus(`${D} input[name=dock-insert]`));
-    await page.focus(`${D} [data-dock=tool][data-value=keyboard]`);
+    await page.focus(`${D} [data-dock=collapse]`);
     await page.keyboard.press('Control+z');
     await settle(400);
     check('Ctrl+Z inside the dock leaves the arrangement unchanged', (await inspect()).revision === afterAdd.revision);
@@ -271,7 +271,7 @@ async function main() {
     await page.click(`${D} [data-kb=capture-start]`);
     await enable();
     await play(['KeyA']);
-    await page.click(`${D} [data-dock=tool][data-value=microphone]`);
+    await page.click(`[data-action=creative-dock][data-value=microphone]`);
     await page.waitForSelector(`${D} [data-dock-recorder] [data-take=start]`);
     state = await dock();
     check('switching to the Microphone stops the keyboard capture and keeps it', state.tool === 'microphone' && state.keyboard?.state === 'ready' && state.keyboard.count === 1
@@ -336,7 +336,7 @@ async function main() {
     check('back in Arrangement the take is still a draft', (await dock()).unkept && Boolean(await page.$('#draft-lane [data-draft=microphone]')));
 
     // Expand the Keyboard: the full workspace has the same capture.
-    await page.click(`${D} [data-dock=tool][data-value=keyboard]`);
+    await page.click(`[data-action=creative-dock][data-value=keyboard]`);
     await page.waitForSelector(`${D} [data-kb-surface]`);
     await page.click(`${D} .creative-dock-bar [data-dock=expand]`);
     await page.waitForSelector('#keyboard-panel [data-kb-surface]');

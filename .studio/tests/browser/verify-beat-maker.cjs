@@ -252,7 +252,7 @@ async function main() {
     // ---- Leaving -----------------------------------------------------------------------------------------------
     await page.click(`${B} [data-beat=play]`);
     await settle(200);
-    await page.click('#creative-dock [data-dock=tool][data-value=keyboard]');
+    await page.click('[data-action=creative-dock][data-value=keyboard]');
     await page.waitForSelector('#creative-dock [data-dock-keyboard]:not([hidden])');
     check('switching tools stops the loop and frees the transport', (await page.textContent('#playing')).includes('Nothing queued'));
     const after = await call('composition_inspect', {project_id: project});

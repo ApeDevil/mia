@@ -172,5 +172,6 @@ export function createArrangementCreator({currentDetail, snap, begin, loadTarget
       return true;
     },
     get menuOpen() { return Boolean(menu); },
+    get control() { return returnFocus; },
   };
 }
