@@ -10,7 +10,7 @@ const ARRANGED = ['Arrangement', 'Stem monitor'];
 const MOVE = 3;            // pixels before a press on the ruler becomes a scrub instead of a click
 const MARGIN = .08;        // fraction of the visible timeline kept ahead of the playhead when following
 
-export function createPlayhead({transport, op, notice, detail, cue, cueable = () => false}) {
+export function createPlayhead({transport, op, notice, detail, cue, cueable = () => false, onTiming = () => {}}) {
   const timing = new Map();          // `${project}|${source}|${revision}` -> playback_timing result, or 'pending'
   let followOn = preference('follow-playhead', true), suspended = false, wasActive = false, lastContext = null;
   let gesture = null, shown = '';
@@ -31,7 +31,7 @@ export function createPlayhead({transport, op, notice, detail, cue, cueable = ()
     op('playback_timing', {project_id: context.project, source: context.source})
       .then(result => timing.set(key, result))
       .catch(error => timing.set(key, {status: 'unverified', reason: error.message}))
-      .finally(() => transport.refresh());
+      .finally(() => { transport.refresh(); onTiming(); });
     return {status: 'pending'};
   }
   const aligned = value => value.status === 'exact' || value.status === 'compatible';
@@ -193,6 +193,7 @@ export function createPlayhead({transport, op, notice, detail, cue, cueable = ()
       <span id="playhead-status" class="badge playhead-status" role="status" hidden></span>`,
   };
   return {follow, toggleFollow, markup, alignment: () => alignment(transport.context(), detail()),
+    timing(current, source) { return alignment({kind: 'Arrangement', project: current.project.id, source}, current); },
     beat(current) {
       const value = alignment(transport.context(), current);
       return aligned(value) ? timeMap(current.project).beats(transport.time()) : undefined;

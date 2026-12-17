@@ -9,7 +9,7 @@ import {percussionTracks} from "/beat-maker-model.js";
 import {trackSoundKind} from "/sound-identity.js";
 
 // UI selection is ephemeral. Every edit is sent to the shared Core.
-export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, playhead, voices, vocalAudition, understanding, performance, production, draftLane, creation}) {
+export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, playhead, voices, vocalAudition, understanding, performance, production, draftLane, creation, renderControl, renderLevel}) {
   const selection = {project:null, audioClip:null, clip:null, pattern:null, revision:null, event:null, track:null, context:"track", snap:preference("snap","0"), zoom:0, rollZoom:48, pitchOffset:0, time:false, phrase:null, vocalNote:null, section:null};
   const fresh={audioClip:null,clip:null,pattern:null,revision:null,event:null,track:null,context:"track",phrase:null,vocalNote:null,section:null,zoom:0,rollZoom:48,pitchOffset:0};
   const viewOfProject=new Map();
@@ -136,7 +136,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
         <div class="arrange-row section-row"><div class="track-head">Sections</div><div class="track-lane">
           ${p.sections.map((s,i)=>`<button type="button" class="music-block section-marker" data-action="composition" data-command="section" data-value="${i}" aria-pressed="${selection.section===i}" style="--at:${percent(s.start)}%;--length:${percent(s.end-s.start)}%">${escape(s.name)}</button>`).join('')}</div></div>
         ${p.schema_version===2?timeLanes(p,percent):''}
-        ${understanding?.overlayRow(detail,percent)||''}
+        ${understanding?.overlayRow(detail,percent)||''}${understanding?.overlay?renderLevel?.(detail)||'':''}
         ${rows.join('')||(creation?.rowMarkup(detail,true)?'':'<p class="empty">This project has no arranged tracks.</p>')}
         ${creation?.rowMarkup(detail,!rows.length)||''}
         ${draftLane?.(detail,percent)||''}
@@ -249,7 +249,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
         <button type="button" data-action="composition" data-command="toggle_time" data-value="" title="${selection.time?'Show bars and beats on the ruler':'Show elapsed time on the ruler'}">${icon('timeline')}<span class="label-text">${selection.time?'Bars':'Time'}</span></button>${sectionMenu(detail)}${v2?understanding?.overlayToggle()||'':''}`)}
       ${v2?group('Editing',`${tool('undo','Undo','composition_undo',!detail.can_undo,'composition.undo')}${tool('redo','Redo','composition_redo',!detail.can_redo,'composition.redo')}
         ${snapLabel('compose-snap')}`):''}
-      ${v2?group('Project',`${performance?.toolbar(detail)||''}${production?.toolbar(detail)||''}`):''}
+      ${group('Project',`${v2?`${performance?.toolbar(detail)||''}${production?.toolbar(detail)||''}`:''}<span class="render-control" id="render-control">${renderControl?.(detail)||''}</span>`)}
       <span class="quiet arrangement-length num" title="Length, tempo and meter: ${escape(length)}">${escape(length)}</span></div>`;
   }
 

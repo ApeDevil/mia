@@ -108,17 +108,16 @@ export function abMarkup(ab) {
       ${ab.matchable===false?'<p class="quiet">Loudness was not measured for both renders, so matching is unavailable.</p>':''}`:''}</section>`;
 }
 
-export function reviewMarkup(detail, production, jobs, jobRows, realization='', ab=null) {
+export function renderCandidates(detail, production) {
   const p=detail.project;
   const performanceName=r=>r.performance?(r.performance==='neutral'?'Neutral':(p.performances||[]).find(item=>item.id===r.performance)?.name||'Removed Performance'):'Neutral';
-  // Human-readable names; the run identity stays in the row's details.
   const base=r=>`${r.production?.name||'Legacy'} · ${performanceName(r)}`;
   const seen=new Map();
   const named=production.renders.map(r=>{const key=base(r)+' r'+(r.revision??'?');const n=(seen.get(key)||0)+1;seen.set(key,n);return [r,n];});
   const label=(r,n)=>`${base(r)} · r${r.revision??'?'}${seen.get(base(r)+' r'+(r.revision??'?'))>1?' #'+n:''}`;
   const num=(value,digits=1)=>Number.isFinite(value)?value.toFixed(digits):'—';
   const order=named.slice().sort(([a],[b])=>(b.current-a.current)||(b.production_current-a.production_current)||((b.revision??-1)-(a.revision??-1)));
-  const rows=order.map(([r,n])=>{
+  return order.map(([r,n])=>{
     const reportQuery=new URLSearchParams({project:p.id,...(r.run?{archive:r.run}:{})});
     const candidate=r.audio.find(f=>f.group==='Masters'&&f.name.endsWith('.mp3'));
     const media=f=>button(icon('play')+' '+escape(f.name),'render-media',JSON.stringify({run:r.run,file:f,revision:r.revision,source:r.source_revision,composition:r.composition}));
@@ -129,8 +128,7 @@ export function reviewMarkup(detail, production, jobs, jobRows, realization='', 
       :m.feasibility==='not-requested'?'<span class="quiet">No target</span>':'<span class="quiet">—</span>';
     const name=label(r,n), lufs=Number(m.integrated_lufs??r.loudness?.input_i);
     const pick=slot=>abFile(r)?button(slot?'B':'A','ab-pick',JSON.stringify({slot,run:r.run,file:abFile(r),label:name,lufs})):'';
-    return `<tr class="${r.current||r.production_current?'':'historical-row'}"><th scope="row"><span class="candidate-name">${escape(name)}</span>
-        <details class="candidate-details"><summary>Details</summary><dl class="facts">
+    const facts=`<dl class="facts">
           <div><dt>Render</dt><dd><code>${escape(r.run||'project render folder')}</code></dd></div>
           <div><dt>Revision</dt><dd>${revisionLabel(r)} · ${duration(r.duration)}</dd></div>
           <div><dt>Validation</dt><dd>${r.validation||'Evidence unavailable'}</dd></div>
@@ -142,25 +140,43 @@ export function reviewMarkup(detail, production, jobs, jobRows, realization='', 
           ${r.measured_headroom?`<div><dt>Mix peak</dt><dd>${num(r.measured_headroom.peak_dbfs)} dBFS${r.measured_headroom.clipping?' (float over 0 dBFS)':''}</dd></div>`:''}</dl>
           ${r.report?`<a href="/review?${reportQuery}" target="_blank" rel="noopener">Production report ${icon('export')}</a>`:''}
           <div class="record-list">${r.audio.map(media).join('')||'<p>No indexed audio files.</p>'}</div>
-          ${r.loudness?`<details><summary>Loudness normalization log</summary>${json(r.loudness)}</details>`:''}</details></th>
+          ${r.loudness?`<details><summary>Loudness normalization log</summary>${json(r.loudness)}</details>`:''}`;
+    const play=candidate?button(icon('play')+'<span class="sr-only"> Play '+escape(name)+'</span>','render-media',JSON.stringify({run:r.run,file:candidate,revision:r.revision,source:r.source_revision,composition:r.composition})):'';
+    const stems=r.audio.some(file=>file.group==='Stems'&&!file.name.startsWith('bus-'))?iconButton('mixer','Stems','run-monitor',r.run||'base'):'';
+    return {render:r,name,status,targets,facts,play,pick,stems,measured:m,num,
+      clipped:m.clipped?' <span class="badge warning">Clipped samples</span>':''};
+  });
+}
+
+export function reviewMarkup(detail, production, jobs, jobRows, realization='', ab=null) {
+  const p=detail.project;
+  const rows=renderCandidates(detail,production).map(({render:r,name,status,targets,facts,play,pick,stems,measured:m,num,clipped})=>
+    `<tr class="${r.current||r.production_current?'':'historical-row'}"><th scope="row"><span class="candidate-name">${escape(name)}</span>
+        <details class="candidate-details"><summary>Details</summary>${facts}</details></th>
       <td>${status}</td><td class="num">${num(m.integrated_lufs)}</td><td class="num">${num(m.true_peak_dbtp)}</td><td class="num">${num(m.loudness_range_lu)}</td>
-      <td class="num">${num(m.peak_to_loudness_ratio_db)}</td><td class="num">${num(m.correlation,2)}</td><td>${targets}${m.clipped?' <span class="badge warning">Clipped samples</span>':''}</td>
-      <td class="row-actions">${candidate?button(icon('play')+'<span class="sr-only"> Play '+escape(name)+'</span>','render-media',JSON.stringify({run:r.run,file:candidate,revision:r.revision,source:r.source_revision,composition:r.composition})):''}
-        ${pick(0)}${pick(1)}${r.audio.some(file=>file.group==='Stems'&&!file.name.startsWith('bus-'))?iconButton('mixer','Stems','run-monitor',r.run||'base'):''}</td></tr>`;
-  }).join('');
+      <td class="num">${num(m.peak_to_loudness_ratio_db)}</td><td class="num">${num(m.correlation,2)}</td><td>${targets}${clipped}</td>
+      <td class="row-actions">${play}
+        ${pick(0)}${pick(1)}${stems}</td></tr>`).join('');
   const renderCards=rows?`<div class="table-scroll"><table class="review-table"><caption class="sr-only">Render candidates with delivery measurements</caption>
     <thead><tr><th scope="col">Candidate</th><th scope="col">Status</th><th scope="col" class="num">Integrated LUFS</th><th scope="col" class="num">True peak dBTP</th>
     <th scope="col" class="num">LRA LU</th><th scope="col" class="num">PLR dB</th><th scope="col" class="num">Correlation</th><th scope="col">Targets</th><th scope="col">Listen</th></tr></thead>
     <tbody>${rows}</tbody></table></div>`:'';
   return `<div class="review-layout"><section class="surface review-state"><div><h2>Production review</h2>
-    <p class="quiet">Creative r${p.revision} · ${detail.acceptance.length?'Acceptance recorded':'Pending artistic acceptance'}</p></div>
+    <p class="quiet">Creative r${p.revision} · ${acceptanceLabel(detail)}</p></div>
     ${detail.renderable?(detail.current_candidate?iconButton('render','Render again','render-project'):iconButton('render','Render candidate','render-project','','primary')):''}</section>
     ${ab?abMarkup(ab):''}
     <section class="surface"><h2>Render candidates</h2>${renderCards||'<p class="empty">There are no recorded render candidates.</p>'}</section>
     ${realization}
     <section class="surface"><h2>Production activity</h2><div id="jobs">${jobRows(jobs,[{id:p.id,title:p.title}])}</div></section>
-    <section class="surface"><h2>Retained vocal takes</h2>
-      ${production.retained.length?production.retained.map(t=>`<details class="take-record"><summary>${escape(t.track)} · ${escape(t.voice)}
+    <section class="surface"><h2>Retained vocal takes</h2>${retainedTakes(detail,production)}</section>
+    <section class="surface"><h2>Sessions and access</h2>${sessionsMarkup(detail)}</section>
+    </div>`;
+}
+
+const acceptanceLabel=detail=>detail.acceptance.length?'Acceptance recorded':'Pending artistic acceptance';
+
+function retainedTakes(detail, production) {
+  return production.retained.length?production.retained.map(t=>`<details class="take-record"><summary>${escape(t.track)} · ${escape(t.voice)}
         <small>${t.choices.length} compatible ${t.choices.length===1?'take':'takes'}${t.historical&&t.historical.length?` · ${t.historical.length} retained for another intent`:''}</small></summary>
         ${t.take&&!detail.protected?`<div class="record-actions">${button('Stop using the selected take','unchoose-take',JSON.stringify({phrase:t.phrase}))}</div>`:''}
         ${t.choices.map((take,index)=>`<div class="record"><div>${icon('sung')}<span><strong>Take ${index+1}</strong>
@@ -168,9 +184,38 @@ export function reviewMarkup(detail, production, jobs, jobRows, realization='', 
           <div class="record-actions">${iconButton('play','Audition take','retained-play',JSON.stringify({phrase:t.phrase,take,intent:t.intent}))}
           ${button('Take details','take-details',JSON.stringify({phrase:t.phrase,take}))}
           ${take!==t.take&&!detail.protected?button('Use in production','choose-take',JSON.stringify({phrase:t.phrase,take})):''}</div></div>
-          <div data-take-info="${escape(take)}"></div>`).join('')}</details>`).join(''):'<p class="quiet">No compatible retained performances.</p>'}</section>
-    <section class="surface"><h2>Sessions and access</h2>${detail.sessions.length?detail.sessions.map(session=>`<p>${escape(session)}</p>`).join('')+'<code>.studio/tools/open-ardour '+escape(p.id)+'</code>':'<p class="quiet">No exported session.</p>'}</section>
-    </div>`;
+          <div data-take-info="${escape(take)}"></div>`).join('')}</details>`).join(''):'<p class="quiet">No compatible retained performances.</p>';
+}
+
+function sessionsMarkup(detail) {
+  return detail.sessions.length?detail.sessions.map(session=>`<p>${escape(session)}</p>`).join('')+'<code>.studio/tools/open-ardour '+escape(detail.project.id)+'</code>':'<p class="quiet">No exported session.</p>';
+}
+
+export function reviewInspector({detail, production, jobs, jobRows, understanding='', ab=null, state, open={}}) {
+  const p=detail.project;
+  const section=(key,title,body,extra='')=>`<details class="review-section" data-review-section="${key}" ${open[key]??key==='render'?'open':''}>
+    <summary><span>${title}</span>${extra}</summary><div class="review-section-body">${body}</div></details>`;
+  const entries=renderCandidates(detail,production);
+  const shown=entries.find(entry=>entry.render.current)||entries[0];
+  const numbers=entry=>{const m=entry.measured;return `<span class="num">${entry.num(m.integrated_lufs)} LUFS · ${entry.num(m.true_peak_dbtp)} dBTP</span>`;};
+  const renderBody=`<p class="review-render-state"><span class="badge ${state.tone}" data-render-state="${state.state}" title="${escape(state.title)}">${escape(state.label)}</span>
+      <small class="quiet">Creative r${p.revision} · ${acceptanceLabel(detail)}</small></p>
+    ${state.error?`<p class="error">${escape(state.error)}</p>`:''}
+    ${shown?`<div class="review-shown"><strong>${escape(shown.name)}</strong> ${shown.status}<p class="quiet">${numbers(shown)} ${shown.targets}${shown.clipped}</p>
+      <div class="facts-compact">${shown.facts}</div></div>`:'<p class="empty">There are no recorded render candidates.</p>'}`;
+  const list=entries.length?`<ul class="review-candidates">${entries.map(entry=>`<li class="${entry.render.current||entry.render.production_current?'':'historical-row'}">
+      <div class="review-candidate-head"><span class="candidate-name">${escape(entry.name)}</span>${entry.status}</div>
+      <div class="review-candidate-row"><small class="quiet">${numbers(entry)}</small><span class="row-actions">${entry.play}${entry.pick(0)}${entry.pick(1)}${entry.stems}</span></div>
+      <details class="candidate-details"><summary>Details</summary>${entry.facts}</details></li>`).join('')}</ul>`:'<p class="empty">There are no recorded render candidates.</p>';
+  const retainedCount=production.retained.reduce((n,t)=>n+t.choices.length,0);
+  return `<div class="review-inspector" data-area="review">
+    ${section('render','Render',renderBody)}
+    ${ab&&(ab.slots[0]||ab.slots[1])?abMarkup(ab):''}
+    ${section('renders','Renders',list,`<small class="quiet">${entries.length}</small>`)}
+    ${section('activity','Production activity',`<div id="jobs">${jobRows(jobs,[{id:p.id,title:p.title}])}</div>`)}
+    ${section('performances','Retained performances',retainedTakes(detail,production),`<small class="quiet">${retainedCount}</small>`)}
+    ${section('analysis','Realization and evidence',understanding)}
+    ${section('sessions','Sessions and access',sessionsMarkup(detail))}</div>`;
 }
 
 export const projectSelect = (projects, active) =>
