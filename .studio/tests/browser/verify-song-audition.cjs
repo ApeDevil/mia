@@ -229,6 +229,7 @@ async function main() {
 
     // ---- Add places the rhythm; its copy in the song is hidden while the layer plays ---------------------------------------
     for (let ring = 0; ring < (await beats('targets')).length; ring++) {
+      await page.click(`${B} [data-beat-rhythm] [data-beat=ring][data-ring="${ring}"]`);
       const sounds = await page.$$(`${B} [data-glyph-select=beat-sound][data-ring="${ring}"]`);
       if (!sounds.length) continue;
       await page.click(`${B} [data-glyph-select=beat-sound][data-ring="${ring}"] .glyph-select-button`);

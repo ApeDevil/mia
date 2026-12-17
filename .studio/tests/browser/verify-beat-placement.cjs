@@ -81,6 +81,7 @@ async function main() {
     await page.click('.create-row [data-action=arrangement-create]');
     await page.click('[data-create-tool=beats]');
     await page.waitForSelector(`${B} [data-beat-arrange]`);
+    await page.click(`${B} [data-beat=preset][data-value=straight]`);
     await page.waitForSelector(`${B} [data-beat-missing] [data-beat=use-sound]`, {timeout: 60000});
 
     // ---- Draft, and Rings on the click ------------------------------------------------------------------------

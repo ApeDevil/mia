@@ -35,11 +35,13 @@ def test_the_beat_maker_writes_only_through_existing_revision_checked_operations
     editor = code("beat-maker.js")
     assert set(re.findall(r"op\('([a-z_]+)'", editor)) == {
         "library", "sound", "graph_sound_preview",
-        "composition_inspect", "graph_instrument_create", "composition_apply", "composition_undo"}
+        "composition_inspect", "graph_instrument_create", "composition_apply", "composition_undo",
+        "presentation_inspect", "presentation_edit"}
     # Every write carries the exact revision it was prepared against.
     for call in ("op('graph_instrument_create', {project_id: current.project.id, revision: current.revision",
                  "op('composition_apply', {project_id: project, revision: current.revision, steps: plan.steps})",
-                 "op('composition_undo', {project_id: added.project, revision: added.revision})"):
+                 "op('composition_undo', {project_id: added.project, revision: added.revision})",
+                 "op('presentation_edit', {project_id: project, revision: state.revision, tracks})"):
         assert call in editor
     sources = "".join(code(name) for name in MODULES)
     # Rendering stays the app's own action (a button with data-action="render-project"); nothing here starts one.

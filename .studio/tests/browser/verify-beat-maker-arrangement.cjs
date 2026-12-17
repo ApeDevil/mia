@@ -56,6 +56,7 @@ async function main() {
   const message = () => page.textContent(`${B} [data-beat-message]`);
   const ready = sound => page.waitForFunction(id => globalThis.miaDockProbe.beats.sounds().some(s => s.id === id && s.state !== 'loading'), sound, {timeout: 120000});
   const pick = async (name, ring, value) => {
+    if (name === 'beat-sound') { await page.click(`${B} [data-beat-rhythm] [data-beat=ring][data-ring="${ring}"]`); await settle(80); }
     await page.click(`${B} [data-glyph-select=${name}][data-ring="${ring}"] .glyph-select-button`);
     await page.click(`${B} [data-glyph-select=${name}][data-ring="${ring}"] [role=option][data-value="${value}"]`);
   };
@@ -101,6 +102,8 @@ async function main() {
     await page.click('.create-row [data-action=arrangement-create]');
     await page.click('[data-create-tool=beats]');
     await page.waitForSelector(`${B} [data-beat-arrange]`);
+    check('a new Beat Maker opens on one Ring (issue 178)', (await beats('rhythm')).rings.length === 1);
+    await page.click(`${B} [data-beat=preset][data-value=straight]`);
     check('choosing Beat Maker opens it in the dock at the position', (await page.evaluate(() => globalThis.miaDockProbe.state())).tool === 'beats'
       && (await page.textContent(`${B} [data-beat-placement]`)).includes('From bar 1.1 to bar 2.1'));
     await page.waitForSelector(`${B} [data-glyph-select=beat-sound][data-ring="0"] [role=group]`, {state: 'attached', timeout: 60000});

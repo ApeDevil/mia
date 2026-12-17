@@ -1383,16 +1383,23 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .beat-mark { stroke:var(--text-3); stroke-width:1 }
 .beat-mark.bar { stroke:var(--text); stroke-width:2 }
 .beat-mark-label { fill:var(--text-2); font-size:11px; text-anchor:middle; dominant-baseline:central; font-variant-numeric:tabular-nums }
-.beat-track { fill:none; stroke:var(--border); stroke-width:1.5 }
-.beat-ring.current .beat-track { stroke:var(--text-3); stroke-width:2 }
-.beat-hold { fill:none; stroke:var(--composition-mark); stroke-width:6; stroke-linecap:round; opacity:.75; pointer-events:none }
+.beat-track { fill:none; stroke:var(--tag); stroke-width:1.5; opacity:.45 }
+.beat-ring.current .beat-track { stroke-width:3.5; opacity:1 }
+.beat-track-hit { fill:none; stroke:transparent; stroke-width:14; pointer-events:stroke; cursor:pointer }
+.beat-ring-chip { cursor:pointer }
+.beat-ring-chip circle { fill:var(--surface-panel); stroke:var(--tag); stroke-width:1.5 }
+.beat-ring-chip text { fill:var(--text); font-size:9px; font-weight:650; text-anchor:middle; dominant-baseline:central; pointer-events:none }
+.beat-ring.current .beat-ring-chip circle { fill:var(--tag); stroke:var(--text) }
+.beat-ring.current .beat-ring-chip text { fill:var(--surface-panel) }
+.beat-hold { fill:none; stroke:var(--tag); stroke-width:6; stroke-linecap:round; opacity:.75; pointer-events:none }
 .beat-step { cursor:pointer; outline:none }
 .beat-hit-area { fill:transparent }
 .beat-dot { fill:var(--surface-panel); stroke:var(--text-3); stroke-width:1.5 }
 .beat-dot.on-count { stroke:var(--text-2); stroke-width:2 }
-.beat-step[data-cell=hit] .beat-dot { fill:var(--composition-mark); stroke:var(--composition-mark) }
-.beat-step[data-cell=accent] .beat-dot { fill:var(--composition-ink); stroke:var(--composition-mark); stroke-width:3 }
-.beat-step[data-cell=hold] .beat-dot { fill:var(--composition-mark); stroke:none }
+.beat-step[data-cell=hit] .beat-dot { fill:var(--tag); stroke:var(--tag) }
+.beat-step[data-cell=accent] .beat-dot { fill:var(--tag); stroke:var(--text); stroke-width:2.5 }
+.beat-step[data-cell=hold] .beat-dot { fill:var(--tag); stroke:none }
+.beat-ring:not(.current) .beat-step:not([data-cell=rest]) .beat-dot { opacity:.7 }
 .beat-step:hover .beat-dot { stroke:var(--text) }
 .beat-step:focus-visible .beat-hit-area { stroke:var(--focus); stroke-width:2 }
 .beat-step.now .beat-dot { stroke:var(--playhead); stroke-width:3 }
@@ -1402,22 +1409,40 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .beat-count-main { font-size:30px; font-weight:620; font-variant-numeric:tabular-nums }
 .beat-count-sub { font-size:13px; fill:var(--text-2) }
 .beat-identity { pointer-events:none }
-.beat-identity-glyph { color:var(--composition-mark); stroke-width:1.6 }
+.beat-identity-glyph { color:var(--tag); stroke-width:1.6 }
 .beat-identity-ring, .beat-identity-name { text-anchor:middle; fill:var(--text-2); font-size:11px }
 .beat-identity-name { fill:var(--text); font-size:12px; font-weight:600 }
-.beat-rings { list-style:none; margin:0; padding:0; display:grid; gap:4px }
-.beat-ring-row { display:grid; gap:4px; padding:4px; border:1px solid transparent; border-radius:var(--radius-sm) }
-.beat-ring-row.current { background:var(--surface-hover); border-color:var(--border) }
-.beat-ring-head, .beat-ring-tools { display:flex; align-items:center; gap:6px; min-width:0 }
-.beat-ring-head .glyph-select { flex:1 1 auto; min-width:0; max-width:20rem }
-.beat-ring-tools { flex-wrap:wrap }
+.beat-rings-head { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); margin-top:2px }
+.beat-rings-head .beat-heading { margin:0 }
+.beat-rings { list-style:none; margin:0; padding:0; display:grid; gap:2px }
+.beat-ring-row { margin:0 }
+.beat-panel button.beat-ring-pick { display:flex; align-items:center; gap:6px; width:100%; min-width:0; padding:3px 6px; border:1px solid transparent; border-inline-start:3px solid var(--tag); background:transparent; text-align:start }
+.beat-ring-pick:hover { background:var(--surface-hover) }
+.beat-ring-row.current .beat-ring-pick { background:var(--surface-hover); border-color:var(--tag); border-inline-start-width:3px; color:var(--text); font-weight:600 }
+.beat-ring-row.muted .beat-ring-sound { color:var(--text-3) }
+.beat-ring-pick > .icon { flex:none; color:var(--tag) }
+.beat-ring-number { flex:none; font-variant-numeric:tabular-nums }
+.beat-ring-sound { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.beat-ring-flags { flex:none; color:var(--text-2); font-size:var(--text-sm); font-weight:600 }
 .beat-ring-name { display:inline-flex; align-items:center; gap:6px; flex:none; font-size:var(--text-md); white-space:nowrap }
-button.beat-ring-name { background:transparent; border-color:transparent; padding-inline:4px }
-.beat-swatch { width:10px; height:10px; border-radius:50%; border:2px solid var(--composition-mark); background:color-mix(in oklab,var(--composition-mark) calc(100% - var(--ring) * 30%),transparent) }
+.beat-swatch { flex:none; width:10px; height:10px; border-radius:50%; background:var(--tag); border:1px solid var(--text-3) }
+.beat-settings { display:flex; flex-direction:column; gap:5px; padding:6px; border:1px solid var(--border); border-top:3px solid var(--tag); border-radius:var(--radius) }
+.beat-settings > * { margin:0; flex:none }
+.beat-settings-title { color:var(--text); font-weight:600 }
+.beat-settings-kind { display:inline-flex; align-items:center; gap:4px; margin-inline-start:auto; color:var(--text-2); font-weight:400 }
+.beat-settings-kind > .icon { color:var(--tag) }
+.beat-setting { display:flex; align-items:center; gap:6px; min-width:0 }
+.beat-setting-name { flex:none; width:3.5em; color:var(--text-2); font-size:var(--text-sm) }
+.beat-setting .glyph-select { flex:1 1 auto; min-width:0; max-width:20rem }
+.beat-ring-actions { display:flex; flex-wrap:wrap; gap:4px }
+.beat-ring-actions button { display:inline-flex; align-items:center; gap:4px }
+.beat-ring-actions button[aria-pressed=true] { border-color:var(--focus); background:var(--surface-hover); color:var(--text) }
+.beat-letter { font-weight:700; font-variant-numeric:tabular-nums }
 .beat-steps { display:inline-flex; align-items:center; gap:2px }
 .beat-steps input { width:3.5em; text-align:center }
-.beat-steps button.icon-only, .beat-ring-tools button.icon-only { width:28px; min-height:27px; padding:0 }
-.beat-add-ring { align-self:flex-start; display:inline-flex; align-items:center; gap:var(--space-1) }
+.beat-steps button.icon-only { width:28px; min-height:27px; padding:0 }
+.beat-panel button.beat-add-ring { display:inline-flex; align-items:center; gap:var(--space-1); border-color:var(--focus); color:var(--text); font-weight:600 }
+.beat-add-ring > .icon { color:var(--focus) }
 .beat-song, .beat-check, .beat-times { display:inline-flex; align-items:center; gap:4px; font-size:var(--text-md) }
 .beat-times input { width:3.5em; text-align:center }
 .beat-arrange { display:flex; flex-direction:column; gap:6px }

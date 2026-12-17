@@ -143,6 +143,7 @@ async function main() {
     await page.goto(`${appURL}#studio?view=Arrangement&project=${project}`);
     await page.waitForSelector('#arrangement-scroll .create-row');
     await addRow('beats');
+    await page.click(`${B} [data-beat=preset][data-value=straight]`);
     await page.waitForSelector(`${B} [data-beat-missing] [data-beat=use-sound]`, {timeout: 60000});
     for (const ring of [0, 1]) {
       const offered = await page.getAttribute(`${B} [data-beat-missing="${ring}"] [data-beat=use-sound]`, 'data-value');

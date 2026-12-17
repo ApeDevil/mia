@@ -53,7 +53,7 @@ export const ACTIONS = Object.freeze([
   action('rhythm.accent', 'Stroke: Accent', 'accent', 'rhythm', ['2'], {kind: 'toggle', doc: 'beats.stroke', hint: 'Clicking or Enter on a step accents it'}),
   action('rhythm.hold', 'Stroke: Hold', 'hold', 'rhythm', ['3'], {kind: 'toggle', doc: 'beats.stroke', hint: 'Clicking or Enter on a step holds the stroke before it'}),
   action('rhythm.rest', 'Stroke: Rest', 'rest', 'rhythm', ['4'], {kind: 'toggle', doc: 'beats.stroke', hint: 'Clicking or Enter on a step rests it'}),
-  action('rhythm.ring-add', 'Add a Ring', 'add', 'rhythm', ['Shift+R'], {doc: 'beats.rings', hint: 'Add a Ring of 4 steps inside the others', when: 'Fewer than four Rings'}),
+  action('rhythm.ring-add', 'Add a Ring', 'add', 'rhythm', ['Shift+R'], {doc: 'beats.rings', hint: 'Add a Ring of 4 steps inside the others and select it', when: 'Fewer than four Rings'}),
   action('rhythm.division', 'Straight or triplet', 'subdivision', 'rhythm', ['T'],
     {doc: 'beats.division', hint: 'Switch the current Ring between straight and triplet steps', when: 'The current Ring has a counterpart within 1 to 24 steps'}),
   action('capture.play', 'Play the capture', 'play', 'capture', ['Space'], {kind: 'play', owner: 'capture', doc: 'keyboard.capture'}),
