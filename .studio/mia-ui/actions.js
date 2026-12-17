@@ -37,6 +37,8 @@ export const ACTIONS = Object.freeze([
     {kind: 'tool', doc: 'dock.beats', hint: 'Open or close the Beat Maker in the Arrangement', when: 'The Arrangement is open'}),
   action('tool.focus', 'Focus the tool', 'focus', 'studio', ['Shift+F'],
     {kind: 'tool', doc: 'dock.layout', hint: 'Give the whole workspace to the open tool, or show the arrangement again', when: 'A tool is open and expanded in the Arrangement'}),
+  action('mixer.toggle', 'Mixer', 'mixer', 'studio', ['X'],
+    {kind: 'tool', doc: 'studio.mixer', hint: 'Open or close the Mixer under the arrangement', when: 'The Arrangement is open'}),
   action('focus.arrangement', 'Focus the arrangement', 'arrangement', 'studio', ['F'],
     {kind: 'focus', doc: 'studio.arrangement', hint: 'Move the focus to the selected Clip, otherwise to the timeline', when: 'The Arrangement is open'}),
   action('clip.duplicate', 'Duplicate the Clip', 'duplicate', 'arrangement', ['Ctrl+D'],

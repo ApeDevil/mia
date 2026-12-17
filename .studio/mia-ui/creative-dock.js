@@ -74,7 +74,7 @@ export function takePeaks(take, bins = 160) {
 // timing-verified render, or undefined. selectionStart(detail): {beat, label} of the arrangement selection, or null.
 // refresh(): repaints Studio after an edit. expand(tool): opens the full workspace of a tool. onLayout(): the dock
 // opened, closed or collapsed. changed(): Studio has repainted after the open tool changed or the dock closed.
-// closeEditor(): makes room by closing the detail editor when the dock opens.
+// closeEditor(): makes room by closing the detail editor and the Mixer when the dock opens or expands.
 // stems: the stem monitor's loaded set for playing along (overdub.js).
 // proportions: {focused(tool), focus(tool), reset(tool)}, the Studio's panel proportions (studio-layout.js).
 export function createCreativeDock({op, token, keyboard, transport, playheadBeat = () => undefined, selectionStart = () => null,
@@ -842,7 +842,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     if (action === 'insert-playhead') { const beat = playheadBeat(detail); if (beat !== undefined) setAnchor(beat, {from: 'at the playhead'}); return; }
     if (action === 'insert-selection') { const chosen = selectionStart(detail); if (chosen) setAnchor(chosen.beat, {from: `at the start of ${chosen.label}`}); return; }
     if (action === 'expand') { void (async () => { if (recorder && tool === 'microphone') await recorder.finish(); expand(tool); })(); return; }
-    if (action === 'collapse') { void (async () => { if (recorder && !collapsed) await recorder.finish(); collapsed = !collapsed; save(); await onLayout(); changed(); })(); return; }
+    if (action === 'collapse') { void (async () => { if (recorder && !collapsed) await recorder.finish(); collapsed = !collapsed; if (!collapsed) closeEditor(); save(); await onLayout(); changed(); })(); return; }
     if (action === 'focus') { proportions.focus(tool); paintBar(); return; }
     if (action === 'reset-size') { proportions.reset(tool); paintBar(); return; }
     if (action === 'close') { void api.close(); return; }
@@ -931,6 +931,12 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     get collapsed() { return collapsed; },
     get tool() { return tool; },
     get anchor() { return anchor(); },
+    get armed() {
+      if (!open || !['keyboard', 'microphone'].includes(tool)) return null;
+      if (tool === 'microphone') return micTrack ? {tool, track: micTrack} : null;
+      const target = keyboardTargets.get(projectId()) || keyboard.target();
+      return target?.startsWith('track:') ? {tool, track: target.slice(6)} : null;
+    },
     holdsKeyboard,
     laneMarkup,
     onLaneClick,
@@ -959,6 +965,11 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
         return;
       }
       await setTool(next);
+    },
+    async collapse() {
+      if (!open || collapsed) return;
+      if (recorder) await recorder.finish();
+      collapsed = true; save(); changed();
     },
     async close() {
       if (recorder) await recorder.finish();

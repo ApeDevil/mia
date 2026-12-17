@@ -1253,6 +1253,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       if (plan) { plan = null; message = 'The insertion point moved: prepare the notes again to add them.'; drawStatus(); }
       drawTransfer();
     },
+    target: () => placement.target,
     setTarget(value) {
       if (!value || value === placement.target) return;
       placement = {...placement, target: value};

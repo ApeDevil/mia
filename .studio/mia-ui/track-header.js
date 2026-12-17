@@ -2,6 +2,7 @@
 import {escape, icon} from '/ui.js';
 
 const MINUS = '\u2212';
+const MONITOR = [['mute', 'M', 'Mute'], ['solo', 'S', 'Solo']];
 const tenth = value => Math.round(value * 10) / 10;
 
 export function gainText(gainDb) {
@@ -32,5 +33,7 @@ export function trackHeaderMarkup({track, glyph, source, pressed, tag}) {
     <button class="track-head" type="button" data-action="composition" data-command="track" data-value="${escape(track.id)}" aria-pressed="${pressed}" title="${name}${source ? ` · ${escape(source)}` : ''}">
       <i class="stripe" aria-hidden="true"></i>${icon(glyph)}<span class="name"><strong>${name}</strong><small>${escape(source)}</small></span>${tag ? '<i class="tag-dot" aria-hidden="true"></i>' : ''}</button>
     <button type="button" class="track-mix" data-action="track-mix" data-value="${escape(track.id)}" aria-label="Mix of ${name}: ${escape(mix.words)}" title="Mix: ${escape(mix.gain)} · pan ${escape(mix.pan)}"><span class="track-mix-values num"><span>${escape(mix.gain)}</span><span>${escape(mix.pan)}</span></span></button>
-    <span class="track-level" data-track-level="${escape(track.id)}" aria-hidden="true"></span></div>`;
+    <span class="track-controls" role="group" aria-label="Monitor and record ${name}">${MONITOR.map(([control, letter, label]) =>
+      `<button type="button" class="track-toggle" data-action="track-monitor" data-value="${escape(track.id)}" data-control="${control}" aria-pressed="false" aria-disabled="true" aria-label="${label} ${name}">${letter}</button>`).join('')}<button type="button" class="track-toggle track-arm" data-action="track-arm" data-value="${escape(track.id)}" aria-pressed="false" aria-disabled="true" aria-label="Arm ${name} for recording">${icon('record')}</button></span>
+    <span class="track-level" data-track-level="${escape(track.id)}" data-level="none" aria-hidden="true"><i></i></span></div>`;
 }

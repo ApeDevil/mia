@@ -60,7 +60,7 @@ def test_the_track_header_is_served_and_carries_mix_and_level():
 def test_mix_access_reuses_the_revision_checked_track_mix():
     composition = code("composition.js")
     mix = composition[composition.index("function trackMix("):composition.index("function inspector(detail) {")]
-    assert "mixForm(track,group?.bus)" in mix and "selected_production" in mix and "'studio-mode','Mixer'" in mix
+    assert "mixForm(track,group?.bus)" in mix and "selected_production" in mix and "'mixer-open'" in mix
     assert "export function mixForm(" in code("workspace.js")
     app = code("app.js")
     action = app[app.index("'track-mix':async id=>{"):app.index("'arrangement-create':")]

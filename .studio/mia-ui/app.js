@@ -16,6 +16,7 @@ import {createPlayhead} from "/playhead.js";
 import {timeMap} from "/musical-time.js";
 import {createKeyboardPanel} from "/keyboard-panel.js";
 import {createCreativeDock} from "/creative-dock.js";
+import {armState, levelFraction, monitorState} from "/mixing-model.js";
 import {LAYOUT, arrangementShare, normalizeLayout, shareOf, sideAreas, stepValue, toolHeight, withFocus, withReset, withShare} from "/studio-layout.js";
 import {createArrangementCreator, creationTargets} from "/arrangement-create.js";
 import {STUDIO_VIEWS, VIEW_AREAS, readStudioRoute, studioRouteParams, toolForSelection} from "/studio-model.js";
@@ -128,7 +129,7 @@ const dock=createCreativeDock({op,token:session,keyboard:keyboardPanel,transport
   expand:(tool,options={})=>tool==='keyboard'?navigate('Studio','Keyboard'):(state.sampleSource=null,state.sampleIntent=options.route||null,navigate('Sample')),
   onLayout:()=>state.tab==='Studio'&&state.mode==='Arrangement'?renderWorkspace('Studio'):undefined,
   changed:()=>toolChanged(),
-  closeEditor:()=>{if(panels.editor)togglePanel('editor');},
+  closeEditor:()=>{if(panels.editor)togglePanel('editor');if(panels.mixer)togglePanel('mixer');},
   proportions:{focused:tool=>layout.focused===tool,focus:tool=>focusTool(tool,layout.focused!==tool),reset:tool=>resetProportion(tool)},
   // Playing along (#66) may use the stem set loaded in Review when it is current: its verified buffers, Mute, Solo and
   // levels move to the Keyboard's clock (the stem deck is then released by the transport).
@@ -156,7 +157,9 @@ function arrangementSelectionStart(detail){
 // Read-only transport diagnostics for the browser checks (tests/browser/verify-playhead.cjs); nothing writes here.
 globalThis.miaPlaybackProbe=Object.freeze({time:()=>transport.time(),active:()=>transport.active(),scrub:()=>transport.scrubState(),
   grains:()=>transport.scrubLog.length,log:()=>transport.scrubLog.slice(),decodedBytes:()=>transport.decodedBytes(),
-  alignment:()=>playhead.alignment(),following:()=>playhead.following(),context:()=>transport.context()&&{...transport.context()},deck:()=>transport.deckProbe(),pageAudio:()=>pageAudioReport()});
+  alignment:()=>playhead.alignment(),following:()=>playhead.following(),context:()=>transport.context()&&{...transport.context()},deck:()=>transport.deckProbe(),pageAudio:()=>pageAudioReport(),
+  stems:()=>stemState.deck&&{project:stemState.manifest?.project,ids:stemState.deck.stems.map(item=>item.id),settings:JSON.parse(JSON.stringify(stemState.settings)),
+    audible:Object.fromEntries(stemState.deck.stems.map(item=>[item.id,stemState.deck.audible(item.id)]))}});
 const audition=(name,url,take=null)=>transport.load(name,url,take);
 const graphLab=createSoundLab(op,notice,(name,take)=>audition(name,audioURL(take.audio),take.profile?take:null),chart,
   project=>{chooseProject(project);libraryCache.clear();}, async(project,id)=>{
@@ -322,8 +325,18 @@ function experimentCards(records) {
     ${r.variants.map((v,i)=>`<article class="card"><h3>${escape(v.changes[r.parameter])}</h3>${chart(v.preview)}${chart(v.preview,'spectrogram')}${metrics(v.preview.profile)}${iconButton('play','Compare audio','experiment-play',r.id+':'+i)}</article>`).join('')}</div></section>`).join(''):'<p>No sweeps recorded yet.</p>';
 }
 const refreshStudio=kind=>{
-  if(state.tab==='Studio')return kind==='selection'?renderStudioSelection():renderWorkspace('Studio');
+  if(state.tab!=='Studio')return;
+  if(kind==='selection')return renderStudioSelection();
+  if(kind==='production'&&state.mode==='Arrangement'&&$('mixer-dock')&&state.production)return repaintMixer();
+  return renderWorkspace('Studio');
 };
+function repaintMixer(){
+  const body=view.querySelector('#mixer-dock .mixer-dock-body');
+  if(!body||!state.detail||!state.production)return;
+  const keep=body.scrollTop;
+  body.innerHTML=fullMixer(state.detail,state.production);
+  body.scrollTop=keep;
+}
 const understanding=createUnderstanding({escape,op,notice,redraw:refreshStudio,editor:()=>composition});
 const performanceUI=createPerformanceUI({escape,op,notice,redraw:refreshStudio,editor:()=>composition});
 const productionUI=createProductionUI({escape,op,notice,redraw:refreshStudio,listen:(name,query,source)=>transport.load(name,audioURL(query),null,source),jobEvents});
@@ -374,9 +387,12 @@ function samplerForm(detail){
     <button ${state.selected?.preview?'':'disabled'}>Add selected sound</button></form>`:'';
 }
 const panels={inspector:preference('inspector-collapsed',false),
-  resources:preference('resources-open',false),editor:preference('detail-open',false)};
-const sizes={inspector:preference('inspector-width',LAYOUT.side.inspector.default),resources:preference('resources-width',LAYOUT.side.resources.default),editor:preference('editor-height',LAYOUT.side.editor.default)};
-const SIZE_KEYS={resources:'resources-width',inspector:'inspector-width',editor:'editor-height'};
+  resources:preference('resources-open',false),editor:preference('detail-open',false),mixer:preference('mixer-open',false),
+  mixerExpanded:preference('mixer-expanded',false)};
+if(panels.editor&&panels.mixer)panels.editor=false;
+const sizes={inspector:preference('inspector-width',LAYOUT.side.inspector.default),resources:preference('resources-width',LAYOUT.side.resources.default),editor:preference('editor-height',LAYOUT.side.editor.default),mixer:preference('mixer-height',LAYOUT.side.mixer.default)};
+const SIZE_KEYS={resources:'resources-width',inspector:'inspector-width',editor:'editor-height',mixer:'mixer-height'};
+const PANEL_KEYS={inspector:'inspector-collapsed',resources:'resources-open',editor:'detail-open',mixer:'mixer-open'};
 let layout=normalizeLayout(preference('studio-layout',null)), keptSide=null;
 const saveLayout=()=>remember('studio-layout',layout);
 const routeName=value=>value.toLowerCase();
@@ -385,29 +401,37 @@ function renderPanels() {
   shell.style.setProperty('--inspector-width',sizes.inspector+'px');
   shell.style.setProperty('--resource-width',sizes.resources+'px');
   shell.style.setProperty('--editor-height',sizes.editor+'px');
+  shell.style.setProperty('--mixer-height',sizes.mixer+'px');
   const relevant=['Studio','Projects','Library','Lab','Sample','Atlas','Matrix','Experiments'].includes(state.tab);
   const room=sideAreas(document.querySelector('.panels').clientWidth,{inspector:relevant&&!panels.inspector,resources:Boolean($('resource-panel'))&&panels.resources},sizes,keptSide);
   inspector.hidden=!room.inspector;
   $('inspector-toggle').hidden=!relevant;
   if($('resource-panel'))$('resource-panel').hidden=!room.resources;
   if($('detail-dock'))$('detail-dock').hidden=!panels.editor;
+  view.querySelector('.studio-center')?.classList.toggle('mixer-expanded',panels.mixer&&panels.mixerExpanded&&Boolean($('mixer-dock')));
   for(const [toggle,area] of [[$('inspector-toggle'),'inspector'],[$('resources-toggle'),'resources']]){
     if(!toggle)continue;
     toggle.setAttribute('aria-expanded',String(room[area]));
     toggle.toggleAttribute('data-squeezed',room.squeezed.includes(area));
   }
   $('editor-toggle')?.setAttribute('aria-expanded',String(panels.editor));
+  $('mixer-toggle')?.setAttribute('aria-expanded',String(panels.mixer));
   fitStudioTool();
   describeSeparators();
 }
 function togglePanel(key) {
-  const squeezed=$(key==='inspector'?'inspector-toggle':'resources-toggle')?.hasAttribute('data-squeezed');
+  const side=['inspector','resources'].includes(key);
+  const squeezed=side&&$(key==='inspector'?'inspector-toggle':'resources-toggle')?.hasAttribute('data-squeezed');
   if(!squeezed){
     panels[key]=!panels[key];
-    remember(({inspector:'inspector-collapsed',resources:'resources-open',editor:'detail-open'})[key],panels[key]);
+    remember(PANEL_KEYS[key],panels[key]);
+    const other={editor:'mixer',mixer:'editor'}[key];
+    if(other&&panels[key]&&panels[other]){panels[other]=false;remember(PANEL_KEYS[other],false);}
   }
+  if(key==='mixer'&&panels.mixer)return (dock.open&&!dock.collapsed?dock.collapse():Promise.resolve()).then(()=>renderWorkspace('Studio'));
+  if(!panels.mixer)$('mixer-dock')?.remove();
   const opened=key==='inspector'?!panels.inspector:panels[key];
-  if(key!=='editor')keptSide=opened?key:keptSide===key?null:keptSide;
+  if(side)keptSide=opened?key:keptSide===key?null:keptSide;
   renderPanels();
 }
 function studioCentre(){
@@ -527,6 +551,7 @@ function navigate(tab, mode=state.mode, replace=false) {
 // link reopens it while Back and Forward move between destinations, views and projects.
 function toolChanged(){
   if(state.tab!=='Studio'||state.mode!=='Arrangement')return;
+  paintTrackControls();
   const path=route('Studio','Arrangement');
   if(location.hash!==path)history.replaceState(null,'',path);
   if(!dock.open)returnFocus();
@@ -649,12 +674,11 @@ function studioFrame(projects, detail, production){
   // One compact row: the context bar already names the project, so the title is for assistive technology only.
   const heading=`<h1 class="sr-only">${escape(project.title)}</h1>
     <div class="studio-switcher">${tabs}<div class="tools studio-panel-actions">${state.mode==='Arrangement'?
-      `<div class="studio-tools" role="group" aria-label="Tools">${dock.actions()}</div><span class="toolbar-divider"></span><button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}" title="Resources">${icon('library')}<span class="label-text">Resources</span></button><button type="button" id="editor-toggle" data-action="panel" data-value="editor" aria-expanded="${panels.editor}" title="Detail editor">${icon('notes')}<span class="label-text">Detail editor</span></button><span class="toolbar-divider"></span>`:''}
+      `<div class="studio-tools" role="group" aria-label="Tools">${dock.actions()}</div><span class="toolbar-divider"></span><button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}" title="Resources">${icon('library')}<span class="label-text">Resources</span></button><button type="button" id="editor-toggle" data-action="panel" data-value="editor" aria-expanded="${panels.editor}" title="Detail editor">${icon('notes')}<span class="label-text">Detail editor</span></button><button type="button" id="mixer-toggle" data-action="panel" data-value="mixer" data-shortcut="mixer.toggle" aria-expanded="${panels.mixer}" title="Mixer">${icon('mixer')}<span class="label-text">Mixer</span></button><span class="toolbar-divider"></span>`:''}
       ${projectSelect(projects,project.id)}${candidate}</div></div>`;
   if(state.mode==='Keyboard')return heading+'<div class="studio-page keyboard-page" id="keyboard-panel"></div>';
   if(state.mode==='Review')return heading+`<div class="studio-page">${reviewMarkup(detail,production,(state.jobs||[]).filter(job=>job.project===state.project),jobRows,understanding.realization(detail)+understanding.evidencePanel(detail),ab)}</div>`;
-  if(state.mode==='Mixer')return heading+`<div class="studio-page"><div id="stem-controls">${monitorMarkup(stemState,detail,production)}</div>
-    ${productionUI.mixer(detail,production,{loaded:stemState.deck?.stems.map(item=>item.id)||[],settings:stemState.settings})}${project.selected_production?'':mixer(detail,production)}</div>`;
+  if(state.mode==='Mixer')return heading+`<div class="studio-page">${fullMixer(detail,production)}</div>`;
   if(state.mode==='Editor')return heading+`<div class="studio-page editor-page">
     ${project.schema_version===2?composition.patterns(detail):''}<div class="detail-stack"><div id="detail-content">${composition.editor(detail)+studioInstruments(detail)}</div>
       ${vocalWorkbench(detail,state.vocalVoices,composition.selection)}</div></div>`;
@@ -667,7 +691,26 @@ function studioFrame(projects, detail, production){
     <section class="detail-dock" id="detail-dock" data-area="notes" ${panels.editor?'':'hidden'}>${resizeHandle('editor')}
       <div class="section-heading"><h2>Detail editor</h2><span class="detail-subject" id="detail-subject">${escape(detailSubject(detail))}</span>${button('Close','panel','editor')}</div>
       <div id="detail-content">${composition.editor(detail)+studioInstruments(detail)}</div></section>
+    ${panels.mixer&&production?mixerPanel(detail,production):''}
     ${dock.open?'<div id="creative-dock-slot"></div>':''}</div></div>`;
+}
+function fullMixer(detail,production){
+  return `<div id="stem-controls">${monitorMarkup(stemState,detail,production)}</div>
+    ${productionUI.mixer(detail,production,{loaded:stemState.deck?.stems.map(item=>item.id)||[],settings:stemState.settings})}${detail.project.selected_production?'':mixer(detail,production)}`;
+}
+function mixerPanel(detail,production){
+  return `<section class="mixer-dock" id="mixer-dock" data-area="mixer" aria-label="Mixer">${resizeHandle('mixer')}
+    <div class="section-heading"><h2>${icon('mixer')}Mixer</h2><span class="mixer-dock-status" id="mixer-dock-status">${mixerStatus(detail,production)}</span>
+      <button type="button" class="icon-only" data-action="mixer-expand" data-doc="studio.mixer" aria-pressed="${panels.mixerExpanded}" aria-label="Expand the Mixer" title="${panels.mixerExpanded?'Show the arrangement again':'Give the centre to the Mixer'}">${icon('focus')}</button>
+      ${button('Close','panel','mixer')}</div>
+    <div class="mixer-dock-body">${fullMixer(detail,production)}</div></section>`;
+}
+function mixerStatus(detail,production){
+  const deck=stemState.deck, manifest=stemState.manifest;
+  if(deck&&manifest?.project===detail.project.id)return `<span class="badge">Monitoring ${deck.stems.length} stems · temporary</span>${manifest.source===detail.revision?'':'<span class="badge warning">Earlier render</span>'}`;
+  const stems=production.renders.some(render=>render.audio.some(file=>file.group==='Stems'&&!file.name.startsWith('bus-')));
+  return stems?`<button type="button" data-action="mixer-monitor" data-doc="studio.mixer">${icon('play')}<span class="label-text">Monitor stems</span></button>`
+    :'<span class="badge">No stems rendered</span>';
 }
 // Each project keeps where its timeline and piano roll were scrolled for this page, across views, tools and projects.
 function rememberStudioScroll(){
@@ -787,7 +830,7 @@ async function renderWorkspace(tab) {
       }
       const [detail,production,jobs,presentation]=await Promise.all([
         op('project',{project_id:state.project}),
-        ['Mixer','Review'].includes(state.mode)?op('production_review',{project_id:state.project}):null,
+        ['Mixer','Review'].includes(state.mode)||state.mode==='Arrangement'&&panels.mixer?op('production_review',{project_id:state.project}):null,
         op('jobs'),
         // Project presentation is optional: a missing or unreadable file never blocks the score.
         op('presentation_inspect',{project_id:state.project}).catch(()=>null)]);
@@ -797,7 +840,7 @@ async function renderWorkspace(tab) {
       area.innerHTML=studioFrame(projects,detail,production);
       if(state.mode==='Keyboard')void keyboardPanel.mount($('keyboard-panel'),detail,{inspector,revealInspector:()=>{if(panels.inspector)togglePanel('inspector');}});
       if(state.mode==='Arrangement')void dock.attach($('creative-dock-slot'),detail).then(()=>renderPanels());
-      renderStudioSelection();renderPanels();contextBar();
+      renderStudioSelection();renderPanels();contextBar();paintTrackControls();
       restoreStudioScroll(detail.project.id);
       stopClipWaveforms=drawClipWaveforms(area,detail.project,op);
       transport.refresh();
@@ -841,7 +884,7 @@ async function updateJobs(next){
   if(finished&&state.tab==='Studio'&&state.detail?.project.id===finished.project){
     notice(finished.state==='failed'?`Render failed: ${finished.error||'see Production activity'}`
       :`Render finished (${finished.state==='passed'?'technical checks passed':'needs review'}).`,finished.state==='failed');
-    if(['Review','Mixer'].includes(state.mode)&&!stemState.deck)return renderWorkspace('Studio');
+    if((['Review','Mixer'].includes(state.mode)||state.mode==='Arrangement'&&$('mixer-dock'))&&!stemState.deck)return renderWorkspace('Studio');
     const turn=state.turn, detail=await op('project',{project_id:finished.project});
     if(turn!==state.turn||state.detail?.project.id!==detail.project.id)return contextBar();
     Object.assign(state.detail,{current_candidate:detail.current_candidate,rendered_revision:detail.rendered_revision,rendered_source:detail.rendered_source,newest_render:detail.newest_render,render_stale:detail.render_stale});
@@ -857,6 +900,64 @@ const stemState={manifest:null,selected:[],settings:{},deck:null,controller:null
 function drawMonitorControls(){
   const panel=$('stem-controls');
   if(panel&&state.detail&&state.production)panel.innerHTML=monitorMarkup(stemState,state.detail,state.production);
+  if($('mixer-dock-status')&&state.detail&&state.production)$('mixer-dock-status').innerHTML=mixerStatus(state.detail,state.production);
+  for(const input of document.querySelectorAll('#production-mixer-root [data-monitor]'))
+    input.checked=Boolean(stemState.deck&&stemState.settings[input.dataset.stem]?.[input.dataset.monitor]);
+  paintTrackControls();
+}
+let melodyPlan=null;
+function headerMonitor(detail){
+  const deck=stemState.deck, current=deck&&stemState.manifest?.project===detail.project.id;
+  return {loaded:current?deck.stems.map(item=>item.id):null,settings:stemState.settings,audible:id=>deck.audible(id)};
+}
+const setAttribute=(node,name,value)=>{if(node.getAttribute(name)!==value)node.setAttribute(name,value);};
+function paintTrackControls(){
+  const detail=state.detail;
+  if(state.tab!=='Studio'||state.mode!=='Arrangement'||!detail)return;
+  const headers=view.querySelectorAll('[data-track-header]');
+  if(!headers.length)return;
+  if(!melodyPlan){melodyPlan=import('/melody-plan.js').then(module=>{melodyPlan=module;paintTrackControls();});return;}
+  if(melodyPlan instanceof Promise)return;
+  const monitor=headerMonitor(detail), armed=dock.armed, p=detail.project;
+  const writable=!detail.protected&&p.schema_version===2;
+  for(const header of headers){
+    const id=header.dataset.trackHeader, monitored=monitorState(monitor,id);
+    for(const toggle of header.querySelectorAll('[data-action=track-monitor]')){
+      const control=toggle.dataset.control, name=control==='mute'?'Mute':'Solo';
+      setAttribute(toggle,'aria-pressed',String(monitored[control]));
+      setAttribute(toggle,'aria-disabled',String(!monitored.available));
+      setAttribute(toggle,'title',monitored.available?`${name}: temporary monitoring of the loaded stem`:monitored.reason);
+    }
+    header.toggleAttribute('data-silent',monitored.available&&!monitored.audible);
+    const level=header.querySelector('[data-track-level]');
+    if(level){
+      setAttribute(level,'data-level',monitored.available?(monitored.audible?'live':'silent'):'none');
+      setAttribute(level,'title',monitored.available?'Level of the monitored stem':monitored.reason);
+      if(!monitored.available||!monitored.audible)level.style.setProperty('--level','0');
+    }
+    const arm=header.querySelector('[data-action=track-arm]');
+    if(arm){
+      const value=writable?armState(creationTargets(p,id,melodyPlan.melodyTargets),id,armed)
+        :{tool:null,armed:false,reason:detail.protected?'This reference song is protected: nothing records onto it':'Recording onto a Track needs a v2 composition'};
+      setAttribute(arm,'aria-pressed',String(value.armed));
+      setAttribute(arm,'aria-disabled',String(!value.tool));
+      setAttribute(arm,'title',value.reason);
+      arm.dataset.tool=value.tool||'';
+    }
+  }
+}
+function setMonitor(id,control,value){
+  const settings=stemState.settings[id]??={};
+  settings[control]=value;
+  stemState.deck?.controls(id,{[control]:value});
+  for(const input of document.querySelectorAll(`[data-stem="${CSS.escape(id)}"][data-monitor="${control}"]`)){
+    if(input.type==='checkbox')input.checked=Boolean(value);else input.value=value;
+    const output=input.parentElement.querySelector('output');
+    if(output)output.value=value;
+  }
+  for(const label of document.querySelectorAll('[data-audible]'))
+    label.textContent=stemState.deck?.audible(label.dataset.audible)?'Audible':'Muted';
+  paintTrackControls();
 }
 function releaseMonitor(full=false){
   keyboardPanel?.release('transport');   // a transport source switch never leaves audition notes sounding
@@ -871,6 +972,12 @@ function releaseMonitor(full=false){
   drawMonitorControls();
 }
 function updateMonitorMeters(meters){
+  for(const [id,value] of meters.tracks){
+    const level=view.querySelector(`[data-track-level="${CSS.escape(id)}"][data-level=live]`);
+    if(!level)continue;
+    const fill=levelFraction(value).toFixed(2);
+    if(level.style.getPropertyValue('--level')!==fill)level.style.setProperty('--level',fill);
+  }
   const panel=$('stem-controls');
   if(!panel)return;
   const master=panel.querySelector('[data-master-meter]');
@@ -881,15 +988,7 @@ function updateMonitorMeters(meters){
   }
 }
 function monitorChange(input){
-  const id=input.dataset.stem, control=input.dataset.monitor;
-  const value=input.type==='checkbox'?input.checked:Number(input.value);
-  const settings=stemState.settings[id]??={};
-  settings[control]=value;
-  stemState.deck?.controls(id,{[control]:value});
-  const output=input.parentElement.querySelector('output');
-  if(output)output.value=value;
-  for(const label of document.querySelectorAll('[data-audible]'))
-    label.textContent=stemState.deck?.audible(label.dataset.audible)?'Audible':'Muted';
+  setMonitor(input.dataset.stem,input.dataset.monitor,input.type==='checkbox'?input.checked:Number(input.value));
 }
 async function prepareMonitor(detail,run){
   releaseMonitor(true);
@@ -955,6 +1054,44 @@ const actions = {
     const mix=$('track-mix');
     mix?.scrollIntoView({block:'nearest'});
     mix?.querySelector('input,select,button')?.focus({preventScroll:true});
+  },
+  'track-monitor':async(id,control)=>{
+    const detail=state.detail, monitored=monitorState(headerMonitor(detail),id), what=control.dataset.control;
+    if(monitored.available)return setMonitor(id,what,!monitored[what]);
+    if(!panels.mixer)await togglePanel('mixer');
+    notice(monitored.reason+'.');
+    (view.querySelector('#mixer-dock [data-action=mixer-monitor]')||view.querySelector('#mixer-dock #monitor-prepare button'))?.focus({preventScroll:true});
+  },
+  'track-arm':async(id,control)=>{
+    const tool=control.dataset.tool;
+    if(!tool)return notice(control.title+'.');
+    if(control.getAttribute('aria-pressed')==='true')return dock.close();
+    const detail=state.detail, targets=creationTargets(detail.project,id,(await import('/melody-plan.js')).melodyTargets);
+    if(state.detail!==detail)return;
+    toolOpener=control;
+    await dock.begin({tool,beat:dock.anchor,target:targets[tool]});
+    paintTrackControls();
+  },
+  'mixer-monitor':async()=>{
+    const detail=state.detail, chooser=$('monitor-prepare')?.elements.run;
+    if(!chooser)throw Error('Render the project with track stems to monitor them.');
+    const run=chooser.value==='base'?null:chooser.value;
+    await prepareMonitor(detail,run);
+    if(state.detail!==detail||!stemState.manifest)return;
+    await loadMonitor(stemState.selected);
+  },
+  'mixer-open':async()=>{
+    if(state.mode!=='Arrangement'){
+      if(!panels.mixer){panels.mixer=true;remember(PANEL_KEYS.mixer,true);panels.editor=false;remember(PANEL_KEYS.editor,false);}
+      await navigate('Studio','Arrangement');
+    }else if(!panels.mixer)await togglePanel('mixer');
+    $('mixer-dock')?.scrollIntoView({block:'nearest'});
+  },
+  'mixer-expand':()=>{
+    panels.mixerExpanded=!panels.mixerExpanded;remember('mixer-expanded',panels.mixerExpanded);
+    const button=view.querySelector('[data-action=mixer-expand]');
+    if(button){button.setAttribute('aria-pressed',String(panels.mixerExpanded));button.title=panels.mixerExpanded?'Show the arrangement again':'Give the centre to the Mixer';}
+    renderPanels();
   },
   'arrangement-create':(_,control)=>creator.open(control),
   'beat-edit':(clip,control)=>{toolOpener=control;return creator.editRhythm(clip);},
@@ -1176,6 +1313,7 @@ document.addEventListener('click',async e=>{
   try{await actions[el.dataset.action](el.dataset.value,el);}catch(err){notice(err.message,true);}
 });
 document.addEventListener('keydown',e=>{if(e.target.matches('.point')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
+document.addEventListener('change',e=>{if(e.target.closest?.('#creative-dock'))queueMicrotask(paintTrackControls);});
 document.addEventListener('change',async e=>{
   if(['compose-snap','compose-roll-snap','compose-pattern-revision'].includes(e.target.id)){await composition.change(e.target);return;}
   if(e.target.id==='performance-select'){await performanceUI.select(e.target,state.detail);return;}
@@ -1393,6 +1531,7 @@ registerAction('composition.redo',{available:event=>editableStudio()&&outsideDoc
 registerAction('clip.duplicate',{available:event=>editableStudio()&&state.detail.project.schema_version===2&&
   Boolean(event.target.closest?.('.arrangement-scroll .music-block[aria-pressed=true]:is([data-command=clip],[data-command=audioClip])')),
   run:()=>composition.duplicate(state.detail).catch(error=>notice(error.message,true))});
+registerAction('mixer.toggle',{available:()=>state.tab==='Studio'&&state.mode==='Arrangement'&&Boolean($('arrangement-scroll')),run:()=>togglePanel('mixer')});
 registerAction('focus.arrangement',{available:()=>state.tab==='Studio'&&state.mode==='Arrangement'&&Boolean($('arrangement-scroll')),
   run:()=>(layout.focused&&focusTool(layout.focused,false),view.querySelector('.arrangement-scroll .music-block[aria-pressed=true]')||$('arrangement-scroll')).focus()});
 
