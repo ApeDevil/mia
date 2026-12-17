@@ -2,7 +2,7 @@
 // The Beat Maker's rhythm model (#134), without a browser: exact step positions of straight, triplet and 3:4 Rings,
 // holds as gates, rests, resizing, the loop schedule (adjacent windows, long runs without drift, the window bound),
 // the Tempo Map (a tempo change inside the cycle, other meters), counting and the Pattern Event shape; and (issue 135)
-// the rhythm as Patterns, Clips and Tracks, read back and revised. Run:
+// the rhythm as Patterns, Clips and Tracks, read back and revised; and (issue 179) a Ring compared with each stroke. Run:
 //   node .studio/tests/browser/verify-beat-maker-model.mjs
 import {timeMap} from '../../mia-ui/musical-time.js';
 import * as model from '../../mia-ui/beat-maker-model.js';
@@ -185,6 +185,25 @@ try {
   check('with a Ring soloed only soloed Rings are heard', same(model.heardRings(soloed), [false, true]) && model.timingOf(soloed, map, 0).events.every(e => e.ring === 1));
   check('a soloed Ring that is muted stays silent and solos nothing', same(model.heardRings({...pair, rings: [pair.rings[0], {...pair.rings[1], soloed: true, muted: true}]}), [true, false]));
   check('solo is for listening: the Pattern material still has every unmuted Ring', model.patternOf(soloed, 4).events.length === model.patternOf(pair, 4).events.length);
+
+  // ---- Comparing sounds and strokes (issue 179).
+  const dense = model.freshRhythm().rings[0], sparse = model.ring({id: 'r1', steps: 8, hits: [0, 3], accents: [6]});
+  check('compared as Hit or Accent, every struck step takes that loudness and rests stay', same(model.previewRing(sparse, 'hit').cells, ['hit', 'rest', 'rest', 'hit', 'rest', 'rest', 'hit', 'rest'])
+    && same(model.previewRing(dense, 'accent').cells, ['accent', 'accent', 'accent', 'accent']));
+  check('compared as Hold, each stroke lasts until the next is due', same(model.previewRing(sparse, 'hold').cells, ['hit', 'hold', 'hold', 'hit', 'hold', 'hold', 'accent', 'hold']), JSON.stringify(model.previewRing(sparse, 'hold').cells));
+  check('on a Ring struck on every step, every second stroke holds the one before', same(model.previewRing(dense, 'hold').cells, ['accent', 'hold', 'hit', 'hold']));
+  check('compared as Rest, the Ring is silent', model.previewRing(sparse, 'rest').cells.every(c => c === 'rest') && !model.timingOf({bars: 1, rings: [model.previewRing(sparse, 'rest')]}, map, 0).events.length);
+  check('a preview leaves the Ring itself unchanged', same(sparse.cells, ['hit', 'rest', 'rest', 'hit', 'rest', 'rest', 'accent', 'rest']));
+  const heldPreview = model.timingOf({bars: 1, rings: [model.previewRing(sparse, 'hold')]}, map, 0).events;
+  check('held strokes gate to the next stroke', same(heldPreview.map(e => e.gate), [1.5, 1.5, 1]), JSON.stringify(heldPreview.map(e => e.gate)));
+  const demoHold = model.strokeDemo('hold', 0.25);
+  check('a stroke heard alone: Hit and Accent one step, Hold a stroke then a held one, Rest nothing', same(model.strokeDemo('hit', 0.25), {strokes: [{at: 0, gate: 0.25, velocity: 92}], seconds: 0.25})
+    && model.strokeDemo('accent', 0.25).strokes[0].velocity === 124 && same(demoHold.strokes.map(x => [x.at, x.gate]), [[0, 0.25], [0.5, 0.5]]) && demoHold.seconds === 1
+    && same(model.strokeDemo('rest', 0.25), {strokes: [], seconds: 0.25}));
+  check('Hold with a sound shorter than a step is said to sound like Hit', model.strokeFit('hold', {name: 'Click', seconds: 0.03, step: 0.25}).state === 'same'
+    && /sounds like Hit/.test(model.strokeFit('hold', {name: 'Click', seconds: 0.03, step: 0.25}).note) && model.strokeFit('hold', {name: 'Pad', seconds: 1, step: 0.25}).state === 'ok'
+    && model.strokeFit('hold', {name: 'Unknown', seconds: null, step: 0.25}).state === 'ok' && model.strokeFit('rest', {name: 'x', step: 0.25}).state === 'silent'
+    && model.strokeFit('accent', {name: 'x', seconds: 0.01, step: 0.25}).state === 'ok');
 
   console.log(JSON.stringify({ok: true, checks: results.length}, null, 1));
 } catch (error) {

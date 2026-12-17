@@ -1434,6 +1434,37 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .beat-setting { display:flex; align-items:center; gap:6px; min-width:0 }
 .beat-setting-name { flex:none; width:3.5em; color:var(--text-2); font-size:var(--text-sm) }
 .beat-setting .glyph-select { flex:1 1 auto; min-width:0; max-width:20rem }
+.beat-panel button.beat-compare-open { display:inline-flex; align-items:center; gap:4px; flex:none }
+/* The sound drawer replaces the selected Ring's settings; the circle stays in view. A row per sound, a column per stroke. */
+.beat-compare { display:flex; flex-direction:column; gap:5px; padding:6px; border:1px solid var(--border); border-top:3px solid var(--tag); border-radius:var(--radius) }
+.beat-compare > * { margin:0; flex:none }
+.beat-panel button.beat-compare-close { margin-inline-start:auto; width:28px; min-height:27px; padding:0 }
+.beat-compare-hint, .beat-compare-status { color:var(--text-2); font-size:var(--text-sm); overflow-wrap:anywhere }
+.beat-compare-status { min-height:1.3em; color:var(--text) }
+.beat-compare-grid { display:grid; grid-template-columns:minmax(0,1fr) repeat(4,34px); gap:2px; max-height:16rem; overflow-y:auto }
+.beat-compare-grid > [role=row] { display:contents }
+.beat-compare-head > span { display:flex; align-items:center; justify-content:center; color:var(--text-2); font-size:var(--text-sm); position:sticky; top:0; background:var(--surface-panel) }
+.beat-compare-head > span:first-child { justify-content:flex-start }
+.beat-compare-head .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+.beat-compare-sound { display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:4px; align-items:center; min-width:0; padding:1px 4px; border-inline-start:3px solid transparent }
+.beat-compare-sound > .icon { grid-row:span 2; color:var(--text-2) }
+.beat-compare-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.beat-compare-note { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-3); font-size:var(--text-sm) }
+.beat-compare-row.original .beat-compare-sound { border-inline-start-color:var(--tag) }
+.beat-compare-row.heard .beat-compare-sound > .icon { color:var(--tag) }
+.beat-compare-row.preview-only .beat-compare-name { font-style:italic }
+.beat-compare-grid [role=gridcell] { display:flex }
+.beat-panel button.beat-compare-cell { position:relative; flex:1; display:grid; place-items:center; min-height:30px; padding:0 }
+.beat-compare-cell[aria-pressed=true] { border-color:var(--tag); background:var(--surface-hover); color:var(--text) }
+.beat-compare-cell[data-fit=same] > .icon, .beat-compare-cell[data-fit=silent] > .icon { opacity:.55 }
+.beat-compare-cell[disabled] { opacity:.35 }
+.beat-compare-cell[aria-busy=true] { border-style:dashed }
+.beat-compare-same { position:absolute; inset-block-start:0; inset-inline-end:3px; color:var(--text-3); font-size:var(--text-sm); font-weight:700 }
+.beat-compare[data-compare-silence] .beat-compare-status { color:var(--text-3); font-style:italic }
+.beat-compare-actions { display:flex; flex-wrap:wrap; gap:4px }
+.beat-compare-actions button { display:inline-flex; align-items:center; gap:4px }
+.beat-compare-hit { fill:transparent; cursor:pointer; outline:none }
+.beat-compare-hit:hover, .beat-compare-hit:focus-visible { stroke:var(--focus); stroke-width:2 }
 .beat-ring-actions { display:flex; flex-wrap:wrap; gap:4px }
 .beat-ring-actions button { display:inline-flex; align-items:center; gap:4px }
 .beat-ring-actions button[aria-pressed=true] { border-color:var(--focus); background:var(--surface-hover); color:var(--text) }
@@ -1471,7 +1502,10 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .beat-blocked { color:var(--text-2) }
 @container dock-body (max-width:760px) {
   .beat-maker { grid-template-columns:minmax(0,1fr) minmax(220px,1fr); grid-template-rows:auto minmax(240px,1fr); grid-template-areas:"centre centre" "rhythm side"; height:auto }
+  .beat-maker[data-comparing] { grid-template-columns:minmax(0,1fr) minmax(240px,1fr); grid-template-rows:minmax(150px,3fr) minmax(0,2fr); grid-template-areas:"centre side" "rhythm side"; height:var(--beat-height) }
   .beat-centre { height:min(60cqw,320px) }
+  .beat-maker[data-comparing] .beat-centre { height:auto }
+  .beat-maker[data-comparing] .beat-compare-grid { max-height:9.5rem }
 }
 .glyph-select { position:relative; display:inline-flex; min-width:0 }
 .glyph-select-button { display:flex; align-items:center; gap:var(--space-1); width:100%; min-width:0; justify-content:flex-start; text-align:start }
