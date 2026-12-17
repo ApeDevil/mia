@@ -10,7 +10,8 @@ const ARRANGED = ['Arrangement', 'Stem monitor', 'Song'];
 const MOVE = 3;            // pixels before a press on the ruler becomes a scrub instead of a click
 const MARGIN = .08;        // fraction of the visible timeline kept ahead of the playhead when following
 
-export function createPlayhead({transport, op, notice, detail, cue, cueable = () => false, live = () => false, onTiming = () => {}}) {
+// claim(event): true when another ruler gesture owns the press (the insertion point's flag, a selection edge, Shift-drag).
+export function createPlayhead({transport, op, notice, detail, cue, cueable = () => false, live = () => false, claim = () => false, onTiming = () => {}}) {
   const timing = new Map();          // `${project}|${source}|${revision}` -> playback_timing result, or 'pending'
   let followOn = preference('follow-playhead', true), suspended = false, wasActive = false, lastContext = null;
   let gesture = null, shown = '';
@@ -124,7 +125,7 @@ export function createPlayhead({transport, op, notice, detail, cue, cueable = ()
   }
   document.addEventListener('pointerdown', event => {
     const ruler = event.target.closest('#arrangement-ruler'), current = detail();
-    if (!ruler || !current || event.button !== 0) return;
+    if (!ruler || !current || event.button !== 0 || claim(event)) return;
     const value = alignment(transport.context(), current);
     const seconds = secondsAt(event, ruler, current.project);
     event.preventDefault();

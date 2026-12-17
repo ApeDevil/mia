@@ -77,14 +77,13 @@ export function takePeaks(take, bins = 160) {
 // closeEditor(): makes room by closing the detail editor and the Mixer when the dock opens or expands.
 // stems: the stem monitor's loaded set for playing along (overdub.js).
 // proportions: {focused(tool), focus(tool), reset(tool)}, the Studio's panel proportions (studio-layout.js).
-export function createCreativeDock({op, token, keyboard, transport, playheadBeat = () => undefined, selectionStart = () => null,
+export function createCreativeDock({op, token, keyboard, transport, places, playheadBeat = () => undefined, selectionStart = () => null,
   refresh = async () => {}, expand = () => {}, onLayout = () => {}, changed = () => {}, closeEditor = () => {}, stems,
   proportions = {focused: () => false, focus: () => {}, reset: () => {}}}) {
   const saved = preference('creative-dock', {}) || {};
   let open = Boolean(saved.open), collapsed = Boolean(saved.collapsed);
   let tool = DOCK_TOOLS.some(([id]) => id === saved.tool) ? saved.tool : 'keyboard';
   let detail = null, attachedProject = null, attached = false, keyboardHeld = false, message = '';
-  const insertion = new Map();                 // project → beat (page-local, never written)
   const keyboardTargets = new Map();
   // The microphone: Sample Lab's recorder in this dock's slot, created when the tool is shown and disposed on leaving.
   let recorder = null, take = null, takeProject = null, peaks = null, listenUrl = null, replaceAsked = false;
@@ -105,7 +104,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
 
   const save = () => remember('creative-dock', {open, collapsed, tool});
   const projectId = () => detail?.project.id ?? null;
-  const anchor = () => insertion.get(projectId()) ?? 0;
+  const anchor = () => places.mark(projectId()) ?? 0;
   const writable = () => Boolean(detail && !detail.protected && detail.project.schema_version === 2);
   const holdsKeyboard = () => open && !collapsed && tool === 'keyboard';
   // Playing along and recording against the song (#66), above the Keyboard.
@@ -131,10 +130,14 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
   function setAnchor(beat, {from = ''} = {}) {
     if (!detail) return;
     const value = round(Math.max(0, Number(beat) || 0));
-    insertion.set(projectId(), value);
-    keyboard.setAnchor(value);
-    if (tool === 'beats') beats.anchorChanged();
     if (from) message = `Insertion point set ${from}: ${where(value)}.`;
+    places.setMark(projectId(), value);
+  }
+  // The insertion point moved here or anywhere else (the song transport, the ruler's flag).
+  function markMoved() {
+    if (!detail) return;
+    keyboard.setAnchor(anchor());
+    if (tool === 'beats') beats.anchorChanged();
     paintBar(); paintLane(); paintMicrophone();
   }
   function where(beat) {
@@ -346,11 +349,10 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
   function laneMarkup(current, percent) {
     if (!open || !current) return '';
     // Studio paints the arrangement before it attaches the dock: the lane already belongs to the project shown.
-    if (current.project.id !== projectId()) { detail = current; if (!insertion.has(current.project.id)) insertion.set(current.project.id, 0); }
+    if (current.project.id !== projectId()) detail = current;
     return `<div class="arrange-row lane-row draft-row f-intent" id="draft-row">
       <div class="track-head draft-head"><i class="stripe" aria-hidden="true"></i>${icon('pin')}<span class="name"><strong>Draft</strong><small>Not in the project</small></span></div>
-      <div class="track-lane draft-lane" id="draft-lane" data-draft-lane title="Click to set the insertion point">${drafts()}</div></div>
-      <div class="insertion-layer" aria-hidden="true"><i id="insertion-marker" style="left:${percent(Math.min(anchor(), current.project.beats))}%"></i></div>`;
+      <div class="track-lane draft-lane" id="draft-lane" data-draft-lane title="Click to set the insertion point">${drafts()}</div></div>`;
   }
   function paintLane() {
     const lane = document.getElementById('draft-lane');
@@ -358,8 +360,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     const focused = lane.contains(document.activeElement) ? document.activeElement.dataset.draft : null;
     lane.innerHTML = drafts();
     if (focused) lane.querySelector(`[data-draft="${focused}"]`)?.focus({preventScroll: true});
-    const marker = document.getElementById('insertion-marker');
-    if (marker) marker.style.left = `${100 * Math.min(anchor(), detail.project.beats) / Math.max(detail.project.beats, 1e-9)}%`;
+    places.paint();
   }
 
   // ---- The dock's own bar -----------------------------------------------------------------------------------
@@ -830,8 +831,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
   function syncAnchorFromKeyboard() {
     const draft = keyboard.draft();
     if (!draft || draft.project !== projectId() || Math.abs(draft.anchor - anchor()) < 1e-9 || !holdsKeyboard()) return;
-    insertion.set(projectId(), round(draft.anchor));
-    paintBar();
+    places.setMark(projectId(), round(draft.anchor));
   }
 
   root.addEventListener('click', event => {
@@ -932,6 +932,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     get collapsed() { return collapsed; },
     get tool() { return tool; },
     get anchor() { return anchor(); },
+    markMoved,
     get armed() {
       if (!open || !['keyboard', 'microphone'].includes(tool)) return null;
       if (tool === 'microphone') return micTrack ? {tool, track: micTrack} : null;
@@ -997,7 +998,6 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
       detail = next; attached = true;
       if (!open || !slot) { root.remove(); return; }
       if (changed) { message = ''; replaceAsked = false; if (recorder) recorder.setProject({id: next.project.id, editable: !next.protected, reason: 'This reference project is protected: choose another project to record a take.'}); }
-      if (!insertion.has(next.project.id)) insertion.set(next.project.id, 0);
       // Sample Lab may have kept or discarded the shared take meanwhile.
       if (!recorder && take && !hasUnkeptTake()) { take = null; takeProject = null; peaks = null; }
       if (!root.querySelector('[data-dock-bar]')) frame();

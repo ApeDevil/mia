@@ -7,7 +7,7 @@ import {ceilingCurve} from '/keyboard-audition.js';
 import {createSoundLibrary} from '/live-instrument.js';
 import {timeMap} from '/musical-time.js';
 import {pageContext} from '/page-audio.js';
-import {SONG_LIMITS, dueBetween, songOf, songState, timeline} from '/song-model.js';
+import {SONG_LIMITS, dueBetween, legAt, legShift, playEnd, playRange, rangeOf, songOf, songSeconds, songState, startIn, timeline, windowsBetween} from '/song-model.js';
 
 export const SONG_LEVEL = 0.5;
 const CUT = 0.003;
@@ -20,7 +20,10 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
   const sounds = new Map();            // instrument key → {state, sound, reason, ms}
   let ctx = null, output = null, bus = null, signal = null, tracks = new Map();
   let detail = null, song = null, map = null, events = [], status = songState({v2: false, tracks: []});
-  let origin = null, position = 0, horizon = 0, interval = null, voices = [], wanted = false, volume = 1, preparing = null;
+  // Playing: `begun` is the audio-clock time of Play, `start` the song seconds it started from, `plan` what Play covers
+  // (the song or the selection, looping or not); `horizon` is the elapsed time scheduled so far.
+  let begun = null, start = 0, plan = null, position = 0, horizon = 0, interval = null, voices = [], wanted = false, volume = 1, preparing = null;
+  let range = {mode: 'song', range: null, loop: false};
   const stats = {loads: 0, updates: 0, scheduled: 0, cancelled: 0, started: 0, stopped: 0, ended: 0, prepared: 0, log: [],
     lastUpdate: null, startup: null};
 
@@ -96,16 +99,15 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
   function load(next) {
     const first = !detail || detail.project.id !== next.project.id;
     if (!first && detail.revision === next.revision) return status;
-    const started = performance.now(), before = map, playing = origin !== null;
-    const beat = playing && before ? before.beats(ctx.currentTime - origin) : null;
+    const started = performance.now(), before = map, playing = begun !== null;
+    const beat = playing && before ? before.beats(elapsedSong()) : null;
     detail = next;
     song = songOf(next.project);
     map = timeMap(next.project);
     rebuild();
     if (first) { stats.loads++; position = 0; } else stats.updates++;
     if (playing && beat !== null) {
-      origin = ctx.currentTime - map.seconds(beat);
-      reschedule();
+      replan(map.seconds(beat));
       stats.lastUpdate = {revision: next.revision, ms: performance.now() - started, at: ctx.currentTime, beat};
     } else if (position > duration()) position = 0;
     void prepareAll();
@@ -114,40 +116,52 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
   }
 
   function duration() { return map && song ? map.seconds(song.beats) : 0; }
-  function schedule(from, until) {
+  const planNow = () => playRange(map, song.beats, {...range, range: range.range && rangeOf(range.range.start, range.range.end, song.beats)});
+  const elapsedSong = () => songSeconds(plan, start, ctx.currentTime - begun);
+  // Restarts the schedule at song seconds `at` from now, keeping what already sounds (see reschedule).
+  function replan(at) {
+    plan = planNow();
+    start = startIn(Math.min(at, duration()), plan);
+    begun = ctx.currentTime;
+    reschedule();
+  }
+  function schedule(e1, e2) {
+    for (const window of windowsBetween(plan, start, e1, e2)) scheduleWindow(window);
+  }
+  function scheduleWindow({from, until, shift, leg}) {
     for (const event of dueBetween(events, from, until)) {
       const track = song.tracks.find(item => item.id === event.track), entry = soundOf(track);
       if (entry?.state !== 'ready') continue;
-      const when = origin + event.at, length = Math.max(0.001, event.end - event.at);
+      const when = begun + shift + event.at, length = Math.max(0.001, event.end - event.at);
       const voice = entry.sound.voice(ctx, trackNode(event.track), {key: event.key, velocity: event.velocity, onset: when, end: when + length}, when);
       if (!voice) continue;
       voice.release(when + length);
       if (voice.ending == null) voice.stopAt(voice.ends);
       voices.push({id: event.id, when, voice, revision: detail.revision});
       stats.scheduled++;
-      if (stats.log.length < 4000) stats.log.push({id: event.id, at: event.at, when, revision: detail.revision, key: event.key, track: event.track});
+      if (stats.log.length < 4000) stats.log.push({id: event.id, at: event.at, when, leg, revision: detail.revision, key: event.key, track: event.track});
     }
   }
   function tick() {
-    if (origin === null) return;
-    const now = ctx.currentTime, songNow = now - origin, end = duration();
-    const until = Math.min(end + 1e-6, songNow + SONG_LIMITS.lookahead);
+    if (begun === null) return;
+    const now = ctx.currentTime, elapsed = now - begun, end = playEnd(plan, start);
+    const until = Math.min(end + 1e-6, elapsed + SONG_LIMITS.lookahead);
     if (until > horizon) { schedule(horizon, until); horizon = until; }
     voices = voices.filter(item => {
       const done = item.voice.ending != null && item.voice.ending < now - 0.05;
       if (done) item.voice.disconnect();
       return !done;
     });
-    if (songNow >= end) finish();
+    if (elapsed >= end) finish();
   }
   // Every Event not yet started is replaced from the current moment: kept voices started before the cut, scheduled
   // ones start at or after it, so no Event sounds twice and none of an earlier revision sounds after an edit.
   function reschedule() {
-    if (origin === null) return;
+    if (begun === null) return;
     const cut = ctx.currentTime + CUT;
     for (const item of voices) if (item.when >= cut) { item.voice.disconnect(); item.cancelled = true; stats.cancelled++; }
     voices = voices.filter(item => !item.cancelled);
-    horizon = cut - origin;
+    horizon = cut - begun;
     tick();
   }
   function silence(at) {
@@ -158,12 +172,14 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     voices = [];
   }
 
-  function start() {
+  function begin() {
     graph();
     if (ctx.state === 'suspended') void ctx.resume();
     const requested = performance.now();
-    origin = ctx.currentTime + SONG_LIMITS.lead - position;
-    horizon = position;
+    plan = planNow();
+    start = startIn(position, plan);
+    begun = ctx.currentTime + SONG_LIMITS.lead;
+    horizon = 0;
     tick();
     interval = timer.setInterval(tick, SONG_LIMITS.interval * 1000);
     stats.started++;
@@ -171,46 +187,59 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     onChange();
   }
   function play() {
-    if (origin !== null || !detail) return;
-    if (status.state === 'preparing') { wanted = true; void prepareAll().then(() => { if (wanted && origin === null) { wanted = false; play(); } }); onChange(); return; }
+    if (begun !== null || !detail) return;
+    if (status.state === 'preparing') { wanted = true; void prepareAll().then(() => { if (wanted && begun === null) { wanted = false; play(); } }); onChange(); return; }
     if (!(duration() > 0) || ['legacy', 'unsupported'].includes(status.state)) return;
     if (position >= duration() - 1e-6) position = 0;
-    start();
+    begin();
   }
   function pause({rewind = false} = {}) {
     wanted = false;
-    if (origin === null) { if (rewind) position = 0; onChange(); return; }
+    if (begun === null) { if (rewind) position = 0; onChange(); return; }
     const now = ctx.currentTime;
-    position = rewind ? 0 : Math.max(0, Math.min(duration(), now - origin));
+    position = rewind ? 0 : Math.max(0, Math.min(duration(), elapsedSong()));
     timer.clearInterval(interval);
     interval = null;
-    origin = null;
+    begun = null;
     silence(now);
     stats.stopped++;
     onChange();
   }
+  // The end of what Play covers: the song returns to its start, a selection to the selection's start.
   function finish() {
     timer.clearInterval(interval);
     interval = null;
-    origin = null;
-    position = 0;
+    begun = null;
+    position = plan?.mode === 'selection' ? plan.from : 0;
     voices = voices.filter(item => item.voice.ending == null || item.voice.ending > ctx.currentTime);
     stats.ended++;
     onChange();
   }
   function seek(seconds) {
-    const was = origin !== null;
+    const was = begun !== null;
     if (was) pause();
     position = Math.max(0, Math.min(duration(), Number(seconds) || 0));
-    if (was) start();
+    if (was) begin();
+    onChange();
+  }
+  // What Play covers: {mode: 'song' | 'selection', range: {start, end} in beats or null, loop}. While playing, the
+  // new choice applies from the current position at once.
+  function setRange(next) {
+    const chosen = {mode: next.mode === 'selection' && next.range ? 'selection' : 'song', range: next.range || null, loop: Boolean(next.loop)};
+    if (JSON.stringify(chosen) === JSON.stringify(range)) return;
+    range = chosen;
+    if (begun !== null && map) replan(elapsedSong());
     onChange();
   }
 
-  const playing = () => origin !== null;
-  const time = () => origin === null ? position : Math.max(0, Math.min(duration(), ctx.currentTime - origin));
+  const playing = () => begun !== null;
+  const time = () => begun === null ? position : Math.max(0, Math.min(duration(), elapsedSong()));
+  // The audio-clock time at which the song's zero lies for the leg playing now (the first leg's, before Play sounds).
+  const origin = () => begun === null ? null : begun + legShift(plan, start, legAt(plan, start, Math.max(0, ctx.currentTime - begun)));
   const report = () => ({project: detail?.project.id ?? null, revision: detail?.revision ?? null, number: detail?.project.revision ?? null,
     state: status.state, text: status.text, silent: status.silent, playable: [...status.playable], events: events.length, wanted,
-    playing: playing(), origin, position, horizon, duration: duration(),
+    playing: playing(), origin: origin(), begun, start, plan, range, leg: begun === null ? null : legAt(plan, start, Math.max(0, ctx.currentTime - begun)),
+    position, horizon, duration: duration(),
     pending: voices.filter(item => item.when > (ctx?.currentTime ?? 0)).length, voices: voices.length,
     sounds: [...sounds.entries()].map(([key, entry]) => ({instrument: key.split('|')[0], state: entry.state, reason: entry.reason ?? null, ms: entry.ms ?? null,
       identity: entry.sound?.identity?.key ?? null, family: entry.sound?.family ?? null})),
@@ -228,7 +257,7 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     probe: () => ({song: true, ...report()}),
   };
   return {
-    deck, load, play, pause: () => pause(), stop: () => pause({rewind: true}), seek, playing, time, duration, report,
+    deck, load, play, pause: () => pause(), stop: () => pause({rewind: true}), seek, setRange, playing, time, duration, report,
     get detail() { return detail; },
     get status() { return status; },
     get wanted() { return wanted; },
