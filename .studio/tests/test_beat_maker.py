@@ -89,3 +89,20 @@ def test_the_beat_maker_is_documented_for_docs_mode():
     assert "Shift: Hold" not in editor and "Left and Right move along a Ring" not in editor
     for name in ("verify-beat-maker-model.mjs", "verify-beat-maker.cjs", "verify-beat-maker-arrangement.cjs"):
         assert (studio.STUDIO / "tests" / "browser" / name).is_file()
+
+
+def test_add_extends_the_song_in_the_same_revision_and_waits_for_placeable_sounds():
+    """Issue 172: no Extend choice; the plan always may append the Section, the panel previews the new end, and a Ring
+    on the click or an audition-only sound blocks Add with an offer instead of failing after the click."""
+    editor = code("beat-maker.js")
+    assert "beat-extend" not in editor and "extend = false" not in editor
+    assert "arrangement: current.project.beats, repeats, extend: true, targets:" in editor
+    assert "placementReach({beats: c.beats, anchor: start, arrangement: detail.project.beats" in editor
+    for marker in ("data-beat-reach", "data-beat-state", "data-beat-missing", "data-beat-blocked", "data-beat=\"use-sound\"", "data-beat=\"choose-sound\""):
+        assert marker in editor
+    assert "busy || !rings.length || blocked ? 'disabled' : ''" in editor
+    model = code("beat-maker-model.js")
+    assert "export function placementReach(" in model and "export function suggestSound(" in model
+    catalog = (UI / "docs-catalog.js").read_text()
+    assert "[name=beat-extend]" not in catalog and "[data-beat-reach]" in catalog
+    assert (studio.STUDIO / "tests" / "browser" / "verify-beat-placement.cjs").is_file()

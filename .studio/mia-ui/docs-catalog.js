@@ -275,7 +275,7 @@ export const DOCS = Object.freeze({
     'Either side folds to a narrow rail with its arrow button; with Capture folded the centre offers Record.'], see: ['dock.microphone', 'dock.keep-take']},
   'dock.beats': {title: 'Beat Maker', text: [
     'A circle of rhythm in the creative dock. Each Ring divides the same loop of bars into equal steps; the playhead turns over every Ring at once, so straight, triplet and three-against-four rhythms line up where they meet.',
-    'The rhythm lives in this page until you add it: playing it writes nothing to the project.'], see: ['beats.circle', 'beats.stroke', 'beats.rings', 'beats.play', 'beats.add']},
+    'The rhythm lives in this page until you add it: playing it writes nothing to the project. The Arrangement panel says which it is: a Draft (dashed, also in the Draft lane) is only in this page; a Placed rhythm is in the song as Clips.'], see: ['beats.circle', 'beats.stroke', 'beats.rings', 'beats.play', 'beats.add']},
   'beats.circle': {title: 'Beat circle', text: [
     'The loop runs clockwise from the top. The outer scale marks the counted beats of the meter (the bar line is longer); each Ring’s steps sit at equal angles.',
     'A filled dot is struck, a ringed one accented, a hollow one rests, and an arc holds the stroke before it for longer. Click a step to apply the chosen stroke (Shift: Hold, Alt: Accent); click it again to rest.',
@@ -304,7 +304,8 @@ export const DOCS = Object.freeze({
     'If the loop passes the end of the render it plays alone.']},
   'beats.add': {title: 'Add to Arrangement', text: [
     'Each sounding Ring becomes a Pattern of percussion triggers on its own Track, placed as Clips from the loop’s start, Times in a row. A new Track plays the Ring’s percussion Sound Object as a sampler at its own pitch; the project keeps one such Instrument per sound. Choose an existing percussion Track instead in the Ring’s menu.',
-    'Everything is one revision and one Undo step; registering a new Instrument is a revision before it, and stays after Undo. A loop that passes the end of the arrangement is added only with Extend, which appends a Section exactly long enough.',
+    'Everything is one revision and one Undo step; registering a new Instrument is a revision before it, and stays after Undo. Before you add, Song end shows whether the loop fits: when it passes the end, Add appends a Section exactly long enough in the same revision, so the song grows by those beats and one Undo takes both back. A loop that fits leaves the end where it is.',
+    'A Ring that plays the Click or an audition-only sound cannot become a Track. Its row says so and offers a matching percussion Sound Object (Use …) or the full list (Choose a sound); Add waits until every sounding Ring has a percussion sound or Track.',
     'Muted and silent Rings are left out. The Patterns are ordinary Patterns: duplicate, move or update their Clips in the inspector.'], see: ['beats.edit', 'studio.clip']},
   'beats.edit': {title: 'Edit in Beat Maker', text: [
     'Opens a rhythm the Beat Maker placed, with every Ring placed at the same position, at its start. Edit it and listen as before.',
@@ -563,7 +564,7 @@ export const TARGETS = Object.freeze([
   ['[data-beat=play], [data-beat=stop], [data-beat-where]', 'beats.play'],
   ['[name=beat-bars]', 'beats.bars'],
   ['.beat-song', 'beats.song'],
-  ['[data-beat=add], [data-beat-arrange], [data-glyph-select=beat-track], [name=beat-repeats], [name=beat-extend], [data-beat=undo]', 'beats.add'],
+  ['[data-beat=add], [data-beat-arrange], [data-glyph-select=beat-track], [name=beat-repeats], [data-beat-reach], [data-beat-state], [data-beat-missing], [data-beat-blocked], [data-beat=undo]', 'beats.add'],
   ['[data-beat=update], [data-beat=edit-stop], [name=beat-everywhere], [data-action=beat-edit]', 'beats.edit'],
   ['[data-take-form=keep]', 'take.keep'],
   ['.kb-mode-note', 'keyboard.musical-keys'],
