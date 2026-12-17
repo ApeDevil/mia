@@ -586,13 +586,13 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
         <label>Start (s) <input name="onset" type="number" min="0" step="0.001" value="${fixed(n.onset)}"></label>
         <label>Key length (s) <input name="duration" type="number" min="${take.TAKE.minimum}" step="0.001" value="${fixed(n.release - n.onset)}"></label>
         <label>Key <input name="key" type="number" min="0" max="127" step="1" value="${n.key}"></label>
-        <label>Velocity <input name="velocity" type="number" min="1" max="127" step="1" value="${n.velocity}"></label>
+        <label class="glyph-label">${icon('velocity')}Velocity <input name="velocity" type="number" min="1" max="127" step="1" value="${n.velocity}"></label>
         ${n.end - n.release > 1e-3 ? `<span class="quiet" title="Sustain held this note after its key was released; resizing keeps this tail">+ sustain ${fixed(n.end - n.release)} s</span>` : ''}
         <button>${icon('apply')}<span class="label-text">Apply</span></button></form>`;
     }
     const velocities = [...new Set(chosen.map(n => n.velocity))];
     return `<form class="kb-take-selection tools" data-take-form="many" data-take-selection="${chosen.length}">${rangeText}<strong>${chosen.length} notes</strong>
-      <label>Velocity <input name="velocity" type="number" min="1" max="127" step="1" value="${velocities.length === 1 ? velocities[0] : ''}" placeholder="mixed"></label>
+      <label class="glyph-label">${icon('velocity')}Velocity <input name="velocity" type="number" min="1" max="127" step="1" value="${velocities.length === 1 ? velocities[0] : ''}" placeholder="mixed"></label>
       <button>${icon('apply')}<span class="label-text">Apply</span></button></form>`;
   }
   function draw() {

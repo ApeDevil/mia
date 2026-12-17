@@ -616,7 +616,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
           <button type="button" class="icon-only" data-overdub="release" ${recording ? 'disabled' : ''} aria-label="Release the song" title="Release the song (frees its decoded audio)">${icon('silence')}</button>` : ''}
       </div>
       <p class="overdub-status muted" role="status" data-overdub-status>${escape(statusText(state, stateText, loopText))}</p>
-      ${voice ? `<p class="quiet overdub-note" data-overdub-headphones>${icon('voice')} Use headphones: the microphone records what reaches it, including the song from speakers, and Mia does not remove it. The microphone is recorded on its own, never the song or the click, and is never played back.</p>` : ''}
+      ${voice ? `<p class="quiet overdub-note" data-overdub-headphones>${icon('microphone')} Use headphones: the microphone records what reaches it, including the song from speakers, and Mia does not remove it. The microphone is recorded on its own, never the song or the click, and is never played back.</p>` : ''}
       ${noRender && !loaded ? `<p class="quiet overdub-note" data-overdub-norender>${detail.newest_render ? 'The project has no current render. Its newest render can accompany you only when its timing matches (it is checked when you choose it).' : 'The project has no render yet.'}
         Render the project to hear the song while you ${voice ? 'sing' : 'play'}, practise against the click, or ${voice ? 'record a free take without the song below' : 'use Capture for a free take without the song'}.
         <button type="button" data-action="render-project">${icon('render')}<span class="label-text">Render the project</span></button></p>` : ''}

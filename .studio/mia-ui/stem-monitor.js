@@ -203,7 +203,7 @@ export function monitorMarkup(state, detail, production) {
       <div class="channels">${active.stems.map(item=>{
         const values=state.settings[item.id]||{};
         const track=authored.find(track=>track.id===item.id);
-        return `<article class="channel"><small>${icon(item.kind==='vocal'?'voice':'instrument')} ${escape(item.bus||'Track stem')}</small>
+        return `<article class="channel"><small>${icon(item.kind==='vocal'?'sung':'instrument')} ${escape(item.bus||'Track stem')}</small>
           <h3>${escape(item.name)}</h3><span data-audible="${escape(item.id)}" class="badge">${active.audible(item.id)?'Audible':'Muted'}</span>
           <meter data-stem-meter="${escape(item.id)}" min="0" max="1" value="0" aria-label="${escape(item.name)} monitor peak"></meter>
           <div class="tools"><label><input type="checkbox" data-stem="${escape(item.id)}" data-monitor="mute" ${values.mute?'checked':''}> Mute</label>

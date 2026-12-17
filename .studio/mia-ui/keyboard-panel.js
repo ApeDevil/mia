@@ -750,8 +750,8 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       <label>Play on <select name="target" required>${choices.map(([value, label, reason]) =>
         `<option value="${escape(value)}" ${value === placement.target ? 'selected' : ''} ${reason ? 'disabled' : ''}>${escape(label)}${reason ? ' — ' + escape(reason) : ''}</option>`).join('')}</select></label>
       <label ${embedded ? 'title="The insertion point chosen in the Arrangement; changing it here moves the draft there too"' : ''}>${embedded ? 'Insert at beat' : 'At beat'} <input name="anchor" type="number" min="0" step="any" value="${placement.anchor}" required></label>
-      <label>Timing <select name="snap">${SNAPS.map(([value, label]) => `<option value="${value}" ${value === placement.snap ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
-      <label>Sustain <select name="sustain"><option value="sounding" ${placement.sustain === 'sounding' ? 'selected' : ''}>Lengthen notes as heard</option><option value="keys" ${placement.sustain === 'keys' ? 'selected' : ''}>Key lengths (pedal not written)</option></select></label>
+      <label class="glyph-label">${icon('quantize')}Timing <select name="snap">${SNAPS.map(([value, label]) => `<option value="${value}" ${value === placement.snap ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+      <label class="glyph-label">${icon('sustain')}Sustain <select name="sustain"><option value="sounding" ${placement.sustain === 'sounding' ? 'selected' : ''}>Lengthen notes as heard</option><option value="keys" ${placement.sustain === 'keys' ? 'selected' : ''}>Key lengths (pedal not written)</option></select></label>
       <label>Pattern <input name="name" maxlength="80" value="${escape(placement.name || `Keyboard idea ${stamp()}`)}"></label>
       <label class="choice"><input type="checkbox" name="extend" ${placement.extend ? 'checked' : ''}> Append a Section if the idea passes the end</label>
       <button>${icon('preview')}<span class="label-text">Prepare notes</span></button></form>`;
@@ -799,8 +799,8 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
   // keys play. Each keeps a label and its selected value.
   function performView() {
     return `<form class="kb-perform" data-kb-form="settings" role="group" aria-label="Performance">
-      <label title="A computer key is not touch-sensitive: this sets the velocity of the next notes">${icon('expression')}<span class="sr-only">Dynamics</span><select name="dynamics" aria-label="Dynamics">${DYNAMICS.map(([n, v], i) => `<option value="${i}" ${i === settings.dynamics ? 'selected' : ''}>${n} (${v})</option>`).join('')}</select></label>
-      ${kbButton('lock', 'Sustain latch', 'sustain-latch', {pressed: notes.latched, title: 'Keep sustain down until pressed again'})}
+      <label title="A computer key is not touch-sensitive: this sets the velocity of the next notes">${icon('velocity')}<span class="sr-only">Dynamics</span><select name="dynamics" aria-label="Dynamics">${DYNAMICS.map(([n, v], i) => `<option value="${i}" ${i === settings.dynamics ? 'selected' : ''}>${n} (${v})</option>`).join('')}</select></label>
+      ${kbButton('sustain', 'Sustain latch', 'sustain-latch', {pressed: notes.latched, title: 'Keep sustain down until pressed again'})}
       <label title="What the key below each home key plays">Lower <select name="lowerRow" aria-label="Lower keys"><option value="flat" ${settings.lowerRow === 'flat' ? 'selected' : ''}>Home ♭</option><option value="off" ${settings.lowerRow === 'off' ? 'selected' : ''}>Unassigned</option></select></label>
       <label title="Audition volume">${icon('volume')}<span class="sr-only">Audition volume</span><input type="range" name="gain" min="0" max="1" step="0.05" value="${preference('keyboard-gain', 0.5)}" aria-label="Audition volume"></label></form>`;
   }
@@ -835,7 +835,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     const key = parseKeyLabel(detail?.project?.key);
     const notesText = scale.id === CHROMATIC.id ? 'every semitone' : scaleNotes(settings.root, scale.steps).join(' ');
     return `<form class="kb-tonal" data-kb-form="settings" aria-label="Root and scale">
-      <div class="kb-roots" role="radiogroup" aria-label="Root">${icon('phrase')}${names.map((n, i) =>
+      <div class="kb-roots" role="radiogroup" aria-label="Root">${icon('keys')}${names.map((n, i) =>
         `<label class="kb-seg${i === settings.root ? ' current' : ''}"><input type="radio" name="root" value="${i}" ${i === settings.root ? 'checked' : ''} aria-label="Root ${n}"><span>${n}</span></label>`).join('')}</div>
       <output class="kb-scale-now" data-kb-scale-now><strong>${escape(names[settings.root])} ${escape(scale.name)}</strong> · ${escape(notesText)}</output>
       <div class="kb-scales"><span class="kb-modes" role="radiogroup" aria-label="Mode">${modes.map(m =>
