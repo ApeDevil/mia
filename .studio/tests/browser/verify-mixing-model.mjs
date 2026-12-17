@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // What a Track header's Mute, Solo, level and Arm may do, without a browser. Run:
 //   node .studio/tests/browser/verify-mixing-model.mjs
-import {armState, levelFraction, monitorState} from '../../mia-ui/mixing-model.js';
+import {VOLUME, armState, audibleOf, isolate, levelFraction, mixChanged, monitorGain, monitorState, volumeOf} from '../../mia-ui/mixing-model.js';
 
 const results = [];
 const check = (name, ok, detail = '') => {
@@ -17,13 +17,25 @@ try {
   check('the meter rises with the peak', levelFraction(.1) < levelFraction(.5) && levelFraction(.5) < levelFraction(.9));
 
   const none = monitorState({}, 'lead');
-  check('without monitored stems Mute and Solo are unavailable and say what they need', !none.available && !none.mute && !none.solo && /Monitor the stems/.test(none.reason));
+  check('without monitored stems Mute and Solo are unavailable and say what they need', !none.available && !none.mute && !none.solo && /live/.test(none.reason) && /monitor the stems/.test(none.reason));
   const missing = monitorState({loaded: ['bass'], settings: {lead: {mute: true}}}, 'lead');
   check('a Track the loaded render has no stem of is flagged, with no pretend state', !missing.available && !missing.mute && !missing.audible && /no stem of this Track/.test(missing.reason));
   const audible = {lead: false, bass: true};
   const loaded = monitorState({loaded: ['lead', 'bass'], settings: {lead: {mute: true, solo: true}}, audible: id => audible[id]}, 'lead');
   check('a loaded stem reports its settings and what is heard', loaded.available && loaded.mute && loaded.solo && loaded.audible === false && loaded.reason === '');
   check('an untouched loaded stem is neither muted nor soloed', (({mute, solo, available}) => available && !mute && !solo)(monitorState({loaded: ['bass'], audible: () => true}, 'bass')));
+
+  const song = monitorState({loaded: ['beat', 'lead'], settings: {beat: {solo: true}}, audible: id => id === 'beat', source: 'song'}, 'lead');
+  check('on the live song Mute and Solo are available and name their source', song.available && song.source === 'song' && !song.audible && !song.solo);
+  check('a Track the live song cannot play says so and points to the stems', /monitor the stems/.test(monitorState({loaded: ['beat'], source: 'song'}, 'lead').reason));
+  const mix = {kick: {solo: true}, hat: {solo: true}, lead: {}, pad: {mute: true, solo: true}};
+  check('several soloed Tracks play together and Mute wins over Solo', audibleOf(mix, 'kick') && audibleOf(mix, 'hat') && !audibleOf(mix, 'lead') && !audibleOf(mix, 'pad'));
+  check('without a Solo every unmuted Track is heard', audibleOf({lead: {}}, 'lead') && audibleOf({}, 'x') && !audibleOf({x: {mute: true}}, 'x'));
+  check('the monitor gain is the volume trim of an audible Track, else silence', near(monitorGain({a: {volume: -6}}, 'a'), 10 ** (-6 / 20)) && monitorGain(mix, 'lead') === 0 && monitorGain({}, 'a') === 1);
+  check('the volume trim is bounded', volumeOf({volume: 40}) === VOLUME.max && volumeOf({volume: -99}) === VOLUME.min && volumeOf({}) === 0 && volumeOf(null) === 0);
+  check('a mix differs from the song only when something is muted, soloed or trimmed', !mixChanged({}) && !mixChanged({a: {mute: false, volume: 0}}) && mixChanged({a: {volume: -3}}) && mixChanged({a: {solo: true}}));
+  const iso = isolate({kick: {volume: -3}, lead: {solo: true}, pad: {mute: true}}, ['kick', 'hat']);
+  check('isolating Tracks solos only them, unmutes them and keeps their volume', iso.kick.solo && iso.kick.volume === -3 && iso.hat.solo && !iso.lead.solo && iso.pad.mute && !iso.pad.solo);
 
   const audio = {microphone: {value: 'takes'}, keyboard: {value: 'instrument:lead-synth'}, beats: {value: ''}};
   const pitched = {microphone: {value: ''}, keyboard: {value: 'track:lead'}, beats: {value: ''}};

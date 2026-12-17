@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The Beat Maker: a circular rhythm editor in the creative dock. Each concentric Ring divides the same cycle of
 // bars into equal steps; one playhead turns over all of them. The rhythm is page-local until Add: auditioning it, alone
-// or over the song's current render, writes nothing.
+// or as a layer over the live song, writes nothing.
 // The model is beat-maker-model.js, the sound and the transport deck beat-maker-audio.js.
 //
 // The arrangement (issue 135). Add writes the rhythm through the composition's revision-checked operations: each
@@ -15,10 +15,9 @@ import {attachGlyphSelects, glyphSelectMarkup} from '/glyph-select.js';
 import {CLICK_KIND, soundKind, trackSoundKind} from '/sound-identity.js';
 import {timeMap} from '/musical-time.js';
 import {fetchDecoded, pageContext} from '/page-audio.js';
-import {PCM_BUDGET} from '/transport.js';
 import {ARRANGE_LIMITS, BEAT_LIMITS, PRESETS, STROKES, arrangePlan, countMarks, countOf, cycleOf, describeRing, divisionOf, percussionTracks, phaseAt, placedRhythm,
-  placementReach, resize, revisePlan, rhythmOfPlaced, ring, soundInstrument, soundingRings, stepAt, strike, suggestSound, swapDivision, timingOf, TRIGGER_KEYS} from '/beat-maker-model.js';
-import {createBeatPlayer} from '/beat-maker-audio.js';
+  placementReach, resize, revisePlan, rhythmOfPlaced, ring, scheduleWindow, soundInstrument, soundingRings, stepAt, strike, suggestSound, swapDivision, timingOf, TRIGGER_KEYS} from '/beat-maker-model.js';
+import {createBeatPlayer, strokeVoice} from '/beat-maker-audio.js';
 
 const STROKE_LABELS = Object.freeze({hit: 'Hit', accent: 'Accent', hold: 'Hold', rest: 'Rest'});
 const PERCUSSIVE = Object.freeze(['impulse', 'attack-decay']);
@@ -29,7 +28,8 @@ const fixed = value => Number(value.toFixed(2));
 
 // op: Core operations. transport: the shared transport. anchor(): the dock's insertion point (the loop's origin).
 // refresh(): repaints Studio after an edit. onRhythm(): the rhythm or its placement changed (the Draft lane follows).
-export function createBeatMaker({op, transport, anchor = () => 0, refresh = async () => {}, onRhythm = () => {}}) {
+// live: the live song (app.js liveSong): the loop joins it as a layer on its clock instead of taking the transport.
+export function createBeatMaker({op, transport, anchor = () => 0, refresh = async () => {}, onRhythm = () => {}, live = null}) {
   let detail = null, host = null, value = PRESETS.straight.make(), stroke = 'hit', message = '';
   let player = null, frame = 0, painted = null, cursor = {ring: 0, step: 0}, detachSelects = null;
   let library = null, libraryError = '', libraryProject = null;
@@ -41,7 +41,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   const trackChoice = new Map();
   const origins = new Map();           // ring id → {clip, pattern, revision, others, source}
   let target = '', repeats = 1, everywhere = false, busy = false, editing = null, added = null;
-  let withSong = false, song = null, songLoading = null;
+  // layered: the loop sounds as a layer of the live song ({started}: whether Play here started the song).
+  let withSong = false, layered = null;
 
   const map = () => timeMap(detail.project);
   const origin = () => editing ? editing.start : anchor();
@@ -94,7 +95,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       }
     } else message = soundId ? `${sounds.get(soundId).name} plays on this Ring.` : 'The Ring plays the click.';
     releaseUnused();
-    player?.edited();
+    edited();
     paint();
   }
   function releaseUnused() {
@@ -105,7 +106,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   // ---- Playback ---------------------------------------------------------------------------------------------
   function ensurePlayer() {
     if (player && !player.closed) return player;
-    player = createBeatPlayer({context: pageContext, timing, sounds: ringSound, map, song: songPassage, onState: state => {
+    player = createBeatPlayer({context: pageContext, timing, sounds: ringSound, map, onState: state => {
       if (state === 'closed') { player = null; stopFrames(); paintTransport(); return; }
       if (state === 'playing') startFrames(); else stopFrames();
       paintTransport();
@@ -116,46 +117,75 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   async function play() {
     if (!detail) return;
     if (!soundingRings(value).length) { message = 'Every Ring is silent: strike a step first.'; paint(); return; }
-    if (withSong) {
-      try { await loadSong(); }
-      catch (error) { withSong = false; message = `The loop plays alone: ${error.message}.`; paint(); }
-    }
+    if (live?.live(detail) && (live.playing() || withSong)) { playOverSong(); return; }
+    if (withSong) message = `The loop plays alone: ${live?.reason(detail) || 'the song cannot play live'}.`;
     ensurePlayer().play();
-    const heard = player.report().song;
-    if (withSong && heard && !heard.playing) message = 'The loop passes the end of the render, so it plays without the song.';
     transport.refresh();
     paintTransport();
   }
-  function stop() { player?.stop(); transport.refresh(); paintFrame(); }
-  const playing = () => Boolean(player?.playing());
-  // A change of the loop's length or origin moves the song's passage under it: the loop starts again from there.
-  function restartUnderSong() { if (withSong && playing()) { player.stop(); void play(); } }
+  function stop() {
+    if (layered) leaveSong(); else player?.stop();
+    transport.refresh();
+    paintFrame();
+  }
+  const playing = () => Boolean(layered) || Boolean(player?.playing());
+  // A change of the rhythm, its length or its origin: the strokes not yet started follow it at once.
+  function edited() {
+    player?.edited();
+    if (layered) { live.hide(hiddenClips()); live.relayer(); }
+  }
 
-  // ---- The song under the loop -------------------------------------------------------------------------------
-  // Only the render of exactly this revision, fetched and decoded once on Play with Song chosen.
-  const songKey = () => detail?.current_candidate ? `${detail.project.id}|${detail.revision}|${detail.current_candidate.run || ''}|${detail.current_candidate.name}` : null;
-  function songPassage() {
-    return withSong && song && song.key === songKey() ? {buffer: song.buffer, start: map().seconds(origin())} : null;
+  // ---- The live song under the loop ---------------------------------------------------------------------------
+  // The loop is a layer of the song from its origin on: scheduled with the song's Events in the same windows of one
+  // clock, so it stays on the song's bars through the song's loop, seeks and edits. While a placed rhythm is open, its
+  // Clips from the origin on are hidden in the song, so the rhythm is heard once, as edited here.
+  const layer = {
+    id: 'beat-maker',
+    due(from, until) {
+      if (!detail) return [];
+      return scheduleWindow(timing(), map().seconds(origin()), from, until)
+        .map(event => ({...event, id: `${event.pass}.${event.ring}.${event.step ?? Math.round(event.seconds * 1e6)}`}));
+    },
+    sound: (ctx, destination, event, when) => strokeVoice(ctx, destination, event, when, ringSound(event.ring)),
+    ended() {
+      if (!layered) return;
+      layered = null;
+      live.hide([]);
+      message = 'The song stopped, and the loop with it.';
+      stopFrames();
+      paint();
+    },
+  };
+  function hiddenClips() {
+    if (!editing || !detail) return [];
+    const patterns = new Set([...origins.values()].map(o => o.pattern));
+    return (detail.project.clips || []).filter(clip => patterns.has(clip.pattern) && clip.start >= editing.start - 1e-9).map(clip => clip.id);
   }
-  async function loadSong() {
-    const key = songKey();
-    if (!key) throw new Error('this revision has no render yet; render the project to hear the loop over the song');
-    if (song?.key === key) return song;
-    if (songLoading?.key === key) return songLoading.promise;
-    releaseSong();
-    const candidate = detail.current_candidate;
-    const query = new URLSearchParams({project: detail.project.id, group: 'Masters', name: candidate.name, ...(candidate.run ? {archive: candidate.run} : {})});
-    const promise = fetchDecoded('/audio?' + query, {label: 'The render', limit: PCM_BUDGET}).then(handle => {
-      if (songKey() !== key) { handle.release(); throw new Error('the composition changed while the render was loading'); }
-      song = {key, buffer: handle.buffer, handle};
-      return song;
-    });
-    songLoading = {key, promise};
-    message = 'Loading the render…';
+  function playOverSong() {
+    if (player?.playing()) player.stop();
+    const started = !live.playing();
+    layered = {started};
+    live.hide(hiddenClips());
+    live.addLayer(layer);
+    if (started) live.start(map().seconds(origin()));
+    message = started ? `The loop plays over the song from ${where(origin())}.` : `The loop joins the song from ${where(origin())}, on its bars.`;
+    startFrames();
     paint();
-    try { return await promise; } finally { if (songLoading?.promise === promise) songLoading = null; }
   }
-  function releaseSong() { song?.handle?.release(); song = null; }
+  function leaveSong() {
+    const was = layered;
+    layered = null;
+    live.removeLayer(layer.id);
+    live.hide([]);
+    if (was?.started) live.pause();
+    message = was?.started ? 'Stopped: the loop and the song it started.' : 'The loop left the song; the song plays on.';
+    stopFrames();
+    paint();
+  }
+  function phase() {
+    if (layered) return phaseAt(timing(), map().seconds(origin()), live.time(), map());
+    return player ? player.phase() : phaseAt({cycle: {seconds: 0}}, 0, 0);
+  }
 
   function startFrames() { cancelAnimationFrame(frame); frame = requestAnimationFrame(step); }
   function stopFrames() { cancelAnimationFrame(frame); frame = 0; paintFrame(); }
@@ -169,7 +199,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   function paintFrame() {
     const svg = host?.querySelector('[data-beat-circle]');
     if (!svg || !detail) return;
-    const fraction = player ? player.phase().fraction : 0;
+    const fraction = playing() || player ? phase().fraction : 0;
     svg.querySelector('[data-beat-playhead]')?.setAttribute('transform', `rotate(${fixed(360 * fraction)})`);
     const identity = svg.querySelector('[data-beat-identity]'), shown = playing() ? 'hidden' : 'visible';
     if (identity && identity.getAttribute('visibility') !== shown) identity.setAttribute('visibility', shown);
@@ -191,7 +221,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   // ---- Editing ----------------------------------------------------------------------------------------------
   function changed(text = '') {
     if (text) message = text;
-    player?.edited();
+    edited();
     paint();
   }
   function setRing(index, next) { value = {...value, rings: value.rings.map((r, i) => i === index ? next : r)}; }
@@ -239,12 +269,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   // ---- The arrangement ---------------------------------------------------------------------------------------
   // A new project or revision: a placed rhythm of another project is closed, a render of another revision released.
   function adopt(next) {
-    if (detail && next.project.id !== detail.project.id) { if (editing) stopEditing(''); target = ''; trackChoice.clear(); }
+    if (detail && next.project.id !== detail.project.id) { if (layered) leaveSong(); if (editing) stopEditing(''); target = ''; trackChoice.clear(); }
     detail = next;
-    if (song && song.key !== songKey()) {
-      if (playing()) { player.stop(); message = 'The composition changed: the loop stopped and the render it played over was released.'; }
-      releaseSong();
-    }
   }
   // Sounds chosen before the tool was left are prepared again when it returns.
   async function prepareChosen() {
@@ -439,9 +465,11 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       ${libraryError ? `<p class="muted">${escape(libraryError)}</p>` : ''}`;
   }
   function transportMarkup() {
-    const on = playing(), current = Boolean(detail.current_candidate);
+    const on = playing(), can = Boolean(live?.live(detail));
+    const why = can ? 'Play the loop as a layer over the live song from the insertion point; while the song plays, Play always joins it on its bars' : `The song cannot play live: ${live?.reason(detail) || 'it is not open'}`;
     return `<button type="button" class="${on ? '' : 'primary'}" data-beat="${on ? 'stop' : 'play'}" aria-label="${on ? 'Stop the loop' : 'Play the loop'}">${icon(on ? 'stop' : 'play')}<span class="label-text">${on ? 'Stop' : 'Play'}</span></button>
-      <label class="beat-song" title="${current ? 'Play the loop over the current render, from the loop’s position' : 'This revision has no render yet: render the project to hear the loop over the song'}"><input type="checkbox" name="beat-song" ${withSong && current ? 'checked' : ''} ${current ? '' : 'disabled'}><span class="label-text">With the song</span></label>
+      <label class="beat-song" title="${escape(why)}"><input type="checkbox" name="beat-song" ${withSong && can ? 'checked' : ''} ${can ? '' : 'disabled'}><span class="label-text">With the song</span></label>
+      ${layered ? `<span class="beat-layered" data-beat-layered>${icon('volume')}<span class="label-text">Layer over the song${hiddenClips().length ? ' · its placed copy is muted' : ''}</span></span>` : ''}
 `;
   }
   function whereMarkup() {
@@ -580,8 +608,12 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   function onChange(event) {
     const target = event.target, index = Number(target.dataset.ring);
     if (target.name === 'beat-steps') { setRing(index, resize(value.rings[index], target.value)); changed(`Ring ${index + 1} has ${value.rings[index].steps} steps.`); }
-    else if (target.name === 'beat-bars') { value = {...value, bars: Number(target.value)}; changed(`The loop is ${value.bars} bar${value.bars === 1 ? '' : 's'} long.`); restartUnderSong(); }
-    else if (target.name === 'beat-song') { withSong = target.checked; message = withSong ? 'The loop plays over the current render from its position.' : 'The loop plays alone.'; if (playing()) { player.stop(); void play(); } else paint(); }
+    else if (target.name === 'beat-bars') { value = {...value, bars: Number(target.value)}; changed(`The loop is ${value.bars} bar${value.bars === 1 ? '' : 's'} long.`); }
+    else if (target.name === 'beat-song') {
+      withSong = target.checked;
+      message = withSong ? 'The loop plays as a layer over the live song from the insertion point.' : 'The loop plays alone when the song is stopped.';
+      if (playing() && !layered === withSong) { stop(); void play(); } else paint();
+    }
     else if (target.name === 'beat-repeats') { repeats = Math.max(1, Math.min(ARRANGE_LIMITS.repeats, Math.round(Number(target.value)) || 1)); paint(); }
     else if (target.name === 'beat-everywhere') { everywhere = target.checked; paint(); }
   }
@@ -649,14 +681,14 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       await loadLibrary();
       await prepareChosen();
     },
-    setDetail(next) { adopt(next); player?.edited(); paint(); },
+    setDetail(next) { adopt(next); edited(); paint(); },
     // The + menu (target: '' or 'track:ID' for the first Ring) or a placed rhythm's Clip (edit: its id).
     begin({target: chosen = '', edit = null} = {}) {
       if (edit) {
         if (!detail || !reopen(detail.project, edit)) { paint(); return; }
         added = null;
         message = `Editing the rhythm placed at ${where(editing.start)}: Update writes the next revision of its Patterns.`;
-        restartUnderSong();
+        edited();
         void prepareChosen();
       } else {
         if (editing) stopEditing('');
@@ -671,14 +703,14 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       const c = cycle(), reach = placementReach({beats: c.beats, anchor: origin(), arrangement: detail.project.beats, repeats});
       return {start: reach.start, end: reach.end, rings: soundingRings(value).length, repeats, bars: c.bars, signature: c.signature, extendBy: reach.extendBy, endLabel: where(reach.end)};
     },
-    anchorChanged() { if (!host) return; player?.edited(); restartUnderSong(); paint(); },
+    anchorChanged() { if (!host) return; edited(); paint(); },
     // Leaving the tool stops the loop and frees the transport and the decoded sounds; the rhythm stays in this page.
     unmount() {
+      if (layered) leaveSong();
       if (player) { transport.release(); player = null; }
       stopFrames();
       for (const entry of sounds.values()) entry.handle?.release();
       sounds.clear();
-      releaseSong();
       if (host) { host.removeEventListener('click', onClick); host.removeEventListener('change', onChange); host.removeEventListener('keydown', onKey); host.innerHTML = ''; }
       detachSelects?.();
       detachSelects = null;
@@ -694,10 +726,10 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       output: () => player?.output ?? null,
       sounds: () => [...sounds].map(([id, entry]) => ({id, state: entry.state, name: entry.name, sha256: entry.sha256 || null})),
       choices: () => Object.fromEntries(choices),
-      phase: () => player ? player.phase() : phaseAt({cycle: {seconds: 0}}, 0, 0),
+      phase: () => phase(),
       editing: () => editing && {...editing, origins: [...origins].map(([ring, o]) => ({ring, clip: o.clip, pattern: o.pattern, revision: o.revision, others: [...o.others]}))},
       added: () => added && {...added},
-      song: () => ({chosen: withSong, loaded: song ? {key: song.key, seconds: song.buffer.duration} : null}),
+      song: () => ({chosen: withSong, layered: layered && {...layered}, hidden: hiddenClips()}),
       targets: () => value.rings.map((r, i) => ({ring: i, track: detail ? chosenTrack(r, i) : '', sound: choices.get(r.id) || ''})),
       cursor: () => ({...cursor}),
       kinds: () => value.rings.map(r => ringKind(r).id),

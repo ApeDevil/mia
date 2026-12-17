@@ -46,9 +46,8 @@ def test_the_beat_maker_writes_only_through_existing_revision_checked_operations
     assert not re.search(r"op\('render|XMLHttpRequest|WebSocket|sendBeacon|EventSource|localStorage", sources)
     assert len(re.findall(r"\bfetch\(", sources)) == 0
     assert "fetchDecoded('/audio?' + new URLSearchParams(preview.audio || {preview: preview.key}), {sha256: preview.sha256" in editor
-    # The song under the loop is the render of exactly this revision, within the decoded audio budget.
-    assert "fetchDecoded('/audio?' + query, {label: 'The render', limit: PCM_BUDGET})" in editor
-    assert "detail?.current_candidate ? `${detail.project.id}|${detail.revision}|" in editor
+    # The song under the loop is the live song: the loop is one of its layers, so no render is fetched.
+    assert "live.addLayer(layer)" in editor and "current_candidate" not in editor
 
 
 def test_the_rhythm_becomes_trigger_patterns_on_percussion_tracks():
@@ -73,7 +72,7 @@ def test_the_loop_uses_the_page_clock_and_the_shared_transport():
 def test_the_dock_and_the_arrangement_choice_offer_the_beat_maker():
     dock = code("creative-dock.js")
     assert "['beats', 'Beat Maker', 'beats']" in dock
-    assert "createBeatMaker({op, transport, anchor: () => anchor(), refresh:" in dock
+    assert "createBeatMaker({op, transport, live, anchor: () => anchor(), refresh:" in dock
     assert dock.count("beats.unmount()") >= 3
     assert "beatsBlock(" in dock
     create = code("arrangement-create.js")
