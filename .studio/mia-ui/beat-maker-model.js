@@ -93,6 +93,73 @@ export const PRESETS = Object.freeze({
   ]})},
 });
 
+// ---- Ring patterns -------------------------------------------------------------------------------------------
+// A starting pattern for one Ring, made for the meter at the loop's start: one bar of it, repeated for every bar of
+// the loop. Straight, Offbeat, Syncopated and Euclidean sit on halves of the counted beat (Euclidean on quarters
+// where the Ring has room), Triplet and Shuffle on thirds, Four-on-the-floor on the counts; Empty keeps the Ring's
+// steps and rests them all. A pattern the meter cannot hold says why instead of being made.
+const groupsOfThree = halves => {
+  const groups = [];
+  let left = halves;
+  while (left > 4) { groups.push(3); left -= 3; }
+  if (left === 4) groups.push(2, 2); else if (left) groups.push(left);
+  return groups;
+};
+const coprime = (a, b) => divisor(a, b) === 1;
+const compoundMeter = meter => meter.denominator === 8 && meter.numerator % 3 === 0 && meter.numerator > 3;
+
+export const RING_PATTERNS = Object.freeze({
+  straight: {label: 'Straight', hint: 'Every half count, the bar’s first accented', per: 2,
+    bar: n => ({hits: range(n, 1)})},
+  offbeat: {label: 'Offbeat', hint: 'Between the counts only: the “&”s', per: 2,
+    bar: n => ({hits: range(n, 2, 1), accented: false})},
+  triplet: {label: 'Triplet', hint: 'Three even strokes to every count', per: 3,
+    bar: n => ({hits: range(n, 1)})},
+  syncopated: {label: 'Syncopated', hint: 'Halves grouped 3 + 3 + 2, so strokes land off the count', per: 2,
+    bar: n => {
+      const hits = [];
+      groupsOfThree(n).reduce((at, size) => { hits.push(at); return at + size; }, 0);
+      return hits.every(at => at % 2 === 0) ? {refused: 'the bar is too short to move a stroke off its counts'} : {hits};
+    }},
+  four: {label: 'Four-on-the-floor', hint: 'One stroke on every count', per: 1,
+    bar: (n, meter) => compoundMeter(meter) ? {refused: `${meter.numerator}/${meter.denominator} is counted in threes: try Shuffle or Straight`}
+      : n % 2 ? {refused: `it needs an even number of counts in the bar, and ${meter.numerator}/${meter.denominator} has ${n}`} : {hits: range(n, 1)}},
+  shuffle: {label: 'Shuffle', hint: 'Long–short: the first two thirds of each count held', per: 3,
+    bar: (n, meter) => compoundMeter(meter) ? {refused: `${meter.numerator}/${meter.denominator} already moves in threes: try Straight`}
+      : {hits: [...range(n, 3), ...range(n, 3, 2)], holds: range(n, 3, 1)}},
+  euclidean: {label: 'Euclidean', hint: 'Strokes spread as evenly as the steps allow', per: [4, 2],
+    bar: n => {
+      const ideal = n * 5 / 16, near = [];
+      for (let k = 2; k < n; k++) if (coprime(k, n)) near.push(k);
+      const k = near.sort((a, b) => Math.abs(a - ideal) - Math.abs(b - ideal) || a - b)[0];
+      return k ? {hits: range(n, 1).filter(i => (i * k) % n < k), spread: k} : {refused: 'the bar has too few steps to spread strokes unevenly'};
+    }},
+  empty: {label: 'Empty', hint: 'Every step a rest; the steps stay', per: 0, bar: () => ({hits: []})},
+});
+
+// The pattern for `current` in the loop's cycle ({bars, countsPerBar, meter}): {ring} keeping the Ring's identity,
+// sound, key, colour, mute and solo, or {refused} with the reason.
+export function ringPattern(id, current, cycle) {
+  const pattern = RING_PATTERNS[id];
+  if (!pattern || !current) return {refused: 'There is no such pattern.'};
+  const bars = cycle.bars, counts = cycle.countsPerBar;
+  if (!pattern.per) return {ring: {...current, cells: current.cells.map(() => 'rest')}};
+  const options = [pattern.per].flat(), per = options.find(p => counts * p * bars <= BEAT_LIMITS.maxSteps) ?? options.at(-1);
+  const n = counts * per, total = n * bars;
+  if (total > BEAT_LIMITS.maxSteps) {
+    return {refused: `${pattern.label} needs ${total} steps for ${bars} bar${bars === 1 ? '' : 's'} of ${cycle.meter.numerator}/${cycle.meter.denominator}; a Ring holds at most ${BEAT_LIMITS.maxSteps}: choose fewer bars.`};
+  }
+  const made = pattern.bar(n, cycle.meter);
+  if (made.refused) return {refused: `${pattern.label}: ${made.refused}.`};
+  const every = list => Array.from({length: bars}, (_, b) => (list || []).map(i => i + b * n)).flat();
+  const accents = made.accented === false ? [] : Array.from({length: bars}, (_, b) => b * n).filter(i => (made.hits || []).includes(i % n));
+  const cells = ring({id: current.id, steps: total, hits: every(made.hits), accents, holds: every(made.holds)}).cells;
+  return {ring: {...current, steps: total, cells}};
+}
+
+// Every pattern with whether it fits the cycle: [{id, label, hint, ring, refused}].
+export const ringPatterns = (current, cycle) => Object.entries(RING_PATTERNS).map(([id, p]) => ({id, label: p.label, hint: p.hint, ...ringPattern(id, current, cycle)}));
+
 // A new step count keeps every stroke that falls exactly on a step of the new division (4 → 8 keeps all of them;
 // 4 → 3 keeps only the downbeat); a hold whose stroke is gone becomes a rest.
 export function resize(current, steps) {

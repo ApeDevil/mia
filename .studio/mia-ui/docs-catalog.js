@@ -329,9 +329,12 @@ export const DOCS = Object.freeze({
     'Compare beside a Ring’s sound, or the centre of the circle, opens a drawer: each sound against Hit, Accent, Hold and Rest. One click plays that stroke once, or, while the loop plays, on the running loop in that Ring only, without restarting it.',
     'Hold is heard in context; = marks a sound too short for Hold to differ from Hit, and Rest is silence. Audition only sounds cannot become a Track.',
     'Apply gives the Ring the sound; Cancel or Esc keeps the old one. The drawing stroke stays your own. Add waits until you decide.'], see: ['beats.sound', 'beats.stroke']},
+  'beats.patterns': {title: 'Ring patterns', text: [
+    'Patterns beside a Ring’s steps lists Straight, Offbeat, Triplet, Syncopated, Four-on-the-floor, Shuffle, Euclidean and Empty, each made for the meter and bars of the loop. One that does not fit says why, such as Four-on-the-floor in 3/4 or more than 24 steps.',
+    'Choosing one plays it at once on that Ring with the other Rings at the song’s tempo, starting the loop if needed. Use gives the Ring the pattern, and Undo beside Patterns takes it back; Cancel or Esc keeps the steps. Add waits until you decide.'], see: ['beats.settings', 'beats.presets']},
   'beats.division': {title: 'Straight or triplet', text: [
     'Switches the current Ring between straight steps and triplet steps of the same span: 8 eighths become 12 eighth-note triplets and back. Strokes on steps both divisions share stay. A step count without a counterpart between 1 and 24 cannot switch.']},
-  'beats.presets': {title: 'Start from', text: ['Replaces the Rings with a straight, a shuffled triplet or a three-against-four rhythm; the sounds chosen for the first Rings stay.']},
+  'beats.presets': {title: 'Start from', text: ['Replaces every Ring with a straight, a shuffled triplet or a three-against-four rhythm; the sounds chosen for the first Rings stay. To change one Ring only, use its Patterns.'], see: ['beats.patterns']},
   'beats.play': {title: 'Play the loop', text: [
     'Loops the rhythm from the dock’s insertion point, at the tempo and meter the composition’s Tempo Map gives there. Edits are heard from the next step; Stop silences every stroke at once.',
     'While the song plays, Play joins it as a layer on its bars and the song keeps playing; Stop takes the loop out again. With the song stopped and With the song off, the loop plays alone on the shared transport, whose Play, Stop and volume control it too.'], see: ['beats.song', 'transport', 'beats.bars']},
@@ -614,6 +617,7 @@ export const TARGETS = Object.freeze([
   ['[data-beat=preset]', 'beats.presets'],
   ['[data-glyph-select=beat-sound]', 'beats.sound'],
   ['[data-beat=compare], [data-beat-compare]', 'beats.compare'],
+  ['[data-beat=patterns], [data-beat-patterns], [data-beat=pattern-undo]', 'beats.patterns'],
   ['[data-beat=division]', 'beats.division'],
   ['[data-beat=play], [data-beat=stop], [data-beat-where]', 'beats.play'],
   ['[name=beat-bars]', 'beats.bars'],

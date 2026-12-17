@@ -2,7 +2,8 @@
 // The Beat Maker's rhythm model (#134), without a browser: exact step positions of straight, triplet and 3:4 Rings,
 // holds as gates, rests, resizing, the loop schedule (adjacent windows, long runs without drift, the window bound),
 // the Tempo Map (a tempo change inside the cycle, other meters), counting and the Pattern Event shape; and (issue 135)
-// the rhythm as Patterns, Clips and Tracks, read back and revised; and (issue 179) a Ring compared with each stroke. Run:
+// the rhythm as Patterns, Clips and Tracks, read back and revised; (issue 179) a Ring compared with each stroke; and (issue 180)
+// the starting patterns of one Ring in each meter, with the reasons for those that do not fit. Run:
 //   node .studio/tests/browser/verify-beat-maker-model.mjs
 import {timeMap} from '../../mia-ui/musical-time.js';
 import * as model from '../../mia-ui/beat-maker-model.js';
@@ -204,6 +205,41 @@ try {
     && /sounds like Hit/.test(model.strokeFit('hold', {name: 'Click', seconds: 0.03, step: 0.25}).note) && model.strokeFit('hold', {name: 'Pad', seconds: 1, step: 0.25}).state === 'ok'
     && model.strokeFit('hold', {name: 'Unknown', seconds: null, step: 0.25}).state === 'ok' && model.strokeFit('rest', {name: 'x', step: 0.25}).state === 'silent'
     && model.strokeFit('accent', {name: 'x', seconds: 0.01, step: 0.25}).state === 'ok');
+
+
+  // ---- Ring patterns (issue 180) ---------------------------------------------------------------------------------
+  const cycleIn = (numerator, denominator, bars = 1) => ({bars, countsPerBar: numerator, meter: {numerator, denominator}});
+  const codes = r => r.cells.map(c => ({hit: 'x', accent: 'X', hold: '-', rest: '.'})[c]).join('');
+  const base = {...model.ring({id: 'r3', steps: 4, hits: [0, 1, 2, 3], key: 38}), colour: 'purple', muted: false, soloed: true, sound: 'click'};
+  const in44 = Object.fromEntries(model.ringPatterns(base, cycleIn(4, 4)).map(p => [p.id, p]));
+  check('the eight patterns are offered in order', same(Object.keys(in44), ['straight', 'offbeat', 'triplet', 'syncopated', 'four', 'shuffle', 'euclidean', 'empty']));
+  check('in 4/4 every pattern fits one bar', Object.values(in44).every(p => p.ring && !p.refused), JSON.stringify(Object.values(in44).map(p => p.refused)));
+  check('4/4 shapes: straight eighths, offbeats, triplets, 3+3+2, four, shuffle, E(5,16)', same(Object.fromEntries(Object.entries(in44).map(([id, p]) => [id, codes(p.ring)])),
+    {straight: 'Xxxxxxxx', offbeat: '.x.x.x.x', triplet: 'Xxxxxxxxxxxx', syncopated: 'X..x..x.', four: 'Xxxx', shuffle: 'X-xx-xx-xx-x', euclidean: 'X...x..x..x..x..', empty: '....'}),
+    JSON.stringify(Object.fromEntries(Object.entries(in44).map(([id, p]) => [id, codes(p.ring)]))));
+  check('a pattern keeps the Ring’s identity, sound, key, colour, mute and solo', ['straight', 'euclidean', 'empty'].every(id => {
+    const r = in44[id].ring;
+    return r.id === 'r3' && r.key === 38 && r.colour === 'purple' && r.soloed === true && r.muted === false && r.sound === 'click';
+  }));
+  check('choosing a pattern leaves the Ring itself unchanged', base.steps === 4 && codes(base) === 'xxxx');
+  const in34 = Object.fromEntries(model.ringPatterns(base, cycleIn(3, 4)).map(p => [p.id, p]));
+  check('Four-on-the-floor in 3/4 says why it is unavailable', !in34.four.ring && /even number of counts/.test(in34.four.refused) && /3\/4 has 3/.test(in34.four.refused), in34.four.refused);
+  check('3/4 still offers straight, triplet and a 3+3 syncopation', codes(in34.straight.ring) === 'Xxxxxx' && in34.triplet.ring.steps === 9 && codes(in34.syncopated.ring) === 'X..x..');
+  const in68 = Object.fromEntries(model.ringPatterns(base, cycleIn(6, 8)).map(p => [p.id, p]));
+  check('a compound meter refuses Four-on-the-floor and Shuffle with a suggestion', /counted in threes/.test(in68.four.refused) && /already moves in threes/.test(in68.shuffle.refused) && in68.straight.ring.steps === 12);
+  const in24 = Object.fromEntries(model.ringPatterns(base, cycleIn(2, 4)).map(p => [p.id, p]));
+  check('2/4 is too short to syncopate', /too short/.test(in24.syncopated.refused) && codes(in24.four.ring) === 'Xx');
+  const twoBars = Object.fromEntries(model.ringPatterns(base, cycleIn(4, 4, 2)).map(p => [p.id, p]));
+  check('over two bars each bar repeats, its downbeat accented', codes(twoBars.straight.ring) === 'XxxxxxxxXxxxxxxx' && codes(twoBars.four.ring) === 'XxxxXxxx' && twoBars.shuffle.ring.steps === 24);
+  check('Euclidean falls back to halves when quarters do not fit', twoBars.euclidean.ring.steps === 16 && twoBars.euclidean.ring.cells.filter(c => c !== 'rest').length === 6);
+  const fourBars = Object.fromEntries(model.ringPatterns(base, cycleIn(4, 4, 4)).map(p => [p.id, p]));
+  check('more than 24 steps is refused with the count and a remedy', /needs 32 steps for 4 bars of 4\/4; a Ring holds at most 24: choose fewer bars/.test(fourBars.straight.refused)
+    && fourBars.four.ring.steps === 16 && fourBars.empty.ring.steps === 4, fourBars.straight.refused);
+  const shuffleEvents = model.timingOf({bars: 1, rings: [in44.shuffle.ring]}, map, 0).events;
+  check('Shuffle plays long–short: a held two thirds, then one third', near(shuffleEvents[0].gate, 2 / 3) && near(shuffleEvents[1].onset, 2 / 3) && near(shuffleEvents[1].gate, 1 / 3));
+  check('Empty is silent and offbeat has no accent', !model.timingOf({bars: 1, rings: [in44.empty.ring]}, map, 0).events.length
+    && model.timingOf({bars: 1, rings: [in44.offbeat.ring]}, map, 0).events.every(e => !e.accent && near(e.onset % 1, .5)));
+  check('an unknown pattern is refused', Boolean(model.ringPattern('waltz', base, cycleIn(4, 4)).refused));
 
   console.log(JSON.stringify({ok: true, checks: results.length}, null, 1));
 } catch (error) {
