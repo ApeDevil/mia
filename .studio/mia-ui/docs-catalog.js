@@ -75,6 +75,17 @@ export const DOCS = Object.freeze({
   'studio.track-mix': {title: 'Track mix', text: [
     'The saved gain and pan of the Track. Click it to select the Track and edit its gain, pan, bus and effects in the inspector; the change is a new revision and is heard after the next render.',
     'When a named Production renders the song, the Mixer edits its channels instead.'], see: ['studio.inspector', 'production.select']},
+  'studio.track-monitor': {title: 'Mute and Solo', text: [
+    'M mutes and S solos the Track while you listen to the stems of a render in the Mixer. They are temporary: nothing is saved, the score and the Production stay as they are, and the next render is not affected.',
+    'They work only when the Mixer monitors a stem of this Track. Without one they are dashed; pressing them opens the Mixer to load the stems. Mute wins over Solo, and several soloed Tracks play together.'], see: ['studio.mixer', 'stems.monitor']},
+  'studio.track-arm': {title: 'Arm for recording', text: [
+    'Arms the Track: Voice opens for an Audio Track and LYNXtone for a pitched Track, both adding their recording to this Track. Arming records nothing; press Record in the tool to start.',
+    'Pressing it again closes the tool. Tracks that neither tool can record onto, a protected song and a legacy composition show why instead.'], see: ['dock.microphone', 'dock.keyboard']},
+  'studio.track-level': {title: 'Track level', text: [
+    'The live peak of the Track\'s stem after its monitor controls, while the Mixer plays the stems of a render. It is empty while nothing is monitored and faint when the loaded render has no stem of the Track.']},
+  'studio.mixer': {title: 'Mixer', text: [
+    'The full Mixer opens under the song, so the arrangement, the transport and the selection stay in view. Monitor stems loads the stems of the chosen render on one clock; their Mute, Solo, gain and balance are temporary listening.',
+    'Saved mixing (the Track mix, or the selected Production\'s channels, buses and master) is applied only by its own Apply button as a new revision, and heard after the next render. Expand gives the whole centre to the Mixer; X opens or closes it.'], see: ['studio.track-monitor', 'stems.monitor', 'production.mixer']},
   'studio.inspector': {title: 'Inspector', text: ['Shows and edits what is selected: the project, a Section, Track, Clip, Pattern, tempo or meter point. With nothing selected it shows the project facts.']},
   'studio.resources': {title: 'Resources', text: ['The Patterns of this project. Drag or place one to add a Clip; v2 compositions only.']},
   'studio.revision': {title: 'Creative revision', text: [
@@ -451,6 +462,10 @@ export const TARGETS = Object.freeze([
   ['.transport .volume', 'transport.volume'],
   ['button.track-head', 'studio.track'],
   ['.track-mix, #track-mix', 'studio.track-mix'],
+  ['[data-action=track-monitor]', 'studio.track-monitor'],
+  ['[data-action=track-arm]', 'studio.track-arm'],
+  ['.track-level', 'studio.track-level'],
+  ['#mixer-toggle, .mixer-dock > .section-heading, .mixer-dock-status', 'studio.mixer'],
   ['.toolbar-group', 'studio.arrangement-tools'],
   ['.ruler-row .track-head', 'studio.ruler'],
   ['.section-row .track-head, .section-marker, [data-command=jump_section]', 'studio.section'],

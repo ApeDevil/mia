@@ -302,7 +302,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
 
   function trackMix(detail,track,group,fields) {
     const p=detail.project, production=p.selected_production&&p.productions?.find(item=>item.id===p.selected_production);
-    const body=production?`<p class="quiet">The Production ${escape(production.name)} mixes this Track.</p>${button(icon('mixer')+'<span class="label-text">Open Mixer</span>','studio-mode','Mixer')}`
+    const body=production?`<p class="quiet">The Production ${escape(production.name)} mixes this Track.</p>${button(icon('mixer')+'<span class="label-text">Open Mixer</span>','mixer-open')}`
       :p.schema_version===2&&!detail.protected?mixForm(track,group?.bus)
       :fields([['Gain',track.gain_db+' dB'],['Pan',track.pan]]);
     return `<section class="track-mix-panel" id="track-mix" data-doc="studio.track-mix"><h3>${icon('mixer')}Mix</h3>${body}</section>`;

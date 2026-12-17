@@ -171,7 +171,7 @@ async function main() {
     await open(mixed);
     await page.click('.track-header .track-mix');
     await page.waitForSelector('#inspector #track-mix');
-    const produced = await page.evaluate(() => ({text: document.getElementById('track-mix').textContent, form: Boolean(document.querySelector('#track-mix form')), mixer: Boolean(document.querySelector('#track-mix [data-action=studio-mode][data-value=Mixer]'))}));
+    const produced = await page.evaluate(() => ({text: document.getElementById('track-mix').textContent, form: Boolean(document.querySelector('#track-mix form')), mixer: Boolean(document.querySelector('#track-mix [data-action=mixer-open]'))}));
     check('with a named Production the Track mix points to the Mixer instead of the legacy form', !produced.form && produced.mixer && produced.text.includes('Night mix'), JSON.stringify(produced));
 
     await page.click('.section-index > summary');

@@ -5,7 +5,8 @@ export const LAYOUT = Object.freeze({
   share: Object.freeze({min: 0.1, max: 0.9, step: 0.05, page: 0.2}),
   side: Object.freeze({inspector: Object.freeze({min: 190, max: 480, default: 298, cap: 0.33}),
     resources: Object.freeze({min: 170, max: 480, default: 240, cap: 0.34}),
-    editor: Object.freeze({min: 140, max: 580, default: 260}), step: 16, page: 64}),
+    editor: Object.freeze({min: 140, max: 580, default: 260}),
+    mixer: Object.freeze({min: 160, max: 720, default: 260}), step: 16, page: 64}),
 });
 const SIDE_COLLAPSE_ORDER = Object.freeze(['resources', 'inspector']);
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
