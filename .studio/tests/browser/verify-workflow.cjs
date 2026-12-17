@@ -156,11 +156,11 @@ async function main() {
     const projectInspector = await page.locator('#inspector').innerText();
     check('the inspector names the Tempo Map', /at the start · 2 tempo points/.test(projectInspector), projectInspector.slice(0, 200));
 
-    // ---- Render the selection from the header; the button then says it would render again.
-    await page.click('#context-actions [data-action=render-project]');
-    await page.waitForSelector('#context-actions .badge.good', {timeout: 180000});
-    check('the header reports a current render', (await page.locator('#context-actions .badge.good').innerText()).includes('Current render'));
-    check('the header offers to render again', (await page.locator('#context-actions [data-action=render-project]').innerText()).trim() === 'Render again');
+    // ---- Render the selection from the project controls; the button then says it would render again.
+    await page.click('#render-control [data-action=render-project]');
+    await page.waitForSelector('#render-control .badge.good', {timeout: 180000});
+    check('the project controls report a current render', (await page.locator('#render-control .badge.good').innerText()).includes('Current render'));
+    check('the project controls offer to render again', (await page.locator('#render-control [data-action=render-project]').innerText()).trim() === 'Render again');
     const neutral = await call('render', {project_id: project, wait: true, performance: 'neutral'});
     check('the neutral alternative renders', neutral.state === 'passed', JSON.stringify(neutral).slice(0, 300));
     check('the job reports its phases and drawn charts (0.14.1)', neutral.charts === 'available' && neutral.timings?.render > 0,

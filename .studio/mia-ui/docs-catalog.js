@@ -48,7 +48,7 @@ export const DOCS = Object.freeze({
     see: ['transport.kind', 'transport.seek', 'transport.volume']},
   'transport.kind': {title: 'Playback kind', text: [
     'What the transport holds: a project render, an audition of material, a take or a preview. The playhead follows the arrangement only for a render bound to the current revision.']},
-  'transport.playing': {title: 'Now queued', text: ['The name of the audio on the transport, or Nothing queued.']},
+  'transport.playing': {title: 'Now queued', text: ['The name of the audio on the transport, or Nothing queued. In Studio with nothing loaded it offers the project\'s current render, or its newest render marked Outdated render; Play starts it from the beginning.']},
   'transport.controls': {title: 'Play controls', text: ['Play, pause, stop and return to the start of the queued audio.']},
   'transport.seek': {title: 'Position', text: ['The playback position in the queued audio. Drag or use the arrow keys to move; the times show the position and the length.']},
   'transport.time': {title: 'Time readouts', text: ['Elapsed time and total length of the queued audio, in minutes and seconds.']},
@@ -70,7 +70,7 @@ export const DOCS = Object.freeze({
   'studio.playhead': {title: 'Playhead', text: ['Shown only when the audio on the transport was rendered from this exact composition revision, so its position matches what you hear.',
     'The dot beside Follow is green when it follows the current render and grey while there is nothing to follow; hover it for the exact state. Click the ruler to cue the current render there. An outdated render, one whose timing differs or one whose timing cannot be verified shows its reason as text instead, because the playhead may not match.']},
   'studio.arrangement-tools': {title: 'Arrangement toolbar', text: [
-    'One row in four groups: Transport (go to the start, the playhead or the end, follow the playhead), Timeline (fit, zoom, time or bars, the song sections and the analysis overlay), Editing (undo, redo and snap) and Project (the Performance and Production that render).',
+    'One row in four groups: Transport (go to the start, the playhead or the end, follow the playhead), Timeline (fit, zoom, time or bars, the song sections and the analysis overlay), Editing (undo, redo and snap) and Project (the Performance and Production that render, the render state and Render).',
     'The tools, LYNXtone, Voice and the Beat Maker, sit in the row above; the + on a lane opens them at that position.'], see: ['studio.timeline-tools', 'studio.follow', 'studio.undo', 'performance.select', 'production.select']},
   'studio.track-mix': {title: 'Track mix', text: [
     'The saved gain and pan of the Track. Click it to select the Track and edit its gain, pan, bus and effects in the inspector; the change is a new revision and is heard after the next render.',
@@ -86,12 +86,22 @@ export const DOCS = Object.freeze({
   'studio.mixer': {title: 'Mixer', text: [
     'The full Mixer opens under the song, so the arrangement, the transport and the selection stay in view. Monitor stems loads the stems of the chosen render on one clock; their Mute, Solo, gain and balance are temporary listening.',
     'Saved mixing (the Track mix, or the selected Production\'s channels, buses and master) is applied only by its own Apply button as a new revision, and heard after the next render. Expand gives the whole centre to the Mixer; X opens or closes it.'], see: ['studio.track-monitor', 'stems.monitor', 'production.mixer']},
+  'studio.review': {title: 'Review', text: [
+    'Shows the review of this project in the inspector beside the song: the render state with its checks (validation, loudness, true peak, targets, realizations, charts and files), every render with Play, A and B for comparison and Stems, the render jobs, retained performances, Realization, retained evidence, annotations, preview storage and sessions.',
+    'Selecting a Clip, Track or Section shows the selection again; V or Review switches back. Playing a render, comparing and loading stems are temporary listening; only Use in production and Stop using the selected take change the project, as revision-checked edits.'],
+    see: ['studio.render-state', 'studio.render', 'understanding.realization', 'stems.monitor']},
+  'studio.inspector-view': {title: 'Selection or Review', text: [
+    'The inspector shows either what is selected in the song or the review of the project\'s renders. The choice is kept in this browser.'], see: ['studio.inspector', 'studio.review']},
+  'studio.render-level': {title: 'Render level', text: [
+    'The peak level of the project\'s render, drawn under the song when the analysis overlay is on and lined up with the beats through the Tempo Map.',
+    'It is drawn only for audio whose timing is verified against the open composition: the current render, or an outdated one with the same timing (shown faint). A render with different or unverifiable timing says so instead of drawing a level that would not line up.'],
+    see: ['understanding.overlay', 'studio.playhead']},
   'studio.inspector': {title: 'Inspector', text: ['Shows and edits what is selected: the project, a Section, Track, Clip, Pattern, tempo or meter point. With nothing selected it shows the project facts.']},
   'studio.resources': {title: 'Resources', text: ['The Patterns of this project. Drag or place one to add a Clip; v2 compositions only.']},
   'studio.revision': {title: 'Creative revision', text: [
     'The number of the composition revision you are editing. Every validated edit, undo and redo makes a new revision; renders and analyses name the revision they came from.']},
   'studio.render-state': {title: 'Render state', text: [
-    'Whether a render of exactly this revision exists. Outdated means the newest render was made from an earlier revision; Rendering and Render queued show a job in progress.']},
+    'Whether a render of exactly this revision exists. Outdated means the newest render was made from an earlier revision; Rendering and Render queued show a job in progress; Render failed means the last render of this revision failed, with the reason in its tooltip and in Review.']},
   'studio.follow': {title: 'Follow', text: ['Scrolls the arrangement with the playhead while audio plays. The dot beside it says whether there is a current render to follow.']},
   'shortcuts': {title: 'Keyboard shortcuts', text: [
     'Press ? to list every action with its keys. Search by name or key, choose Change and press the new keys, or Reset. Keys the browser or the system keeps, or another action uses in the same place, are refused with the reason; changes stay in this browser.',
@@ -125,7 +135,7 @@ export const DOCS = Object.freeze({
   'understanding.panel': {title: 'Understanding', text: [
     'Musical analysis of the selection: Observations with their category, status and source revision, and inert Proposals you may apply. Estimates are hypotheses, not facts.'],
     see: ['understanding.analyse', 'understanding.alternatives']},
-  'understanding.overlay': {title: 'Analysis overlay', text: ['Draws kept analysis results over the arrangement. It only shows; it never changes the composition.']},
+  'understanding.overlay': {title: 'Analysis overlay', text: ['Draws analysis under the arrangement: related material found for a Pattern and the render level of the project\'s render. It only shows; it never changes the composition.'], see: ['studio.render-level']},
   'notice': {title: 'Messages', text: ['Short results and problems of the last action appear here, and fade when they are no longer current.']},
   'projects.search': {title: 'Find projects', text: ['Filters the projects by title or ID as you type. It changes nothing.']},
   'projects.sort': {title: 'Sort', text: ['Orders the projects by name or by revision.']},
@@ -466,6 +476,10 @@ export const TARGETS = Object.freeze([
   ['[data-action=track-arm]', 'studio.track-arm'],
   ['.track-level', 'studio.track-level'],
   ['#mixer-toggle, .mixer-dock > .section-heading, .mixer-dock-status', 'studio.mixer'],
+  ['#review-toggle, .review-section > summary', 'studio.review'],
+  ['[data-action=inspector-view]', 'studio.inspector-view'],
+  ['.level-row .track-head, .level-lane', 'studio.render-level'],
+  ['.render-state', 'studio.render-state'],
   ['.toolbar-group', 'studio.arrangement-tools'],
   ['.ruler-row .track-head', 'studio.ruler'],
   ['.section-row .track-head, .section-marker, [data-command=jump_section]', 'studio.section'],
@@ -577,6 +591,7 @@ export const TARGETS = Object.freeze([
 export const AREAS = Object.freeze([
   ['.transport', 'transport'],
   ['.arrangement-grid, #arrangement-scroll', 'studio.arrangement'],
+  ['.review-inspector', 'studio.review'],
   ['#inspector', 'studio.inspector'],
   ['#resource-panel', 'studio.resources'],
   ['.production-mixer', 'production.mixer'],

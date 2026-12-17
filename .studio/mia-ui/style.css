@@ -1673,3 +1673,40 @@ button.beat-ring-name { background:transparent; border-color:transparent; paddin
   .arrangement-length { display:none }
   .arrangement-tools [data-command=toggle_time] .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
 }
+
+/* Review in the Arrangement: the inspector view, the render control and the render level row. */
+.inspector-views { display:flex; margin:0 0 var(--space-2) }
+.inspector-views .workspace-tabs { margin:0 }
+.review-inspector { display:grid; gap:var(--space-2); margin:0 calc(-1 * var(--space-3)); padding:var(--space-2) var(--space-3); background:var(--area-base) }
+.review-section > summary { display:flex; align-items:center; gap:6px; font:var(--type-panel-title); cursor:pointer }
+.review-section > summary > span { flex:1 1 auto; min-width:0 }
+.review-section-body { padding-top:var(--space-2); min-width:0; overflow-wrap:anywhere }
+.review-section-body .surface { margin:0 0 var(--space-2); padding:var(--space-2) }
+.review-section-body table { display:block; overflow-x:auto; max-width:100% }
+.review-render-state { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 0 var(--space-2) }
+.review-candidates { list-style:none; margin:0; padding:0; display:grid; gap:var(--space-2) }
+.review-candidates li { border-top:1px solid var(--border-subtle); padding-top:var(--space-2); min-width:0 }
+.review-candidate-head,.review-candidate-row { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0 }
+.review-candidate-head .candidate-name { flex:1 1 auto; min-width:0; font-weight:600 }
+.review-candidate-row .row-actions { margin-left:auto; display:flex; flex-wrap:wrap; gap:4px }
+.review-inspector .ab-compare { margin:0 }
+.render-control { display:inline-flex; align-items:center; gap:6px; min-width:0 }
+.render-control .badge { white-space:nowrap }
+.level-lane { display:block; position:relative; min-height:34px }
+.level-lane svg { display:block; width:100%; height:32px; margin-top:1px }
+.level-lane path { fill:var(--text-3); stroke:none }
+.level-row[data-historical] .level-lane path { opacity:.45 }
+.level-lane > small { display:inline-block; margin:8px 0 0 8px }
+.transport[data-cued] #playing { color:var(--text-2) }
+.render-control button .label-text,
+.render-state .render-state-long { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
+.render-state[data-quiet] { flex:none; width:10px; min-width:10px; height:10px; min-height:10px; margin-inline:4px; padding:0; border:0; border-radius:50%; background:currentColor; color:var(--text-3); position:relative }
+.render-state.good[data-quiet] { color:var(--state-positive) }
+@container studio (max-width:1700px) {
+  .arrangement-length { display:none }
+}
+@container studio (max-width:1320px) {
+  .arrangement-tools .performance-select select,.arrangement-tools .production-select select { max-width:96px }
+}
+.review-inspector .facts dt { flex:none; overflow-wrap:normal }
+.review-inspector .facts dd { min-width:0 }

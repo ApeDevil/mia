@@ -10,7 +10,7 @@ export function createTransport(notice, follow, onMeters, onMediaChange) {
   const player=$('player'), seek=$('seek'), monitor=$('monitor'), volume=$('volume');
   let context=null, envelope=null, deck=null, frame=0, generation=0, wasActive, lastMeterAt=0;
   // Scrubbing (0.15): one gesture at a time over the audible source; `decoded` holds the master's scrub PCM.
-  let scrub=null, decoded=null;
+  let scrub=null, decoded=null, cued=null;
   const scrubLog=[];
   player.volume=volume.value=preference('volume',.18);
   $('volume-icon').innerHTML=icon('volume');
@@ -62,7 +62,11 @@ export function createTransport(notice, follow, onMeters, onMediaChange) {
       tick();
       return true;
     }
-    if(!player.getAttribute('src'))return false;
+    if(!player.getAttribute('src')){
+      if(!cued)return false;
+      cued.start();
+      return true;
+    }
     if(player.paused)player.play().catch(error=>{if(error.name!=='AbortError')notice(error.message,true);});
     else player.pause();
     return true;
@@ -97,6 +101,7 @@ export function createTransport(notice, follow, onMeters, onMediaChange) {
     $('playing').title=name;
     $('playback-kind').textContent=source.kind+(source.revision!=null?` · R${source.revision}`:source.identity?` · ${source.identity}`:'');
     for(const id of ['play','stop','restart'])$(id).disabled=false;
+    $('play').closest('.transport')?.removeAttribute('data-cued');
   }
   function release(){
     cancelScrub();
@@ -104,10 +109,21 @@ export function createTransport(notice, follow, onMeters, onMediaChange) {
     deck.close();
     deck=null;
     context=null;
-    $('playing').textContent='Nothing queued';
-    $('playback-kind').textContent='Monitor';
-    for(const id of ['play','stop','restart'])$(id).disabled=true;
+    showCue();
     tick();
+  }
+  function showCue(){
+    if(deck||player.getAttribute('src'))return;
+    $('playing').textContent=cued?cued.name:'Nothing queued';
+    $('playing').title=cued?cued.name:'';
+    $('playback-kind').textContent=cued?`${cued.kind} · R${cued.revision}`:'Monitor';
+    $('play').disabled=!cued;
+    for(const id of ['stop','restart'])$(id).disabled=true;
+    $('play').closest('.transport')?.toggleAttribute('data-cued',Boolean(cued));
+  }
+  function offer(entry,start){
+    cued=entry?{...entry,start}:null;
+    showCue();
   }
   function load(name,url,take,source={kind:'Audition'},compare=false,{autoplay=true,at=null,loop=false}={}) {
     // Keep the listening position when switching between renders of one source, or between renders of one
@@ -224,7 +240,7 @@ export function createTransport(notice, follow, onMeters, onMediaChange) {
     live:scrub.engine?.live()??0,stats:scrub.engine?{...scrub.engine.stats}:null}:null;
   const volumeChange=volume.oninput;
   volume.oninput=()=>{volumeChange();if(decoded)decoded.output.gain.value=player.volume;};
-  return {load,loadDeck,release,toggle,jump,refresh:tick,context:()=>context,time,length,active,
+  return {load,loadDeck,release,toggle,offer,jump,refresh:tick,context:()=>context,time,length,active,
     beginScrub,scrubTo,endScrub,cancelScrub,scrubbing:()=>Boolean(scrub),scrubState,scrubLog,
     decodedBytes:()=>(decoded?.bytes||0),deckProbe:()=>deck?.probe?.()??null};
 }
