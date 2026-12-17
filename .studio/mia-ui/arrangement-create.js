@@ -5,8 +5,8 @@ import {timeMap} from '/musical-time.js';
 import {percussionTracks, placedRhythm} from '/beat-maker-model.js';
 
 export const CREATE_TOOLS = Object.freeze([
-  Object.freeze({id: 'microphone', label: 'Voice', glyph: 'voice', does: 'Record with the microphone'}),
-  Object.freeze({id: 'keyboard', label: 'LYNXtone', glyph: 'keys', does: 'Play and capture notes'}),
+  Object.freeze({id: 'microphone', label: 'Voice', glyph: 'microphone', does: 'Record with the microphone'}),
+  Object.freeze({id: 'keyboard', label: 'LYNXtone', glyph: 'lynx', does: 'Play and capture notes'}),
   Object.freeze({id: 'beats', label: 'Beat Maker', glyph: 'beats', does: 'Draw a rhythm in circles'}),
 ]);
 

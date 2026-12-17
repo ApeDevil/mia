@@ -392,10 +392,10 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   function ringsMarkup() {
     return `<ol class="beat-rings">${value.rings.map((r, i) => `<li class="beat-ring-row${cursor.ring === i ? ' current' : ''}" data-ring-row="${i}">
         <span class="beat-ring-name"><i class="beat-swatch" style="--ring:${i}" aria-hidden="true"></i>Ring ${i + 1}</span>
-        <span class="beat-steps" role="group" aria-label="${escape(`Steps of Ring ${i + 1}`)}">
-          <button type="button" class="icon-only" data-beat="steps" data-ring="${i}" data-value="-1" aria-label="${escape(`Fewer steps on Ring ${i + 1}`)}" ${r.steps <= BEAT_LIMITS.minSteps ? 'disabled' : ''}>−</button>
+        <span class="beat-steps" role="group" aria-label="${escape(`Steps of Ring ${i + 1}`)}" title="Steps: the subdivision of the loop">${icon('subdivision')}
+          <button type="button" class="icon-only" data-beat="steps" data-ring="${i}" data-value="-1" aria-label="${escape(`Fewer steps on Ring ${i + 1}`)}" title="Fewer steps" ${r.steps <= BEAT_LIMITS.minSteps ? 'disabled' : ''}>${icon('minus')}</button>
           <input type="number" name="beat-steps" data-ring="${i}" min="${BEAT_LIMITS.minSteps}" max="${BEAT_LIMITS.maxSteps}" step="1" value="${r.steps}" aria-label="${escape(`Steps on Ring ${i + 1}`)}">
-          <button type="button" class="icon-only" data-beat="steps" data-ring="${i}" data-value="1" aria-label="${escape(`More steps on Ring ${i + 1}`)}" ${r.steps >= BEAT_LIMITS.maxSteps ? 'disabled' : ''}>+</button></span>
+          <button type="button" class="icon-only" data-beat="steps" data-ring="${i}" data-value="1" aria-label="${escape(`More steps on Ring ${i + 1}`)}" title="More steps" ${r.steps >= BEAT_LIMITS.maxSteps ? 'disabled' : ''}>${icon('add')}</button></span>
         ${soundOptions(r)}
         <button type="button" class="icon-only" data-beat="mute" data-ring="${i}" aria-pressed="${r.muted}" aria-label="${escape(`${r.muted ? 'Unmute' : 'Mute'} Ring ${i + 1}`)}" title="${r.muted ? 'Unmute' : 'Mute'}">${icon(r.muted ? 'silence' : 'volume')}</button>
         <button type="button" class="icon-only" data-beat="remove" data-ring="${i}" aria-label="${escape(`Remove Ring ${i + 1}`)}" title="Remove" ${value.rings.length <= 1 ? 'disabled' : ''}>${icon('delete')}</button></li>`).join('')}</ol>
@@ -459,7 +459,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
         <span class="beat-transport" data-beat-transport>${transportMarkup()}</span>
         <span class="toolbar-divider"></span>
         <label class="beat-bars">${icon('loop')}<span class="label-text">Bars</span><select name="beat-bars" aria-label="Bars in the loop" ${editing ? 'disabled title="A placed rhythm keeps its length; Stop editing to change it"' : ''}>${Array.from({length: BEAT_LIMITS.maxBars}, (_, i) => `<option ${i + 1 === value.bars ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label>
-        <span class="workspace-tabs beat-strokes" role="group" aria-label="Stroke">${STROKES.map(s => `<button type="button" data-beat="stroke" data-value="${s}" aria-pressed="${s === stroke}">${escape(STROKE_LABELS[s])}</button>`).join('')}</span>
+        <span class="workspace-tabs beat-strokes" role="group" aria-label="Stroke">${STROKES.map(s => `<button type="button" data-beat="stroke" data-value="${s}" aria-pressed="${s === stroke}">${icon(s)}<span class="label-text">${escape(STROKE_LABELS[s])}</span></button>`).join('')}</span>
         <span class="beat-presets" role="group" aria-label="Start from">${Object.entries(PRESETS).map(([id, p]) => `<button type="button" data-beat="preset" data-value="${id}">${escape(p.label)}</button>`).join('')}</span>
       </div>
       <div class="beat-body">${circleMarkup()}<div class="beat-side">${ringsMarkup()}${arrangeMarkup()}</div></div>

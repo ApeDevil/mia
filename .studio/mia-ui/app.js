@@ -9,7 +9,7 @@ import {createUnderstanding} from "/understanding.js";
 import {createPerformanceUI} from "/performance-ui.js";
 import {createProductionUI, createABGraph} from "/production-ui.js";
 import {decodeShared, pageContext, pageAudioReport} from "/page-audio.js";
-import {$,escape,button,iconButton,viewTabs,workspaceBar,options,json,icon,preference,remember,theme,setTheme,familyClass} from "/ui.js";
+import {$,escape,button,iconButton,iconOnly,viewTabs,workspaceBar,options,json,icon,preference,remember,theme,setTheme,familyClass} from "/ui.js";
 import {createTransport} from "/transport.js";
 import {createProjectDialog} from "/new-project.js";
 import {createPlayhead} from "/playhead.js";
@@ -247,7 +247,7 @@ function soundCard(s) {
   <div class="card-actions">${s.entity_type==='sound-object'?iconButton('play','Audition','play',s.id):''}${tool('inspect','Inspect '+s.name,'select',s.id)}</div></article>`;
 }
 // A compact icon-only tool keeps its accessible name and tooltip (zoom, undo and similar conventions).
-const tool=(glyph,label,action,value='')=>`<button type="button" class="icon-button" data-action="${action}" data-value="${escape(value)}" aria-label="${escape(label)}" title="${escape(label)}">${icon(glyph)}</button>`;
+const tool=(glyph,label,action,value='')=>iconOnly(glyph,label,`data-action="${action}" data-value="${escape(value)}"`);
 const dimensions = {centroid:'Centroid · Hz',bandwidth:'Bandwidth · Hz',rolloff:'85% rolloff · Hz',
   attack:'Attack · s',persistence:'Persistence · ratio',duration:'Duration · s',flatness:'Spectral flatness'};
 function atlas(items) {
@@ -475,7 +475,7 @@ async function openTool(tool,control){
 const studioScroll=new Map();
 const resourceKinds=[['sound-object','Sounds'],['instrument','Instruments'],['sample','Samples'],['recording','Recorded audio'],['voice','Voices'],['pattern','Patterns'],['primitive','Primitives']];
 // View tabs carry the same glyph wherever the view is named (#41).
-const studioModeGlyphs={Arrangement:'arrangement',Editor:'pattern',Keyboard:'keys',Mixer:'mixer',Review:'observe'};
+const studioModeGlyphs={Arrangement:'arrangement',Editor:'notes',Keyboard:'lynx',Mixer:'mixer',Review:'review'};
 const resourceGlyphs={'sound-object':'waves',instrument:'instrument',sample:'sample',recording:'recording',voice:'sung',pattern:'pattern',primitive:'primitive'};
 const labViews=[['Lab','Shape','shape'],['Construct','Construct','graph'],['Sample','Sample','audio'],['Experiments','Experiments','sweep']];
 const soundViews=[['Grid','Grid','grid'],['List','List','list'],['Atlas','Atlas','atlas'],['Matrix','Matrix','matrix']];
@@ -537,7 +537,7 @@ function studioFrame(projects, detail, production){
   // One compact row: the context bar already names the project, so the title is for assistive technology only.
   const heading=`<h1 class="sr-only">${escape(project.title)}</h1>
     <div class="studio-switcher">${tabs}<div class="tools studio-panel-actions">${state.mode==='Arrangement'?
-      `${dock.actions()}<span class="toolbar-divider"></span><button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}" title="Resources">${icon('library')}<span class="label-text">Resources</span></button><button type="button" id="editor-toggle" data-action="panel" data-value="editor" aria-expanded="${panels.editor}" title="Detail editor">${icon('pattern')}<span class="label-text">Detail editor</span></button><span class="toolbar-divider"></span>`:''}
+      `${dock.actions()}<span class="toolbar-divider"></span><button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}" title="Resources">${icon('library')}<span class="label-text">Resources</span></button><button type="button" id="editor-toggle" data-action="panel" data-value="editor" aria-expanded="${panels.editor}" title="Detail editor">${icon('notes')}<span class="label-text">Detail editor</span></button><span class="toolbar-divider"></span>`:''}
       ${projectSelect(projects,project.id)}${candidate}</div></div>`;
   if(state.mode==='Keyboard')return heading+'<div class="studio-page keyboard-page" id="keyboard-panel"></div>';
   if(state.mode==='Review')return heading+`<div class="studio-page">${reviewMarkup(detail,production,(state.jobs||[]).filter(job=>job.project===state.project),jobRows,understanding.realization(detail)+understanding.evidencePanel(detail),ab)}</div>`;
@@ -549,7 +549,7 @@ function studioFrame(projects, detail, production){
   return heading+`<div class="studio-body"><aside class="resource-panel" id="resource-panel" data-area="resources" ${panels.resources?'':'hidden'}>
     <div class="resize-handle" data-resize="resources" title="Drag to resize resources"></div><div class="section-heading"><h2>Resources</h2></div>
     <div id="resource-content">${project.schema_version===2?composition.patterns(detail):'<p class="quiet">Pattern placements require a v2 composition.</p>'}</div>
-    <div class="tools">${iconButton('library','Open Library','nav','Library')}${iconButton('sung','Open voices','voices')}${iconButton('voice','Vocal authoring','open-vocal-editor')}</div></aside>
+    <div class="tools">${iconButton('library','Open Library','nav','Library')}${iconButton('sung','Open voices','voices')}${iconButton('microphone','Vocal authoring','open-vocal-editor')}</div></aside>
     <div class="studio-center">${composition.toolbar(detail)}${composition.progress(detail)}
     ${composition.arrange(detail)}
     <section class="detail-dock" id="detail-dock" data-area="notes" ${panels.editor?'':'hidden'}><div class="resize-handle" data-resize="editor" title="Drag to resize editor"></div>
@@ -698,7 +698,7 @@ async function renderWorkspace(tab) {
       area.innerHTML=workspaceBar({title:'Masters',context:masters.length?`<span class="quiet">${masters.length} accepted recording${masters.length===1?'':'s'}</span>`:''})+(masters.length?
         masters.map(m=>`<article class="surface"><h2>${escape(m.title)}</h2><p>${escape(m.project)} · r${m.revision} · ${m.intact?'Verified recording':'Integrity check required'}</p>
           ${m.intact?iconButton('play','Play accepted master','play-master',m.path.split('/').at(-1)):''}<details><summary>Recording details</summary>${json(m)}</details></article>`).join('')
-          : `<section class="empty masters-empty">${icon('master')}<h2>No accepted recordings</h2><p>Masters contains recordings after explicit artistic acceptance.</p>${iconButton('observe','Open Studio Review','studio-mode','Review','primary')}</section>`);
+          : `<section class="empty masters-empty">${icon('master')}<h2>No accepted recordings</h2><p>Masters contains recordings after explicit artistic acceptance.</p>${iconButton('review','Open Studio Review','studio-mode','Review','primary')}</section>`);
     }
     contextBar();renderPanels();
   } catch(error){if(turn===state.turn){area.innerHTML=title(parent);notice(error.message,true);}}

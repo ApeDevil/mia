@@ -40,7 +40,7 @@ import {pageContext} from '/page-audio.js';
 import {createBeatMaker} from '/beat-maker.js';
 import {TOOL_AREAS} from '/studio-model.js';
 
-export const DOCK_TOOLS = Object.freeze([['keyboard', 'Keyboard', 'keys'], ['microphone', 'Microphone', 'voice'], ['beats', 'Beat Maker', 'beats']]);
+export const DOCK_TOOLS = Object.freeze([['keyboard', 'Keyboard', 'lynx'], ['microphone', 'Microphone', 'microphone'], ['beats', 'Beat Maker', 'beats']]);
 const EXPANDS = Object.freeze({keyboard: ['Full Keyboard', 'Open the full Keyboard workspace'], microphone: ['Sample Lab', 'Open Sample Lab']});
 export const DOCK_LIMITS = Object.freeze({min: 160, max: 760, default: 340});
 const clock = seconds => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(2).padStart(5, '0')}`;
@@ -150,7 +150,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     return `<button type="button" class="music-block draft-block ${kind === 'microphone' ? 'f-audio' : 'f-intent'}${active ? '' : ' inactive'}" data-draft="${kind}" data-draft-state="${state}"
       aria-label="${escape(`${label}: ${detailText}. Arrow keys move the insertion point.`)}" title="${escape(`${label} · ${detailText}${beyond > 1e-6 ? ` · passes the arrangement end by ${round(beyond)} beats` : ''}`)}"
       style="--at:${left}%;--length:${width}%;grid-row:${row || (kind === 'keyboard' ? 1 : 2)}">
-      <span>${icon(kind === 'keyboard' ? 'keys' : kind === 'beats' ? 'beats' : 'voice')}${escape(label)}</span>${inner}<small>${escape(detailText)}${beyond > 1e-6 ? ' · past the end' : ''}</small></button>`;
+      <span>${icon(DOCK_TOOLS.find(([id]) => id === kind)[2])}${escape(label)}</span>${inner}<small>${escape(detailText)}${beyond > 1e-6 ? ' · past the end' : ''}</small></button>`;
   }
   function keyboardBlock() {
     const live = overdub.live();

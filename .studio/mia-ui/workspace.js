@@ -18,7 +18,7 @@ export function projectDirectory(projects, filter, order, format, active) {
   if(!shown.length)return '<p class="empty">No projects match your search.</p>';
   return `<div class="project-directory ${format==='list'?'directory-list':''}">
     ${shown.map(p=>`<article class="project-tile ${p.id===active?'selected':''}">
-      <div class="project-tile-head"><div class="project-icon">${icon(p.vocal?'voice':'arrangement')}</div>
+      <div class="project-tile-head"><div class="project-icon">${icon(p.vocal?'sung':'arrangement')}</div>
       <span class="badge ${p.render.current?'good':''}">${stateLabel(p.render)}</span></div>
       <div><p class="quiet project-kind">${escape(p.id)} · ${labelType(p.type)}</p><h2>${escape(p.title)}</h2></div>
       ${facts(p)}<p class="quiet">Creative r${p.revision} · ${revisionLabel(p.render)}${p.render.validation?' · '+p.render.validation:''}</p>
@@ -40,7 +40,7 @@ export function projectDetails(detail, className='') {
     <span class="badge">${detail.acceptance.length?'Acceptance recorded':'Pending artistic acceptance'}</span></div>
     <div class="project-facts"><span>${p.tempo} BPM</span><span>${escape(p.key)}</span><span>${p.tracks.length} instrumental · ${p.vocal_tracks?.length||0} vocal${p.audio_tracks?.length?' · '+p.audio_tracks.length+' audio':''}</span><span>Creative r${p.revision}</span></div>
     <div class="notes">${notesHTML(detail.description)||'<p class="quiet">No project notes.</p>'}</div>
-    <div class="tools">${iconButton('arrangement','Open Studio','open-studio',p.id,'primary')}${iconButton('observe','Open Review','studio-mode','Review')}
+    <div class="tools">${iconButton('arrangement','Open Studio','open-studio',p.id,'primary')}${iconButton('review','Open Review','studio-mode','Review')}
     ${detail.candidate?iconButton('play','Audition candidate','project-play','Masters|'+detail.candidate):''}</div>
     <details><summary>Sources, sessions and technical provenance</summary>${json({instruments:p.instruments,assets:detail.assets.filter(a=>p.instruments.some(i=>i.assets.includes(a.id))||(p.audio_clips||[]).some(c=>c.asset===a.id)),sessions:detail.sessions,experiments:detail.experiments})}</details></section>`;
 }
@@ -163,7 +163,7 @@ export function reviewMarkup(detail, production, jobs, jobRows, realization='', 
       ${production.retained.length?production.retained.map(t=>`<details class="take-record"><summary>${escape(t.track)} · ${escape(t.voice)}
         <small>${t.choices.length} compatible ${t.choices.length===1?'take':'takes'}${t.historical&&t.historical.length?` · ${t.historical.length} retained for another intent`:''}</small></summary>
         ${t.take&&!detail.protected?`<div class="record-actions">${button('Stop using the selected take','unchoose-take',JSON.stringify({phrase:t.phrase}))}</div>`:''}
-        ${t.choices.map((take,index)=>`<div class="record"><div>${icon('voice')}<span><strong>Take ${index+1}</strong>
+        ${t.choices.map((take,index)=>`<div class="record"><div>${icon('sung')}<span><strong>Take ${index+1}</strong>
           <small>${escape(take.slice(0,12))}${take===t.take?' · selected for production':''}</small></span></div>
           <div class="record-actions">${iconButton('play','Audition take','retained-play',JSON.stringify({phrase:t.phrase,take,intent:t.intent}))}
           ${button('Take details','take-details',JSON.stringify({phrase:t.phrase,take}))}

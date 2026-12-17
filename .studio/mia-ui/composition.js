@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {icon, button, json, preference, remember, familyClass, tagClass} from "/ui.js";
+import {icon, iconOnly, button, json, preference, remember, familyClass, tagClass} from "/ui.js";
 import {audioClipBeats, clamp, pitchName, roll, snapBeat} from "/musical-edit.js";
 import {audioClipPlacement, quarterBpm, timeMap} from "/musical-time.js";
 import {vocalPhraseMarkup} from "/vocal-editor.js";
@@ -14,6 +14,9 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
   function btn(label, action, value="") {
     return `<button type="button" data-action="composition" data-command="${action}" data-value="${escape(value)}">${label}</button>`;
   }
+  const glyphBtn=(glyph,label,action,value="")=>btn(`${icon(glyph)}<span class="label-text">${label}</span>`,action,value);
+  const tool=(glyph,label,command,disabled=false)=>iconOnly(glyph,label,`data-action="composition" data-command="${command}"${disabled?' disabled':''}`);
+  const snapLabel=id=>`<label class="glyph-label">${icon('quantize')}Snap <select id="${id}">${snapOptions()}</select></label>`;
 
   function state(detail) {
     const p=detail.project;
@@ -202,18 +205,18 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     return `<section class="surface"><h3>${escape(title(pattern))} · Pattern</h3>
        <p class="muted" data-doc="pattern.revision">r${pattern.revision} · ${pattern.duration} beats</p>
        <label>Revision <select id="compose-pattern-revision">${[...versions].reverse().map(a=>option(a.revision,"r"+a.revision,pattern.revision)).join('')}</select></label>
-       ${btn("Duplicate Pattern","pattern_duplicate")}
+       ${glyphBtn("duplicate","Duplicate Pattern","pattern_duplicate")}
        ${form("pattern_edit",`<label>Name <input name="name" value="${escape(pattern.name)}" maxlength="100" required></label>`,"Rename")}
        ${p.tracks.length?form("clip_place",trackSelect(p,selection.track)+field("At beat","start",0)+field("Source start","source_start",0)+field("Length","duration",pattern.duration,.001),"Place on track"):""}
-       <div class="tools musical-toolbar">${btn('Fit notes','roll_fit')}${btn('Zoom notes −','roll_out')}${btn('Zoom notes +','roll_in')}
-       ${btn('Pitch down','pitch_down')}${btn('Pitch up','pitch_up')}${event?btn('Focus note','roll_focus'):''}
-       <label>Snap <select id="compose-roll-snap">${snapOptions()}</select></label></div>
+       <div class="tools musical-toolbar">${tool('fit','Fit notes','roll_fit')}${tool('zoom-out','Zoom notes out','roll_out')}${tool('zoom-in','Zoom notes in','roll_in')}
+       ${tool('pitch-down','Pitch down','pitch_down')}${tool('pitch-up','Pitch up','pitch_up')}${event?glyphBtn('observe','Focus note','roll_focus'):''}
+       ${snapLabel('compose-roll-snap')}</div>
        ${roll(pattern.events,pattern.duration,{selected:event?.id,editable,zoom:selection.rollZoom,pitchOffset:selection.pitchOffset,step:(selection.snap==='bar'?4:Number(selection.snap))||1})}
        <details><summary>Event list</summary><table class="composition-events"><thead><tr><th>Event</th><th>Kind</th><th>Beat</th><th>Gate</th><th>Key</th><th>Velocity</th></tr></thead>
        <tbody>${pattern.events.map((e,i)=>`<tr ${e.id===event?.id?'class="selected"':''}><td>${btn('Event '+(i+1),"event",e.id)}</td><td>${e.kind}</td><td>${e.beat}</td><td>${e.duration}</td><td>${e.key}</td><td>${e.velocity}</td></tr>`).join('')}</tbody></table></details>
        ${form("event_add",eventFields(),"Add event")}
        ${event?form("event_edit",eventFields(event),"Save event revision")+
-          form("event_duplicate",field("Copy at beat","beat",event.beat),"Duplicate event")+btn("Remove event","event_remove"):""}</section>`;
+          form("event_duplicate",field("Copy at beat","beat",event.beat),"Duplicate event")+glyphBtn("delete","Remove event","event_remove"):""}</section>`;
   }
 
   function snapOptions() {
@@ -231,16 +234,14 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
 
   function toolbar(detail) {
     const {p}=state(detail);
-    const tool=(glyph,label,command,disabled=false)=>`<button type="button" class="icon-button" data-action="composition" data-command="${command}"
-      title="${label}" aria-label="${label}" ${disabled?'disabled':''}>${icon(glyph)}</button>`;
     return `<div class="arrangement-tools tools" role="toolbar" aria-label="Arrangement view">
-      ${btn('Fit','fit')}${tool('zoom-out','Zoom out','zoom_out')}${tool('zoom-in','Zoom in','zoom_in')}
+      ${tool('fit','Fit the song','fit')}${tool('zoom-out','Zoom out','zoom_out')}${tool('zoom-in','Zoom in','zoom_in')}
       <span class="toolbar-divider"></span>${tool('restart','Go to start','jump_start')}${tool('end','Go to end','jump_end')}
       ${tool('clock','Go to playhead','jump_playback')}${playhead?.markup.tools()||''}${selection.clip?tool('clip','Go to selected Clip','jump_clip'):''}
-      ${btn(selection.time?'Bars':'Time','toggle_time')}${p.schema_version===2?understanding?.overlayToggle()||'':''}
+      ${glyphBtn('timeline',selection.time?'Bars':'Time','toggle_time')}${p.schema_version===2?understanding?.overlayToggle()||'':''}
       ${p.schema_version===2?`<span class="toolbar-divider"></span>
       ${tool('undo','Undo (Ctrl+Z)','composition_undo',!detail.can_undo)}${tool('redo','Redo (Ctrl+Shift+Z or Ctrl+Y)','composition_redo',!detail.can_redo)}
-      <label>Snap <select id="compose-snap">${snapOptions()}</select></label>
+      ${snapLabel('compose-snap')}
       ${performance?.toolbar(detail)||''}${production?.toolbar(detail)||''}
       ${detail.protected?'':`<details class="toolbar-menu section-append"><summary class="icon-button" title="Append section" aria-label="Append section">${icon('structure')}</summary>
         <div class="toolbar-popover" role="group" aria-label="Append section">${form("section_append",'<label>Section name <input name="name" maxlength="100" required></label>'+

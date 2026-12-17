@@ -110,7 +110,7 @@ Personal preferences stay in the browser. These are the theme, zoom, panel sizes
 - **Type:** system UI type at 11, 12, 13, 14, 15, 18 and 22 px. Numbers in rulers, revisions, facts and meters use tabular numerals. Roles: `--type-panel-title` (13 px semibold: panel and dock titles), `--type-control` (13 px: compact bar controls), `--type-label` (12 px), `--type-caption` (11 px semibold: small capitals such as MONITOR) and `--type-figure` (11 px monospace: ruler and position figures).
 - **Spacing:** 4, 8, 12 and 16 px. Compact Studio density: bars pad `--bar-pad` (4 × 8 px) with `--bar-gap` (4 px), their controls are `--control-compact` (28 px) high with `--pad-compact` (2 × 8 px), and panels pad `--panel-pad` (8 × 12 px) with `--panel-gap` (8 px).
 - **Radius:** 3, 5 and 7 px.
-- **Icons:** original line icons on a 24-unit grid in `ui.js`. Icon-only controls have accessible names and tooltips.
+- **Icons:** Mia's original glyphs, one registry in `glyphs.js` ([#146](https://github.com/ApeDevil/mia/issues/146)): drawn on a 24-unit grid inside the 1–23 live area, with round caps and joins. A line glyph keeps one optical stroke at every size (`--icon-stroke`, non-scaling); a glyph may add a solid part where the surface it names is solid (a struck step). Sizes come from `--icon-size` (16 px), `--icon-size-compact` (14 px, tabs, chips, small headers), `--icon-size-small` (12 px, inside badges and blocks) and `--icon-size-large` (22 px, empty states). An unknown name is an error, not a fallback. Glyphs are decorative (`aria-hidden`); the control around them carries the name. No third-party icon set is bundled: a licensed set such as Lucide would need its notice in the protected licence records first.
 
 ## Workspace layout and actions
 
@@ -146,6 +146,11 @@ One glyph means one action everywhere:
 | All notes off | `silence` |
 | Calibrate keys | `calibrate` |
 | Fit to width | `fit` |
+| Fewer, More (one step down or up) | `minus`, `add` |
+
+Studio's places and tools have their own glyphs: Arrangement `arrangement` (lanes), Editor and the detail editor `notes` (a piano roll), LYNXtone and the Keyboard view `lynx` (the split board), Voice `microphone`, Beat Maker `beats` (concentric rings), Mixer `mixer` (faders), Review `review` (measured levels with a check), Time and Bars `timeline`, Library `library`, Academy `academy`. Musical glyphs mirror what they set: `hit`, `accent`, `hold` and `rest` draw the Beat Maker step they apply (a solid dot, a ringed dot, a dot held on, a hollow dot), `subdivision` marks a step count, `quantize` the snap and timing grids, `sustain` the pedal, `velocity` the strike strength of notes.
+
+**Glyph with words or glyph alone.** Unfamiliar controls and every choice that sets how later input behaves (stroke, snap, timing, sustain, velocity, Time or Bars) show the glyph beside the word. Familiar actions (transport, zoom, fit, pitch scroll, undo and redo, fewer or more, collapse and close) may be compact: the glyph alone, made with `iconOnly` from `ui.js`, whose label is both the accessible name and the tooltip; Docs mode explains each one through its own entry or its toolbar's.
 
 Static information, minor form controls and plain links carry no icon.
 

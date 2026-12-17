@@ -88,6 +88,8 @@ export const DOCS = Object.freeze({
   'dock.keyboard': {title: 'Keyboard in the Arrangement', text: [
     'Opens the creative dock with the musical keyboard: play along with the song or a loop, capture what you play and add it as notes at the insertion point.',
     'With a Track or Clip selected, the tool works on that Track. The same button closes it again; so does Esc on the dock’s bar, and the focus returns to where you opened it.']},
+  'dock.frame': {title: 'Collapse and close', text: [
+    'Collapse folds the dock to its bar and expands it again; Close closes the tool. Neither changes the song, the transport or the selection, and drafts stay in this page until you add or discard them.'], see: ['dock.keyboard', 'dock.microphone', 'dock.beats']},
   'understanding.panel': {title: 'Understanding', text: [
     'Musical analysis of the selection: Observations with their category, status and source revision, and inert Proposals you may apply. Estimates are hypotheses, not facts.'],
     see: ['understanding.analyse', 'understanding.alternatives']},
@@ -149,6 +151,7 @@ export const DOCS = Object.freeze({
   'pattern.roll': {title: 'Pattern editor', text: [
     'Double-click a lane to add an event. Drag to move, use the right edge to resize, or Shift-drag to duplicate. Hold Alt to bypass snap.',
     'Arrow keys move the focused note in time or pitch; with Shift they change its length or velocity.']},
+  'pattern.roll-tools': {title: 'Piano roll navigation', text: ['Fit the notes, zoom in or out, and scroll the visible pitches down or up. Navigation never changes the Pattern.'], see: ['pattern.roll', 'studio.snap']},
   'time.tempo': {title: 'Tempo point', text: [
     'Tempo is stated in its unit and checked as quarter notes per minute (20–300).',
     'Keeping musical positions moves sound in time; a ripple keeps later material at its elapsed time.']},
@@ -446,6 +449,7 @@ export const TARGETS = Object.freeze([
   ['#sampler-tuning', 'studio.chromatic-reference'],
   ['[data-kb=commit], [data-melody=commit]', 'studio.add-notes'],
   ['.piano-roll[data-editable=true]', 'pattern.roll'],
+  ['[data-command^=roll_], [data-command^=pitch_]', 'pattern.roll-tools'],
   ['[data-compose-form=tempo_point_set]', 'time.tempo'],
   ['[data-compose-form=meter_point_set]', 'time.meter'],
   ['#performance-select', 'performance.select'],
@@ -466,6 +470,7 @@ export const TARGETS = Object.freeze([
   ['[data-understanding-form=harmonize], [data-understanding-form=bass]', 'understanding.harmonize-bass'],
   ['.transcribe-form', 'acoustic.transcribe'],
   ['[data-dock=mic-listen]', 'dock.listen'],
+  ['[data-dock=collapse], [data-dock=close]', 'dock.frame'],
   ['[data-action=creative-dock][data-value=beats]', 'dock.beats'],
   ['.beat-step, [data-beat-circle]', 'beats.circle'],
   ['[data-beat=stroke]', 'beats.stroke'],
