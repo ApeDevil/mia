@@ -721,6 +721,8 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     // Resolves when a voice capture that is stopping has handed over its take.
     settled: () => stopping || Promise.resolve(),
     get recording() { return Boolean(capture); },
+    get captureState() { return capture?.state || null; },
+    get monitor() { return {source: loaded?.label || '', playing: Boolean(player?.playing()), click: Boolean(settings.metronome || loaded?.id === 'click')}; },
     // The live draft for the arrangement's Draft lane while recording: the passage and this pass's notes so far.
     live() {
       if (!capture || !player || capture.state === 'requesting') return null;

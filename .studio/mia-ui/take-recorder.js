@@ -26,8 +26,9 @@ const today = () => new Date().toLocaleDateString('en-CA');
 const stamp = () => new Date().toTimeString().slice(0, 5);
 
 // container: the header slot for the record controls. keep({blob, filename, name, rights, take, sequenceName}) keeps a
-// take; onTake(take|null) reports the finished take; onChange() asks Sample Lab to redraw what depends on the state.
-export function createTakeRecorder(container, {keep, onTake = () => {}, onChange = () => {}}) {
+// take; onTake(take|null) reports the finished take; onChange() asks Sample Lab to redraw what depends on the state;
+// onLevel({peak, seconds}) follows the input level while recording.
+export function createTakeRecorder(container, {keep, onTake = () => {}, onChange = () => {}, onLevel = () => {}}) {
   let project = null, session = null, take = retained?.take || null, state = take ? 'ready' : 'idle', message = '', devices = [];
   let device = preference('take-device', ''), liveClipped = 0, shown = 0;
   const support = microphoneSupport();
@@ -87,6 +88,7 @@ export function createTakeRecorder(container, {keep, onTake = () => {}, onChange
     if (clip) clip.hidden = !clipped;
     const status = container.querySelector('[data-take-time]');
     if (status) status.textContent = `${seconds(elapsed)} of ${TAKE_LIMIT_SECONDS} s`;
+    onLevel({peak: shown, seconds: elapsed});
   }
   function ended({reason, take: finished, error}) {
     session = null;

@@ -1266,7 +1266,6 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .creative-dock-body .kb-play { --kb-height:calc(100cqh - var(--space-1) - var(--space-2)) }
 .creative-dock-body .kb-frame, .creative-dock-body .kb-transfer { margin-block:0 0 var(--space-2) }
 .creative-dock-body [data-dock-keyboard] { display:grid; gap:var(--space-2); align-content:start }
-.dock-mic-bar { margin-block:0 var(--space-2) }
 .dock-take { display:grid; gap:var(--space-2); padding:var(--space-2) var(--space-3); margin-block:0 var(--space-2) }
 .dock-take > * { margin:0 }
 .dock-take h3 { font-size:var(--text-md) }
@@ -1310,6 +1309,76 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .create-menu [data-create-tool=microphone] > .icon { color:var(--audio-mark) }
 .create-menu [data-create-tool=keyboard] > .icon { color:var(--intent-mark) }
 .create-menu .create-missing { color:var(--state-warning) }
+/* Voice: capture and input left, the take's waveform centred, the take and its edits right; either side folds to a rail. */
+.voice-desk { --voice-capture:minmax(220px,1fr); --voice-takes:minmax(260px,1fr); display:grid; grid-template-columns:var(--voice-capture) minmax(0,2fr) var(--voice-takes);
+  grid-template-rows:minmax(0,1fr); grid-template-areas:"capture centre takes"; gap:var(--space-3); height:calc(100cqh - var(--space-1) - var(--space-2)); min-height:150px }
+.voice-desk[hidden] { display:none }
+.voice-desk[data-hidden-sides~=capture] { --voice-capture:auto }
+.voice-desk[data-hidden-sides~=takes] { --voice-takes:auto }
+.voice-side { min-width:0; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:var(--space-2); padding:2px }
+.voice-side > * { flex:none }
+.voice-capture { grid-area:capture }
+.voice-takes { grid-area:takes }
+.voice-side-head { display:flex; align-items:center; gap:6px; min-width:0 }
+.voice-heading { display:inline-flex; align-items:center; gap:var(--space-1); margin:0; min-width:0; font:var(--type-label); color:var(--text-2) }
+.voice-heading > .icon { color:var(--audio-mark) }
+.voice-side-toggle { margin-inline-start:auto }
+.voice-side button { min-height:var(--control-compact); padding:var(--pad-compact); font:var(--type-control) }
+.voice-side button.icon-only { width:var(--control-compact); padding:0 }
+.voice-desk[data-hidden-sides~=capture] .voice-capture > .voice-side-body, .voice-desk[data-hidden-sides~=takes] .voice-takes > .voice-side-body { display:none }
+.voice-desk[data-hidden-sides~=capture] .voice-capture > .voice-side-head, .voice-desk[data-hidden-sides~=takes] .voice-takes > .voice-side-head { flex-direction:column }
+.voice-desk[data-hidden-sides~=capture] .voice-capture .voice-heading .label-text, .voice-desk[data-hidden-sides~=takes] .voice-takes .voice-heading .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
+.voice-capture .voice-side-toggle .icon { transform:rotate(90deg) }
+.voice-takes .voice-side-toggle .icon { transform:rotate(-90deg) }
+.voice-desk[data-hidden-sides~=capture] .voice-capture .voice-side-toggle, .voice-desk[data-hidden-sides~=takes] .voice-takes .voice-side-toggle { margin:0 }
+.voice-desk[data-hidden-sides~=capture] .voice-capture .voice-side-toggle .icon { transform:rotate(-90deg) }
+.voice-desk[data-hidden-sides~=takes] .voice-takes .voice-side-toggle .icon { transform:rotate(90deg) }
+.voice-side-body { display:flex; flex-direction:column; gap:var(--space-2); min-width:0 }
+.voice-side-body > *, .voice-side-body [data-dock-mic-body] > * { margin:0 }
+.voice-side-body [data-dock-mic-body] { display:grid; gap:var(--space-2) }
+.voice-capture .overdub-bar, .voice-capture .dock-mic-bar { flex-wrap:wrap }
+.voice-capture [data-dock-voice] { display:contents }
+.voice-capture .overdub-bar { order:1 }
+.voice-capture .overdub-status { order:2 }
+.voice-capture [data-dock-microphone] { order:3; padding-block:var(--space-2) 0; border-top:1px solid var(--border-subtle) }
+.voice-capture .overdub-note { order:4 }
+.voice-capture .overdub-status, .voice-capture .overdub-note { margin:0; font-size:var(--text-sm) }
+.voice-capture .dock-spacer { display:none }
+.voice-capture select { max-width:100% }
+.voice-takes .dock-take { padding:var(--space-2) }
+.voice-takes .kb-facts { grid-template-columns:auto minmax(0,1fr) }
+.voice-takes .kb-facts dd { overflow-wrap:anywhere }
+.voice-takes .dock-field { flex-wrap:wrap }
+.voice-takes .dock-field select { max-width:100%; min-width:0 }
+.voice-centre { grid-area:centre; min-width:0; min-height:0; display:flex; flex-direction:column; gap:var(--space-2) }
+.voice-centre > * { margin:0; flex:none }
+.voice-status { display:flex; flex-wrap:wrap; align-items:center; gap:4px var(--space-2); min-height:var(--control-compact) }
+.voice-status button { min-height:var(--control-compact); padding:var(--pad-compact); font:var(--type-control) }
+.voice-state { display:inline-flex; align-items:center; gap:var(--space-1); padding:2px 10px; border:1px solid var(--border); border-radius:999px; background:var(--surface-panel); font:var(--type-label); white-space:nowrap }
+.voice-state > .icon { color:var(--audio-mark) }
+.voice-state.requesting, .voice-state.count-in, .voice-state.unplaced, .voice-state.other { border-color:var(--state-warning); color:var(--state-warning) }
+.voice-state.recording { border-color:var(--state-error); color:var(--state-error) }
+.voice-state.recording > .icon, .voice-state.requesting > .icon, .voice-state.count-in > .icon, .voice-state.unplaced > .icon, .voice-state.other > .icon { color:inherit }
+.voice-state.placed { border-color:var(--state-positive) }
+.voice-state.placed > .icon { color:var(--state-positive) }
+.voice-detail { flex:1 1 12rem; min-width:0; color:var(--text-2); font-size:var(--text-sm); font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+.voice-wave { flex:1 1 auto; min-height:64px; border:1px solid var(--border-subtle); border-radius:var(--radius); background:var(--surface-panel); overflow:hidden }
+.voice-wave-svg { display:block; width:100%; height:100% }
+.voice-axis { stroke:var(--border); stroke-width:1; vector-effect:non-scaling-stroke }
+.voice-peaks, [data-voice-trace] { fill:none; stroke:var(--audio-mark); stroke-width:1.5; vector-effect:non-scaling-stroke }
+.voice-wave-svg.live [data-voice-trace] { stroke:var(--state-error) }
+.voice-wave-svg.placed .voice-peaks { opacity:.6 }
+.voice-pass { fill:transparent; stroke:var(--border-subtle); stroke-width:1; vector-effect:non-scaling-stroke }
+.voice-pass.chosen { fill:var(--audio-fill); stroke:var(--audio-mark) }
+.voice-zero { stroke:var(--playhead); stroke-width:2; vector-effect:non-scaling-stroke }
+.voice-monitor { color:var(--text-2); font-size:var(--text-sm) }
+@container dock-body (max-width:760px) {
+  .voice-desk { grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-rows:auto auto; grid-template-areas:"centre centre" "capture takes"; height:auto }
+  .voice-desk[data-hidden-sides~=capture] { grid-template-columns:auto minmax(0,1fr) }
+  .voice-desk[data-hidden-sides~=takes] { grid-template-columns:minmax(0,1fr) auto }
+  .voice-desk[data-hidden-sides~=capture][data-hidden-sides~=takes] { grid-template-columns:auto auto; justify-content:space-between }
+  .voice-centre { height:min(48cqw,260px) }
+}
 /* Beat Maker: concentric Rings of equal steps, one playhead. Struck steps fill, rests stay hollow, a hold is an arc. */
 .beat-maker { --beat-height:calc(100cqh - var(--space-1) - var(--space-2)); display:grid; grid-template-columns:minmax(200px,1fr) minmax(0,2fr) minmax(250px,1fr);
   grid-template-rows:minmax(0,1fr); grid-template-areas:"rhythm centre side"; gap:var(--space-3); height:var(--beat-height); min-height:200px }
