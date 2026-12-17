@@ -6,11 +6,11 @@
 import {$, preference, remember} from '/ui.js';
 import {timeMap} from '/musical-time.js';
 
-const ARRANGED = ['Arrangement', 'Stem monitor'];
+const ARRANGED = ['Arrangement', 'Stem monitor', 'Song'];
 const MOVE = 3;            // pixels before a press on the ruler becomes a scrub instead of a click
 const MARGIN = .08;        // fraction of the visible timeline kept ahead of the playhead when following
 
-export function createPlayhead({transport, op, notice, detail, cue, cueable = () => false, onTiming = () => {}}) {
+export function createPlayhead({transport, op, notice, detail, cue, cueable = () => false, live = () => false, onTiming = () => {}}) {
   const timing = new Map();          // `${project}|${source}|${revision}` -> playback_timing result, or 'pending'
   let followOn = preference('follow-playhead', true), suspended = false, wasActive = false, lastContext = null;
   let gesture = null, shown = '';
@@ -18,11 +18,11 @@ export function createPlayhead({transport, op, notice, detail, cue, cueable = ()
   // ---- Alignment of the audible source with the open arrangement.
   function alignment(context, current) {
     if (!current) return {status: 'closed'};
-    if (!context) return {status: current.current_candidate ? 'cue' : cueable() ? 'cue-outdated' : 'none'};
+    if (!context) return {status: live() ? 'cue-song' : current.current_candidate ? 'cue' : cueable() ? 'cue-outdated' : 'none'};
     if (!ARRANGED.includes(context.kind)) return {status: 'audition'};
     if (context.project !== current.project.id) return {status: 'other'};
     if (!context.source) return {status: 'unverified', reason: 'This audio does not name the composition it was rendered from.'};
-    if (context.source === current.revision) return {status: 'exact', revision: current.project.revision};
+    if (context.source === current.revision) return {status: 'exact', revision: current.project.revision, live: context.kind === 'Song'};
     const key = `${context.project}|${context.source}|${current.revision}`;
     const known = timing.get(key);
     if (known === 'pending') return {status: 'pending'};
@@ -37,11 +37,12 @@ export function createPlayhead({transport, op, notice, detail, cue, cueable = ()
   const aligned = value => value.status === 'exact' || value.status === 'compatible';
 
   const STATUS = {
-    exact: () => ['Current render', 'good'],
+    exact: value => [value.live ? 'Live · this revision' : 'Current render', 'good'],
     compatible: value => [`Outdated r${value.revision} · same timing`, 'warning'],
     differs: value => [`Render r${value.revision} has different timing`, 'warning'],
     unverified: () => ['Render timing unverified · playhead hidden', 'warning'],
     pending: () => ['Checking render timing…', ''],
+    'cue-song': () => ['Press Play or click the ruler to hear the song', ''],
     cue: () => ['Click the ruler to cue the current render', ''],
     'cue-outdated': () => ['No current render · click the ruler to cue the newest one', 'warning'],
     none: () => ['No current render to follow', ''],
@@ -76,7 +77,7 @@ export function createPlayhead({transport, op, notice, detail, cue, cueable = ()
     const ruler = $('arrangement-ruler');
     ruler?.classList.toggle('seekable', aligned(value) || value.status.startsWith('cue'));
     const hint = aligned(value) ? 'Click to seek; drag to scrub the audio' :
-      value.status.startsWith('cue') ? 'Click to cue a render here' : STATUS[value.status]?.(value)?.[0] || 'Seek';
+      value.status === 'cue-song' ? 'Click to place the song here' : value.status.startsWith('cue') ? 'Click to cue a render here' : STATUS[value.status]?.(value)?.[0] || 'Seek';
     if (ruler && ruler.title !== hint) ruler.title = hint;
     if (!visible) return;
     const at = (100 * beats / p.beats) + '%';
@@ -128,7 +129,7 @@ export function createPlayhead({transport, op, notice, detail, cue, cueable = ()
     const seconds = secondsAt(event, ruler, current.project);
     event.preventDefault();
     if (!aligned(value)) {
-      if (['cue', 'cue-outdated', 'none'].includes(value.status)) {
+      if (['cue-song', 'cue', 'cue-outdated', 'none'].includes(value.status)) {
         if (!cue(seconds)) notice('Render the project to seek in the arrangement. The transport still plays other audio.');
       } else if (value.status !== 'pending') notice(value.reason || STATUS[value.status]?.(value)?.[0] || 'This audio cannot be placed on the arrangement.');
       return;

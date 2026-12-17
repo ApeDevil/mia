@@ -125,6 +125,9 @@ async function main() {
     let mark = requests.length;
     await page.goto(`${appURL}#studio?view=Arrangement&project=${project}`);
     await page.waitForSelector('[data-action=creative-dock][data-value=keyboard]');
+    // Studio itself prepares the song's Instruments for live playback (issue 173); opening the dock adds nothing.
+    await page.waitForFunction(() => globalThis.miaSongProbe?.report().state !== 'preparing', null, {timeout: 30000});
+    mark = requests.length;
     await page.click('[data-action=creative-dock][data-value=keyboard]');
     await page.waitForSelector(`${D} [data-overdub-state]`);
     await page.waitForSelector(`${D} [data-kb-surface]`);
@@ -339,7 +342,7 @@ async function main() {
     await page.waitForFunction(() => globalThis.miaDockProbe.overdub.state().playing);
     await page.click(`${D} [data-overdub=release]`);
     await page.waitForFunction(() => !globalThis.miaDockProbe.overdub.state().loaded);
-    check('Release stops the song and empties the transport', (await page.textContent('#playing')) === 'Nothing queued');
+    check('Release stops the song and empties the transport', !(await page.evaluate(() => globalThis.miaPlaybackProbe.context())));
     await settle(400);
     check('no note is left sounding', (await page.evaluate(() => globalThis.miaKeyboardProbe.sounding())) === 0 && !(await page.evaluate(() => globalThis.miaKeyboardProbe.held().length)));
     check('no render job started on its own', (await call('jobs', {})).length === jobsBefore);

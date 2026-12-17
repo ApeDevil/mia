@@ -905,6 +905,8 @@ class LiveInstrumentPrepareArguments(BaseModel):
     project_id: Identifier
     instrument: MelodyInstrumentReference
     expected: Sha256 | None = None
+    material: Literal["melody", "song"] = Field("melody", description="What the program plays: a melody needs a pitched "
+        "Instrument; the song plays every Event as written, triggers on a native-pitch sampler included")
 
 
 class LiveInstrumentProgram(BaseModel):

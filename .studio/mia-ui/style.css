@@ -1466,7 +1466,7 @@ button.beat-ring-name { background:transparent; border-color:transparent; paddin
 .glyph-option[aria-disabled=true] { opacity:.5; cursor:default }
 /* studio-layout.js shares the centre's height between the arrangement and the open tool; Focus gives the tool all. */
 .studio-center:has(> .creative-dock) > .arrangement-scroll { min-height:0 }
-.studio-center.tool-focused > :not(.creative-dock) { display:none }
+.studio-center.tool-focused > :not(.creative-dock):not(.song-transport) { display:none }
 .resize-handle:focus-visible { outline-offset:-2px }
 @media (max-width:880px) {
   .dock-insert output { display:none }
@@ -1699,3 +1699,17 @@ button.beat-ring-name { background:transparent; border-color:transparent; paddin
 }
 .review-inspector .facts dt { flex:none; overflow-wrap:normal }
 .review-inspector .facts dd { min-width:0 }
+
+/* Song transport above the timeline. */
+.song-transport { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2) var(--space-3); padding:var(--bar-pad); border-bottom:1px solid var(--border); background:var(--area-base); min-width:0 }
+.song-transport-controls { display:flex; gap:var(--space-1) }
+.song-transport-controls button { min-height:var(--control-compact); padding:var(--pad-compact) }
+.song-transport-controls .song-play:not(:disabled) { background:var(--action-bg); color:var(--action-ink); border-color:var(--action-bg); padding-inline:var(--space-3) }
+.song-transport-controls .song-play[data-pending] { opacity:.7 }
+.song-readout, .song-meta { display:flex; align-items:baseline; gap:var(--space-2); white-space:nowrap }
+.song-position { font-size:var(--text-xl); font-weight:600; min-width:5ch }
+.song-clock, .song-meta { color:var(--text-2); font-size:var(--text-sm) }
+.song-source { max-width:32ch; overflow:hidden; text-overflow:ellipsis }
+.song-state { flex:1 1 18ch; min-width:0; color:var(--text-3); font-size:var(--text-xs); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.song-state.warning { color:var(--state-warning) }
+@media (max-width:880px) { .song-state { flex-basis:100% } #song-monitor .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0) } }

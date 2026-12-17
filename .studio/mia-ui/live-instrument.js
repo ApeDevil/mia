@@ -269,7 +269,8 @@ export function createSoundLibrary({op, fetchSample = (url, signal) => fetch(url
     const started = performance.now();
     try {
       stats.requests++;
-      const program = await op('live_instrument_prepare', {project_id: projectId, instrument: {source: row.source, id: row.id}, expected: row.digest});
+      const program = await op('live_instrument_prepare', {project_id: projectId, instrument: {source: row.source, id: row.id}, expected: row.digest,
+        ...(row.material ? {material: row.material} : {})});
       aborted(signal);
       const cached = sounds.get(program.key);
       if (program.mode === 'graph' && !cached?.ready) {

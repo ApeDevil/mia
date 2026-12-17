@@ -123,7 +123,10 @@ async function main() {
     check('an unrendered project says Not rendered and offers Render', v.render.state === 'absent' && v.render.label === 'Not rendered' && v.render.action === 'Render', JSON.stringify(v.render));
     check('the header keeps only the revision in the Arrangement', !v.header.badge && !v.header.render && /Creative r\d+/.test(v.header.revision), JSON.stringify(v.header));
     check('Play current render left the Studio row for the transport', !v.studioRowPlay);
-    check('the transport has nothing to offer without a render', v.transport.playing === 'Nothing queued' && !v.transport.play && !v.transport.cued, JSON.stringify(v.transport));
+    await page.waitForFunction(() => globalThis.miaSongProbe.report().state === 'ready', null, {timeout: 30000});
+    v = await s();
+    check('without a render the transport offers the song live (issue 173)', v.transport.cued && v.transport.play && /^Song · live · R\d+/.test(v.transport.kind), JSON.stringify(v.transport));
+    check('without a render the Monitor is unavailable', await page.isDisabled('#song-monitor'));
 
     // ---- The Review inspector beside the song.
     await page.click('#arrangement-scroll', {position: {x: 5, y: 5}}).catch(() => {});
@@ -153,8 +156,8 @@ async function main() {
 
     // ---- Master playback from the transport, on the arrangement's clock.
     v = await s();
-    check('the transport offers the current render', v.transport.cued && v.transport.play && /^Current render · R\d+/.test(v.transport.kind), JSON.stringify(v.transport));
-    await page.click('#play');
+    check('the Monitor offers the current render', /R\d+, current/.test(await page.getAttribute('#song-monitor', 'title')), await page.getAttribute('#song-monitor', 'title'));
+    await page.click('#song-monitor');
     await page.waitForFunction(() => globalThis.miaPlaybackProbe.active() && globalThis.miaPlaybackProbe.time() > .3, null, {timeout: 15000});
     v = await s();
     check('Play starts the master from the transport', v.transport.kind.startsWith('Arrangement') && !v.transport.cued, JSON.stringify(v.transport));
@@ -186,7 +189,7 @@ async function main() {
     await levelSettles();
     v = await s();
     check('an edit after the render makes it outdated', v.render.state === 'stale' && /outdated/.test(v.render.label) && v.render.action === 'Render', JSON.stringify(v.render));
-    check('the transport names the outdated render', /^Outdated render · R\d+/.test(v.transport.kind), JSON.stringify(v.transport));
+    check('the Monitor names the outdated render', /R\d+, outdated/.test(await page.getAttribute('#song-monitor', 'title')), await page.getAttribute('#song-monitor', 'title'));
     check('an outdated render with the same timing is drawn as historical', v.level.status === 'drawn' && v.level.historical && /Outdated/.test(v.level.label), JSON.stringify(v.level));
     v = await s();
     check('Review lists the render as outdated', v.inspector.reviewState === 'stale', JSON.stringify(v.inspector));
@@ -199,7 +202,7 @@ async function main() {
     await levelSettles();
     v = await s();
     check('a render with different timing is not drawn', v.level.status === 'differs' && !v.level.path && /different timing/.test(v.level.text), JSON.stringify(v.level));
-    await page.click('#play');
+    await page.click('#song-monitor');
     await page.waitForFunction(() => globalThis.miaPlaybackProbe.active(), null, {timeout: 15000});
     await page.waitForFunction(() => /different timing/.test(document.getElementById('playhead-status')?.textContent || ''), null, {timeout: 15000})
       .catch(async () => check('the playhead names the different timing', false, await page.evaluate(() => { const n = document.getElementById('playhead-status'); return n && [n.textContent, n.title, document.getElementById('playback-kind').textContent]; })));

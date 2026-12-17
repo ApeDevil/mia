@@ -255,7 +255,7 @@ async function main() {
     await settle(200);
     await page.click('[data-action=creative-dock][data-value=keyboard]');
     await page.waitForSelector('#creative-dock [data-dock-keyboard]:not([hidden])');
-    check('switching tools stops the loop and frees the transport', (await page.textContent('#playing')).includes('Nothing queued'));
+    check('switching tools stops the loop and frees the transport', !(await page.evaluate(() => globalThis.miaPlaybackProbe.context())));
     const after = await call('composition_inspect', {project_id: project});
     check('the project was never written', after.revision === before.revision);
     const used = [...new Set(requests.slice(mark).filter(r => r.path === '/api/operation').map(r => r.operation))];
