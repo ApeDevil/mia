@@ -40,7 +40,7 @@ import {pageContext} from '/page-audio.js';
 import {createBeatMaker} from '/beat-maker.js';
 import {TOOL_AREAS} from '/studio-model.js';
 
-export const DOCK_TOOLS = Object.freeze([['keyboard', 'Keyboard', 'lynx'], ['microphone', 'Microphone', 'microphone'], ['beats', 'Beat Maker', 'beats']]);
+export const DOCK_TOOLS = Object.freeze([['keyboard', 'LYNXtone', 'lynx'], ['microphone', 'Voice', 'microphone'], ['beats', 'Beat Maker', 'beats']]);
 const EXPANDS = Object.freeze({keyboard: ['Full Keyboard', 'Open the full Keyboard workspace'], microphone: ['Sample Lab', 'Open Sample Lab']});
 const clock = seconds => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(2).padStart(5, '0')}`;
 const round = value => Math.round(value * 1000) / 1000;

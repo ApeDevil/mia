@@ -77,7 +77,7 @@ export function createPerformanceUI({escape, op, redraw, notice, editor}) {
     const choices = [["neutral", "Neutral (as written)"], ...(p.performances || []).map(item => [item.id, item.name])];
     const choice = ([id, name]) => `<option value="${escape(id)}" ${id === current ? "selected" : ""}>${escape(name)}</option>`;
     const active = selected(p);
-    return `<span class="toolbar-divider"></span><label class="performance-select" title="The Performance that production renders">
+    return `<label class="performance-select" title="The Performance that production renders">
       ${icon("expression")}<span class="sr-only">Performance</span>
       <select id="performance-select" aria-label="Performance rendered by production" ${detail.protected ? "disabled" : ""}>${choices.map(choice).join("")}</select></label>
       ${active ? `<button type="button" class="icon-button" data-action="performance" data-value="lanes" aria-pressed="${showLanes}" title="Show dynamics, timing and articulation lanes" aria-label="Expression lanes">${icon("expression")}</button>` : ""}

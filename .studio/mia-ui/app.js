@@ -619,7 +619,7 @@ function studioFrame(projects, detail, production){
   // One compact row: the context bar already names the project, so the title is for assistive technology only.
   const heading=`<h1 class="sr-only">${escape(project.title)}</h1>
     <div class="studio-switcher">${tabs}<div class="tools studio-panel-actions">${state.mode==='Arrangement'?
-      `${dock.actions()}<span class="toolbar-divider"></span><button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}" title="Resources">${icon('library')}<span class="label-text">Resources</span></button><button type="button" id="editor-toggle" data-action="panel" data-value="editor" aria-expanded="${panels.editor}" title="Detail editor">${icon('notes')}<span class="label-text">Detail editor</span></button><span class="toolbar-divider"></span>`:''}
+      `<div class="studio-tools" role="group" aria-label="Tools">${dock.actions()}</div><span class="toolbar-divider"></span><button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}" title="Resources">${icon('library')}<span class="label-text">Resources</span></button><button type="button" id="editor-toggle" data-action="panel" data-value="editor" aria-expanded="${panels.editor}" title="Detail editor">${icon('notes')}<span class="label-text">Detail editor</span></button><span class="toolbar-divider"></span>`:''}
       ${projectSelect(projects,project.id)}${candidate}</div></div>`;
   if(state.mode==='Keyboard')return heading+'<div class="studio-page keyboard-page" id="keyboard-panel"></div>';
   if(state.mode==='Review')return heading+`<div class="studio-page">${reviewMarkup(detail,production,(state.jobs||[]).filter(job=>job.project===state.project),jobRows,understanding.realization(detail)+understanding.evidencePanel(detail),ab)}</div>`;
@@ -632,7 +632,7 @@ function studioFrame(projects, detail, production){
     ${resizeHandle('resources')}<div class="section-heading"><h2>Resources</h2></div>
     <div id="resource-content">${project.schema_version===2?composition.patterns(detail):'<p class="quiet">Pattern placements require a v2 composition.</p>'}</div>
     <div class="tools">${iconButton('library','Open Library','nav','Library')}${iconButton('sung','Open voices','voices')}${iconButton('microphone','Vocal authoring','open-vocal-editor')}</div></aside>
-    <div class="studio-center">${composition.toolbar(detail)}${composition.progress(detail)}
+    <div class="studio-center">${composition.toolbar(detail)}
     ${composition.arrange(detail)}
     <section class="detail-dock" id="detail-dock" data-area="notes" ${panels.editor?'':'hidden'}>${resizeHandle('editor')}
       <div class="section-heading"><h2>Detail editor</h2>${button('Close','panel','editor')}</div>
@@ -919,6 +919,13 @@ const actions = {
   'experiment-play':value=>{const [id,i]=value.split(':');const exp=state.experiments.find(e=>e.id===id);const v=exp.variants[i];audition(exp.source.name+' · '+v.changes[exp.parameter],v.audio?audioURL(v.audio):previewURL(v.preview),v.preview);},
   panel:key=>togglePanel(key),
   'creative-dock':(tool,control)=>openTool(tool,control),
+  'track-mix':async id=>{
+    await composition.command({dataset:{command:'track',value:id}},state.detail);
+    if(inspector.hidden)togglePanel('inspector');
+    const mix=$('track-mix');
+    mix?.scrollIntoView({block:'nearest'});
+    mix?.querySelector('input,select,button')?.focus({preventScroll:true});
+  },
   'arrangement-create':(_,control)=>creator.open(control),
   'beat-edit':(clip,control)=>{toolOpener=control;return creator.editRhythm(clip);},
   'studio-mode':mode=>navigate('Studio',mode),
