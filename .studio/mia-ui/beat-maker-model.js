@@ -11,6 +11,14 @@ export const BEAT_LIMITS = Object.freeze({rings: 4, minSteps: 1, maxSteps: 24, m
 export const STROKES = Object.freeze(['hit', 'accent', 'hold', 'rest']);
 export const VELOCITY = Object.freeze({hit: 92, accent: 124});
 export const TRIGGER_KEYS = Object.freeze([36, 38, 42, 46]);
+const TRIGGER_KINDS = Object.freeze({36: 'kick', 38: 'snare', 42: 'hat', 46: 'hat'});
+
+// The percussion Sound Object to offer a Ring that has none: one of the kind its trigger key names, not yet taken by
+// another Ring, else any free one. sounds: library items {id, graph, kind: {id}}; only graph ones can be placed.
+export function suggestSound(key, sounds, taken = new Set()) {
+  const graph = (sounds || []).filter(item => item.graph);
+  return graph.find(item => item.kind?.id === TRIGGER_KINDS[key] && !taken.has(item.id)) || graph.find(item => !taken.has(item.id)) || graph[0] || null;
+}
 
 const SYLLABLES = {2: ['', '&'], 3: ['', 'trip', 'let'], 4: ['', 'e', '&', 'a']};
 const sounding = cell => cell === 'hit' || cell === 'accent';
@@ -229,6 +237,12 @@ export function ringTriggers(current, beats) {
 
 export const soundingRings = value => value.rings.map((r, index) => ({ring: r, index})).filter(({ring: r}) => sounds(r));
 
+// Where `repeats` placements of a `beats`-long loop from `anchor` end, and how far that passes the arrangement's end.
+export function placementReach({beats, anchor, arrangement, repeats = 1}) {
+  const start = micro(Math.max(0, Number(anchor) || 0)), end = micro(start + Math.round(Number(repeats)) * beats);
+  return {start, end, extendBy: end > arrangement + 1e-9 ? micro(end - arrangement) : 0};
+}
+
 // One revision that adds the rhythm: per sounding Ring a new percussion Track (or the chosen Track), its Pattern and
 // `repeats` Clips one cycle apart from `anchor`. targets[index]: {track} or {instrument, trackName}. A loop that passes
 // the arrangement's end is refused unless `extend`, which appends one Section exactly long enough.
@@ -237,12 +251,8 @@ export function arrangePlan({value, beats, anchor, arrangement, repeats = 1, ext
   if (!rings.length) throw new RangeError('Every Ring is silent or muted: strike a step first.');
   const times = Math.round(Number(repeats));
   if (!(times >= 1 && times <= ARRANGE_LIMITS.repeats)) throw new RangeError(`Place the loop 1 to ${ARRANGE_LIMITS.repeats} times.`);
-  const start = micro(Math.max(0, Number(anchor) || 0)), end = micro(start + times * beats);
-  let extendBy = 0;
-  if (end > arrangement + 1e-9) {
-    if (!extend) throw new RangeError(`The loop would end at beat ${end}, after the end of the arrangement at beat ${micro(arrangement)}: choose Extend, place it earlier or fewer times.`);
-    extendBy = micro(end - arrangement);
-  }
+  const {start, end, extendBy} = placementReach({beats, anchor, arrangement, repeats: times});
+  if (extendBy && !extend) throw new RangeError(`The loop would end at beat ${end}, after the end of the arrangement at beat ${micro(arrangement)}: choose Extend, place it earlier or fewer times.`);
   const steps = [];
   if (extendBy) steps.push({action: 'section_append', args: {name: name.slice(0, 100), duration: extendBy}});
   const placed = [];

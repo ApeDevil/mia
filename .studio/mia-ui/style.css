@@ -1429,6 +1429,21 @@ button.beat-ring-name { background:transparent; border-color:transparent; paddin
 .beat-target-text { color:var(--text-2); font-size:var(--text-sm) }
 .beat-arrange-actions, .beat-added { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 }
 .beat-added { font-size:var(--text-sm) }
+.beat-state, .beat-reach, .beat-missing, .beat-blocked { display:flex; align-items:flex-start; gap:6px; font-size:var(--text-sm) }
+.beat-state > .icon, .beat-reach > .icon, .beat-missing > .icon { flex:none; margin-top:1px }
+.beat-state { padding:4px 8px; border-radius:var(--radius); border:1px solid var(--intent-mark); background:var(--surface-lane) }
+.beat-state.draft { border-style:dashed; background:repeating-linear-gradient(135deg,transparent 0 8px,color-mix(in oklab,var(--intent-fill) 45%,transparent) 8px 9px),var(--surface-lane) }
+.beat-state.placed { border-color:var(--composition-mark) }
+.beat-state > .icon { color:var(--intent-mark) }
+.beat-state.placed > .icon { color:var(--composition-mark) }
+.beat-reach { color:var(--text-2); font-variant-numeric:tabular-nums }
+.beat-reach.extends { color:var(--text) }
+.beat-targets li.missing { flex-wrap:wrap }
+.beat-missing { flex-wrap:wrap; align-items:center; width:100%; padding:4px 6px; border-radius:var(--radius); background:var(--state-warning-surface); color:var(--text) }
+.beat-missing > .icon { color:var(--state-warning) }
+.beat-missing > span { flex:1 1 12rem; min-width:0 }
+.beat-missing button { display:inline-flex; align-items:center; gap:var(--space-1) }
+.beat-blocked { color:var(--text-2) }
 @container dock-body (max-width:760px) {
   .beat-maker { grid-template-columns:minmax(0,1fr) minmax(220px,1fr); grid-template-rows:auto minmax(240px,1fr); grid-template-areas:"centre centre" "rhythm side"; height:auto }
   .beat-centre { height:min(60cqw,320px) }

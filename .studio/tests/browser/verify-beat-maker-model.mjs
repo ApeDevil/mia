@@ -126,6 +126,18 @@ try {
   const extended = model.arrangePlan({value: straight, beats: 4, anchor: 4, arrangement: 8, repeats: 2, extend: true, targets: [{track: 'a'}, {track: 'b'}]});
   check('Extend appends one Section exactly as long as needed and places the loop twice', same(extended.steps[0], {action: 'section_append', args: {name: 'Beat', duration: 4}})
     && same(extended.steps.filter(s => s.action === 'clip_place').map(s => s.args.start), [4, 8, 4, 8]));
+  const parent = model.placementReach({beats: 4, anchor: 0, arrangement: 4, repeats: 8});
+  check('eight one-bar placements in a one-bar song reach bar 9: the song grows by 28 beats (issue 172)', parent.end === 32 && parent.extendBy === 28 && parent.start === 0, JSON.stringify(parent));
+  const parentPlan = model.arrangePlan({value: straight, beats: 4, anchor: 0, arrangement: 4, repeats: 8, extend: true, targets: [{track: 'a'}, {track: 'b'}]});
+  check('the extension is the first step of the same plan, exactly 28 beats, with 8 Clips per Ring', same(parentPlan.steps[0], {action: 'section_append', args: {name: 'Beat', duration: 28}})
+    && parentPlan.extendBy === 28 && parentPlan.steps.filter(s => s.action === 'section_append').length === 1 && parentPlan.steps.filter(s => s.action === 'clip_place').length === 16);
+  const fits = model.arrangePlan({value: straight, beats: 4, anchor: 4, arrangement: 32, repeats: 2, extend: true, targets: [{track: 'a'}, {track: 'b'}]});
+  check('a shorter placement inside the song appends nothing, even when extending is allowed', fits.extendBy === 0 && !fits.steps.some(s => s.action === 'section_append')
+    && model.placementReach({beats: 4, anchor: 28, arrangement: 32, repeats: 1}).extendBy === 0, JSON.stringify(fits.steps.map(s => s.action)));
+  const library = [{id: 'tick', graph: false, kind: {id: 'click'}}, {id: 'g-snap', graph: true, kind: {id: 'snap'}}, {id: 'g-punch', graph: true, kind: {id: 'kick'}}, {id: 'g-hat', graph: true, kind: {id: 'hat'}}];
+  check('a Ring without a percussion sound is offered one of its trigger key’s kind, else a free one, never an audition-only sound',
+    model.suggestSound(36, library)?.id === 'g-punch' && model.suggestSound(42, library)?.id === 'g-hat' && model.suggestSound(38, library)?.id === 'g-snap'
+    && model.suggestSound(36, library, new Set(['g-punch']))?.id === 'g-snap' && model.suggestSound(36, [library[0]]) === null && model.suggestSound(36, null) === null);
   check('a silent or muted rhythm and too many repeats are refused', [() => model.arrangePlan({value: model.rhythm({rings: [model.ring({id: 'q', steps: 4})]}), beats: 4, anchor: 0, arrangement: 8, targets: []}),
     () => model.arrangePlan({value: straight, beats: 4, anchor: 0, arrangement: 99, repeats: 9, targets: [{track: 'a'}, {track: 'b'}]})].every(f => { try { f(); return false; } catch { return true; } }));
   const project = {beats: 8, patterns: [

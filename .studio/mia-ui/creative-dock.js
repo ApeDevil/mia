@@ -157,14 +157,14 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
   // The microphone take belongs to the project it was recorded in: another project never shows or adds it.
   const micDraft = () => take && takeProject === projectId() ? take : null;
 
-  function blockMarkup({kind, start, end, label, detailText, inner = '', active, state, row = null}) {
+  function blockMarkup({kind, start, end, label, detailText, inner = '', active, state, row = null, past = ' · past the end'}) {
     const p = detail.project, total = Math.max(p.beats, 1e-9);
     const left = Math.min(100, 100 * start / total), width = Math.max(0.4, Math.min(100 - left, 100 * (end - start) / total));
     const beyond = end - p.beats;
     return `<button type="button" class="music-block draft-block ${kind === 'microphone' ? 'f-audio' : 'f-intent'}${active ? '' : ' inactive'}" data-draft="${kind}" data-draft-state="${state}"
       aria-label="${escape(`${label}: ${detailText}. Arrow keys move the insertion point.`)}" title="${escape(`${label} · ${detailText}${beyond > 1e-6 ? ` · passes the arrangement end by ${round(beyond)} beats` : ''}`)}"
       style="--at:${left}%;--length:${width}%;grid-row:${row || (kind === 'keyboard' ? 1 : 2)}">
-      <span>${icon(DOCK_TOOLS.find(([id]) => id === kind)[2])}${escape(label)}</span>${inner}<small>${escape(detailText)}${beyond > 1e-6 ? ' · past the end' : ''}</small></button>`;
+      <span>${icon(DOCK_TOOLS.find(([id]) => id === kind)[2])}${escape(label)}</span>${inner}<small>${escape(detailText)}${beyond > 1e-6 ? escape(past) : ''}</small></button>`;
   }
   function keyboardBlock() {
     const live = overdub.live();
@@ -244,7 +244,8 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     if (!draft) return '';
     const rows = [...others.matchAll(/grid-row:(\d+)/g)].map(match => Number(match[1]));
     return blockMarkup({kind: 'beats', start: draft.start, end: draft.end, label: 'Beat Maker loop', active: tool === 'beats', state: 'ready', row: Math.max(0, ...rows) + 1,
-      detailText: `${draft.rings} Ring${draft.rings === 1 ? '' : 's'} · ${draft.bars} bar${draft.bars === 1 ? '' : 's'} of ${draft.signature}${draft.repeats > 1 ? ` × ${draft.repeats}` : ''} · not added`});
+      detailText: `${draft.rings} Ring${draft.rings === 1 ? '' : 's'} · ${draft.bars} bar${draft.bars === 1 ? '' : 's'} of ${draft.signature}${draft.repeats > 1 ? ` × ${draft.repeats}` : ''} · draft, not in the song`,
+      past: ` · Add extends the song by ${round(draft.extendBy)} beats to ${draft.endLabel}`});
   }
 
   function drafts() { const others = keyboardBlock() + micBlock(); return others + beatsBlock(others); }

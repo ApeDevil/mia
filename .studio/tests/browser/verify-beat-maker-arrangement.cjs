@@ -108,22 +108,23 @@ async function main() {
     check('graph percussion Sound Objects are offered as Instruments, the legacy ones for the audition only',
       options[0][0] === 'Percussion Sound Objects' && options[0][1].includes('graph-low-punch') && options[0][1].includes('graph-paper-snap') && options[1][0] === 'Audition only' && options[1][1].includes('felt-tick'), JSON.stringify(options));
 
-    // The click and audition-only sounds cannot become an Instrument: refused before any write.
+    // The click and audition-only sounds cannot become an Instrument: Add waits and each Ring says what to choose.
     await page.fill(`${B} [name=beat-repeats]`, '1');
-    await add();
-    check('a Ring that plays the click is refused with what to do, and nothing is written', (await message()).includes('Ring 1 plays the click') && (await message()).includes('not changed')
-      && (await inspect(project)).revision === empty.revision, await message());
+    await page.press(`${B} [name=beat-repeats]`, 'Tab');
+    await settle();
+    check('Rings on the click wait for a percussion sound, with an offer per Ring, and Add is disabled', await page.isDisabled(`${B} [data-beat=add]`)
+      && (await page.textContent(`${B} [data-beat-missing="0"]`)).includes('Plays the Click') && await page.locator(`${B} [data-beat-missing] [data-beat=use-sound]`).count() === 2
+      && (await page.textContent(`${B} [data-beat-blocked]`)).includes('Ring 1 and Ring 2') && (await inspect(project)).revision === empty.revision);
 
     await choose(0, 'graph-low-punch');
     await choose(1, 'graph-paper-snap');
     await page.fill(`${B} [name=beat-repeats]`, '2');
     await page.press(`${B} [name=beat-repeats]`, 'Tab');
     await settle();
-    check('a loop past the end of the arrangement says so and waits for Extend', (await page.textContent(`${B} [data-beat-placement]`)).includes('passes the end by 4 beats')
-      && await page.isDisabled(`${B} [data-beat=add]`));
-    check('the Draft lane shows the loop from its position, twice, not added', (await page.textContent('#draft-lane')).includes('Beat Maker loop') && (await page.textContent('#draft-lane')).includes('× 2'));
-    await page.check(`${B} [name=beat-extend]`);
-    await settle();
+    check('a loop past the end of the arrangement previews the new end and Add extends it', await page.getAttribute(`${B} [data-beat-reach]`, 'data-beat-reach') === '4'
+      && (await page.textContent(`${B} [data-beat-reach]`)).includes('+4 beats') && !(await page.$(`${B} [data-beat-missing]`)) && !(await page.isDisabled(`${B} [data-beat=add]`)));
+    check('the Draft lane shows the loop from its position, twice, as a draft', (await page.textContent('#draft-lane')).includes('Beat Maker loop') && (await page.textContent('#draft-lane')).includes('× 2')
+      && (await page.textContent('#draft-lane')).includes('draft, not in the song'));
     await shot('before-add');
     const beforeAdd = operations.length;
     await add();
