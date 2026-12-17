@@ -9,7 +9,7 @@ import {percussionTracks} from "/beat-maker-model.js";
 import {trackSoundKind} from "/sound-identity.js";
 
 // UI selection is ephemeral. Every edit is sent to the shared Core.
-export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, playhead, voices, vocalAudition, understanding, performance, production, draftLane, creation, renderControl, renderLevel}) {
+export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, playhead, places, voices, vocalAudition, understanding, performance, production, draftLane, creation, renderControl, renderLevel}) {
   const selection = {project:null, audioClip:null, clip:null, pattern:null, revision:null, event:null, track:null, context:"track", snap:preference("snap","0"), zoom:0, rollZoom:48, pitchOffset:0, time:false, phrase:null, vocalNote:null, section:null};
   const fresh={audioClip:null,clip:null,pattern:null,revision:null,event:null,track:null,context:"track",phrase:null,vocalNote:null,section:null,zoom:0,rollZoom:48,pitchOffset:0};
   const viewOfProject=new Map();
@@ -132,14 +132,14 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     return `<div class="arrangement-scroll" id="arrangement-scroll" tabindex="0" aria-label="Arrangement timeline">
       <div class="arrangement-grid${regular?'':' meter-lines'}" style="--timeline-width:${pixels?pixels+'px':'0px'};--beat-grid:${percent(4)}%">
         <div class="arrange-row ruler-row"><div class="track-head">${selection.time?'Time':'Bars'}</div>
-          <div class="track-lane ruler" id="arrangement-ruler" data-beats="${p.beats}" title="Seek">${marks}${playhead?.markup.handle(p.beats)||''}</div></div>
+          <div class="track-lane ruler" id="arrangement-ruler" data-beats="${p.beats}" title="Seek">${marks}${places?.rulerMarkup(detail,percent)||''}${playhead?.markup.handle(p.beats)||''}</div></div>
         <div class="arrange-row section-row"><div class="track-head">Sections</div><div class="track-lane">
           ${p.sections.map((s,i)=>`<button type="button" class="music-block section-marker" data-action="composition" data-command="section" data-value="${i}" aria-pressed="${selection.section===i}" style="--at:${percent(s.start)}%;--length:${percent(s.end-s.start)}%">${escape(s.name)}</button>`).join('')}</div></div>
         ${p.schema_version===2?timeLanes(p,percent):''}
         ${understanding?.overlayRow(detail,percent)||''}${understanding?.overlay?renderLevel?.(detail)||'':''}
         ${rows.join('')||(creation?.rowMarkup(detail,true)?'':'<p class="empty">This project has no arranged tracks.</p>')}
         ${creation?.rowMarkup(detail,!rows.length)||''}
-        ${draftLane?.(detail,percent)||''}
+        ${draftLane?.(detail,percent)||''}${places?.layerMarkup(detail,percent)||''}
         ${regular?'':`<div class="bar-line-layer" aria-hidden="true">${map.barLines(0,p.beats-1e-9).map(b=>`<i style="left:${percent(b)}%"></i>`).join('')}</div>`}
         <div class="playhead-layer" aria-hidden="true"><div id="arrangement-playhead" hidden></div></div>
       </div></div>`;

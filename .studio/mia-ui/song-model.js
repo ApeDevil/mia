@@ -119,3 +119,99 @@ export function sourceOf(context, {project, live}) {
   if (context.name === 'Beat Maker loop') return {id: 'beats', label: 'Beat Maker preview · not the song', tone: 'warning'};
   return {id: 'audition', label: `${context.kind} · not the song`, tone: 'warning'};
 }
+
+// ---- Marks, ranges and looping (Live Transport 3) ------------------------------------------------------------------
+
+// Where a mark lands, in beats: on the Snap grid ("bar" through the Meter Map, else a unit in quarter notes), on the
+// nearest beat with Snap off, or exactly where it was asked with `exact`. `map` is musical-time.js timeMap.
+export function markBeat(beat, {snap = '0', exact = false, map = null, total = Infinity} = {}) {
+  const value = Math.max(0, Math.min(total, Number(beat) || 0));
+  if (exact) return Math.round(value * 1e6) / 1e6;
+  const grid = snap === 'bar' && map ? map.nearestBar(value) : (unit => Math.round(value / unit) * unit)(Number(snap) || 1);
+  return Math.max(0, Math.min(total, Math.round(grid * 1e6) / 1e6));
+}
+
+// One grid step from `beat` for arrow keys: the Snap unit (a bar for "bar", a beat with Snap off), or a bar with `bar`.
+export function stepBeat(beat, direction, {snap = '0', bar = false, map}) {
+  const here = map.barOf(Math.max(0, beat));
+  if (bar || snap === 'bar') {
+    if (direction < 0) return here.offset > 1e-9 ? here.start : map.barOf(Math.max(0, here.start - 1e-6)).start;
+    return here.start + here.length;
+  }
+  const unit = Number(snap) || 1;
+  const next = direction < 0 ? Math.ceil(beat / unit - 1e-9) - 1 : Math.floor(beat / unit + 1e-9) + 1;
+  return Math.max(0, Math.round(next * unit * 1e6) / 1e6);
+}
+
+// A selection of the timeline in beats, ordered and inside the song, or null when it is empty.
+export function rangeOf(start, end, total) {
+  const a = Math.max(0, Math.min(total, Math.min(Number(start), Number(end)))), b = Math.max(0, Math.min(total, Math.max(Number(start), Number(end))));
+  return Number.isFinite(a) && Number.isFinite(b) && b - a > 1e-6 ? {start: a, end: b} : null;
+}
+
+// The bars `count` long from the bar holding `beat`, inside the song.
+export function barsFrom(map, beat, count, total) {
+  const start = map.barOf(Math.max(0, Math.min(beat, Math.max(0, total - 1e-6)))).start;
+  let end = start;
+  for (let i = 0; i < count && end < total - 1e-9; i++) end = map.barOf(end).start + map.barOf(end).length;
+  return rangeOf(start, end, total);
+}
+
+// Bars `first` through `last` (numbers as the ruler shows them), inside the song, or null.
+export function barSpan(map, first, last, total) {
+  const lines = map.barLines(0, Math.max(0, total - 1e-6)).map(start => map.barOf(start));
+  const from = lines.find(bar => bar.bar === Math.min(first, last)), to = lines.find(bar => bar.bar === Math.max(first, last));
+  return from && to ? rangeOf(from.start, to.start + to.length, total) : null;
+}
+
+// "bars 5–8": the bars a range covers, its end exclusive.
+export function rangeText(map, range) {
+  if (!range) return '';
+  const first = map.barOf(range.start).bar, last = map.barOf(Math.max(range.start, range.end - 1e-6)).bar;
+  return first === last ? `bar ${first}` : `bars ${first}–${last}`;
+}
+
+// What Play covers: the whole song, or the selection, in seconds; Loop repeats it.
+export function playRange(map, total, {mode = 'song', range = null, loop = false} = {}) {
+  const chosen = mode === 'selection' && range ? range : {start: 0, end: total};
+  return {from: map.seconds(chosen.start), to: map.seconds(chosen.end), loop: Boolean(loop), mode: chosen === range ? 'selection' : 'song'};
+}
+
+// Where playback starts: at the position, unless it is at or past the end of what Play covers, then at its start.
+// A position before a selection plays into it.
+export const startIn = (seconds, plan) => seconds < plan.to - 1e-6 ? Math.max(0, seconds) : plan.from;
+
+// Playback unrolled: elapsed seconds since Play map to song seconds. The first leg runs from `start` to the end of the
+// range; each further leg, when looping, repeats the range. Every leg's shift (elapsed minus song seconds) is computed
+// from its index, never accumulated, so repetitions do not drift.
+export function legShift(plan, start, leg) {
+  return leg === 0 ? -start : plan.to - start + (leg - 1) * (plan.to - plan.from) - plan.from;
+}
+export function legAt(plan, start, elapsed) {
+  const first = plan.to - start, length = plan.to - plan.from;
+  if (elapsed < first || !plan.loop || !(length > 0)) return 0;
+  return 1 + Math.floor((elapsed - first) / length + 1e-12);
+}
+export function songSeconds(plan, start, elapsed) {
+  const e = Math.max(0, elapsed);
+  if (!plan.loop && e >= plan.to - start) return plan.to;
+  return e - legShift(plan, start, legAt(plan, start, e));
+}
+// When playback ends in elapsed seconds: never while looping.
+export const playEnd = (plan, start) => plan.loop && plan.to - plan.from > 0 ? Infinity : plan.to - start;
+
+// The song windows [from, until) that elapsed seconds [e1, e2) cover, each with its leg's shift. Consecutive calls with
+// adjoining windows schedule every onset exactly once per leg; an onset at the range end belongs to what follows it.
+export function windowsBetween(plan, start, e1, e2) {
+  const out = [], end = Math.min(e2, playEnd(plan, start));
+  let e = Math.max(0, e1);
+  for (let guard = 0; e < end - 1e-12 && guard < 10000; guard++) {
+    const leg = legAt(plan, start, e), shift = legShift(plan, start, leg);
+    const legEnd = leg === 0 ? plan.to - start : plan.to + shift;
+    const until = Math.min(end, legEnd);
+    out.push({from: e - shift, until: until - shift, shift, leg});
+    if (until <= e) break;
+    e = until;
+  }
+  return out;
+}

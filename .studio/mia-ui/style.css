@@ -1713,3 +1713,21 @@ button.beat-ring-name { background:transparent; border-color:transparent; paddin
 .song-state { flex:1 1 18ch; min-width:0; color:var(--text-3); font-size:var(--text-xs); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .song-state.warning { color:var(--state-warning) }
 @media (max-width:880px) { .song-state { flex-basis:100% } #song-monitor .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0) } }
+/* Live Transport 3 (issue 174): the insertion point and what Play covers, in the song transport and on the ruler. */
+.song-places, .song-range { display:flex; align-items:center; gap:var(--space-1) }
+.song-places button, .song-range button, .song-range summary { min-height:var(--control-compact); padding:var(--pad-compact) }
+.song-mark-go { min-width:9ch; font-size:var(--text-sm) }
+.song-range #song-loop[aria-pressed=true] { background:var(--action-bg); color:var(--action-ink); border-color:var(--action-bg) }
+.song-range-menu summary { font-size:var(--text-sm); white-space:nowrap }
+.song-range-bars { display:flex; gap:var(--space-2); margin-bottom:var(--space-2) }
+.song-range-bars input { width:7ch }
+.song-mark-flag { position:absolute; top:0; z-index:4; width:14px; height:14px; margin-left:-1px; cursor:ew-resize; touch-action:none;
+  background:var(--intent-mark); clip-path:polygon(0 0,100% 0,100% 60%,2px 100%,0 100%) }
+.song-mark-flag:focus-visible, .song-range-edge:focus-visible { outline:2px solid var(--focus); outline-offset:2px; box-shadow:0 0 0 4px var(--focus-halo) }
+.song-range-band { position:absolute; bottom:0; height:5px; z-index:2; pointer-events:none; background:var(--select); opacity:.55 }
+.song-range-edge { position:absolute; bottom:0; z-index:3; width:8px; height:12px; margin-left:-4px; cursor:ew-resize; touch-action:none; background:var(--select); border-radius:2px }
+.song-range-tint { position:absolute; inset-block:0; background:var(--select); opacity:.03 }
+.song-range-tint.active { opacity:.05 }
+.song-range-tint.looping { opacity:.08; border-inline:1px solid var(--select) }
+@media (max-width:880px) { .song-range .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0) } }
+.song-range-menu > .toolbar-popover { inset-inline-start:0; inset-inline-end:auto }

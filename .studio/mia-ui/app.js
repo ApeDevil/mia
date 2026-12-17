@@ -13,7 +13,7 @@ import {$,escape,button,iconButton,iconOnly,viewTabs,workspaceBar,options,json,i
 import {createTransport} from "/transport.js";
 import {createProjectDialog} from "/new-project.js";
 import {createPlayhead} from "/playhead.js";
-import {timeMap} from "/musical-time.js";
+import {audioClipPlacement, timeMap} from "/musical-time.js";
 import {createKeyboardPanel} from "/keyboard-panel.js";
 import {createCreativeDock} from "/creative-dock.js";
 import {armState, levelFraction, monitorState} from "/mixing-model.js";
@@ -28,7 +28,8 @@ import {createJobEvents} from "/job-events.js";
 import {createDocsMode} from "/docs-mode.js";
 import {installShortcuts, registerAction} from "/shortcuts.js";
 import {createSongPlayer} from "/song-player.js";
-import {positionOf, sourceOf, tempoText} from "/song-model.js";
+import {barSpan, barsFrom, positionOf, rangeOf, rangeText, sourceOf, tempoText} from "/song-model.js";
+import {createSongPlaces} from "/song-places.js";
 // SPDX-License-Identifier: GPL-3.0-or-later
 const view=$('view'), inspector=$('inspector');
 // Projects is the starting workspace; the former Home route resolves to it.
@@ -111,7 +112,68 @@ const holdsSong=()=>transport.holds(songPlayer.deck);
 function syncSong(detail){
   if(holdsSong()&&songPlayer.detail?.project.id!==detail.project.id)transport.release();
   songPlayer.load(detail);
+  songPlayer.setRange(places.of(detail.project.id));
   if(holdsSong())transport.retag(songSource());
+}
+// The insertion point, the timeline selection and what Play covers: page-local places per project. The dock's
+// drafts start at the same insertion point; the song player follows the selection and Loop at once.
+const places=createSongPlaces({detail:()=>state.tab==='Studio'?state.detail:null,snap:()=>composition.selection.snap,shown:()=>dock.open,
+  onChange:project=>{if(project!==state.detail?.project.id)return;dock.markMoved();songPlayer.setRange(places.of(project));paintSongBar();}});
+globalThis.miaPlacesProbe=Object.freeze({of:project=>places.of(project??state.detail?.project.id),gesture:()=>places.gesture()});
+// The arrangement beat being heard: the playhead's while it follows this revision, else the song's paused position.
+function heardBeat(){
+  const detail=state.detail;
+  if(!detail)return undefined;
+  const map=timeMap(detail.project);
+  if(holdsSong()&&songPlayer.detail?.project.id===detail.project.id){
+    const latency=transport.active()?(songPlayer.context.outputLatency||songPlayer.context.baseLatency||0):0;
+    return map.beats(Math.max(0,songPlayer.time()-latency));
+  }
+  const beat=playhead?.beat(detail);
+  return beat!==undefined?beat:songPlayer.detail?.project.id===detail.project.id?map.beats(songPlayer.time()):0;
+}
+// Marks the insertion point where the song is heard, on the Snap grid (exactly with Shift).
+function markHere(exact=false){
+  const beat=places.markAt(heardBeat(),{exact});
+  if(beat==null)return false;
+  notice(`Insertion point marked at bar ${timeMap(state.detail.project).label(beat)}.`);
+  return true;
+}
+// The extent of the selected Clip, Audio Clip or Section, in beats, or null.
+function selectedExtent(detail){
+  const p=detail?.project, selected=composition.selection;
+  if(!p||selected.project!==p.id)return null;
+  if(selected.context==='clip'&&selected.clip){const clip=p.clips?.find(c=>c.id===selected.clip);if(clip)return rangeOf(clip.start,clip.start+clip.duration,p.beats);}
+  if(selected.context==='audioClip'&&selected.audioClip){const clip=p.audio_clips?.find(c=>c.id===selected.audioClip);
+    if(clip){const {start,duration}=audioClipPlacement(clip,p);return rangeOf(start,start+duration,p.beats);}}
+  if(selected.context==='section'&&p.sections?.[selected.section])return rangeOf(p.sections[selected.section].start,p.sections[selected.section].end,p.beats);
+  return null;
+}
+// A selection when none is set: the selected Clip or Section, else four bars from the insertion point (or the playhead).
+function defaultRange(detail){
+  const p=detail.project, mark=places.mark(p.id);
+  return selectedExtent(detail)||barsFrom(timeMap(p),mark??heardBeat()??0,4,p.beats);
+}
+function setPlayMode(mode){
+  const detail=state.detail;
+  if(!detail)return false;
+  const p=detail.project;
+  let range=places.of(p.id).range&&rangeOf(places.of(p.id).range.start,places.of(p.id).range.end,p.beats);
+  if(mode==='selection'&&!range){range=defaultRange(detail);if(!range){notice('The song is too short to select a passage.',true);return false;}places.setRange(p.id,range);}
+  places.setMode(p.id,mode);
+  // Choosing the selection while outside it moves the playhead to its start.
+  if(mode==='selection'){
+    const map=timeMap(p), at=map.beats(holdsSong()?songPlayer.time():transport.time());
+    if(!transport.context()||holdsSong()){if(at<range.start-1e-6||at>=range.end-1e-6)cueSong(map.seconds(range.start));}
+  }
+  return true;
+}
+function toggleSongLoop(){
+  const p=state.detail?.project;
+  if(!p)return false;
+  places.setLoop(p.id,!places.of(p.id).loop);
+  notice(places.of(p.id).loop?`Loop on: ${places.of(p.id).mode==='selection'?rangeText(timeMap(p),places.of(p.id).range)+' repeat':'the song repeats'}.`:'Loop off.');
+  return true;
 }
 function cueSong(seconds,autoplay=false){
   if(!songLive())return false;
@@ -143,10 +205,10 @@ const keyboardPanel=createKeyboardPanel({op,notice,refresh:()=>refreshStudio(),t
 let academy=null;
 const loadAcademy=()=>(academy??=import('/academy.js').then(module=>{const created=module.createAcademy({op});globalThis.miaAcademyProbe=created.probe;return created;}));
 globalThis.miaKeyboardProbe=keyboardPanel.probe;
-playhead=createPlayhead({transport,op,notice,cue:cueArrangement,cueable:()=>Boolean(state.detail?.newest_render),live:songLive,detail:()=>state.tab==='Studio'?state.detail:null,
+playhead=createPlayhead({transport,op,notice,cue:cueArrangement,claim:event=>places.pointerDown(event),cueable:()=>Boolean(state.detail?.newest_render),live:songLive,detail:()=>state.tab==='Studio'?state.detail:null,
   onTiming:()=>repaintLevel()});
 // Arrangement's creative dock (#65): the Keyboard and the microphone below the arrangement, drafts at an insertion point.
-const dock=createCreativeDock({op,token:session,keyboard:keyboardPanel,transport,
+const dock=createCreativeDock({op,token:session,keyboard:keyboardPanel,transport,places,
   playheadBeat:detail=>detail?playhead.beat(detail):undefined,
   selectionStart:detail=>arrangementSelectionStart(detail),
   refresh:()=>refreshStudio(),
@@ -370,7 +432,7 @@ const ab={slots:[null,null],active:0,match:true,matchable:null,graph:null,contex
 const creator=createArrangementCreator({currentDetail:()=>state.tab==='Studio'?state.detail:null,
   snap:()=>composition.selection.snap,begin:choice=>{toolOpener=creator.control;return dock.begin(choice);}});
 const composition=createCompositionEditor({creation:creator,escape,op,notice,redraw:refreshStudio,understanding,performance:performanceUI,production:productionUI,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,
-  playhead,playbackBeat:detail=>playhead.beat(detail),draftLane:(detail,percent)=>dock.laneMarkup(detail,percent),
+  playhead,places,playbackBeat:detail=>playhead.beat(detail),draftLane:(detail,percent)=>dock.laneMarkup(detail,percent),
   renderControl:detail=>renderControl(detail),renderLevel:detail=>renderLevelRow(detail)});
 setupStudioGestures({composition,currentDetail:()=>state.tab==='Studio'?state.detail:null,notice});
 let instrumentSelection={};
@@ -730,6 +792,18 @@ function songBar(detail){
     <div class="song-transport-controls">${songControl('song-start','restart','Return to the start (Home)','','aria-keyshortcuts="Home"')}${songControl('song-play','play','Play the song','transport.play','class="song-play"')}${songControl('song-stop','stop','Stop and return to the start (Esc)','','aria-keyshortcuts="Escape"')}</div>
     <div class="song-readout num" aria-live="off"><output id="song-position" class="song-position" title="Position: bar and beat">1.1</output><output id="song-clock" class="song-clock" title="Elapsed time and length">0:00.0</output></div>
     <div class="song-meta num"><span id="song-tempo" class="song-tempo" title="Tempo at the playhead; edit it in the Tempo lane">${escape(tempoText(detail.project.tempo))}</span><span id="song-meter" class="song-meter" title="Meter at the playhead">${escape(detail.project.meter)}</span></div>
+    <div class="song-places" role="group" aria-label="Insertion point">${songControl('song-mark','pin','Mark the insertion point where the song is heard, on the Snap grid (Shift: exactly)','transport.mark')}
+      <button type="button" id="song-mark-go" class="song-mark-go num" data-action="song-mark-go" disabled title="No insertion point yet: press Mark while listening">No mark</button></div>
+    <div class="song-range" role="group" aria-label="What Play covers">
+      <button type="button" id="song-mode-song" data-action="song-mode" data-value="song" aria-pressed="true" title="Play covers the whole song">Song</button>
+      <button type="button" id="song-mode-selection" data-action="song-mode" data-value="selection" aria-pressed="false" title="Play covers the selection: Shift-drag on the ruler, or choose bars here">${icon('play-range')}<span class="label-text">Selection</span></button>
+      <button type="button" id="song-loop" data-action="song-loop" data-shortcut="tool.loop" aria-pressed="false" aria-label="Loop" title="Loop: repeat what Play covers">${icon('loop')}</button>
+      <details class="toolbar-menu song-range-menu" id="song-range-menu"><summary id="song-range-text" class="num" title="The selection: Shift-drag on the ruler, drag its edges, or set its bars here">No selection</summary>
+        <div class="toolbar-popover" role="group" aria-label="Selection"><div class="song-range-bars"><label>From bar <input type="number" name="song-range-from" min="0" step="1" inputmode="numeric"></label>
+          <label>to bar <input type="number" name="song-range-to" min="0" step="1" inputmode="numeric"></label></div>
+          <div class="tools"><button type="button" data-action="song-range-use" data-value="mark" title="Four bars from the insertion point">${icon('pin')}<span class="label-text">From the mark</span></button>
+          <button type="button" data-action="song-range-use" data-value="selected" title="The selected Clip, Audio Clip or Section">${icon('clip')}<span class="label-text">Selected</span></button>
+          <button type="button" data-action="song-range-use" data-value="clear" title="Remove the selection; Play covers the song">${icon('close')}<span class="label-text">Clear</span></button></div></div></details></div>
     <span id="song-source" class="badge song-source" role="status" data-source="idle">Song</span>
     <button type="button" id="song-monitor" data-action="song-monitor" ${render?'':'disabled'} title="${escape(monitorTitle(detail))}">${icon('master')}<span class="label-text">Monitor</span></button>
     <small id="song-state" class="song-state" data-song-state="">${escape(songPlayer.status.text||'')}</small></div>`;
@@ -781,6 +855,32 @@ function paintSongPosition(context,seconds){
   play.toggleAttribute('data-pending',pending);
   play.disabled=!songLive()&&!(state.detail.current_candidate||state.detail.newest_render);
   $('song-stop').disabled=!song;
+  paintSongPlaces(map);
+}
+function paintSongPlaces(map){
+  const p=state.detail.project, here=places.of(p.id), range=here.range&&rangeOf(here.range.start,here.range.end,p.beats);
+  const go=$('song-mark-go');
+  if(!go)return;
+  const markText=here.mark==null?'No mark':`Mark ${map.label(here.mark)}`;
+  if(go.textContent!==markText){
+    go.textContent=markText;go.disabled=here.mark==null;
+    go.title=here.mark==null?'No insertion point yet: press Mark while listening':`Insertion point at bar ${map.label(here.mark)}: move the playhead there`;
+  }
+  const selection=here.mode==='selection'&&Boolean(range);
+  $('song-mode-song').setAttribute('aria-pressed',String(!selection));
+  $('song-mode-selection').setAttribute('aria-pressed',String(selection));
+  $('song-loop').setAttribute('aria-pressed',String(here.loop));
+  const loopTitle=here.loop?`Loop on: ${selection?rangeText(map,range)+' repeat':'the song repeats'}`:'Loop: repeat what Play covers';
+  if($('song-loop').title!==loopTitle&&!$('song-loop').dataset.heldTitle)$('song-loop').title=loopTitle;
+  const text=range?rangeText(map,range):'No selection';
+  if($('song-range-text').textContent!==text)$('song-range-text').textContent=text;
+  $('song-transport').dataset.playCovers=selection?'selection':'song';
+  $('song-transport').dataset.loop=String(here.loop);
+  if($('song-range-menu')?.open)return;
+  for(const [name,value] of [['song-range-from',range?map.barOf(range.start).bar:''],['song-range-to',range?map.barOf(Math.max(range.start,range.end-1e-6)).bar:'']]){
+    const input=view.querySelector(`[name=${name}]`);
+    if(input&&document.activeElement!==input&&input.value!==String(value))input.value=String(value);
+  }
 }
 function playSong(){
   if(holdsSong())return transport.toggle();
@@ -1226,6 +1326,18 @@ const actions = {
   'song-play':()=>playSong(),
   'song-start':()=>songToStart(),
   'song-stop':()=>{transport.stop();paintSongBar();},
+  'song-mark':(_,el,event)=>markHere(Boolean(event?.shiftKey)),
+  'song-mark-go':()=>{const p=state.detail?.project, mark=places.mark(p?.id);if(mark==null)return;const at=timeMap(p).seconds(mark);if(!cueSong(at))transport.jump(at);paintSongBar();},
+  'song-mode':value=>setPlayMode(value),
+  'song-loop':()=>toggleSongLoop(),
+  'song-range-use':value=>{
+    const detail=state.detail, p=detail?.project;
+    if(!p)return;
+    if(value==='clear'){places.setRange(p.id,null,{mode:'song'});return;}
+    const range=value==='selected'?selectedExtent(detail):barsFrom(timeMap(p),places.mark(p.id)??heardBeat()??0,4,p.beats);
+    if(!range){notice(value==='selected'?'Select a Clip, Audio Clip or Section first.':'The song is too short to select a passage.',true);return;}
+    places.setRange(p.id,range);setPlayMode('selection');
+  },
   'song-monitor':()=>{const at=playhead.beat(state.detail);if(cueRender(at!=null?timeMap(state.detail.project).seconds(at):0))transport.toggle();},
   understanding:value=>understanding.command(value,state.detail),
   performance:value=>performanceUI.command(value,state.detail).catch(error=>notice(error.message,true)),
@@ -1502,12 +1614,18 @@ const actions = {
 document.addEventListener('click',async e=>{
   if(state.tab==='Studio'&&(dock.onLaneClick(e)||creator.onLaneClick(e)))return;
   const el=e.target.closest('[data-action]');if(!el)return;
-  try{await actions[el.dataset.action](el.dataset.value,el);}catch(err){notice(err.message,true);}
+  try{await actions[el.dataset.action](el.dataset.value,el,e);}catch(err){notice(err.message,true);}
 });
 document.addEventListener('keydown',e=>{if(e.target.matches('.point')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}));}});
 document.addEventListener('change',e=>{if(e.target.closest?.('#creative-dock'))queueMicrotask(paintTrackControls);});
 document.addEventListener('change',async e=>{
   if(['compose-snap','compose-roll-snap','compose-pattern-revision'].includes(e.target.id)){await composition.change(e.target);return;}
+  if(['song-range-from','song-range-to'].includes(e.target.name)&&state.detail){
+    const p=state.detail.project, map=timeMap(p), value=name=>Number(view.querySelector(`[name=${name}]`)?.value);
+    const range=barSpan(map,value('song-range-from'),value('song-range-to'),p.beats);
+    if(!range){notice('Those bars are not in the song.',true);paintSongBar();return;}
+    places.setRange(p.id,range);setPlayMode('selection');return;
+  }
   if(e.target.id==='performance-select'){await performanceUI.select(e.target,state.detail);return;}
   if(e.target.id==='production-select'){await productionUI.select(e.target,state.detail);return;}
   if(e.target.id==='ab-match'){ab.match=e.target.checked;ab.graph?.setMatching(ab.match);return;}
@@ -1716,13 +1834,27 @@ const outsideDock=event=>!event.target.closest?.('.creative-dock');
 const runCommand=command=>composition.command({dataset:{command}},state.detail).catch(error=>notice(error.message,true));
 installShortcuts({studio:()=>state.tab==='Studio'});
 registerAction('transport.play',{run:()=>state.tab==='Studio'&&state.detail&&!transport.context()?playSong():transport.toggle()});
+registerAction('transport.mark',{available:()=>state.tab==='Studio'&&Boolean(state.detail),run:event=>markHere(event.shiftKey)});
+// L: the recording loop of the open Keyboard or Microphone when it shows one (left alone while it records), otherwise
+// the song transport's Loop.
+registerAction('tool.loop',{available:()=>state.tab==='Studio'&&Boolean(state.detail),run:()=>{
+  const recording=[...document.querySelectorAll('#creative-dock input[name=overdub-loop]')].find(box=>box.getClientRects().length);
+  if(recording){if(recording.disabled)return false;recording.click();return true;}
+  return toggleSongLoop();
+}});
 // Home and Escape act on the song transport only where nothing else claims them: outside text, Clips, sliders,
 // menus, editors, the timeline and the dock, with no sheet, dialog, menu, scrub or musical keys open.
 const transportKeyFree=event=>state.tab==='Studio'&&Boolean(state.detail)&&!event.defaultPrevented&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey
   &&!event.target.closest?.('input,textarea,select,[contenteditable],.music-block,.section-marker,[role=slider],[role=separator],[role=menu],details[open],dialog,.creative-dock,#detail-dock,.arrangement-scroll,.piano-scroll,[data-beat-maker],[data-take-scroll]')
   &&!document.querySelector('dialog[open],[aria-modal=true],.shell.nav-open,details.toolbar-menu[open]')&&!document.body.classList.contains('musical-keys')&&!transport.scrubbing();
+// Enter marks the insertion point while the song plays, where the focus is on no control that Enter would press.
+const ENTER_PRESSES='button,a[href],summary,[role=button],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=switch],[role=radio],[tabindex]:not(#view)';
 document.addEventListener('keydown',event=>{
-  if(!['Home','Escape'].includes(event.key)||!transportKeyFree(event))return;
+  if(!['Home','Escape','Enter'].includes(event.key)||!transportKeyFree(event))return;
+  if(event.key==='Enter'){
+    if(event.repeat||!holdsSong()||!transport.active()||event.target.closest?.(ENTER_PRESSES))return;
+    event.preventDefault();markHere(false);return;
+  }
   if(event.key==='Home'){event.preventDefault();songToStart();return;}
   if(transport.active()){event.preventDefault();transport.stop();paintSongBar();}
 });
