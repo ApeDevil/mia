@@ -307,17 +307,16 @@ export const DOCS = Object.freeze({
   'beats.circle': {title: 'Beat circle', text: [
     'The loop runs clockwise from the top. The outer scale marks the counted beats of the meter (the bar line is longer); each Ring’s steps sit at equal angles.',
     'A filled dot is struck, a ringed one accented, a hollow one rests, and an arc holds the stroke before it for longer. Click a step to apply the chosen stroke (Shift: Hold, Alt: Accent); click it again to rest.',
-    'Keyboard: Left and Right move along a Ring, Up and Down to the Ring outside or inside, Enter or Space applies the stroke and Delete rests. Keys 1 to 4, Shift+R and T act only inside the Beat Maker.',
-    'Each Ring wears its own colour on its path, its struck steps, its number and in the Rings list; the selected Ring is drawn strongest. Click a Ring’s path or number to select it; striking a step selects its Ring too.',
-    'When the loop is stopped the centre shows the selected Ring’s sound.'], see: ['beats.stroke', 'beats.division', 'beats.settings']},
+    'Keyboard: Left and Right move along a Ring, Up and Down to the Ring outside or inside, Enter or Space applies the stroke and Delete rests.',
+    'Each Ring has its own colour; the selected one is drawn strongest, its sound in the centre while stopped. Click a Ring’s path or number to select it.'], see: ['beats.stroke', 'beats.division', 'beats.settings']},
   'beats.stroke': {title: 'Stroke', text: [
     'What a click on a step does: Hit, Accent (louder), Hold (the stroke before it lasts through this step) or Rest (silence).',
     'A struck step sounds until its step and its holds end, so a rest is always silent.',
     'Keys 1 to 4 choose Hit, Accent, Hold or Rest while the focus is in the Beat Maker; Shift+R adds a Ring and T switches the current Ring between straight and triplet.']},
   'beats.rings': {title: 'Rings', text: [
-    'A new rhythm starts with one Ring of four steps on the beats of a 4/4 bar (one step per counted beat in other meters), so Play sounds at once. Add Ring adds another, up to four, and selects it; a rhythm keeps at least one Ring.',
-    'The list names each Ring by number, colour and sound, with S and M when it is soloed or muted. Choosing a row selects that Ring; its settings appear in one panel.',
-    'Steps (1 to 24) divide the loop: 4 in a bar of 4/4 are quarter notes, 8 are eighths, 12 are eighth-note triplets, 3 lays three even strokes across the bar. Changing the steps keeps every stroke that still falls on a step. Each Ring plays the click or a percussive Sound Object, prepared once and checked by its checksum.',
+    'A new rhythm starts with one Ring striking each counted beat of a bar (four in 4/4). Add Ring adds one, up to four, and selects it; the last Ring stays.',
+    'The list shows each Ring’s number, colour and sound, with S or M when soloed or muted; a row selects its Ring.',
+    'Steps (1 to 24) divide the loop: 4 in 4/4 are quarters, 8 eighths, 12 eighth-note triplets, 3 three even strokes. Changing the steps keeps the strokes that still fall on a step.',
     'Percussion Sound Objects can become the Ring’s Instrument in the project. The click and the sounds under Audition only are for listening: give such a Ring a percussion Sound Object or a percussion Track before adding it.']},
   'beats.settings': {title: 'Selected Ring', text: [
     'One panel for the selected Ring: its sound, steps, straight or triplet, the stroke a click applies, Solo, Mute, Duplicate and Delete. Every control names the Ring it changes, so selecting another Ring never edits the previous one.',
