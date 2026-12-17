@@ -7,7 +7,7 @@
 // Lanes are page-local experiments (lab-lanes.js), never Studio Tracks. Nothing is written until the artist keeps a
 // take, saves a named Sample or adds material to Studio, each through the existing Core operations with their
 // ownership checks and exact revisions. Analysis and transformation run only when asked for.
-import {escape, icon, token as designToken} from "/ui.js";
+import {escape, icon, resizeHandle, token as designToken} from "/ui.js";
 import {createAcousticEvidence} from "/acoustic-evidence.js";
 import {createTakeRecorder, dbfs, hasUnkeptTake} from "/take-recorder.js";
 import {movePlacement, placementOf} from "/capture-placement.js";
@@ -752,7 +752,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       else if (lane?.kind === 'melody') body = melodyPanel(lane);
       else if (lane?.kind === 'evidence') body = evidencePanel(lane);
     }
-    inspector.innerHTML = `<div class="resize-handle" data-resize="inspector" title="Drag to resize inspector"></div>
+    inspector.innerHTML = `${resizeHandle('inspector')}
       <div class="lab-inspector" data-lab-inspector><div class="inspector-label">Sample Lab</div>${body}
       <p role="status" class="muted" data-inspector-message></p></div>`;
     if (focus) inspector.querySelector(focus)?.focus({preventScroll: true});

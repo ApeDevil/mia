@@ -9,13 +9,14 @@ import {createUnderstanding} from "/understanding.js";
 import {createPerformanceUI} from "/performance-ui.js";
 import {createProductionUI, createABGraph} from "/production-ui.js";
 import {decodeShared, pageContext, pageAudioReport} from "/page-audio.js";
-import {$,escape,button,iconButton,iconOnly,viewTabs,workspaceBar,options,json,icon,preference,remember,theme,setTheme,familyClass} from "/ui.js";
+import {$,escape,button,iconButton,iconOnly,viewTabs,workspaceBar,options,json,icon,preference,remember,theme,setTheme,familyClass,resizeHandle} from "/ui.js";
 import {createTransport} from "/transport.js";
 import {createProjectDialog} from "/new-project.js";
 import {createPlayhead} from "/playhead.js";
 import {timeMap} from "/musical-time.js";
 import {createKeyboardPanel} from "/keyboard-panel.js";
-import {createCreativeDock, DOCK_LIMITS} from "/creative-dock.js";
+import {createCreativeDock} from "/creative-dock.js";
+import {LAYOUT, arrangementShare, normalizeLayout, shareOf, sideAreas, stepValue, toolHeight, withFocus, withReset, withShare} from "/studio-layout.js";
 import {createArrangementCreator, creationTargets} from "/arrangement-create.js";
 import {STUDIO_VIEWS, VIEW_AREAS, readStudioRoute, studioRouteParams, toolForSelection} from "/studio-model.js";
 import {placedRhythm} from "/beat-maker-model.js";
@@ -127,6 +128,7 @@ const dock=createCreativeDock({op,token:session,keyboard:keyboardPanel,transport
   onLayout:()=>state.tab==='Studio'&&state.mode==='Arrangement'?renderWorkspace('Studio'):undefined,
   changed:()=>toolChanged(),
   closeEditor:()=>{if(panels.editor)togglePanel('editor');},
+  proportions:{focused:tool=>layout.focused===tool,focus:tool=>focusTool(tool,layout.focused!==tool),reset:tool=>resetProportion(tool)},
   // Playing along (#66) may use the stem set loaded in Review when it is current: its verified buffers, Mute, Solo and
   // levels move to the Keyboard's clock (the stem deck is then released by the transport).
   stems:{
@@ -343,7 +345,7 @@ function instrumentAsset(id){
   return asset;
 }
 function studioInspector(detail){
-  const resize='<div class="resize-handle" data-resize="inspector" title="Drag to resize inspector"></div>';
+  const resize=resizeHandle('inspector');
   const track=detail.project.tracks.find(item=>item.id===composition.selection.track);
   const manage=detail.project.schema_version===2&&track&&!detail.protected
     ?iconButton('instrument','Manage Instrument','manage-instrument',track.instrument):'';
@@ -372,28 +374,107 @@ function samplerForm(detail){
 }
 const panels={inspector:preference('inspector-collapsed',false),
   resources:preference('resources-open',false),editor:preference('detail-open',false)};
-const sizes={inspector:preference('inspector-width',298),resources:preference('resources-width',240),editor:preference('editor-height',260),creative:preference('creative-dock-height',DOCK_LIMITS.default)};
+const sizes={inspector:preference('inspector-width',LAYOUT.side.inspector.default),resources:preference('resources-width',LAYOUT.side.resources.default),editor:preference('editor-height',LAYOUT.side.editor.default)};
+const SIZE_KEYS={resources:'resources-width',inspector:'inspector-width',editor:'editor-height'};
+let layout=normalizeLayout(preference('studio-layout',null)), keptSide=null;
+const saveLayout=()=>remember('studio-layout',layout);
 const routeName=value=>value.toLowerCase();
 function renderPanels() {
   const shell=document.querySelector('.shell');
   shell.style.setProperty('--inspector-width',sizes.inspector+'px');
   shell.style.setProperty('--resource-width',sizes.resources+'px');
   shell.style.setProperty('--editor-height',sizes.editor+'px');
-  shell.style.setProperty('--creative-height',sizes.creative+'px');
   const relevant=['Studio','Projects','Library','Lab','Sample','Atlas','Matrix','Experiments'].includes(state.tab);
-  inspector.hidden=!relevant||panels.inspector;
+  const room=sideAreas(document.querySelector('.panels').clientWidth,{inspector:relevant&&!panels.inspector,resources:Boolean($('resource-panel'))&&panels.resources},sizes,keptSide);
+  inspector.hidden=!room.inspector;
   $('inspector-toggle').hidden=!relevant;
-  $('inspector-toggle').setAttribute('aria-expanded',String(!inspector.hidden));
-  if($('resource-panel'))$('resource-panel').hidden=!panels.resources;
+  if($('resource-panel'))$('resource-panel').hidden=!room.resources;
   if($('detail-dock'))$('detail-dock').hidden=!panels.editor;
+  for(const [toggle,area] of [[$('inspector-toggle'),'inspector'],[$('resources-toggle'),'resources']]){
+    if(!toggle)continue;
+    toggle.setAttribute('aria-expanded',String(room[area]));
+    toggle.toggleAttribute('data-squeezed',room.squeezed.includes(area));
+  }
+  $('editor-toggle')?.setAttribute('aria-expanded',String(panels.editor));
+  fitStudioTool();
+  describeSeparators();
 }
 function togglePanel(key) {
-  panels[key]=!panels[key];
-  remember(({inspector:'inspector-collapsed',resources:'resources-open',editor:'detail-open'})[key],panels[key]);
+  const squeezed=$(key==='inspector'?'inspector-toggle':'resources-toggle')?.hasAttribute('data-squeezed');
+  if(!squeezed){
+    panels[key]=!panels[key];
+    remember(({inspector:'inspector-collapsed',resources:'resources-open',editor:'detail-open'})[key],panels[key]);
+  }
+  const opened=key==='inspector'?!panels.inspector:panels[key];
+  if(key!=='editor')keptSide=opened?key:keptSide===key?null:keptSide;
   renderPanels();
-  $('resources-toggle')?.setAttribute('aria-expanded',String(panels.resources));
-  $('editor-toggle')?.setAttribute('aria-expanded',String(panels.editor));
 }
+function studioCentre(){
+  const centre=view.querySelector('.studio-center');
+  const tool=centre?.querySelector(':scope > .creative-dock');
+  return {centre,tool,open:Boolean(tool)&&dock.open&&!dock.collapsed};
+}
+function toolSpace(centre,tool){
+  const fixed=[...centre.children].filter(node=>node!==tool&&node.id!=='arrangement-scroll'&&node.getClientRects().length).reduce((sum,node)=>sum+node.offsetHeight,0);
+  return centre.clientHeight-fixed;
+}
+function fitStudioTool(){
+  if(!dock.open&&layout.focused){layout={...layout,focused:null};saveLayout();}
+  const {centre,tool,open}=studioCentre();
+  if(!centre)return;
+  const share=arrangementShare(layout,dock.tool,{open});
+  centre.classList.toggle('tool-focused',share===0);
+  if(!open){centre.style.removeProperty('--creative-height');return;}
+  centre.style.setProperty('--creative-height',toolHeight(share,toolSpace(centre,tool)).tool+'px');
+}
+function setProportion(tool,share){
+  layout=withShare(withFocus(layout,tool,false),tool,share);
+  fitStudioTool();describeSeparators();
+}
+function resetProportion(tool){
+  layout=withReset(layout,tool);saveLayout();
+  fitStudioTool();describeSeparators();
+}
+function focusTool(tool,focused){
+  layout=withFocus(layout,tool,focused);saveLayout();
+  fitStudioTool();describeSeparators();
+  if(focused&&!document.activeElement?.getClientRects().length)document.querySelector('#creative-dock [data-dock=focus]')?.focus();
+}
+const separatorValue=key=>key==='creative'?Math.round(100*arrangementShare(layout,dock.tool,{open:studioCentre().open})):sizes[key];
+const separatorRange=key=>key==='creative'?{min:LAYOUT.share.min*100,max:LAYOUT.share.max*100}:{min:LAYOUT.side[key].min,max:LAYOUT.side[key].max};
+function describeSeparators(){
+  for(const handle of document.querySelectorAll('[data-resize]')){
+    const key=handle.dataset.resize, value=separatorValue(key), {min,max}=separatorRange(key);
+    handle.setAttribute('aria-valuemin',String(Math.min(min,value)));
+    handle.setAttribute('aria-valuemax',String(Math.max(max,value)));
+    handle.setAttribute('aria-valuenow',String(value));
+    handle.setAttribute('aria-valuetext',key==='creative'?`Arrangement ${value}%, tool ${100-value}%`:`${value} pixels`);
+  }
+}
+function resetSeparator(key){
+  if(key==='creative'){resetProportion(dock.tool);return;}
+  sizes[key]=LAYOUT.side[key].default;remember(SIZE_KEYS[key],sizes[key]);renderPanels();
+}
+document.addEventListener('focusin',event=>{if(event.target.matches?.('[data-resize]'))describeSeparators();});
+document.addEventListener('dblclick',event=>{const handle=event.target.closest?.('[data-resize]');if(handle)resetSeparator(handle.dataset.resize);});
+document.addEventListener('keydown',event=>{
+  const handle=event.target.closest?.('[data-resize]');
+  if(!handle||event.ctrlKey||event.altKey||event.metaKey||event.isComposing)return;
+  const key=handle.dataset.resize;
+  if(key==='creative'){
+    const {min,max,step,page}=LAYOUT.share;
+    const next=stepValue(arrangementShare(layout,dock.tool,{open:studioCentre().open}),event.key,{min,max,step,page});
+    if(next===null)return;
+    setProportion(dock.tool,next);saveLayout();
+  }else{
+    const {min,max}=LAYOUT.side[key];
+    const next=stepValue(sizes[key],event.key,{min,max,step:LAYOUT.side.step,page:LAYOUT.side.page,reverse:key!=='resources'});
+    if(next===null)return;
+    sizes[key]=next;remember(SIZE_KEYS[key],next);renderPanels();
+  }
+  event.preventDefault();event.stopPropagation();
+},true);
+new ResizeObserver(()=>renderPanels()).observe(document.querySelector('.panels'));
 function chooseProject(id){
   if(!id)return;
   if(state.project!==id)releaseMonitor(true);
@@ -548,12 +629,12 @@ function studioFrame(projects, detail, production){
     ${project.schema_version===2?composition.patterns(detail):''}<div class="detail-stack"><div id="detail-content">${composition.editor(detail)+studioInstruments(detail)}</div>
       ${vocalWorkbench(detail,state.vocalVoices,composition.selection)}</div></div>`;
   return heading+`<div class="studio-body"><aside class="resource-panel" id="resource-panel" data-area="resources" ${panels.resources?'':'hidden'}>
-    <div class="resize-handle" data-resize="resources" title="Drag to resize resources"></div><div class="section-heading"><h2>Resources</h2></div>
+    ${resizeHandle('resources')}<div class="section-heading"><h2>Resources</h2></div>
     <div id="resource-content">${project.schema_version===2?composition.patterns(detail):'<p class="quiet">Pattern placements require a v2 composition.</p>'}</div>
     <div class="tools">${iconButton('library','Open Library','nav','Library')}${iconButton('sung','Open voices','voices')}${iconButton('microphone','Vocal authoring','open-vocal-editor')}</div></aside>
     <div class="studio-center">${composition.toolbar(detail)}${composition.progress(detail)}
     ${composition.arrange(detail)}
-    <section class="detail-dock" id="detail-dock" data-area="notes" ${panels.editor?'':'hidden'}><div class="resize-handle" data-resize="editor" title="Drag to resize editor"></div>
+    <section class="detail-dock" id="detail-dock" data-area="notes" ${panels.editor?'':'hidden'}>${resizeHandle('editor')}
       <div class="section-heading"><h2>Detail editor</h2>${button('Close','panel','editor')}</div>
       <div id="detail-content">${composition.editor(detail)+studioInstruments(detail)}</div></section>
     ${dock.open?'<div id="creative-dock-slot"></div>':''}</div></div>`;
@@ -664,7 +745,7 @@ async function renderWorkspace(tab) {
         (detail?projectDetails(detail,'selected-project'): '')+(located?.workspace?workspaceNote(located):'')+
         (jobs.length?`<details class="surface production-activity"><summary>Production activity <small class="quiet" id="jobs-summary">${activitySummary(jobs)}</small></summary><div id="jobs">${jobRows(jobs.slice(0,5),projects)}</div></details>`:'');
       projectFilter();
-      if(detail)inspector.innerHTML='<div class="resize-handle" data-resize="inspector" title="Drag to resize inspector"></div>'+composition.inspector(detail);
+      if(detail)inspector.innerHTML=resizeHandle('inspector')+composition.inspector(detail);
       if(state.scrollToProject){area.querySelector('.selected-project')?.scrollIntoView({block:'start'});state.scrollToProject=false;}
     }else if(tab==='Studio'){
       const projects=await op('projects');if(turn!==state.turn)return;
@@ -685,7 +766,7 @@ async function renderWorkspace(tab) {
       state.detail=detail;state.production=production;state.jobs=jobs;jobEvents.watch(jobs);
       area.innerHTML=studioFrame(projects,detail,production);
       if(state.mode==='Keyboard')void keyboardPanel.mount($('keyboard-panel'),detail,{inspector,revealInspector:()=>{if(panels.inspector)togglePanel('inspector');}});
-      if(state.mode==='Arrangement')void dock.attach($('creative-dock-slot'),detail);
+      if(state.mode==='Arrangement')void dock.attach($('creative-dock-slot'),detail).then(()=>renderPanels());
       renderStudioSelection();renderPanels();contextBar();
       restoreStudioScroll(detail.project.id);
       stopClipWaveforms=drawClipWaveforms(area,detail.project,op);
@@ -1175,7 +1256,11 @@ function cancelPointer(){
 document.addEventListener('pointerdown',event=>{
   if(event.button!==0)return;
   const resize=event.target.closest('[data-resize]');
-  if(resize){pointer={kind:'resize',key:resize.dataset.resize,x:event.clientX,y:event.clientY,size:sizes[resize.dataset.resize]};event.preventDefault();return;}
+  if(resize){
+    const key=resize.dataset.resize, {centre,tool}=studioCentre();
+    pointer={kind:'resize',key,x:event.clientX,y:event.clientY,size:key==='creative'?tool?.offsetHeight:sizes[key],space:key==='creative'&&centre&&tool?toolSpace(centre,tool):0};
+    event.preventDefault();return;
+  }
   if(event.target.closest('#atlas')&&!event.target.closest('.point')){
     const atlas=$('atlas');
     pointer={kind:'atlas',x:event.clientX,y:event.clientY,dx:state.dx,dy:state.dy,scale:640/atlas.getBoundingClientRect().width};return;
@@ -1186,9 +1271,10 @@ document.addEventListener('pointermove',event=>{
   if(!pointer)return;
   const dx=event.clientX-pointer.x, dy=event.clientY-pointer.y;
   if(pointer.kind==='resize'){
-    const {key,size}=pointer;
-    const [low,high]=key==='creative'?[DOCK_LIMITS.min,DOCK_LIMITS.max]:key==='editor'?[140,580]:[170,480];
-    sizes[key]=Math.max(low,Math.min(high,size+(key==='resources'?dx:key==='inspector'?-dx:-dy)));
+    const {key,size,space}=pointer;
+    if(key==='creative'){if(space)setProportion(dock.tool,shareOf(size-dy,space));return;}
+    const {min,max}=LAYOUT.side[key];
+    sizes[key]=Math.max(min,Math.min(max,size+(key==='resources'?dx:key==='inspector'?-dx:-dy)));
     renderPanels();
   } else if(pointer.kind==='atlas') {
     state.dx=pointer.dx+dx*pointer.scale;
@@ -1200,7 +1286,7 @@ document.addEventListener('pointerup',async event=>{
   const data=pointer;
   cancelPointer();
   if(!data)return;
-  if(data.kind==='resize'){remember(({resources:'resources-width',inspector:'inspector-width',editor:'editor-height',creative:'creative-dock-height'})[data.key],sizes[data.key]);return;}
+  if(data.kind==='resize'){if(data.key==='creative')saveLayout();else remember(SIZE_KEYS[data.key],sizes[data.key]);return;}
 
 });
 document.addEventListener('dblclick',event=>{
@@ -1259,7 +1345,7 @@ registerAction('clip.duplicate',{available:event=>editableStudio()&&state.detail
   Boolean(event.target.closest?.('.arrangement-scroll .music-block[aria-pressed=true]:is([data-command=clip],[data-command=audioClip])')),
   run:()=>composition.duplicate(state.detail).catch(error=>notice(error.message,true))});
 registerAction('focus.arrangement',{available:()=>state.tab==='Studio'&&state.mode==='Arrangement'&&Boolean($('arrangement-scroll')),
-  run:()=>(view.querySelector('.arrangement-scroll .music-block[aria-pressed=true]')||$('arrangement-scroll')).focus()});
+  run:()=>(layout.focused&&focusTool(layout.focused,false),view.querySelector('.arrangement-scroll .music-block[aria-pressed=true]')||$('arrangement-scroll')).focus()});
 
 function neighbourBlock(block,key){
   const lane=block.closest('.track-lane');

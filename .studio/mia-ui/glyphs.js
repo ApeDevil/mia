@@ -48,6 +48,8 @@ export const GLYPHS = Object.freeze({
   close: line('M6 6l12 12M18 6 6 18'),
   collapse: line('M6 9l6 6 6-6'),
   'expand-up': line('M6 15l6-6 6 6'),
+  focus: line('M4 4h16v16H4z M4 9h16 M9 13h6'),
+  'reset-layout': line('M4 4h16v16H4z M4 11h16 M12 11v9'),
   import: line('M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5'),
   export: line('M12 15V3M7 8l5-5 5 5M4 16v5h16v-5'),
   send: line('M3 12h11m-4-4 4 4-4 4 M17 4h4v16h-4'),

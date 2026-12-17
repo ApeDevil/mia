@@ -97,6 +97,9 @@ export const DOCS = Object.freeze({
     'With a Track or Clip selected, the tool works on that Track. The same button closes it again; so does Esc on the dock’s bar, and the focus returns to where you opened it.']},
   'dock.frame': {title: 'Collapse and close', text: [
     'Collapse folds the dock to its bar and expands it again; Close closes the tool. Neither changes the song, the transport or the selection, and drafts stay in this page until you add or discard them.'], see: ['dock.keyboard', 'dock.microphone', 'dock.beats']},
+  'dock.layout': {title: 'Proportions and focus', text: [
+    'Drag the line between the arrangement and the tool, or focus it and use the arrow keys (Page Up and Page Down for larger steps, Home and End for the limits), to share the height between them. Each tool keeps its own proportion in this browser; double-click the line or press Reset to return to the default.',
+    'Focus gives the whole workspace to the tool and hides the arrangement until you press it again. The inspector and Resources resize the same way; when the window is too narrow, Resources folds first, then the inspector, so the music keeps its room.'], see: ['dock.frame', 'shortcuts']},
   'understanding.panel': {title: 'Understanding', text: [
     'Musical analysis of the selection: Observations with their category, status and source revision, and inert Proposals you may apply. Estimates are hypotheses, not facts.'],
     see: ['understanding.analyse', 'understanding.alternatives']},
@@ -480,6 +483,7 @@ export const TARGETS = Object.freeze([
   ['.transcribe-form', 'acoustic.transcribe'],
   ['[data-dock=mic-listen]', 'dock.listen'],
   ['[data-dock=collapse], [data-dock=close]', 'dock.frame'],
+  ['[data-dock=focus], [data-dock=reset-size], [data-resize]', 'dock.layout'],
   ['[data-action=creative-dock][data-value=beats]', 'dock.beats'],
   ['.beat-step, [data-beat-circle]', 'beats.circle'],
   ['[data-beat=stroke]', 'beats.stroke'],

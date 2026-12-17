@@ -121,7 +121,7 @@ async function main() {
   try {
     await page.goto(appURL);
     await page.waitForFunction(() => Boolean(document.getElementById('app-version')?.textContent));
-    await page.evaluate(() => { localStorage.removeItem('mia:creative-dock'); localStorage.removeItem('mia:creative-dock-height'); });
+    await page.evaluate(() => { localStorage.removeItem('mia:creative-dock'); localStorage.removeItem('mia:studio-layout'); });
     const stamp = new Date().toISOString().slice(11, 19);
 
     // ---- An empty project ---------------------------------------------------------------------------------
@@ -157,8 +157,9 @@ async function main() {
     await page.mouse.move(handle.x + 200, handle.y + 2);
     await page.mouse.down(); await page.mouse.move(handle.x + 200, handle.y - 90, {steps: 5}); await page.mouse.up();
     const resized = await box(D);
-    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('mia:creative-dock-height')));
-    check('dragging the handle resizes the dock and remembers its height', resized.height > dockBox.height + 40 && Math.abs(stored - resized.height) < 40, JSON.stringify({before: dockBox.height, after: resized.height, stored}));
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('mia:studio-layout')));
+    check('dragging the handle resizes the dock and remembers the proportion for this tool', resized.height > dockBox.height + 40 && stored?.shares?.keyboard < 0.4,
+      JSON.stringify({before: dockBox.height, after: resized.height, stored}));
     await page.click(`${D} [data-dock=collapse]`);
     await page.waitForSelector(`${D}.collapsed`);
     const collapsed = await box(D);

@@ -64,6 +64,18 @@ Studio is one workspace with the song as its persistent context ([issue #144](ht
 
 `mia-ui/studio-model.js` reads and writes Studio addresses and names the Track a selection gives a tool; it has no imports and makes no request. Checks: `tests/browser/verify-studio-model.mjs` (the model), `tests/browser/verify-studio-model.cjs` (the running Studio) and `tests/test_studio_model.py`.
 
+## Panels and proportions
+
+The Studio window keeps the persistent transport and monitor at the bottom and compact controls at the top; everything between them belongs to the music ([issue #148](https://github.com/ApeDevil/mia/issues/148), piece P5 of program #142). The centre column holds the arrangement timeline and, below it, the open tool; Resources sits on the left and the contextual inspector on the right, both optional.
+
+**Proportions.** The arrangement's share of the centre's height depends on the open tool: 100% alone or with the tool collapsed, 40% beside LYNXtone, 55% beside Voice and 45% beside the Beat Maker, and 0% when the tool is focused. The share is kept per tool between 10% and 90%; the tool keeps at least 160 px and the arrangement at least 120 px, and when even the tool's minimum does not fit the tool takes the height and both scroll locally rather than hide a control. A window resize re-applies the same shares, so nothing is clamped permanently by a small window.
+
+**Separators.** Every resize line (arrangement and tool, inspector, Resources, detail editor) is a window splitter: drag it, or focus it and use the arrow keys (Page Up and Page Down for larger steps, Home and End for the limits). Double-clicking a line resets its panel; the dock bar's **Reset** button resets the open tool's share and ends its focus. **Focus** (Shift+F) gives the whole centre to the tool and hides the arrangement, its toolbar and the detail editor; pressing it again, F (focus the arrangement), dragging the line or closing the tool shows the arrangement again. Focus never moves the keyboard focus into a hidden area.
+
+**Side areas fold first.** When the window leaves the centre less than 560 px, Resources folds first and then the inspector; their toggles stay in place and show them again on request. An area opened on request stays, and the other one folds instead.
+
+**Preferences.** Proportions, focus, side widths and open side areas are browser-local preferences (`mia:studio-layout`, `mia:inspector-width`, `mia:resources-width`, `mia:editor-height`); they never reach the project or Core. `mia-ui/studio-layout.js` computes them without touching the page. Checks: `tests/browser/verify-studio-layout.mjs` (the model), `tests/browser/verify-studio-layout.cjs` (the running Studio at 1366×768, 1920×1080, 2048×1152 and ultrawide) and `tests/test_studio_layout.py`.
+
 ## Actions and shortcuts
 
 Every action that has keys is declared once in [`mia-ui/actions.js`](../../mia-ui/actions.js) ([issue #147](https://github.com/ApeDevil/mia/issues/147), piece P4 of program #142): its id, name, glyph, hint, scope, availability, default keys, Docs entry and kind. The module is pure; [`mia-ui/shortcuts.js`](../../mia-ui/shortcuts.js) keeps the bindings of this browser, dispatches keys, draws the hints and the reference. A control names its action with `data-shortcut`; it then declares `aria-keyshortcuts`, and hovering it, or focusing it from the keyboard, shows its name and current keycaps in place of the browser's title. Menus show keycaps with `data-keycap` (the Add menu shows the tool keys). Docs explanations name the keys of the control they explain. A remap shows in every hint, menu and explanation at once.
@@ -82,6 +94,7 @@ Every action that has keys is declared once in [`mia-ui/actions.js`](../../mia-u
 | Shift+T | Add a Track (the Add menu) | Studio | Ctrl+Shift+T reopens a browser tab and cannot be taken |
 | Alt+K, Alt+V, Alt+B | Keyboard, Microphone (Voice), Beat Maker | Studio | Free in Chromium; Firefox also opens its View and Bookmarks menus with Alt+V and Alt+B (not checked here) |
 | F | Focus the selected Clip, otherwise the timeline | Studio | Paused while musical keys are on |
+| Shift+F | Focus the open tool, or show the arrangement again | Studio | Paused while musical keys are on; Alt+F opens the browser menu on Linux and Windows |
 | ? | The keyboard reference | Everywhere | |
 
 Arrow keys, Home, End, Enter, Tab, Delete and Esc keep their focus-dependent meanings and are listed in the reference as fixed.

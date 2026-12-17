@@ -26,7 +26,7 @@
 // Beat Maker (issue 134). The third tool is beat-maker.js: a page-local rhythm looped from the insertion point as a deck
 // of the shared transport. The dock mounts it, tells it when the insertion point moves and unmounts it on leaving.
 // Its Add and Update (issue 135) are the Beat Maker's own revision-checked edits; the Draft lane shows where Add puts it.
-import {escape, icon, preference, remember} from '/ui.js';
+import {escape, icon, preference, remember, resizeHandle} from '/ui.js';
 import {timeMap} from '/musical-time.js';
 import {createTakeRecorder, dbfs, hasUnkeptTake, retainTake, retainedTake} from '/take-recorder.js';
 import {describeTake, encodeWav} from '/mic-capture.js';
@@ -42,7 +42,6 @@ import {TOOL_AREAS} from '/studio-model.js';
 
 export const DOCK_TOOLS = Object.freeze([['keyboard', 'Keyboard', 'lynx'], ['microphone', 'Microphone', 'microphone'], ['beats', 'Beat Maker', 'beats']]);
 const EXPANDS = Object.freeze({keyboard: ['Full Keyboard', 'Open the full Keyboard workspace'], microphone: ['Sample Lab', 'Open Sample Lab']});
-export const DOCK_LIMITS = Object.freeze({min: 160, max: 760, default: 340});
 const clock = seconds => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(2).padStart(5, '0')}`;
 const round = value => Math.round(value * 1000) / 1000;
 const stamp = () => new Date().toTimeString().slice(0, 5);
@@ -74,8 +73,10 @@ export function takePeaks(take, bins = 160) {
 // opened, closed or collapsed. changed(): Studio has repainted after the open tool changed or the dock closed.
 // closeEditor(): makes room by closing the detail editor when the dock opens.
 // stems: the stem monitor's loaded set for playing along (overdub.js).
+// proportions: {focused(tool), focus(tool), reset(tool)}, the Studio's panel proportions (studio-layout.js).
 export function createCreativeDock({op, token, keyboard, transport, playheadBeat = () => undefined, selectionStart = () => null,
-  refresh = async () => {}, expand = () => {}, onLayout = () => {}, changed = () => {}, closeEditor = () => {}, stems}) {
+  refresh = async () => {}, expand = () => {}, onLayout = () => {}, changed = () => {}, closeEditor = () => {}, stems,
+  proportions = {focused: () => false, focus: () => {}, reset: () => {}}}) {
   const saved = preference('creative-dock', {}) || {};
   let open = Boolean(saved.open), collapsed = Boolean(saved.collapsed);
   let tool = DOCK_TOOLS.some(([id]) => id === saved.tool) ? saved.tool : 'keyboard';
@@ -353,7 +354,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     const beat = anchor(), head = playheadBeat(detail), chosen = selectionStart(detail);
     const map = timeMap(detail.project);
     const expand = EXPANDS[tool];
-    return `<div class="resize-handle" data-resize="creative" title="Drag to resize the creative dock"></div>
+    return `${resizeHandle('creative')}
       <div class="creative-dock-bar" role="toolbar" aria-label="Creative dock">
         <h2 class="dock-title" data-dock-title="${tool}">${icon(glyph)}<span>${escape(label)}</span></h2>
         <span class="toolbar-divider"></span>
@@ -368,6 +369,8 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
         </div>
         <span class="dock-spacer"></span>
         ${expand ? `<button type="button" data-dock="expand" title="${escape(expand[1])}; the draft stays">${icon('fit')}<span class="label-text">${escape(expand[0])}</span></button>` : ''}
+        ${collapsed ? '' : `<button type="button" class="icon-only" data-dock="focus" data-shortcut="tool.focus" aria-pressed="${proportions.focused(tool)}" aria-label="Focus the tool" title="${proportions.focused(tool) ? 'Show the arrangement again' : 'Give the whole workspace to the tool'}">${icon('focus')}</button>
+        <button type="button" class="icon-only" data-dock="reset-size" aria-label="Reset the proportions" title="Reset the arrangement and tool proportions">${icon('reset-layout')}</button>`}
         <button type="button" class="icon-only" data-dock="collapse" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand the dock' : 'Collapse the dock'}" title="${collapsed ? 'Expand' : 'Collapse'}">${icon(collapsed ? 'expand-up' : 'collapse')}</button>
         <button type="button" class="icon-only" data-dock="close" aria-label="Close the creative dock" title="Close (drafts stay in this page)">${icon('close')}</button>
       </div>
@@ -682,6 +685,8 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     if (action === 'insert-selection') { const chosen = selectionStart(detail); if (chosen) setAnchor(chosen.beat, {from: `at the start of ${chosen.label}`}); return; }
     if (action === 'expand') { void (async () => { if (recorder && tool === 'microphone') await recorder.finish(); expand(tool); })(); return; }
     if (action === 'collapse') { void (async () => { if (recorder && !collapsed) await recorder.finish(); collapsed = !collapsed; save(); await onLayout(); changed(); })(); return; }
+    if (action === 'focus') { proportions.focus(tool); paintBar(); return; }
+    if (action === 'reset-size') { proportions.reset(tool); paintBar(); return; }
     if (action === 'close') { void api.close(); return; }
     if (action === 'mic-listen') { listen(); return; }
     if (action === 'mic-discard') { replaceAsked = false; releaseListening(); if (micDraft()?.key) setPlacement(micDraft().key, null); if (recorder) recorder.discard(); else { take = null; takeProject = null; } message = 'Take discarded. Nothing was kept.'; paintMicrophone(); paintLane(); paintBar(); return; }
