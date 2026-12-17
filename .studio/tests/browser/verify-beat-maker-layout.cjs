@@ -146,9 +146,9 @@ async function main() {
     check('Home and End reach the first and last step', (await beats('cursor')).step === 7);
     await page.keyboard.press('ArrowUp');
     check('Up moves to the Ring outside and makes it current', (await beats('cursor')).ring === 0 && await page.getAttribute(`${B} .beat-ring-row[data-ring-row="0"]`, 'class').then(c => c.includes('current'))
-      && (await page.textContent(`${B} #beat-division-heading`)).trim() === 'Ring 1');
+      && (await page.textContent(`${B} [data-beat-settings-ring]`)).trim() === 'Ring 1');
     await page.keyboard.press('ArrowDown');
-    check('Down moves to the Ring inside', (await beats('cursor')).ring === 1 && (await page.textContent(`${B} #beat-division-heading`)).trim() === 'Ring 2');
+    check('Down moves to the Ring inside', (await beats('cursor')).ring === 1 && (await page.textContent(`${B} [data-beat-settings-ring]`)).trim() === 'Ring 2');
     await page.keyboard.press('Home');
 
     const pressed = {};
@@ -210,6 +210,7 @@ async function main() {
     await page.click(`${B} [data-beat=remove][data-ring="3"]`);
     await page.click(`${B} [data-beat=remove][data-ring="2"]`);
     check('Rings are removed with their button', (await beats('rhythm')).rings.length === 2);
+    await page.click(`${B} [data-beat=ring][data-ring="1"]`);
     await page.click(`${B} [data-beat=mute][data-ring="1"]`);
     check('Mute toggles a Ring', (await beats('rhythm')).rings[1].muted === true);
     await page.click(`${B} [data-beat=mute][data-ring="1"]`);
@@ -221,6 +222,7 @@ async function main() {
     for (const key of ['2', '3', 't', 'Shift+R']) await page.keyboard.press(key);
     await settle();
     check('outside the Beat Maker its keys do nothing to the rhythm', await snapshot() === kept);
+    await page.click(`${B} [data-beat=ring][data-ring="0"]`);
     await page.focus(`${B} [name=beat-steps][data-ring="0"]`);
     await page.keyboard.press('2');
     check('typing in a field does not choose a stroke', await stroke() === 'hit');
@@ -274,6 +276,7 @@ async function main() {
     check('the chosen sound shows its glyph and name on the button, the Ring row, the circle and its centre', chosen.button === 'snap' && chosen.name === 'Paper Snap' && chosen.row === 'snap'
       && chosen.ring === 'snap' && chosen.centre === 'snap' && chosen.centreName === 'Paper Snap', JSON.stringify(chosen));
     check('the step names carry the sound', (await page.getAttribute(step(0, 0), 'aria-label')).startsWith('Ring 1 (Snap)'));
+    await page.click(`${B} [data-beat=ring][data-ring="1"]`);
     await page.click(`${B} [data-glyph-select=beat-sound][data-ring="1"] .glyph-select-button`);
     await page.click(`${B} [data-glyph-select=beat-sound][data-ring="1"] [role=option][data-value="${punch.value}"]`);
     await page.waitForFunction(id => globalThis.miaDockProbe.beats.sounds().some(s => s.id === id && s.state !== 'loading'), punch.value, {timeout: 120000});
@@ -314,7 +317,7 @@ async function main() {
     const clip = `#arrangement-scroll .music-block[data-command=clip][data-value="${editing.clip}"]`;
     await page.dblclick(clip);
     await page.waitForFunction(() => Boolean(globalThis.miaDockProbe.beats.editing()), null, {timeout: 20000});
-    await page.waitForSelector(`${B} [data-glyph-select=beat-sound][data-ring="1"]`);
+    await page.waitForSelector(`${B} .beat-ring-row[data-ring-row="1"]`);
     await page.waitForFunction(() => JSON.stringify(globalThis.miaDockProbe.beats.kinds()) === JSON.stringify(['snap', 'kick']), null, {timeout: 20000}).catch(() => {});
     check('reopening the placed rhythm restores its Rings and their sounds', (await beats('editing')).clip === editing.clip && JSON.stringify(await beats('kinds')) === JSON.stringify(['snap', 'kick']),
       JSON.stringify(await beats('kinds')));

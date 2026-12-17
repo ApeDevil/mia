@@ -113,7 +113,10 @@ async function main() {
 
     // ---- The circle -------------------------------------------------------------------------------------------
     let rhythm = await beats('rhythm');
-    check('it opens on a straight rhythm: an outer Ring of 4 and an inner Ring of 8', rhythm.rings.map(r => r.steps).join() === '4,8' && rhythm.bars === 1, JSON.stringify(rhythm));
+    check('it opens on one playable Ring of 4 steps (issue 178)', rhythm.rings.length === 1 && rhythm.rings[0].steps === 4 && rhythm.rings[0].cells.join() === 'accent,hit,hit,hit' && rhythm.bars === 1, JSON.stringify(rhythm));
+    await page.click(`${B} [data-beat=preset][data-value=straight]`);
+    rhythm = await beats('rhythm');
+    check('Straight gives an outer Ring of 4 and an inner Ring of 8', rhythm.rings.map(r => r.steps).join() === '4,8', JSON.stringify(rhythm));
     check('the circle draws every step and the four counted beats', await page.locator(`${B} .beat-step`).count() === 12 && await page.locator(`${B} .beat-mark`).count() === 4
       && (await page.locator(`${B} .beat-mark-label`).allTextContents()).join() === '1,2,3,4');
     check('the loop states its tempo, meter and start from the Tempo Map', (await page.textContent(`${B} [data-beat-where]`)).includes('♩ 120 · 4/4 · bar 1.1'));

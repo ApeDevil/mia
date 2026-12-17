@@ -24,16 +24,54 @@ const SYLLABLES = {2: ['', '&'], 3: ['', 'trip', 'let'], 4: ['', 'e', '&', 'a']}
 const sounding = cell => cell === 'hit' || cell === 'accent';
 const whole = value => Math.max(BEAT_LIMITS.minSteps, Math.min(BEAT_LIMITS.maxSteps, Math.round(Number(value) || 0)));
 
-export function ring({id, steps, hits = [], accents = [], holds = [], sound = 'click', key, muted = false}) {
+// A Ring's colour is a named swatch of the presentation palette, resolved by the theme; these four sit about a
+// quarter of the hue circle apart, so neighbouring Rings never look alike.
+export const RING_COLOURS = Object.freeze(['cyan', 'orange', 'purple', 'lime']);
+
+export function ring({id, steps, hits = [], accents = [], holds = [], sound = 'click', key, muted = false, soloed = false, colour = null}) {
   const n = whole(steps), cells = Array(n).fill('rest');
   for (const i of hits) if (i >= 0 && i < n) cells[i] = 'hit';
   for (const i of accents) if (i >= 0 && i < n) cells[i] = 'accent';
   for (const i of holds) if (i > 0 && i < n && cells[i - 1] !== 'rest') cells[i] = 'hold';
-  return {id, steps: n, cells, sound, key: key ?? TRIGGER_KEYS[0], muted: Boolean(muted)};
+  return {id, steps: n, cells, sound, key: key ?? TRIGGER_KEYS[0], muted: Boolean(muted), soloed: Boolean(soloed), colour};
+}
+
+// The first Ring colour no other Ring wears, else the one after the last Ring's.
+export function freeColour(rings) {
+  const worn = new Set(rings.map(r => r.colour));
+  return RING_COLOURS.find(colour => !worn.has(colour)) || RING_COLOURS[rings.length % RING_COLOURS.length];
 }
 
 export function rhythm({bars = 1, rings = []} = {}) {
-  return {bars: Math.max(1, Math.min(BEAT_LIMITS.maxBars, Math.round(bars))), rings: rings.slice(0, BEAT_LIMITS.rings)};
+  const coloured = [];
+  for (const r of rings.slice(0, BEAT_LIMITS.rings)) coloured.push(r.colour ? r : {...r, colour: freeColour(coloured)});
+  return {bars: Math.max(1, Math.min(BEAT_LIMITS.maxBars, Math.round(bars))), rings: coloured};
+}
+
+// A new draft: one Ring that strikes every counted beat of one bar, accented on the downbeat (four in 4/4), on the
+// kick's trigger key, so Play sounds at once.
+export function freshRhythm(countsPerBar = 4) {
+  const steps = whole(countsPerBar);
+  return rhythm({rings: [ring({id: 'r1', steps, accents: [0], hits: Array.from({length: steps - 1}, (_, i) => i + 1), key: TRIGGER_KEYS[0]})]});
+}
+
+// A copy of a Ring after it, with the next free id and colour; refused at the Ring limit.
+export function duplicateRing(value, index) {
+  const source = value.rings[index];
+  if (!source || value.rings.length >= BEAT_LIMITS.rings) return null;
+  const used = new Set(value.rings.map(r => r.id));
+  let n = 1; while (used.has(`r${n}`)) n++;
+  const copy = {...source, id: `r${n}`, cells: source.cells.slice(), soloed: false, colour: freeColour(value.rings)};
+  const rings = value.rings.slice();
+  rings.splice(index + 1, 0, copy);
+  return {value: {...value, rings}, index: index + 1};
+}
+
+// The Rings heard in the audition: with any Ring soloed only the soloed ones, and never a muted one. Solo is for
+// listening only; what is added to the arrangement follows mute alone.
+export function heardRings(value) {
+  const soloing = value.rings.some(r => r.soloed && !r.muted);
+  return value.rings.map(r => !r.muted && (!soloing || r.soloed));
 }
 
 const range = (n, every, from = 0) => Array.from({length: n}, (_, i) => i).filter(i => i % every === from);
@@ -131,8 +169,8 @@ export function patternOf(value, beats) {
 // Every Event placed in seconds from the loop origin through the Tempo Map; the same for every pass.
 export function timingOf(value, map, origin) {
   const cycle = cycleOf(map, origin, value.bars), zero = map.seconds(cycle.start);
-  const at = beat => map.seconds(cycle.start + beat) - zero;
-  const events = value.rings.flatMap((r, i) => r.muted ? [] : ringEvents(r, cycle.beats, i))
+  const at = beat => map.seconds(cycle.start + beat) - zero, heard = heardRings(value);
+  const events = value.rings.flatMap((r, i) => heard[i] ? ringEvents(r, cycle.beats, i) : [])
     .map(e => ({...e, seconds: at(e.onset), gateSeconds: at(e.onset + e.gate) - at(e.onset)}))
     .sort((a, b) => a.seconds - b.seconds || a.ring - b.ring);
   return {cycle, events};

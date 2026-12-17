@@ -167,6 +167,25 @@ try {
   check('a native sampler of the same Sound Object is reused', model.soundInstrument({instruments: [{id: 'i2', engine: 'sfizz', sample_pitch: {mode: 'chromatic'}, assets: ['g2']}, {id: 'i1', engine: 'sfizz', sample_pitch: {mode: 'native'}, assets: ['g1']}]}, assets, sound)?.id === 'i1'
     && model.soundInstrument({instruments: []}, assets, sound) === null);
 
+  // ---- One Ring to start, colours, duplicate and solo (issue 178).
+  const opening = model.freshRhythm(4);
+  check('a new rhythm is one Ring of four steps on the kick key, accented on the downbeat and struck on every beat', opening.rings.length === 1 && opening.bars === 1
+    && same(opening.rings[0].cells, ['accent', 'hit', 'hit', 'hit']) && opening.rings[0].key === 36 && model.timingOf(opening, map, 0).events.length === 4, JSON.stringify(opening));
+  check('in another meter it strikes each counted beat', model.freshRhythm(3).rings[0].steps === 3 && model.freshRhythm(99).rings[0].steps === model.BEAT_LIMITS.maxSteps);
+  check('every Ring gets its own colour, in palette order', same(model.PRESETS.straight.make().rings.map(r => r.colour), ['cyan', 'orange'])
+    && same(model.rhythm({rings: [0, 1, 2, 3].map(i => model.ring({id: `c${i}`, steps: 4}))}).rings.map(r => r.colour), model.RING_COLOURS));
+  check('a Ring keeps a colour it already has; the next free one skips it', same(model.rhythm({rings: [model.ring({id: 'a', steps: 4, colour: 'orange'}), model.ring({id: 'b', steps: 4})]}).rings.map(r => r.colour), ['orange', 'cyan'])
+    && model.freeColour([{colour: 'cyan'}, {colour: 'purple'}]) === 'orange');
+  const pair = model.PRESETS.straight.make();
+  const copied = model.duplicateRing(pair, 0);
+  check('Duplicate copies a Ring after it with a new id and colour and the same steps', copied.index === 1 && copied.value.rings.length === 3 && copied.value.rings[1].id === 'r3'
+    && same(copied.value.rings[1].cells, pair.rings[0].cells) && copied.value.rings[1].colour === 'purple' && copied.value.rings[2].id === 'r2' && pair.rings.length === 2, JSON.stringify(copied.value.rings.map(r => [r.id, r.colour])));
+  check('Duplicate is refused at four Rings', model.duplicateRing(model.duplicateRing(copied.value, 0).value, 0) === null);
+  const soloed = {...pair, rings: [pair.rings[0], {...pair.rings[1], soloed: true}]};
+  check('with a Ring soloed only soloed Rings are heard', same(model.heardRings(soloed), [false, true]) && model.timingOf(soloed, map, 0).events.every(e => e.ring === 1));
+  check('a soloed Ring that is muted stays silent and solos nothing', same(model.heardRings({...pair, rings: [pair.rings[0], {...pair.rings[1], soloed: true, muted: true}]}), [true, false]));
+  check('solo is for listening: the Pattern material still has every unmuted Ring', model.patternOf(soloed, 4).events.length === model.patternOf(pair, 4).events.length);
+
   console.log(JSON.stringify({ok: true, checks: results.length}, null, 1));
 } catch (error) {
   console.log(JSON.stringify({ok: false, error: error.message, results}, null, 1));
