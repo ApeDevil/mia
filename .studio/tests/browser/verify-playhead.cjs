@@ -68,6 +68,14 @@ async function main() {
     await page.waitForFunction(() => globalThis.miaPlaybackProbe);
   };
   const near = (a, b, tolerance) => Math.abs(a - b) <= tolerance;
+  // The song transport's Monitor loads the project's render (the ruler alone offers the live song), paused.
+  const monitor = async () => {
+    await page.waitForSelector('#song-monitor:not([disabled])');
+    await page.click('#song-monitor');
+    await page.waitForFunction(() => globalThis.miaPlaybackProbe.context()?.kind === 'Arrangement' && globalThis.miaPlaybackProbe.active(), null, {timeout: 10000});
+    await page.click('#play');
+    await page.waitForFunction(() => !globalThis.miaPlaybackProbe.active());
+  };
   try {
     await page.goto(appURL);
     await page.waitForFunction(() => Boolean(document.getElementById('app-version')?.textContent));
@@ -88,13 +96,14 @@ async function main() {
     check('the synthetic project renders', rendered.state === 'passed', JSON.stringify(rendered).slice(0, 200));
     const jobsBefore = (await call('jobs', {})).length;
 
-    // ---- Before anything plays: the playhead is not invented; the ruler offers to cue the current render.
+    // ---- Before anything plays: the playhead is not invented; the ruler offers the live song (issue 173).
     await openArrangement();
     check('no playhead before audio is cued', await lineFraction() === null);
-    check('the status explains how to cue', (await status()).includes('cue the current render'), await status());
+    check('the status explains how to start', (await status()).includes('click the ruler to hear the song'), await status());
     await shot('idle');
 
-    // ---- Clicking the ruler cues the current render, paused, at the clicked position (beat 8).
+    // ---- The Monitor cues the current render; paused, a click on the ruler places it at beat 8.
+    await monitor();
     await page.mouse.click(await rulerX(.25), await rulerY());
     await page.waitForFunction(at => Math.abs(globalThis.miaPlaybackProbe.time() - at) < .05, sec(8), {timeout: 10000});
     check('the cue is paused', !(await probe('active')));
@@ -298,11 +307,12 @@ async function main() {
     await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Arrangement');
     await page.waitForSelector('#arrangement-ruler');
     const deckFrom = (await probe('log')).length;
-    await page.mouse.click(await rulerX(.25), y);
+    const mixed = await rulerY();
+    await page.mouse.click(await rulerX(.25), mixed);
     check('the stem monitor drives the playhead', near(await lineFraction(), .25, .003) && (await status()).includes('Current render'), await status());
-    await page.mouse.move(await rulerX(.25), y);
+    await page.mouse.move(await rulerX(.25), mixed);
     await page.mouse.down();
-    for (let i = 1; i <= 10; i++) { await page.mouse.move(await rulerX(.25 + i * .01), y); await page.waitForTimeout(40); }
+    for (let i = 1; i <= 10; i++) { await page.mouse.move(await rulerX(.25 + i * .01), mixed); await page.waitForTimeout(40); }
     await page.waitForTimeout(200);
     const deckGrains = (await probe('log')).length - deckFrom;
     await page.mouse.up();
@@ -312,6 +322,7 @@ async function main() {
     // ---- An outdated render with the same timing still places the playhead, marked as outdated.
     await act('section_append', {name: 'Coda', duration: 8});
     await openArrangement();
+    await monitor();
     await page.mouse.click(await rulerX(.2), await rulerY());
     await page.waitForFunction(() => document.getElementById('playhead-status')?.textContent.includes('Outdated'), null, {timeout: 10000});
     check('an outdated render with the same timing is labelled', (await status()).includes('same timing'), await status());
@@ -322,7 +333,7 @@ async function main() {
     // ---- A tempo change: the render's timing differs, so the playhead is withheld and the ruler does not seek.
     await act('tempo_point_set', {beat: 8, bpm: 90});
     await openArrangement();
-    await page.mouse.click(await rulerX(.2), await rulerY());
+    await monitor();
     await page.waitForFunction(() => document.getElementById('playhead-status')?.textContent.includes('different timing'), null, {timeout: 10000});
     check('a render with different timing hides the playhead', await lineFraction() === null && !(await page.locator('#playhead-handle').isVisible()));
     await page.waitForFunction(() => globalThis.miaPlaybackProbe.time() > 0);   // the cue's seek after metadata

@@ -337,10 +337,10 @@ def instruments(project_id):
     return listing
 
 
-def _resolved(project_id, reference, expected):
+def _resolved(project_id, reference, expected, material="melody"):
     project = melody_audition._execution(project_id)
     instrument, source, key = melody_audition._resolve(project_id, project, reference)
-    described = melody_audition._describe(project, instrument, source, key)
+    described = melody_audition._describe(project, instrument, source, key, material)
     if expected is not None and described["digest"] != expected:
         raise ValueError(f"{described['name']} changed since it was chosen (or cannot be read now); choose it again")
     if not described["available"]:
@@ -364,11 +364,11 @@ def _cached_program(project, instrument, described):
     return program
 
 
-def prepare(project_id, instrument, expected=None):
+def prepare(project_id, instrument, expected=None, material="melody"):
     """The live program of one chosen Instrument at its exact identity: regions, envelope, loop and pitch mapping, and
     the samples it plays with their checksums and fetch addresses. Refused when the Instrument changed since it was
     chosen, is not playable live, or exceeds the bounds. Nothing is written or rendered."""
-    _, chosen, described = _resolved(project_id, instrument, expected)
+    _, chosen, described = _resolved(project_id, instrument, expected, material)
     program = _cached_program(melody_audition._execution(project_id), chosen, described)
     identity = {k: described[k] for k in ("source", "id", "name", "engine", "collection", "digest")}
     if chosen.engine == "graph":
@@ -379,7 +379,8 @@ def prepare(project_id, instrument, expected=None):
                 "rights": described["rights"], "limitations": live_graph.limitations(program, chosen),
                 "limits": dict(live_graph.LIMITS)}
     key = hashlib.sha256(json.dumps({"digest": described["digest"], "live": LIVE_VERSION}, sort_keys=True).encode()).hexdigest()
-    query = {"live_sample": described["digest"], "project": project_id, "source": described["source"], "id": described["id"]}
+    query = {"live_sample": described["digest"], "project": project_id, "source": described["source"], "id": described["id"],
+             "material": material}
     samples = [{k: s[k] for k in ("index", "sha256", "frames", "rate", "channels", "bytes")} | {"audio": {**query, "index": str(s["index"])}}
                for s in program["samples"]]
     return {"key": key, "instrument": identity, "family": _family(chosen, described["source"]), "mode": "sampled",
@@ -396,7 +397,10 @@ def sample_file(query):
     if not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("Invalid live Instrument identity")
     reference = {"source": query["source"][0], "id": query["id"][0]}
-    project, chosen, described = _resolved(project_id, reference, digest)
+    material = query.get("material", ["melody"])[0]
+    if material not in {"melody", "song"}:
+        raise ValueError("Unknown live material")
+    project, chosen, described = _resolved(project_id, reference, digest, material)
     if chosen.engine == "graph":
         raise ValueError("A graph Instrument plays no samples")
     program = _cached_program(project, chosen, described)

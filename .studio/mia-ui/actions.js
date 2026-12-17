@@ -14,7 +14,7 @@ const action = (id, name, glyph, scope, keys, {hint = '', doc = null, kind = 'ed
 
 export const ACTIONS = Object.freeze([
   action('transport.play', 'Play or pause', 'play', 'page', ['Space'],
-    {kind: 'play', doc: 'transport.controls', hint: 'Play or pause what the transport holds', when: 'Audio is queued and the focus is not on a button'}),
+    {kind: 'play', doc: 'transport.controls', hint: 'Play or pause what the transport holds; in Studio with nothing loaded, the song', when: 'The focus is not on a button'}),
   action('docs.toggle', 'Docs mode', 'docs', 'page', ['Ctrl+D'],
     {kind: 'help', doc: 'docs-mode', owner: 'docs', hint: 'Turn Docs mode on or off', when: 'Inside an editor that duplicates with the same keys, the editor keeps them'}),
   action('shortcuts.open', 'Keyboard shortcuts', 'keys', 'page', ['?'],
@@ -77,6 +77,8 @@ export const FIXED = Object.freeze([
   {keys: ['←', '→', '↑', '↓'], scope: 'studio', text: 'Pattern editor: move the focused note in time or pitch; with Shift, its length or velocity'},
   {keys: ['←', '→'], scope: 'studio', text: 'Playhead, lane + and dock draft: one beat; with Shift, one bar'},
   {keys: ['Esc'], scope: 'page', text: 'Innermost first: cancel a drag or scrub, close a sheet or menu, leave musical keys, close the detail editor or the dock tool and return to the Clip, clear the selection'},
+  {keys: ['Home'], scope: 'studio', text: 'Song transport: return to the start, outside the timeline, editors, sliders and the dock'},
+  {keys: ['Esc'], scope: 'studio', text: 'Song transport: stop playback when nothing else takes Esc first'},
   {keys: ['Esc'], scope: 'studio', text: 'In Studio Keyboard: leave musical keys and release every note'},
   {keys: ['←', '→'], scope: 'rhythm', text: 'Previous or next step on the Ring'},
   {keys: ['↑', '↓'], scope: 'rhythm', text: 'The Ring outside or inside, at the nearest step'},

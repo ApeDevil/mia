@@ -127,11 +127,11 @@ def _source_identity(project, instrument):
         return {"kind": "instrumental", "unqualified": text}, text
 
 
-def _describe(project, instrument, source, key=None):
+def _describe(project, instrument, source, key=None, material="melody"):
     row = {"source": source, "id": key or instrument.id, "instrument_id": instrument.id,
            "name": instrument.name or (key or instrument.id), "engine": instrument.engine,
            "collection": "Project" if source == "project" else "Shared library"}
-    reason = _incompatible(instrument)
+    reason = _incompatible(instrument) if material == "melody" else None
     identity = None
     cached = True
     try:

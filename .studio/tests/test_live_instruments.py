@@ -136,6 +136,35 @@ def test_a_recorded_sample_instrument_is_prepared_with_its_exact_identity_and_se
         call("live_instrument_prepare", instrument={"source": "project", "id": identity}, expected="0" * 64)
 
 
+def test_a_native_pitch_sampler_plays_in_the_song_but_not_as_a_melody(project):
+    data = json.loads(project.read_text())
+    data["instruments"] = []
+    project.write_text(json.dumps(data))
+    stream = io.BytesIO()
+    sf.write(stream, tone(110.0, seconds=.5), RATE, format="WAV", subtype="PCM_24")
+    raw = stream.getvalue()
+    record = audio_assets.import_recording(PROJECT, "hit.wav", io.BytesIO(raw), len(raw), RIGHTS)
+    identity = mia_core.dispatch("audio_instrument_create", {"project_id": PROJECT, "revision": studio.sha(project), "asset_id": record["id"],
+                                                            "expected": record["sha256"], "name": "Hit",
+                                                            "sample_pitch": {"mode": "native"}})["changed"]["id"]
+    reference = {"source": "project", "id": identity}
+    with pytest.raises(ValueError, match="own pitch"):
+        call("live_instrument_prepare", instrument=reference)
+    before = project.read_bytes()
+    program = call("live_instrument_prepare", instrument=reference, material="song")
+    assert project.read_bytes() == before
+    [region] = program["regions"]
+    assert program["mode"] == "sampled" and region["keytrack"] == 0 and region["lokey"] == 0 and region["hikey"] == 127
+    [sample] = program["samples"]
+    assert sample["audio"]["material"] == "song"
+    query = {key: [value] for key, value in sample["audio"].items()}
+    assert studio.sha(mia_http.media(query)) == sample["sha256"]
+    with pytest.raises(ValueError, match="own pitch"):
+        mia_http.media({**query, "material": ["melody"]})
+    with pytest.raises(ValueError, match="Unknown live material"):
+        mia_http.media({**query, "material": ["chord"]})
+
+
 def test_a_changed_sample_is_refused_by_the_sample_route(project):
     program = call("live_instrument_prepare", instrument={"source": "project", "id": "zones"})
     query = {key: [value] for key, value in program["samples"][0]["audio"].items()}

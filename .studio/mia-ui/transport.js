@@ -240,7 +240,14 @@ export function createTransport(notice, follow, onMeters, onMediaChange) {
     live:scrub.engine?.live()??0,stats:scrub.engine?{...scrub.engine.stats}:null}:null;
   const volumeChange=volume.oninput;
   volume.oninput=()=>{volumeChange();if(decoded)decoded.output.gain.value=player.volume;};
-  return {load,loadDeck,release,toggle,offer,jump,refresh:tick,context:()=>context,time,length,active,
+  // The loaded deck now plays another revision of the same source: its name and identity follow without reloading.
+  function retag(source){
+    if(!deck||!context||context.kind!==source.kind)return false;
+    label(source.name,source);
+    return true;
+  }
+  const holds=candidate=>Boolean(deck)&&deck===candidate;
+  return {load,loadDeck,retag,holds,release,toggle,offer,jump,stop:()=>{pause();jump(0);},refresh:tick,context:()=>context,time,length,active,
     beginScrub,scrubTo,endScrub,cancelScrub,scrubbing:()=>Boolean(scrub),scrubState,scrubLog,
     decodedBytes:()=>(decoded?.bytes||0),deckProbe:()=>deck?.probe?.()??null};
 }

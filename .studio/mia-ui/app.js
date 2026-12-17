@@ -27,6 +27,8 @@ import {beatLevels, inspectorView, levelPath, levelRow, renderState, selects, tr
 import {createJobEvents} from "/job-events.js";
 import {createDocsMode} from "/docs-mode.js";
 import {installShortcuts, registerAction} from "/shortcuts.js";
+import {createSongPlayer} from "/song-player.js";
+import {positionOf, sourceOf, tempoText} from "/song-model.js";
 // SPDX-License-Identifier: GPL-3.0-or-later
 const view=$('view'), inspector=$('inspector');
 // Projects is the starting workspace; the former Home route resolves to it.
@@ -98,7 +100,28 @@ function notice(text,error=false) {
 }
 // One clock: the transport's audible seconds, placed on the arrangement through the Tempo Map by the playhead.
 let playhead=null;
-const transport=createTransport(notice,(context,seconds)=>playhead?.follow(context,seconds),updateMonitorMeters,releaseMonitor);
+const transport=createTransport(notice,(context,seconds)=>{playhead?.follow(context,seconds);paintSongPosition(context,seconds);},updateMonitorMeters,releaseMonitor);
+// The song from its current revision, live on the transport: no render, re-scheduled on every new revision.
+const songPlayer=createSongPlayer({op,onChange:()=>{transport.refresh();paintSongBar();}});
+globalThis.miaSongProbe=Object.freeze({report:()=>songPlayer.report(),log:()=>songPlayer.log(),signal:()=>songPlayer.signal,context:()=>songPlayer.context});
+const songLive=()=>Boolean(state.detail)&&songPlayer.detail?.revision===state.detail.revision&&!['legacy','unsupported'].includes(songPlayer.status.state);
+const songSource=()=>{const d=songPlayer.detail;return {kind:'Song',name:d.project.title,project:d.project.id,revision:d.project.revision,source:d.revision,identity:'live'};};
+const holdsSong=()=>transport.holds(songPlayer.deck);
+// Opens the revision Studio shows; a transport already playing the song follows it to the new revision.
+function syncSong(detail){
+  if(holdsSong()&&songPlayer.detail?.project.id!==detail.project.id)transport.release();
+  songPlayer.load(detail);
+  if(holdsSong())transport.retag(songSource());
+}
+function cueSong(seconds,autoplay=false){
+  if(!songLive())return false;
+  if(!holdsSong())transport.loadDeck(songPlayer.deck,songSource());
+  if(seconds!=null)transport.jump(seconds);
+  if(autoplay&&!transport.active())transport.toggle();
+  paintSongBar();
+  return true;
+}
+const cueArrangement=seconds=>cueSong(seconds)||cueRender(seconds);
 // Cue a render of the open composition, paused at a position, when the ruler is clicked with nothing loaded:
 // the current render, else the newest retained render (whose timing the playhead verifies before showing it).
 function cueRender(seconds){
@@ -120,7 +143,7 @@ const keyboardPanel=createKeyboardPanel({op,notice,refresh:()=>refreshStudio(),t
 let academy=null;
 const loadAcademy=()=>(academy??=import('/academy.js').then(module=>{const created=module.createAcademy({op});globalThis.miaAcademyProbe=created.probe;return created;}));
 globalThis.miaKeyboardProbe=keyboardPanel.probe;
-playhead=createPlayhead({transport,op,notice,cue:cueRender,cueable:()=>Boolean(state.detail?.newest_render),detail:()=>state.tab==='Studio'?state.detail:null,
+playhead=createPlayhead({transport,op,notice,cue:cueArrangement,cueable:()=>Boolean(state.detail?.newest_render),live:songLive,detail:()=>state.tab==='Studio'?state.detail:null,
   onTiming:()=>repaintLevel()});
 // Arrangement's creative dock (#65): the Keyboard and the microphone below the arrangement, drafts at an insertion point.
 const dock=createCreativeDock({op,token:session,keyboard:keyboardPanel,transport,
@@ -689,9 +712,89 @@ function paintRenderControl(){
   const next=renderControl(state.detail);
   if(node.dataset.painted!==next){node.innerHTML=next;node.dataset.painted=next;}
   offerRender();
+  paintSongBar();
 }
 function offerRender(){
+  if(state.tab==='Studio'&&state.detail&&songLive()){
+    transport.offer({kind:'Song · live',name:state.detail.project.title,revision:state.detail.project.revision},()=>cueSong(null,true));
+    return;
+  }
   transport.offer(state.tab==='Studio'&&state.detail?transportCue(state.detail):null,()=>{if(cueRender(0))transport.toggle();});
+}
+// The song transport above the timeline: one Play for the song across every tool, its position, tempo and
+// meter, what the transport is playing now and whether this revision plays live.
+function songBar(detail){
+  const render=detail.current_candidate||detail.newest_render;
+  const songControl=(id,glyph,label,shortcut,extra='')=>`<button type="button" id="${id}" data-action="${id}" ${shortcut?`data-shortcut="${shortcut}"`:''} title="${label}" aria-label="${label}" ${extra}>${icon(glyph)}</button>`;
+  return `<div class="song-transport" id="song-transport" role="toolbar" aria-label="Song transport" data-area="monitor">
+    <div class="song-transport-controls">${songControl('song-start','restart','Return to the start (Home)','','aria-keyshortcuts="Home"')}${songControl('song-play','play','Play the song','transport.play','class="song-play"')}${songControl('song-stop','stop','Stop and return to the start (Esc)','','aria-keyshortcuts="Escape"')}</div>
+    <div class="song-readout num" aria-live="off"><output id="song-position" class="song-position" title="Position: bar and beat">1.1</output><output id="song-clock" class="song-clock" title="Elapsed time and length">0:00.0</output></div>
+    <div class="song-meta num"><span id="song-tempo" class="song-tempo" title="Tempo at the playhead; edit it in the Tempo lane">${escape(tempoText(detail.project.tempo))}</span><span id="song-meter" class="song-meter" title="Meter at the playhead">${escape(detail.project.meter)}</span></div>
+    <span id="song-source" class="badge song-source" role="status" data-source="idle">Song</span>
+    <button type="button" id="song-monitor" data-action="song-monitor" ${render?'':'disabled'} title="${escape(monitorTitle(detail))}">${icon('master')}<span class="label-text">Monitor</span></button>
+    <small id="song-state" class="song-state" data-song-state="">${escape(songPlayer.status.text||'')}</small></div>`;
+}
+function monitorTitle(detail){
+  const render=detail.current_candidate||detail.newest_render;
+  return render?`Play the rendered Monitor (R${render.revision}, ${detail.current_candidate?'current':'outdated'}) from the playhead: mix, effects and mastering`
+    :'No render yet: Render to hear the mix and mastering';
+}
+function paintSongBar(){
+  const bar=$('song-transport');
+  if(!bar||!state.detail)return;
+  const monitor=$('song-monitor'), title=monitorTitle(state.detail);
+  if(monitor.title!==title){monitor.title=title;monitor.disabled=!(state.detail.current_candidate||state.detail.newest_render);}
+  const status=songPlayer.detail?.revision===state.detail.revision?songPlayer.status:{state:'preparing',text:'Opening this revision…'};
+  const node=$('song-state');
+  if(node.dataset.songState!==status.state||node.textContent!==status.text){
+    node.dataset.songState=status.state;node.textContent=status.text;node.title=status.text;
+    node.className=`song-state${['partial','unsupported','legacy'].includes(status.state)?' warning':''}`;
+  }
+  bar.dataset.songState=status.state;
+  paintSongPosition(transport.context(),transport.time());
+}
+function paintSongPosition(context,seconds){
+  const bar=$('song-transport');
+  if(!bar||!state.detail)return;
+  const p=state.detail.project, map=timeMap(p);
+  const beat=playhead?.beat(state.detail);
+  const at=beat!=null?map.seconds(beat):songPlayer.detail?.project.id===p.id?songPlayer.time():0;
+  const where=positionOf(map,at);
+  const source=sourceOf(context,{project:p.id,live:songLive()});
+  const song=source.id==='song', playing=song&&transport.active();
+  const pending=song&&songPlayer.wanted;
+  const text=(id,value)=>{const n=$(id);if(n&&n.textContent!==value)n.textContent=value;};
+  text('song-position',`${where.bar}.${where.within}`);
+  text('song-clock',`${where.clock} / ${positionOf(map,map.seconds(p.beats)).clock}`);
+  text('song-tempo',tempoText(where.tempo));
+  text('song-meter',where.meter);
+  const badge=$('song-source');
+  if(badge.dataset.source!==source.id||badge.textContent!==source.label){
+    badge.dataset.source=source.id;badge.textContent=source.label;badge.className=`badge song-source ${source.tone}`.trim();
+    badge.title=source.id==='song'?'The transport plays this revision live':source.id==='monitor'?'The transport plays a rendered Monitor':source.id==='idle'?'Play starts the song from the playhead':'The transport plays something else; Play switches to the song';
+  }
+  const play=$('song-play'), label=pending?'Preparing the song…':playing?'Pause the song':'Play the song';
+  if(play.title!==label){
+    play.innerHTML=icon(playing?'pause':'play');play.title=label;play.setAttribute('aria-label',label);
+    play.setAttribute('aria-pressed',String(playing));
+  }
+  play.toggleAttribute('data-pending',pending);
+  play.disabled=!songLive()&&!(state.detail.current_candidate||state.detail.newest_render);
+  $('song-stop').disabled=!song;
+}
+function playSong(){
+  if(holdsSong())return transport.toggle();
+  if(cueSong(null,true))return true;
+  // An older composition, or one whose material plays only in a render, plays its render.
+  if(cueRender(0)){transport.toggle();return true;}
+  notice(songPlayer.status.text||'Nothing to play yet.');
+  return false;
+}
+function songToStart(){
+  if(holdsSong()||!transport.context()){if(!cueSong(0))transport.jump(0);}
+  else transport.jump(0);
+  paintSongBar();
+  return true;
 }
 const levels=new Map();
 function renderLevelRow(detail){
@@ -765,7 +868,7 @@ function studioFrame(projects, detail, production){
     ${resizeHandle('resources')}<div class="section-heading"><h2>Resources</h2></div>
     <div id="resource-content">${project.schema_version===2?composition.patterns(detail):'<p class="quiet">Pattern placements require a v2 composition.</p>'}</div>
     <div class="tools">${iconButton('library','Open Library','nav','Library')}${iconButton('sung','Open voices','voices')}${iconButton('microphone','Vocal authoring','open-vocal-editor')}</div></aside>
-    <div class="studio-center">${composition.toolbar(detail)}
+    <div class="studio-center">${songBar(detail)}${composition.toolbar(detail)}
     ${composition.arrange(detail)}
     <section class="detail-dock" id="detail-dock" data-area="notes" ${panels.editor?'':'hidden'}>${resizeHandle('editor')}
       <div class="section-heading"><h2>Detail editor</h2><span class="detail-subject" id="detail-subject">${escape(detailSubject(detail))}</span>${button('Close','panel','editor')}</div>
@@ -917,6 +1020,7 @@ async function renderWorkspace(tab) {
       detail.presentation=presentation;
       if(production)production.project=detail.project.id;
       state.detail=detail;state.production=production;state.jobs=jobs;jobEvents.watch(jobs);
+      syncSong(detail);
       area.innerHTML=studioFrame(projects,detail,production);
       void dock.attach($('creative-dock-slot'),detail).then(()=>renderPanels());
       renderStudioSelection();renderPanels();contextBar();paintTrackControls();
@@ -967,7 +1071,7 @@ async function updateJobs(next){
     const turn=state.turn, detail=await op('project',{project_id:finished.project});
     if(turn!==state.turn||state.detail?.project.id!==detail.project.id)return contextBar();
     Object.assign(state.detail,{current_candidate:detail.current_candidate,rendered_revision:detail.rendered_revision,rendered_source:detail.rendered_source,newest_render:detail.newest_render,render_stale:detail.render_stale});
-    renderStudioSelection();repaintLevel();
+    renderStudioSelection();repaintLevel();paintRenderControl();
   }
   // Charts are drawn after the render is ready (0.14.1); show them in Review once they are drawn.
   const drawn=jobs.find(job=>drawing.has(job.id)&&job.charts!=='pending'&&job.project===state.project);
@@ -1119,6 +1223,10 @@ const actions = {
   'inspector-view':value=>showStudioInspector(value),
   'review-toggle':()=>showStudioInspector(inspectorShows==='review'&&!inspector.hidden?'selection':'review'),
   'follow-playhead':()=>playhead.toggleFollow(),
+  'song-play':()=>playSong(),
+  'song-start':()=>songToStart(),
+  'song-stop':()=>{transport.stop();paintSongBar();},
+  'song-monitor':()=>{const at=playhead.beat(state.detail);if(cueRender(at!=null?timeMap(state.detail.project).seconds(at):0))transport.toggle();},
   understanding:value=>understanding.command(value,state.detail),
   performance:value=>performanceUI.command(value,state.detail).catch(error=>notice(error.message,true)),
   nav:tab=>navigate(tab), select:async id=>{await select(id);if(state.tab==='Atlas')fillLibrary();},
@@ -1607,7 +1715,17 @@ const editableStudio=()=>state.tab==='Studio'&&state.detail&&!state.detail.prote
 const outsideDock=event=>!event.target.closest?.('.creative-dock');
 const runCommand=command=>composition.command({dataset:{command}},state.detail).catch(error=>notice(error.message,true));
 installShortcuts({studio:()=>state.tab==='Studio'});
-registerAction('transport.play',{run:()=>transport.toggle()});
+registerAction('transport.play',{run:()=>state.tab==='Studio'&&state.detail&&!transport.context()?playSong():transport.toggle()});
+// Home and Escape act on the song transport only where nothing else claims them: outside text, Clips, sliders,
+// menus, editors, the timeline and the dock, with no sheet, dialog, menu, scrub or musical keys open.
+const transportKeyFree=event=>state.tab==='Studio'&&Boolean(state.detail)&&!event.defaultPrevented&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey
+  &&!event.target.closest?.('input,textarea,select,[contenteditable],.music-block,.section-marker,[role=slider],[role=separator],[role=menu],details[open],dialog,.creative-dock,#detail-dock,.arrangement-scroll,.piano-scroll,[data-beat-maker],[data-take-scroll]')
+  &&!document.querySelector('dialog[open],[aria-modal=true],.shell.nav-open,details.toolbar-menu[open]')&&!document.body.classList.contains('musical-keys')&&!transport.scrubbing();
+document.addEventListener('keydown',event=>{
+  if(!['Home','Escape'].includes(event.key)||!transportKeyFree(event))return;
+  if(event.key==='Home'){event.preventDefault();songToStart();return;}
+  if(transport.active()){event.preventDefault();transport.stop();paintSongBar();}
+});
 // Inside the creative dock, Delete and Undo belong to the draft (its editor has its own keys); they never edit the arrangement
 // from there (#65).
 registerAction('composition.undo',{available:event=>editableStudio()&&outsideDock(event)&&state.detail.can_undo,run:()=>runCommand('composition_undo')});
