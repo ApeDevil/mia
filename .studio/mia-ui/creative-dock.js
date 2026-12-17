@@ -719,7 +719,8 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     mountMicrophone();
   }, true);
   root.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || event.defaultPrevented || !event.target.closest('.creative-dock-bar') || event.target.matches('input,select,textarea')) return;
+    const layer = event.target.closest('.creative-dock-bar') || tool === 'beats' && event.target.closest('.creative-dock');
+    if (event.key !== 'Escape' || event.defaultPrevented || !layer || event.target.matches('input,select,textarea')) return;
     event.preventDefault();
     void api.close();
   });

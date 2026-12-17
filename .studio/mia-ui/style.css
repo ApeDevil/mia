@@ -1457,6 +1457,7 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 [data-docs=on] :is(#context, #notice, p[role=status])[data-doc]:empty { outline:none }
 
 :is(.resource-panel,.detail-dock) > .section-heading h2 { font:var(--type-panel-title) }
+.detail-dock > .section-heading .detail-subject { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-3); margin-inline-start:var(--space-2) }
 
 .glyph-label > .icon, .beat-steps > .icon { margin-inline-end:var(--space-1); color:var(--text-3) }
 .beat-strokes button { display:inline-flex; align-items:center; gap:var(--space-1) }

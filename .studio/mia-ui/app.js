@@ -20,6 +20,7 @@ import {LAYOUT, arrangementShare, normalizeLayout, shareOf, sideAreas, stepValue
 import {createArrangementCreator, creationTargets} from "/arrangement-create.js";
 import {STUDIO_VIEWS, VIEW_AREAS, readStudioRoute, studioRouteParams, toolForSelection} from "/studio-model.js";
 import {placedRhythm} from "/beat-maker-model.js";
+import {clipEditor, clipSelector, clipTarget, editorSubject, selectedClip} from "/clip-editing.js";
 import {continueStrip,projectDirectory,projectDetails,projectSelect,mixer,reviewMarkup} from "/workspace.js";
 import {createJobEvents} from "/job-events.js";
 import {createDocsMode} from "/docs-mode.js";
@@ -543,6 +544,34 @@ function returnFocus(){
   const target=(selector&&view.querySelector(selector))||view.querySelector('.music-block[aria-pressed=true]')||$('arrangement-scroll');
   target?.focus({preventScroll:true});
 }
+let editorOpener=null;
+function detailSubject(detail){
+  return editorSubject(clipEditor(detail.project,selectedClip(composition.selection)),composition.state(detail).pattern?.revision);
+}
+async function editInPlace(block){
+  const detail=state.detail, target=clipTarget(block);
+  if(!detail||!target)return;
+  const selection=composition.selection;
+  if(selection.context!==target.command||String(selection[target.command])!==target.value)
+    await composition.command({dataset:{command:target.command,value:target.value}},detail);
+  if(state.detail!==detail)return;
+  const editor=clipEditor(detail.project,target,{writable:!detail.protected,placedRhythm});
+  if(editor?.surface==='beats'){toolOpener=view.querySelector(clipSelector(target));editorOpener=null;return creator.editRhythm(editor.id);}
+  editorOpener=target;
+  if(!panels.editor)togglePanel('editor');
+  const content=$('detail-content');
+  (content?.querySelector('.piano-event[aria-pressed=true]')||content?.querySelector('.piano-event')||content?.querySelector('input,select,textarea,button'))?.focus({preventScroll:true});
+  $('detail-dock')?.scrollIntoView({block:'nearest'});
+}
+async function closeEditor(){
+  const target=editorOpener||selectedClip(composition.selection), selector=clipSelector(target);
+  editorOpener=null;
+  if(panels.editor)togglePanel('editor');
+  const selection=composition.selection;
+  if(selector&&view.querySelector(selector)&&selection.context!==target.command)
+    await composition.command({dataset:{command:target.command,value:target.value}},state.detail);
+  ((selector&&view.querySelector(selector))||view.querySelector('.arrangement-scroll .music-block[aria-pressed=true]')||$('arrangement-scroll'))?.focus({preventScroll:true});
+}
 async function openTool(tool,control){
   toolOpener=control;
   const detail=state.detail, p=detail?.project;
@@ -601,6 +630,7 @@ function renderStudioSelection(){
     const replacement=editor.querySelector('.piano-scroll');
     if(offset&&replacement)[replacement.scrollLeft,replacement.scrollTop]=offset;
   }
+  if($('detail-subject'))$('detail-subject').textContent=detailSubject(state.detail);
   for(const node of view.querySelectorAll('.music-block[data-command],.track-head[data-command]')){
     const key=node.dataset.command;
     const value=composition.selection[key];
@@ -635,7 +665,7 @@ function studioFrame(projects, detail, production){
     <div class="studio-center">${composition.toolbar(detail)}
     ${composition.arrange(detail)}
     <section class="detail-dock" id="detail-dock" data-area="notes" ${panels.editor?'':'hidden'}>${resizeHandle('editor')}
-      <div class="section-heading"><h2>Detail editor</h2>${button('Close','panel','editor')}</div>
+      <div class="section-heading"><h2>Detail editor</h2><span class="detail-subject" id="detail-subject">${escape(detailSubject(detail))}</span>${button('Close','panel','editor')}</div>
       <div id="detail-content">${composition.editor(detail)+studioInstruments(detail)}</div></section>
     ${dock.open?'<div id="creative-dock-slot"></div>':''}</div></div>`;
 }
@@ -917,7 +947,7 @@ const actions = {
   pan:value=>{state.dx+=Number(value);fillLibrary();},'pan-y':value=>{state.dy+=Number(value);fillLibrary();},
   reset:()=>{state.zoom=1;state.dx=state.dy=0;fillLibrary();},
   'experiment-play':value=>{const [id,i]=value.split(':');const exp=state.experiments.find(e=>e.id===id);const v=exp.variants[i];audition(exp.source.name+' · '+v.changes[exp.parameter],v.audio?audioURL(v.audio):previewURL(v.preview),v.preview);},
-  panel:key=>togglePanel(key),
+  panel:(key,control)=>key==='editor'&&panels.editor&&control?.closest?.('#detail-dock')?closeEditor():togglePanel(key),
   'creative-dock':(tool,control)=>openTool(tool,control),
   'track-mix':async id=>{
     await composition.command({dataset:{command:'track',value:id}},state.detail);
@@ -938,7 +968,12 @@ const actions = {
   'open-project':id=>{chooseProject(id);state.scrollToProject=true;return navigate('Projects');},
   'open-studio':id=>{chooseProject(id);return navigate('Studio','Arrangement');},
   'new-project':()=>newProject.open(),
-  'open-detail':()=>{if(state.mode==='Arrangement'&&!panels.editor)togglePanel('editor');else if(state.mode!=='Arrangement')return navigate('Studio','Editor');},
+  'open-detail':()=>{
+    if(state.mode!=='Arrangement')return navigate('Studio','Editor');
+    const block=view.querySelector(clipSelector(selectedClip(composition.selection)));
+    if(block)return editInPlace(block);
+    if(!panels.editor)togglePanel('editor');
+  },
   'run-monitor':async run=>{
     const project=state.project;
     await navigate('Studio','Mixer');
@@ -1297,8 +1332,8 @@ document.addEventListener('pointerup',async event=>{
 
 });
 document.addEventListener('dblclick',event=>{
-  const block=event.target.closest('.music-block:is([data-command=clip],[data-command=phrase])');
-  if(block&&!panels.editor)togglePanel('editor');
+  const block=event.target.closest('.arrangement-scroll .music-block');
+  if(block&&clipTarget(block)&&state.tab==='Studio'&&state.mode==='Arrangement')editInPlace(block).catch(error=>notice(error.message,true));
 });
 document.addEventListener('wheel',event=>{
   const atlas=event.target.closest('#atlas');
@@ -1326,6 +1361,13 @@ document.addEventListener('keydown',async event=>{
     const target=neighbourBlock(block,event.key);
     if(target){event.preventDefault();target.focus();target.scrollIntoView({block:'nearest',inline:'nearest'});}
     return;
+  }
+  if(event.key==='Enter'&&!event.altKey&&!event.shiftKey&&!event.ctrlKey&&!event.metaKey&&state.tab==='Studio'&&state.mode==='Arrangement'
+    &&clipTarget(event.target)&&event.target.closest('.arrangement-scroll')&&event.target.getAttribute('aria-pressed')==='true'){
+    event.preventDefault();editInPlace(event.target).catch(error=>notice(error.message,true));return;
+  }
+  if(event.key==='Escape'&&state.tab==='Studio'&&panels.editor&&event.target.closest('#detail-dock')){
+    event.preventDefault();closeEditor().catch(error=>notice(error.message,true));return;
   }
   if(event.key==='Escape'&&state.tab==='Studio'&&event.target.closest('.arrangement-scroll')){
     composition.clearSelection?.();renderStudioSelection();return;
