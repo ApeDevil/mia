@@ -20,6 +20,13 @@ export const viewTabs = (entries, current, action, label='Workspace views') =>
 // the workspace's own actions at the end. It wraps only when the width runs out; the title is never repeated.
 export const workspaceBar = ({title, tabs='', context='', actions=''}) =>
   `<header class="workspace-bar"><h1>${escape(title)}</h1>${tabs}${context?`<div class="workspace-bar-context">${context}</div>`:''}${actions?`<div class="workspace-bar-actions">${actions}</div>`:''}</header>`;
+const SEPARATORS = Object.freeze({
+  inspector: ['vertical', 'Inspector width', 'inspector'], resources: ['vertical', 'Resources width', 'resource-panel'],
+  editor: ['horizontal', 'Detail editor height', 'detail-dock'], creative: ['horizontal', 'Arrangement and tool proportion', 'creative-dock']});
+export const resizeHandle = key => {
+  const [orientation, label, controls] = SEPARATORS[key];
+  return `<div class="resize-handle" data-resize="${key}" role="separator" tabindex="0" aria-orientation="${orientation}" aria-label="${label}" aria-controls="${controls}" title="${label}: drag, or use the arrow keys; double-click to reset"></div>`;
+};
 export const option = (value,label,selected) =>
   `<option value="${escape(value)}" ${value===selected?'selected':''}>${escape(label)}</option>`;
 export const options = (entries,current) => entries.map(([id,label])=>option(id,label,current)).join('');

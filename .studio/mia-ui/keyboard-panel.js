@@ -8,7 +8,7 @@
 // transport's source and "All notes off" release everything. Auditioning never writes: only "Add notes" applies one
 // exact-revision composition batch (one revision, one undo step). Controller settings, calibrations and imported
 // keymaps are browser-local preferences and never reach the score or the server.
-import {escape, icon, preference, remember} from '/ui.js';
+import {escape, icon, preference, remember, resizeHandle} from '/ui.js';
 import {DEFAULT_SETTINGS, DYNAMICS, FALLBACK_SCALES, CHROMATIC, RESERVED_CODES, REGISTERS, codeLabel,
   diagnose, survey, vilBinding, applyControl, createNoteState, noteName, chordName,
   tonalChoices, rootNames, scaleNotes} from '/keyboard-model.js';
@@ -932,7 +932,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     const layout = profile.layout;
     const kind = 'Your keyboard';
     const notesUsed = [...mapped.actions.values()].filter(a => a.type === 'note').length, controls = mapped.actions.size - notesUsed;
-    return `<div class="resize-handle" data-resize="inspector" title="Drag to resize inspector"></div>
+    return `${resizeHandle('inspector')}
       <div class="kb-inspector" data-kb-inspector>
       <p class="eyebrow">Keyboard profile</p><h2>${escape(layout.name)}</h2>
       <p><span class="badge" data-kb-kind="${escape(layout.kind)}">${escape(kind)}</span></p>
