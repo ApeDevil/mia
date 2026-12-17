@@ -244,14 +244,21 @@ export const DOCS = Object.freeze({
   'beats.circle': {title: 'Beat circle', text: [
     'The loop runs clockwise from the top. The outer scale marks the counted beats of the meter (the bar line is longer); each Ring’s steps sit at equal angles.',
     'A filled dot is struck, a ringed one accented, a hollow one rests, and an arc holds the stroke before it for longer. Click a step to apply the chosen stroke (Shift: Hold, Alt: Accent); click it again to rest.',
-    'Keyboard: Left and Right move along a Ring, Up and Down to the Ring outside or inside, Enter or Space applies the stroke and Delete rests.'], see: ['beats.stroke']},
+    'Keyboard: Left and Right move along a Ring, Up and Down to the Ring outside or inside, Enter or Space applies the stroke and Delete rests. Keys 1 to 4, Shift+R and T act only inside the Beat Maker.',
+    'When the loop is stopped the centre shows the current Ring’s sound.'], see: ['beats.stroke', 'beats.division']},
   'beats.stroke': {title: 'Stroke', text: [
     'What a click on a step does: Hit, Accent (louder), Hold (the stroke before it lasts through this step) or Rest (silence).',
-    'A struck step sounds until its step and its holds end, so a rest is always silent.']},
+    'A struck step sounds until its step and its holds end, so a rest is always silent.',
+    'Keys 1 to 4 choose Hit, Accent, Hold or Rest while the focus is in the Beat Maker; Shift+R adds a Ring and T switches the current Ring between straight and triplet.']},
   'beats.rings': {title: 'Rings', text: [
     'Up to four Rings, outermost first. Steps (1 to 24) divide the loop: 4 in a bar of 4/4 are quarter notes, 8 are eighths, 12 are eighth-note triplets, 3 lays three even strokes across the bar.',
     'Changing the steps keeps every stroke that still falls on a step. Each Ring plays the click or a percussive Sound Object, prepared once and checked by its checksum; mute and remove are per Ring.',
     'Percussion Sound Objects can become the Ring’s Instrument in the project. The click and the sounds under Audition only are for listening: give such a Ring a percussion Sound Object or a percussion Track before adding it.']},
+  'beats.sound': {title: 'Sound of a Ring', text: [
+    'Each choice shows a glyph for what the sound is (kick, snare, tom, hi-hat, cymbal, clap, snap, drop, shaker or click) beside its name; a sound Mia cannot place gets the plain percussion glyph. The same glyph marks the Ring in the circle and its percussion Track in the arrangement.',
+    'Open the list with Enter, Space or the arrow keys; move with the arrow keys, Home, End or by typing the name; Enter chooses and Esc closes.'], see: ['beats.rings']},
+  'beats.division': {title: 'Straight or triplet', text: [
+    'Switches the current Ring between straight steps and triplet steps of the same span: 8 eighths become 12 eighth-note triplets and back. Strokes on steps both divisions share stay. A step count without a counterpart between 1 and 24 cannot switch.']},
   'beats.presets': {title: 'Start from', text: ['Replaces the Rings with a straight, a shuffled triplet or a three-against-four rhythm; the sounds chosen for the first Rings stay.']},
   'beats.play': {title: 'Play the loop', text: [
     'Loops the rhythm on the shared transport from the dock’s insertion point, at the tempo and meter the composition’s Tempo Map gives there. Edits are heard from the next step; Stop silences every stroke at once.',
@@ -505,10 +512,12 @@ export const TARGETS = Object.freeze([
   ['[data-beat=stroke]', 'beats.stroke'],
   ['.beat-ring-row, [data-beat=add-ring]', 'beats.rings'],
   ['[data-beat=preset]', 'beats.presets'],
+  ['[data-glyph-select=beat-sound]', 'beats.sound'],
+  ['[data-beat=division]', 'beats.division'],
   ['[data-beat=play], [data-beat=stop], [data-beat-where]', 'beats.play'],
   ['[name=beat-bars]', 'beats.bars'],
   ['.beat-song', 'beats.song'],
-  ['[data-beat=add], [data-beat-arrange], [name=beat-track], [name=beat-repeats], [name=beat-extend], [data-beat=undo]', 'beats.add'],
+  ['[data-beat=add], [data-beat-arrange], [data-glyph-select=beat-track], [name=beat-repeats], [name=beat-extend], [data-beat=undo]', 'beats.add'],
   ['[data-beat=update], [data-beat=edit-stop], [name=beat-everywhere], [data-action=beat-edit]', 'beats.edit'],
   ['[data-take-form=keep]', 'take.keep'],
   ['.kb-mode-note', 'keyboard.musical-keys'],

@@ -55,7 +55,11 @@ async function main() {
   const inspect = project => call('composition_inspect', {project_id: project});
   const message = () => page.textContent(`${B} [data-beat-message]`);
   const ready = sound => page.waitForFunction(id => globalThis.miaDockProbe.beats.sounds().some(s => s.id === id && s.state !== 'loading'), sound, {timeout: 120000});
-  const choose = async (ring, sound) => { await page.selectOption(`${B} [name=beat-sound][data-ring="${ring}"]`, sound); await ready(sound); await settle(); };
+  const pick = async (name, ring, value) => {
+    await page.click(`${B} [data-glyph-select=${name}][data-ring="${ring}"] .glyph-select-button`);
+    await page.click(`${B} [data-glyph-select=${name}][data-ring="${ring}"] [role=option][data-value="${value}"]`);
+  };
+  const choose = async (ring, sound) => { await pick('beat-sound', ring, sound); await ready(sound); await settle(); };
   const stepClick = async (ring, s) => {
     const area = page.locator(`${B} .beat-step[data-ring="${ring}"][data-step="${s}"] .beat-hit-area`);
     await area.scrollIntoViewIfNeeded();
@@ -99,8 +103,8 @@ async function main() {
     await page.waitForSelector(`${B} [data-beat-arrange]`);
     check('choosing Beat Maker opens it in the dock at the position', (await page.evaluate(() => globalThis.miaDockProbe.state())).tool === 'beats'
       && (await page.textContent(`${B} [data-beat-placement]`)).includes('From bar 1.1 to bar 2.1'));
-    await page.waitForSelector(`${B} [name=beat-sound][data-ring="0"] optgroup`, {state: 'attached', timeout: 60000});
-    const options = await page.$$eval(`${B} [name=beat-sound][data-ring="0"] optgroup`, nodes => nodes.map(n => [n.label, [...n.querySelectorAll('option')].map(o => o.value)]));
+    await page.waitForSelector(`${B} [data-glyph-select=beat-sound][data-ring="0"] [role=group]`, {state: 'attached', timeout: 60000});
+    const options = await page.$$eval(`${B} [data-glyph-select=beat-sound][data-ring="0"] .glyph-group`, nodes => nodes.map(n => [n.querySelector('.glyph-group-name').textContent, [...n.querySelectorAll('[role=option]')].map(o => o.dataset.value)]));
     check('graph percussion Sound Objects are offered as Instruments, the legacy ones for the audition only',
       options[0][0] === 'Percussion Sound Objects' && options[0][1].includes('graph-low-punch') && options[0][1].includes('graph-paper-snap') && options[1][0] === 'Audition only' && options[1][1].includes('felt-tick'), JSON.stringify(options));
 
@@ -301,8 +305,9 @@ async function main() {
       && JSON.stringify(onLow[0]) === JSON.stringify(w1.clips.find(c => c.track === lowTrack)) && w2.tracks.length === 3, JSON.stringify(onLow));
     await page.click(`${B} [data-beat=edit-stop]`);
     await page.evaluate(() => globalThis.miaDockProbe.setAnchor(6));
-    await page.selectOption(`${B} [name=beat-track][data-ring="0"]`, lowTrack);
-    await page.selectOption(`${B} [name=beat-track][data-ring="1"]`, lowTrack);
+    await pick('beat-track', 0, lowTrack);
+    await settle();
+    await pick('beat-track', 1, lowTrack);
     await settle();
     await add();
     const w3 = (await inspect(waltz)).project;
