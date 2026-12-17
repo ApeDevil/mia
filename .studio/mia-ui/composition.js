@@ -262,6 +262,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
   function editor(detail) {
     const {p,pattern,event,versions}=state(detail);
     if(selection.context==='phrase')return vocalPhraseMarkup(detail,selection,voices(),vocalAudition());
+    if(selection.context==='audioClip')return audioEditor(detail);
     if(p.schema_version!==2) {
       if(!p.tracks.length||detail.protected)return '<p class="empty">This legacy arrangement can be played and inspected.</p>';
       const token=preview?.revision===detail.revision?preview:null;
@@ -271,6 +272,21 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
         ${token?`<p>Timed events match exactly. ${token.proposed.patterns.length} Patterns and ${token.proposed.clips.length} Clips proposed.</p>${btn("Apply migration","migration_apply")}`:""}</section>`;
     }
     return patternEditor(p,pattern,event,versions,!detail.protected)+(understanding?.editorPanels(detail)||'');
+  }
+
+  function audioEditor(detail) {
+    const audio=detail.project.audio_clips?.find(item=>item.id===selection.audioClip);
+    if(!audio)return '<p class="empty">Select an Audio Clip to edit it.</p>';
+    const f=(label,name)=>field(label,name,audio[name],name==='gain_db'?-72:0);
+    const facts=`<p class="muted">Frames ${audio.source_start}–${audio.source_end} of ${escape(audio.asset)} · ${audio.source_rate} Hz</p>`;
+    if(detail.protected)return `<section class="surface audio-clip-editor"><h3>${icon('audio')}Audio Clip</h3>${facts}</section>`;
+    return `<section class="surface audio-clip-editor"><h3>${icon('audio')}Audio Clip</h3>${facts}
+      ${form('audio_clip_edit',f('Start beat','start')+f('First source frame','source_start')+
+        f('End source frame','source_end')+f('Repeats','repeats')+f('Gain dB','gain_db')+
+        f('Fade-in frames at 48 kHz','fade_in')+f('Fade-out frames at 48 kHz','fade_out'),'Apply audio edit')}
+      ${form('audio_clip_duplicate',field('Copy at beat','start',audio.start),'Duplicate Audio Clip')}
+      ${form('audio_clip_split',field('Split at source frame','source_frame',Math.floor((audio.source_start+audio.source_end)/2)),'Split Audio Clip')}
+      <div class="tools">${button('Open source in Sample Lab','sample-source',audio.asset)}${btn('Remove Audio Clip','audio_clip_remove')}</div></section>`;
   }
 
   function phraseSelection(detail) {
@@ -339,16 +355,10 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     }
     const audio=p.audio_clips?.find(c=>c.id===selection.audioClip);
     if(selection.context==='audioClip'&&audio) {
-      const f=(label,name)=>field(label,name,audio[name],name==='gain_db'?-72:0);
       return header(track?.name||'Audio Clip','Audio Clip')+
-        fields([['Source rate',audio.source_rate+' Hz'],['Pinned checksum',audio.sha256.slice(0,12)]])+
-        button('Open source in Sample Lab','sample-source',audio.asset)+
-        (detail.protected?'':form('audio_clip_edit',f('Start beat','start')+f('First source frame','source_start')+
-          f('End source frame','source_end')+f('Repeats','repeats')+f('Gain dB','gain_db')+
-          f('Fade-in frames at 48 kHz','fade_in')+f('Fade-out frames at 48 kHz','fade_out'),'Apply audio edit')+
-          form('audio_clip_duplicate',field('Copy at beat','start',audio.start),'Duplicate Audio Clip')+
-          form('audio_clip_split',field('Split at source frame','source_frame',Math.floor((audio.source_start+audio.source_end)/2)),'Split Audio Clip')+
-          btn('Remove Audio Clip','audio_clip_remove'))+disclose(audio);
+        fields([['Placement',`${audio.anchor==='time'?audio.start_seconds+' s':'Beat '+audio.start} · ${audio.repeats>1?audio.repeats+' repeats':'once'}`],['Gain',audio.gain_db+' dB'],
+          ['Source rate',audio.source_rate+' Hz'],['Pinned checksum',audio.sha256.slice(0,12)]])+
+        `<div class="tools">${button(detail.protected?'Show Audio Clip':'Edit Audio Clip','open-detail','','primary')}${button('Open source in Sample Lab','sample-source',audio.asset)}</div>`+disclose(audio);
     }
     if(selection.context==='clip'&&clip) {
       return header(source.name,'Pattern clip')+fields([['Placement',`Beat ${clip.start} · ${clip.duration} beats`],['Track',track?.name],
