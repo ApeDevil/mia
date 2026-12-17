@@ -64,6 +64,11 @@ export const DOCS = Object.freeze({
     'Select a passage by Shift-dragging on the ruler, by dragging or arrowing its edges, or in the bars menu: type the first and last bar, take four bars from the insertion point, or the selected Clip or Section. A position before the selection plays into it.',
     'Edits while looping take effect at once. The selection and Loop are kept in this browser for each project and never change the song or a render. With Keyboard or Voice open, L switches the recording loop instead.'],
     see: ['song.places', 'song.transport']},
+  'song.mix': {title: 'Live mix and Preview', text: [
+    'Temporary listening on the live song, while it keeps playing: Mute, Solo and a volume trim per Track (the Mixer’s Live song rows and the Track headers), and Preview.',
+    'Preview (P) hears the selected Clip alone, looped as the selection, or the selected Track alone; P again or Restore mix puts back the mix and what Play covered. Preview in a Mixer row hears that Track alone.',
+    'Nothing here is saved: the song, its renders and its saved mix stay as they are. Saved gain and pan are the Track mix in the inspector.'],
+    see: ['studio.track-monitor', 'song.range', 'studio.mixer']},
   'song.source': {title: 'Now playing', text: [
     'What the transport plays: Song · live (this revision, no render), Monitor · rendered (a render, its revision named), Beat Maker preview (the draft loop, not the song) or another audition. Play in the song transport always switches to the song.']},
   'transport.controls': {title: 'Play controls', text: ['Play, pause, stop and return to the start of the queued audio.']},
@@ -93,8 +98,8 @@ export const DOCS = Object.freeze({
     'The saved gain and pan of the Track. Click it to select the Track and edit its gain, pan, bus and effects in the inspector; the change is a new revision and is heard after the next render.',
     'When a named Production renders the song, the Mixer edits its channels instead.'], see: ['studio.inspector', 'production.select']},
   'studio.track-monitor': {title: 'Mute and Solo', text: [
-    'M mutes and S solos the Track while you listen to the stems of a render in the Mixer. They are temporary: nothing is saved, the score and the Production stay as they are, and the next render is not affected.',
-    'They work only when the Mixer monitors a stem of this Track. Without one they are dashed; pressing them opens the Mixer to load the stems. Mute wins over Solo, and several soloed Tracks play together.'], see: ['studio.mixer', 'stems.monitor']},
+    'M mutes and S solos the Track in the live song, or in the stems of a render while the Mixer monitors them. They are temporary: nothing is saved, the score and the Production stay as they are, and the next render is not affected.',
+    'Mute wins over Solo, and several soloed Tracks play together: solo both beat Tracks to hear the beat alone. The level shows the Track as it is heard. Restore mix in the song transport or the Mixer puts every Track back. A legacy composition has no live song: load a render’s stems in the Mixer instead.'], see: ['song.mix', 'studio.mixer', 'stems.monitor']},
   'studio.track-arm': {title: 'Arm for recording', text: [
     'Arms the Track: Voice opens for an Audio Track and LYNXtone for a pitched Track, both adding their recording to this Track. Arming records nothing; press Record in the tool to start.',
     'Pressing it again closes the tool. Tracks that neither tool can record onto, a protected song and a legacy composition show why instead.'], see: ['dock.microphone', 'dock.keyboard']},
@@ -313,12 +318,12 @@ export const DOCS = Object.freeze({
     'Switches the current Ring between straight steps and triplet steps of the same span: 8 eighths become 12 eighth-note triplets and back. Strokes on steps both divisions share stay. A step count without a counterpart between 1 and 24 cannot switch.']},
   'beats.presets': {title: 'Start from', text: ['Replaces the Rings with a straight, a shuffled triplet or a three-against-four rhythm; the sounds chosen for the first Rings stay.']},
   'beats.play': {title: 'Play the loop', text: [
-    'Loops the rhythm on the shared transport from the dock’s insertion point, at the tempo and meter the composition’s Tempo Map gives there. Edits are heard from the next step; Stop silences every stroke at once.',
-    'The transport’s Play, Stop and volume control the loop too; loading another source stops it.'], see: ['transport', 'beats.bars']},
+    'Loops the rhythm from the dock’s insertion point, at the tempo and meter the composition’s Tempo Map gives there. Edits are heard from the next step; Stop silences every stroke at once.',
+    'While the song plays, Play joins it as a layer on its bars and the song keeps playing; Stop takes the loop out again. With the song stopped and With the song off, the loop plays alone on the shared transport, whose Play, Stop and volume control it too.'], see: ['beats.song', 'transport', 'beats.bars']},
   'beats.bars': {title: 'Bars', text: ['How many bars of the meter at the insertion point one turn of the circle lasts. A placed rhythm keeps its length while it is open.']},
   'beats.song': {title: 'With the song', text: [
-    'Plays the loop over the current render of this revision: the passage of the song under the loop repeats with it, on the same clock and from the same start. Without a render of this revision, render the project first.',
-    'If the loop passes the end of the render it plays alone.']},
+    'Plays the loop as a layer over the live song from the insertion point, without rendering: the song starts there and the loop sounds on its bars, through its Loop and selection, edits and seeks. Stop ends both.',
+    'While a placed rhythm is open, its Clips from there on are muted in the song, so the beat is heard once, as you edit it. Layering ends when the song stops.']},
   'beats.add': {title: 'Add to Arrangement', text: [
     'Each sounding Ring becomes a Pattern of percussion triggers on its own Track, placed as Clips from the loop’s start, Times in a row. A new Track plays the Ring’s percussion Sound Object as a sampler at its own pitch; the project keeps one such Instrument per sound. Choose an existing percussion Track instead in the Ring’s menu.',
     'Everything is one revision and one Undo step; registering a new Instrument is a revision before it, and stays after Undo. Before you add, Song end shows whether the loop fits: when it passes the end, Add appends a Section exactly long enough in the same revision, so the song grows by those beats and one Undo takes both back. A loop that fits leaves the end where it is.',
@@ -500,6 +505,8 @@ export const TARGETS = Object.freeze([
   ['.song-range-edge', 'song.range'],
   ['#song-source', 'song.source'],
   ['#song-monitor', 'song.source'],
+  ['.song-mix', 'song.mix'],
+  ['[data-live-mix]', 'song.mix'],
   ['#playback-kind', 'transport.kind'],
   ['#playing', 'transport.playing'],
   ['#transport-controls', 'transport.controls'],

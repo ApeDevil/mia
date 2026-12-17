@@ -1731,3 +1731,18 @@ button.beat-ring-name { background:transparent; border-color:transparent; paddin
 .song-range-tint.looping { opacity:.08; border-inline:1px solid var(--select) }
 @media (max-width:880px) { .song-range .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0) } }
 .song-range-menu > .toolbar-popover { inset-inline-start:0; inset-inline-end:auto }
+.song-mix { display:flex; align-items:center; gap:var(--space-1) }
+.song-mix button { min-height:var(--control-compact); padding:var(--pad-compact) }
+.song-mix #song-preview[aria-pressed=true] { background:var(--action-bg); color:var(--action-ink); border-color:var(--action-bg) }
+@media (max-width:880px) { .song-mix .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0) } }
+.live-mix { padding-bottom:var(--space-2); border-bottom:1px solid var(--border) }
+.live-mix .section-heading { display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap }
+.live-mix .section-heading small { flex:1 1 16ch }
+.live-mix-rows { list-style:none; margin:0; padding:0; display:grid; gap:var(--space-1) }
+.live-mix-row { display:grid; grid-template-columns:minmax(8ch, 1fr) auto auto minmax(12ch, 2fr) auto; align-items:center; gap:var(--space-2) }
+.live-mix-row .name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.live-mix-row[data-silent] .name { color:var(--text-3) }
+.live-volume { display:flex; align-items:center; gap:var(--space-1); min-width:0 }
+.live-volume input { flex:1; min-width:0 }
+.live-volume output { min-width:7ch; text-align:end; font-size:var(--text-sm) }
+.beat-layered { display:inline-flex; align-items:center; gap:4px; font-size:var(--text-sm); color:var(--text-2) }

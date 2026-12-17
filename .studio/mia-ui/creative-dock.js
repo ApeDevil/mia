@@ -76,9 +76,10 @@ export function takePeaks(take, bins = 160) {
 // opened, closed or collapsed. changed(): Studio has repainted after the open tool changed or the dock closed.
 // closeEditor(): makes room by closing the detail editor and the Mixer when the dock opens or expands.
 // stems: the stem monitor's loaded set for playing along (overdub.js).
+// live: the live song (app.js liveSong), which the Beat Maker joins as a layer.
 // proportions: {focused(tool), focus(tool), reset(tool)}, the Studio's panel proportions (studio-layout.js).
 export function createCreativeDock({op, token, keyboard, transport, places, playheadBeat = () => undefined, selectionStart = () => null,
-  refresh = async () => {}, expand = () => {}, onLayout = () => {}, changed = () => {}, closeEditor = () => {}, stems,
+  refresh = async () => {}, expand = () => {}, onLayout = () => {}, changed = () => {}, closeEditor = () => {}, stems, live = null,
   proportions = {focused: () => false, focus: () => {}, reset: () => {}}}) {
   const saved = preference('creative-dock', {}) || {};
   let open = Boolean(saved.open), collapsed = Boolean(saved.collapsed);
@@ -115,7 +116,7 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
   const voice = createOverdub({op, keyboard, transport, stems, anchor: () => anchor(), onChange: () => voiceChanged(), input: 'microphone', audioClock: voiceClock,
     onVoice: result => adoptVoice(result), canRecord: () => mayRecordVoice()});
   // The Beat Maker: a page-local rhythm looped from the insertion point on the shared transport.
-  const beats = createBeatMaker({op, transport, anchor: () => anchor(), refresh: async () => { await refresh(); paintLane(); }, onRhythm: () => paintLane()});
+  const beats = createBeatMaker({op, transport, live, anchor: () => anchor(), refresh: async () => { await refresh(); paintLane(); }, onRhythm: () => paintLane()});
   let beatsBegin = null;               // the + menu's choice or a placed rhythm to open, applied once the tool is mounted
 
   function voiceChanged() {

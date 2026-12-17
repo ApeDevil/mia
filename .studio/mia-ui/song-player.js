@@ -3,8 +3,12 @@
 // this page by live-instrument.js (the qualified sampled subset, which covers graph percussion samples, and native
 // Graph Instruments), scheduled ahead on the page's one audio clock and exposed as a deck of the shared transport.
 // Mix, Performances, Production and mastering are heard only in a render; nothing here writes or renders.
+// Monitoring (Mute, Solo and a volume trim per Track) is temporary and page-local, as for the Stem monitor. A layer
+// (the Beat Maker's draft loop) is scheduled on the same clock and windows as the song's Events, so it stays in sync
+// through loops, seeks and edits; the Clips it replaces can be hidden so the backing never sounds twice.
 import {ceilingCurve} from '/keyboard-audition.js';
 import {createSoundLibrary} from '/live-instrument.js';
+import {audibleOf, monitorGain} from '/mixing-model.js';
 import {timeMap} from '/musical-time.js';
 import {pageContext} from '/page-audio.js';
 import {SONG_LIMITS, dueBetween, legAt, legShift, playEnd, playRange, rangeOf, songOf, songSeconds, songState, startIn, timeline, windowsBetween} from '/song-model.js';
@@ -12,19 +16,21 @@ import {SONG_LIMITS, dueBetween, legAt, legShift, playEnd, playRange, rangeOf, s
 export const SONG_LEVEL = 0.5;
 const CUT = 0.003;
 const FADE = 0.012;
+const RAMP = 0.008;
 
 const instrumentKey = (project, id) => `${id}|${JSON.stringify((project.instruments || []).find(item => item.id === id) || null)}`;
 
 export function createSongPlayer({op, context = pageContext, timer = globalThis, onChange = () => {}}) {
   const library = createSoundLibrary({op, keep: SONG_LIMITS.instruments});
   const sounds = new Map();            // instrument key → {state, sound, reason, ms}
-  let ctx = null, output = null, bus = null, signal = null, tracks = new Map();
+  let ctx = null, output = null, bus = null, layerBus = null, signal = null, tracks = new Map();
+  let monitor = {}, hidden = new Set(), layers = [], layerVoices = [], readings = null;
   let detail = null, song = null, map = null, events = [], status = songState({v2: false, tracks: []});
   // Playing: `begun` is the audio-clock time of Play, `start` the song seconds it started from, `plan` what Play covers
   // (the song or the selection, looping or not); `horizon` is the elapsed time scheduled so far.
   let begun = null, start = 0, plan = null, position = 0, horizon = 0, interval = null, voices = [], wanted = false, volume = 1, preparing = null;
   let range = {mode: 'song', range: null, loop: false};
-  const stats = {loads: 0, updates: 0, scheduled: 0, cancelled: 0, started: 0, stopped: 0, ended: 0, prepared: 0, log: [],
+  const stats = {loads: 0, updates: 0, scheduled: 0, layered: 0, cancelled: 0, started: 0, stopped: 0, ended: 0, prepared: 0, log: [],
     lastUpdate: null, startup: null};
 
   function graph() {
@@ -38,18 +44,35 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     bus = ctx.createGain();
     bus.gain.value = SONG_LEVEL;
     bus.connect(ceiling).connect(output).connect(ctx.destination);
+    layerBus = ctx.createGain();
+    layerBus.connect(ceiling);
     signal = ceiling;
     return ctx;
   }
-  // Each Track's authored gain and pan; its effects, bus and expression are heard in a render.
+  // Each Track's authored gain and pan, then its temporary monitor gain and a level tap; its effects, bus and
+  // expression are heard in a render.
   function trackNode(id) {
     if (!tracks.has(id)) {
-      const gain = graph().createGain(), pan = ctx.createStereoPanner();
-      gain.connect(pan).connect(bus);
-      tracks.set(id, {gain, pan});
+      const gain = graph().createGain(), pan = ctx.createStereoPanner(), trim = ctx.createGain(), meter = ctx.createAnalyser();
+      meter.fftSize = 512;
+      gain.connect(pan).connect(trim).connect(bus);
+      trim.connect(meter);
+      trim.gain.value = monitorGain(monitor, id);
+      tracks.set(id, {gain, pan, trim, meter});
       mixTrack(id);
     }
     return tracks.get(id).gain;
+  }
+  function applyMonitor() {
+    if (!ctx) return;
+    for (const [id, node] of tracks) node.trim.gain.setTargetAtTime(monitorGain(monitor, id), ctx.currentTime, RAMP);
+  }
+  function level(meter) {
+    readings ??= new Float32Array(meter.fftSize);
+    meter.getFloatTimeDomainData(readings);
+    let largest = 0;
+    for (const sample of readings) largest = Math.max(largest, Math.abs(sample));
+    return largest;
   }
   function mixTrack(id) {
     const node = tracks.get(id), track = detail?.project.tracks?.find(item => item.id === id);
@@ -105,7 +128,7 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     song = songOf(next.project);
     map = timeMap(next.project);
     rebuild();
-    if (first) { stats.loads++; position = 0; } else stats.updates++;
+    if (first) { stats.loads++; position = 0; monitor = {}; hidden = new Set(); applyMonitor(); } else stats.updates++;
     if (playing && beat !== null) {
       replan(map.seconds(beat));
       stats.lastUpdate = {revision: next.revision, ms: performance.now() - started, at: ctx.currentTime, beat};
@@ -130,6 +153,7 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
   }
   function scheduleWindow({from, until, shift, leg}) {
     for (const event of dueBetween(events, from, until)) {
+      if (hidden.has(event.clip)) continue;
       const track = song.tracks.find(item => item.id === event.track), entry = soundOf(track);
       if (entry?.state !== 'ready') continue;
       const when = begun + shift + event.at, length = Math.max(0.001, event.end - event.at);
@@ -140,6 +164,13 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
       voices.push({id: event.id, when, voice, revision: detail.revision});
       stats.scheduled++;
       if (stats.log.length < 4000) stats.log.push({id: event.id, at: event.at, when, leg, revision: detail.revision, key: event.key, track: event.track});
+    }
+    for (const layer of layers) for (const event of layer.due(from, until)) {
+      const when = begun + shift + event.at, voice = layer.sound(ctx, layerBus, event, when);
+      if (!voice) continue;
+      layerVoices.push({when, voice});
+      stats.layered++;
+      if (stats.log.length < 4000) stats.log.push({id: `layer:${layer.id}:${event.id ?? ''}`, at: event.at, when, leg, revision: detail.revision, layer: layer.id});
     }
   }
   function tick() {
@@ -152,6 +183,7 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
       if (done) item.voice.disconnect();
       return !done;
     });
+    layerVoices = layerVoices.filter(item => !item.voice.done && item.voice.ends > now - 0.05);
     if (elapsed >= end) finish();
   }
   // Every Event not yet started is replaced from the current moment: kept voices started before the cut, scheduled
@@ -161,6 +193,8 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     const cut = ctx.currentTime + CUT;
     for (const item of voices) if (item.when >= cut) { item.voice.disconnect(); item.cancelled = true; stats.cancelled++; }
     voices = voices.filter(item => !item.cancelled);
+    for (const item of layerVoices) if (item.when >= cut) { item.voice.stop(item.when); item.cancelled = true; stats.cancelled++; }
+    layerVoices = layerVoices.filter(item => !item.cancelled);
     horizon = cut - begun;
     tick();
   }
@@ -170,6 +204,14 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
       else item.voice.cut(at, FADE);
     }
     voices = [];
+    for (const item of layerVoices) item.voice.stop(Math.max(at, item.when));
+    layerVoices = [];
+  }
+  // Layers sound only while the song plays: stopping it ends them, and each layer is told.
+  function endLayers() {
+    const ended = layers;
+    layers = [];
+    for (const layer of ended) layer.ended?.();
   }
 
   function begin() {
@@ -202,6 +244,7 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     interval = null;
     begun = null;
     silence(now);
+    endLayers();
     stats.stopped++;
     onChange();
   }
@@ -212,15 +255,47 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     begun = null;
     position = plan?.mode === 'selection' ? plan.from : 0;
     voices = voices.filter(item => item.voice.ending == null || item.voice.ending > ctx.currentTime);
+    endLayers();
     stats.ended++;
     onChange();
   }
   function seek(seconds) {
-    const was = begun !== null;
-    if (was) pause();
+    const was = begun !== null, kept = layers;
+    if (was) { layers = []; pause(); layers = kept; }
     position = Math.max(0, Math.min(duration(), Number(seconds) || 0));
     if (was) begin();
     onChange();
+  }
+
+  // Temporary monitoring: changes {mute, solo, volume} of one Track, at once and with a short ramp.
+  function controls(id, changes) {
+    monitor = {...monitor, [id]: {...(monitor[id] || {}), ...changes}};
+    applyMonitor();
+    onChange();
+  }
+  // Replaces every monitor setting at once (restoring a mix, or isolating several Tracks together).
+  function setMonitor(next) {
+    monitor = JSON.parse(JSON.stringify(next || {}));
+    applyMonitor();
+    onChange();
+  }
+  // The Clips whose Events do not sound (the ones a layer replaces), from the next unstarted Event on.
+  function hide(clips) {
+    const next = new Set(clips || []);
+    if (next.size === hidden.size && [...next].every(id => hidden.has(id))) return;
+    hidden = next;
+    reschedule();
+  }
+  // A layer: {id, due(from, until) → [{at, id}], sound(ctx, destination, event, when) → {stop(at), ends, done},
+  // ended()}. It sounds while the song plays and ends when it stops; edits call relayer().
+  function addLayer(layer) {
+    layers = [...layers.filter(item => item.id !== layer.id), layer];
+    reschedule();
+  }
+  function removeLayer(id) {
+    if (!layers.some(item => item.id === id)) return;
+    layers = layers.filter(item => item.id !== id);
+    if (begun !== null) reschedule();
   }
   // What Play covers: {mode: 'song' | 'selection', range: {start, end} in beats or null, loop}. While playing, the
   // new choice applies from the current position at once.
@@ -241,6 +316,8 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     playing: playing(), origin: origin(), begun, start, plan, range, leg: begun === null ? null : legAt(plan, start, Math.max(0, ctx.currentTime - begun)),
     position, horizon, duration: duration(),
     pending: voices.filter(item => item.when > (ctx?.currentTime ?? 0)).length, voices: voices.length,
+    monitor: JSON.parse(JSON.stringify(monitor)), hidden: [...hidden], layers: layers.map(item => item.id),
+    layerPending: layerVoices.filter(item => item.when > (ctx?.currentTime ?? 0)).length, layerVoices: layerVoices.length, layered: stats.layered,
     sounds: [...sounds.entries()].map(([key, entry]) => ({instrument: key.split('|')[0], state: entry.state, reason: entry.reason ?? null, ms: entry.ms ?? null,
       identity: entry.sound?.identity?.key ?? null, family: entry.sound?.family ?? null})),
     scheduled: stats.scheduled, cancelled: stats.cancelled, started: stats.started, stopped: stats.stopped, ended: stats.ended,
@@ -248,16 +325,20 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
 
   const deck = {
     get duration() { return duration(); },
-    stems: [],
+    get stems() { return [...tracks.keys()].map(id => ({id})); },
     play, pause: () => pause(), seek, time, playing,
     volume: value => { volume = Number(value); if (output) output.gain.value = volume; },
-    meters: () => ({master: 0, tracks: []}),
+    meters: () => ({master: 0, tracks: [...tracks].map(([id, node]) => [id, level(node.meter)])}),
     scrubVoices: () => ({context: graph(), duration: duration(), voices: []}),
     close: () => pause({rewind: true}),
     probe: () => ({song: true, ...report()}),
   };
   return {
     deck, load, play, pause: () => pause(), stop: () => pause({rewind: true}), seek, setRange, playing, time, duration, report,
+    controls, setMonitor, hide, addLayer, removeLayer, relayer: () => reschedule(),
+    monitor: () => JSON.parse(JSON.stringify(monitor)),
+    audible: id => audibleOf(monitor, id),
+    tracks: () => song ? song.tracks.map(track => track.id) : [],
     get detail() { return detail; },
     get status() { return status; },
     get wanted() { return wanted; },

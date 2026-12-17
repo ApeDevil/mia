@@ -10,14 +10,12 @@
 // A stroke sounds from its step until the end of its gate (the step and its holds), then fades: a rest is silence.
 // A Sound Object stroke plays the object's checksummed preview; the click is Mia's metronome tone, one pitch per Ring.
 //
-// With the song (issue 135). The loop can sound over the song's current render: the render's passage under the cycle
-// (from the loop's origin, through the Tempo Map) loops sample-accurately on the same clock and from the same origin
-// as the strokes, at SONG_LEVEL so the strokes stay audible above it.
+// With the song, the loop is not this player: song-player.js schedules the same strokes (strokeVoice) as a layer of
+// the live song.
 import {BEAT_LIMITS, phaseAt, scheduleWindow} from '/beat-maker-model.js';
 
 export const CLICK_HZ = Object.freeze([1000, 1500, 750, 2000]);
 const CLICK_SECONDS = 0.03;
-export const SONG_LEVEL = 0.5;
 const level = event => (event.velocity / 127) ** 2;
 
 // Starts one stroke on `destination` at `when`; returns {stop(at), ends} or null.
@@ -59,43 +57,13 @@ export function strokeVoice(ctx, destination, event, when, sound) {
 }
 
 // The loop player. timing(): the current timing (beat-maker-model timingOf); sounds(ringIndex): {buffer, gain} or
-// null for the click; song(): {buffer, start} (the render and the second of it where the loop starts) or null.
-// Exposes a transport deck.
-export function createBeatPlayer({context, timing, sounds, map, song = () => null, onState = () => {}, timer = globalThis}) {
+// null for the click. Exposes a transport deck.
+export function createBeatPlayer({context, timing, sounds, map, onState = () => {}, timer = globalThis}) {
   const ctx = context();
   const output = ctx.createGain();
   output.connect(ctx.destination);
-  let origin = null, horizon = 0, interval = null, voices = [], position = 0, closed = false, under = null;
-  const stats = {ticks: 0, scheduled: 0, cancelled: 0, maxWindow: 0, started: 0, stopped: 0, song: null};
-
-  // The song's passage under the cycle, looping from the loop's origin; a cycle that passes the render's end plays
-  // without it (a shorter song loop would drift against the strokes).
-  function startSong(t) {
-    const passage = song();
-    if (!passage?.buffer || !(t.cycle.seconds > 0)) { stats.song = null; return; }
-    const loopStart = passage.start, loopEnd = Math.min(passage.buffer.duration, passage.start + t.cycle.seconds);
-    if (loopEnd < loopStart + t.cycle.seconds - 1e-6) { stats.song = {start: loopStart, end: loopEnd, playing: false}; return; }
-    const source = ctx.createBufferSource(), level = ctx.createGain();
-    source.buffer = passage.buffer;
-    source.loop = true;
-    source.loopStart = loopStart;
-    source.loopEnd = loopStart + t.cycle.seconds;
-    level.gain.value = SONG_LEVEL;
-    source.connect(level).connect(output);
-    const offset = loopStart + (position % t.cycle.seconds);
-    source.start(origin + (position % t.cycle.seconds), offset);
-    under = {source, level};
-    stats.song = {start: loopStart, end: loopEnd, playing: true, at: origin + (position % t.cycle.seconds), offset};
-  }
-  function stopSong(at) {
-    if (!under) return;
-    const {source, level} = under;
-    under = null;
-    level.gain.setValueAtTime(level.gain.value, at);
-    level.gain.linearRampToValueAtTime(0, at + BEAT_LIMITS.release);
-    try { source.stop(at + BEAT_LIMITS.release); } catch { /* not started */ }
-    source.onended = () => level.disconnect();
-  }
+  let origin = null, horizon = 0, interval = null, voices = [], position = 0, closed = false;
+  const stats = {ticks: 0, scheduled: 0, cancelled: 0, maxWindow: 0, started: 0, stopped: 0};
 
   function tick() {
     if (origin === null) return;
@@ -117,7 +85,6 @@ export function createBeatPlayer({context, timing, sounds, map, song = () => nul
     // A short lead lets the first stroke start on its frame; the loop resumes where it was paused.
     origin = ctx.currentTime + 0.05 - (position % (t.cycle.seconds || 1));
     horizon = ctx.currentTime;
-    startSong(t);
     tick();
     interval = timer.setInterval(tick, BEAT_LIMITS.interval * 1000);
     stats.started++;
@@ -136,7 +103,6 @@ export function createBeatPlayer({context, timing, sounds, map, song = () => nul
     interval = null;
     origin = null;
     silence(now);
-    stopSong(now);
     stats.stopped++;
     onState('stopped');
   }

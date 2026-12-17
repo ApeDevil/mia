@@ -2,7 +2,7 @@
 // The Beat Maker in the arrangement (issue 135), end to end on synthetic projects: the + choice opens it at the chosen
 // position; Add writes each sounding Ring as a Pattern of trigger Events on a percussion Track (a native-speed sampler
 // of its graph Sound Object) with its Clips, in one revision; the render sounds the strokes where the Tempo Map puts
-// them and the loop can be auditioned over it; a placed rhythm opens again, Update moves only the chosen Clips to the
+// them and the loop can be auditioned as a layer of the live song; a placed rhythm opens again, Update moves only the chosen Clips to the
 // new revision (every other Clip keeps its pinned one), Undo restores the previous revision, and cancelling writes
 // nothing. A second project in 3/4 with a tempo change inside the loop checks mixed subdivisions, holds and rests,
 // adding to an existing percussion Track, layering on one Track and its Undo. Docs mode explains Add and
@@ -187,17 +187,17 @@ async function main() {
     await page.evaluate(() => globalThis.miaDockProbe.setAnchor(4));
     await page.check(`${B} [name=beat-song]`);
     await page.click(`${B} [data-beat=play]`);
-    await page.waitForFunction(() => globalThis.miaDockProbe.beats.playing(), null, {timeout: 60000});
+    await page.waitForFunction(() => globalThis.miaDockProbe.beats.playing() && globalThis.miaSongProbe.report().playing, null, {timeout: 60000});
     await settle(600);
-    const under = await beats('player');
+    const song = await page.evaluate(() => globalThis.miaSongProbe.report());
     const loopTiming = await beats('timing');
-    check('With the song loops the render’s passage under the loop from the same origin on the same clock',
-      under.song?.playing && near(under.song.start, 2, 1e-9) && near(under.song.end, 4, 1e-9) && near(under.song.at, under.origin, 1e-6) && near(under.song.offset, 2, 1e-9) && near(loopTiming.cycle.seconds, 2), JSON.stringify(under.song));
-    check('the song is loaded once for this revision', (await beats('song')).loaded?.seconds > 4);
+    check('With the song plays the loop as a layer of the live song, which starts at the loop’s origin',
+      song.layers.includes('beat-maker') && song.layered > 0 && near(song.start, 2, 1e-6) && near(loopTiming.cycle.seconds, 2) && (await beats('song')).layered?.started, JSON.stringify({start: song.start, layers: song.layers, layered: song.layered}));
+    check('a new rhythm hides nothing of the song', (await beats('song')).hidden.length === 0 && song.hidden.length === 0);
     await page.click(`${B} [data-beat=stop]`);
     await settle(200);
-    const quiet = await beats('player');
-    check('Stop silences the loop and the song', !quiet.timer && quiet.pending === 0 && quiet.sounding === 0 && !(await beats('playing')));
+    const quiet = await page.evaluate(() => globalThis.miaSongProbe.report());
+    check('Stop silences the loop and the song it started', !quiet.playing && quiet.layers.length === 0 && quiet.layerPending === 0 && !(await beats('playing')));
     await page.evaluate(() => globalThis.miaDockProbe.setAnchor(0));
 
     // ---- Reopen a placed rhythm and update one placement -------------------------------------------------------

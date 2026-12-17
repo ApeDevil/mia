@@ -122,20 +122,22 @@ async function main() {
     await open();
     let h = await page.evaluate(headers);
     check('every Track header has Mute, Solo, Arm and a level', h.length === 3 && h.every(item => item.mute.shown), JSON.stringify(h.map(item => item.name)));
-    check('Mute and Solo wait for monitored stems', h.every(item => item.mute.disabled === 'true' && item.solo.disabled === 'true' && /Monitor the stems/.test(item.mute.title)), JSON.stringify(h.map(item => item.mute)));
-    check('the levels are empty while nothing is monitored', h.every(item => item.level.state === 'none' && item.level.value === 0));
+    check('Mute and Solo act on the live song for the Tracks it plays', ['Lead', 'Bass'].every(name => byName(h, name).mute.disabled === 'false' && byName(h, name).solo.disabled === 'false'
+      && /live song/.test(byName(h, name).mute.title)), JSON.stringify(h.map(item => item.mute)));
+    check('the Audio Track waits for monitored stems', byName(h, 'Takes').mute.disabled === 'true' && /monitor the stems/.test(byName(h, 'Takes').mute.title), JSON.stringify(byName(h, 'Takes').mute));
+    check('the levels are empty while nothing plays', h.every(item => item.level.value === 0) && byName(h, 'Takes').level.state === 'none');
     check('pitched Tracks arm LYNXtone and the Audio Track arms Voice', byName(h, 'Lead').arm.disabled === 'false' && byName(h, 'Takes').arm.disabled === 'false'
       && /LYNXtone/.test(byName(h, 'Lead').arm.title) && /Voice/.test(byName(h, 'Takes').arm.title), JSON.stringify(h.map(item => item.arm)));
     await shot('unmonitored');
 
-    // ---- Mute without stems opens the Mixer in place and offers to monitor them.
+    // ---- Mute on a Track the live song cannot play opens the Mixer in place and offers to monitor the stems.
     // aria-disabled controls stay pressable (they explain themselves), so the click is forced past Playwright's check.
-    await page.click(`[data-track-header="${tracks.Lead}"] [data-control=mute]`, {force: true});
+    await page.click(`[data-track-header="${tracks.Takes}"] [data-control=mute]`, {force: true});
     await page.waitForSelector('#mixer-dock [data-action=mixer-monitor]');
-    await page.waitForFunction(() => /Monitor the stems/.test(document.getElementById('notice')?.textContent || ''), null, {timeout: 5000}).catch(() => {});
+    await page.waitForFunction(() => /monitor the stems/.test(document.getElementById('notice')?.textContent || ''), null, {timeout: 5000}).catch(() => {});
     let l = await page.evaluate(layout);
-    check('Mute without stems opens the Mixer under the song', l.dock && l.arrangement && l.dock.top >= l.arrangement.bottom - 1 && l.toggle === 'true', JSON.stringify(l));
-    check('it says why', /Monitor the stems/.test(l.notice), l.notice);
+    check('Mute without a stem opens the Mixer under the song', l.dock && l.arrangement && l.dock.top >= l.arrangement.bottom - 1 && l.toggle === 'true', JSON.stringify(l));
+    check('it says why', /monitor the stems/.test(l.notice), l.notice);
     check('the offer to monitor has the focus', await page.evaluate(() => document.activeElement?.dataset.action === 'mixer-monitor'));
     check('the full Mixer holds the Stem monitor and the production controls', l.stemMonitor && l.mixerRoot);
 

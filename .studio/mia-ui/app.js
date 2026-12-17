@@ -16,7 +16,7 @@ import {createPlayhead} from "/playhead.js";
 import {audioClipPlacement, timeMap} from "/musical-time.js";
 import {createKeyboardPanel} from "/keyboard-panel.js";
 import {createCreativeDock} from "/creative-dock.js";
-import {armState, levelFraction, monitorState} from "/mixing-model.js";
+import {VOLUME, armState, isolate, levelFraction, mixChanged, monitorState, volumeOf} from "/mixing-model.js";
 import {LAYOUT, arrangementShare, normalizeLayout, shareOf, sideAreas, stepValue, toolHeight, withFocus, withReset, withShare} from "/studio-layout.js";
 import {createArrangementCreator, creationTargets} from "/arrangement-create.js";
 import {readStudioRoute, studioRouteParams, toolForSelection} from "/studio-model.js";
@@ -103,11 +103,63 @@ function notice(text,error=false) {
 let playhead=null;
 const transport=createTransport(notice,(context,seconds)=>{playhead?.follow(context,seconds);paintSongPosition(context,seconds);},updateMonitorMeters,releaseMonitor);
 // The song from its current revision, live on the transport: no render, re-scheduled on every new revision.
-const songPlayer=createSongPlayer({op,onChange:()=>{transport.refresh();paintSongBar();}});
+const songPlayer=createSongPlayer({op,onChange:()=>{transport.refresh();paintSongBar();paintTrackControls();paintLiveMix();}});
 globalThis.miaSongProbe=Object.freeze({report:()=>songPlayer.report(),log:()=>songPlayer.log(),signal:()=>songPlayer.signal,context:()=>songPlayer.context});
 const songLive=()=>Boolean(state.detail)&&songPlayer.detail?.revision===state.detail.revision&&!['legacy','unsupported'].includes(songPlayer.status.state);
 const songSource=()=>{const d=songPlayer.detail;return {kind:'Song',name:d.project.title,project:d.project.id,revision:d.project.revision,source:d.revision,identity:'live'};};
 const holdsSong=()=>transport.holds(songPlayer.deck);
+// The live song as the dock's tools see it: the Beat Maker joins it as a layer on its clock instead of taking the
+// transport, so the accompaniment keeps playing in sync while a rhythm is tried at the insertion point.
+const liveSong={
+  live:detail=>songLive()&&songPlayer.detail?.revision===detail?.revision&&songPlayer.duration()>0,
+  reason:()=>songPlayer.status.text||'',
+  playing:()=>holdsSong()&&songPlayer.playing(),
+  time:()=>songPlayer.time(),
+  start:seconds=>cueSong(seconds,true),
+  pause:()=>{if(holdsSong()&&transport.active())transport.toggle();paintSongBar();},
+  addLayer:layer=>songPlayer.addLayer(layer),
+  removeLayer:id=>songPlayer.removeLayer(id),
+  relayer:()=>songPlayer.relayer(),
+  hide:clips=>songPlayer.hide(clips),
+};
+// Previewing a Clip or a Track changes the live mix and what Play covers for a moment; Restore puts both back.
+let preview=null;
+function previewTrack(trackId,{range=null,label}={}){
+  const p=state.detail?.project;
+  if(!p||!songLive())return notice(songPlayer.status.text||'The song cannot play live.',true),false;
+  if(preview?.project!==p.id)preview={project:p.id,monitor:songPlayer.monitor(),places:(({mode,range:r,loop})=>({mode,range:r,loop}))(places.of(p.id))};
+  preview.label=label;
+  songPlayer.setMonitor(isolate(songPlayer.monitor(),[trackId]));
+  if(range){places.set(p.id,{range,mode:'selection',loop:true},'range');cueSong(timeMap(p).seconds(range.start),!liveSong.playing());}
+  else if(!liveSong.playing())cueSong(null,true);
+  notice(`Previewing ${label}: only its Track is heard${range?', looped':''}. Restore mix puts the mix${range?' and what Play covers':''} back.`);
+  paintLiveMix();
+  return true;
+}
+function restoreMix(){
+  const p=state.detail?.project;
+  if(!p)return false;
+  const before=preview?.project===p.id?preview:null;
+  preview=null;
+  songPlayer.setMonitor(before?before.monitor:{});
+  if(before)places.set(p.id,before.places,'range');
+  notice(before?'Mix restored, and what Play covers.':'Mix restored: every Track plays as the song is written.');
+  paintLiveMix();
+  return true;
+}
+function previewSelected(){
+  const detail=state.detail, p=detail?.project, selected=composition.selection;
+  if(!p)return false;
+  if(preview?.project===p.id)return restoreMix();
+  if(selected.project===p.id&&selected.context==='clip'&&selected.clip){
+    const clip=p.clips?.find(c=>c.id===selected.clip);
+    if(clip)return previewTrack(clip.track,{range:rangeOf(clip.start,clip.start+clip.duration,p.beats),label:`the Clip at bar ${timeMap(p).label(clip.start)}`});
+  }
+  if(selected.project===p.id&&selected.track&&p.tracks?.some(t=>t.id===selected.track))
+    return previewTrack(selected.track,{label:p.tracks.find(t=>t.id===selected.track).name||selected.track});
+  notice('Select a Clip or a Track to preview it.',true);
+  return false;
+}
 // Opens the revision Studio shows; a transport already playing the song follows it to the new revision.
 function syncSong(detail){
   if(holdsSong()&&songPlayer.detail?.project.id!==detail.project.id)transport.release();
@@ -208,7 +260,7 @@ globalThis.miaKeyboardProbe=keyboardPanel.probe;
 playhead=createPlayhead({transport,op,notice,cue:cueArrangement,claim:event=>places.pointerDown(event),cueable:()=>Boolean(state.detail?.newest_render),live:songLive,detail:()=>state.tab==='Studio'?state.detail:null,
   onTiming:()=>repaintLevel()});
 // Arrangement's creative dock (#65): the Keyboard and the microphone below the arrangement, drafts at an insertion point.
-const dock=createCreativeDock({op,token:session,keyboard:keyboardPanel,transport,places,
+const dock=createCreativeDock({op,token:session,keyboard:keyboardPanel,transport,places,live:liveSong,
   playheadBeat:detail=>detail?playhead.beat(detail):undefined,
   selectionStart:detail=>arrangementSelectionStart(detail),
   refresh:()=>refreshStudio(),
@@ -804,6 +856,8 @@ function songBar(detail){
           <div class="tools"><button type="button" data-action="song-range-use" data-value="mark" title="Four bars from the insertion point">${icon('pin')}<span class="label-text">From the mark</span></button>
           <button type="button" data-action="song-range-use" data-value="selected" title="The selected Clip, Audio Clip or Section">${icon('clip')}<span class="label-text">Selected</span></button>
           <button type="button" data-action="song-range-use" data-value="clear" title="Remove the selection; Play covers the song">${icon('close')}<span class="label-text">Clear</span></button></div></div></details></div>
+    <div class="song-mix" role="group" aria-label="Live mix">${songControl('song-preview','preview','Preview the selected Clip or Track: hear it alone; again to restore','song.preview')}
+      <button type="button" id="song-restore" data-action="live-restore" disabled title="Restore mix: every Track as the song is written">${icon('restart')}<span class="label-text">Restore mix</span></button></div>
     <span id="song-source" class="badge song-source" role="status" data-source="idle">Song</span>
     <button type="button" id="song-monitor" data-action="song-monitor" ${render?'':'disabled'} title="${escape(monitorTitle(detail))}">${icon('master')}<span class="label-text">Monitor</span></button>
     <small id="song-state" class="song-state" data-song-state="">${escape(songPlayer.status.text||'')}</small></div>`;
@@ -825,6 +879,10 @@ function paintSongBar(){
     node.className=`song-state${['partial','unsupported','legacy'].includes(status.state)?' warning':''}`;
   }
   bar.dataset.songState=status.state;
+  const restore=$('song-restore'), changed=songPlayer.detail?.project.id===state.detail.project.id&&(mixChanged(songPlayer.monitor())||preview?.project===state.detail.project.id);
+  if(restore&&restore.disabled===changed){restore.disabled=!changed;bar.dataset.mix=changed?'changed':'song';}
+  const previewing=preview?.project===state.detail.project.id;
+  $('song-preview')?.setAttribute('aria-pressed',String(previewing));
   paintSongPosition(transport.context(),transport.time());
 }
 function paintSongPosition(context,seconds){
@@ -977,8 +1035,37 @@ function studioFrame(projects, detail, production){
     ${dock.open?'<div id="creative-dock-slot"></div>':''}</div></div>`;
 }
 function fullMixer(detail,production){
-  return `<div id="stem-controls">${monitorMarkup(stemState,detail,production)}</div>
+  return `<div id="live-mix">${liveMixMarkup(detail)}</div><div id="stem-controls">${monitorMarkup(stemState,detail,production)}</div>
     ${productionUI.mixer(detail,production,{loaded:stemState.deck?.stems.map(item=>item.id)||[],settings:stemState.settings})}${detail.project.selected_production?'':mixer(detail,production)}`;
+}
+// The live song's temporary mix: Mute, Solo, a volume trim and Preview per Track, and Restore. It never writes the
+// song and does not change a render; Monitor stems takes over the header controls while a render's stems play.
+function liveMixMarkup(detail){
+  if(!songLive()||songPlayer.detail?.project.id!==detail.project.id)return '';
+  const settings=songPlayer.monitor(), stems=headerMonitor(detail).source==='stems', changed=mixChanged(settings)||preview?.project===detail.project.id;
+  const rows=(detail.project.tracks||[]).map(track=>{
+    const id=escape(track.id), name=escape(track.name||track.id), values=settings[track.id]||{}, db=volumeOf(values);
+    return `<li class="live-mix-row" data-live-track="${id}" ${songPlayer.audible(track.id)?'':'data-silent'}><span class="name">${name}</span>
+      <button type="button" class="track-toggle" data-action="live-monitor" data-value="${id}" data-control="mute" aria-pressed="${Boolean(values.mute)}" aria-label="Mute ${name} in the live song" title="Mute: temporary, on the live song">M</button>
+      <button type="button" class="track-toggle" data-action="live-monitor" data-value="${id}" data-control="solo" aria-pressed="${Boolean(values.solo)}" aria-label="Solo ${name} in the live song" title="Solo: several soloed Tracks play together; Mute wins">S</button>
+      <label class="live-volume"><input type="range" name="live-volume" data-track="${id}" aria-label="Volume of ${name} in the live song" title="Volume trim of ${name} in the live song" min="${VOLUME.min}" max="${VOLUME.max}" step="${VOLUME.step}" value="${db}"><output class="num" data-live-db="${id}">${db>0?'+':''}${db} dB</output></label>
+      <button type="button" data-action="live-preview" data-value="${id}" title="Hear only ${name}; Restore mix puts the mix back">${icon('preview')}<span class="label-text">Preview</span></button></li>`;
+  }).join('');
+  return `<section class="live-mix" data-live-mix aria-label="Live song mix"><div class="section-heading"><h3>Live song</h3>
+      <small class="muted">${stems?'The headers monitor the loaded stems; these act on the live song.':'Temporary: the song, its renders and its saved mix stay as they are.'}</small>
+      <button type="button" data-action="live-restore" ${changed?'':'disabled'} title="Every Track as the song is written${preview?', and what Play covered before the preview':''}">${icon('restart')}<span class="label-text">Restore mix</span></button></div>
+    <ol class="live-mix-rows">${rows}</ol></section>`;
+}
+function paintLiveMix(){
+  const host=$('live-mix'), detail=state.detail;
+  if(!host||!detail)return;
+  const busy=host.contains(document.activeElement)&&document.activeElement.matches('input');
+  if(busy){
+    for(const output of host.querySelectorAll('[data-live-db]')){const db=volumeOf(songPlayer.monitor()[output.dataset.liveDb]);const text=`${db>0?'+':''}${db} dB`;if(output.textContent!==text)output.textContent=text;}
+    return;
+  }
+  const next=liveMixMarkup(detail);
+  if(host.dataset.painted!==next){host.innerHTML=next;host.dataset.painted=next;}
 }
 function mixerPanel(detail,production){
   return `<section class="mixer-dock" id="mixer-dock" data-area="mixer" aria-label="Mixer">${resizeHandle('mixer')}
@@ -1189,9 +1276,13 @@ function drawMonitorControls(){
   paintTrackControls();
 }
 let melodyPlan=null;
+// Mute and Solo act on the loaded stems of a render when they are monitored, otherwise on the live song.
 function headerMonitor(detail){
   const deck=stemState.deck, current=deck&&stemState.manifest?.project===detail.project.id;
-  return {loaded:current?deck.stems.map(item=>item.id):null,settings:stemState.settings,audible:id=>deck.audible(id)};
+  if(current)return {loaded:deck.stems.map(item=>item.id),settings:stemState.settings,audible:id=>deck.audible(id),source:'stems'};
+  if(songLive()&&songPlayer.detail?.project.id===detail.project.id)
+    return {loaded:songPlayer.tracks(),settings:songPlayer.monitor(),audible:id=>songPlayer.audible(id),source:'song'};
+  return {loaded:null};
 }
 const setAttribute=(node,name,value)=>{if(node.getAttribute(name)!==value)node.setAttribute(name,value);};
 function paintTrackControls(){
@@ -1209,14 +1300,15 @@ function paintTrackControls(){
       const control=toggle.dataset.control, name=control==='mute'?'Mute':'Solo';
       setAttribute(toggle,'aria-pressed',String(monitored[control]));
       setAttribute(toggle,'aria-disabled',String(!monitored.available));
-      setAttribute(toggle,'title',monitored.available?`${name}: temporary monitoring of the loaded stem`:monitored.reason);
+      setAttribute(toggle,'title',monitored.available?`${name}: temporary, ${monitored.source==='song'?'on the live song':'on the loaded stem'}; nothing is saved`:monitored.reason);
+      setAttribute(toggle,'data-source',monitored.source||'');
     }
     header.toggleAttribute('data-silent',monitored.available&&!monitored.audible);
     const level=header.querySelector('[data-track-level]');
     if(level){
       setAttribute(level,'data-level',monitored.available?(monitored.audible?'live':'silent'):'none');
-      setAttribute(level,'title',monitored.available?'Level of the monitored stem':monitored.reason);
-      if(!monitored.available||!monitored.audible)level.style.setProperty('--level','0');
+      setAttribute(level,'title',monitored.available?(monitored.source==='song'?'Level of the Track in the live song':'Level of the monitored stem'):monitored.reason);
+      if(!monitored.available||!monitored.audible||(monitored.source==='song'&&!liveSong.playing()))level.style.setProperty('--level','0');
     }
     const arm=header.querySelector('[data-action=track-arm]');
     if(arm){
@@ -1230,6 +1322,7 @@ function paintTrackControls(){
   }
 }
 function setMonitor(id,control,value){
+  if(state.detail&&headerMonitor(state.detail).source==='song'){songPlayer.controls(id,{[control]:value});return;}
   const settings=stemState.settings[id]??={};
   settings[control]=value;
   stemState.deck?.controls(id,{[control]:value});
@@ -1360,6 +1453,10 @@ const actions = {
     mix?.scrollIntoView({block:'nearest'});
     mix?.querySelector('input,select,button')?.focus({preventScroll:true});
   },
+  'live-monitor':(id,control)=>{const values=songPlayer.monitor()[id]||{}, what=control.dataset.control;songPlayer.controls(id,{[what]:!values[what]});},
+  'live-preview':id=>{const track=state.detail?.project.tracks?.find(t=>t.id===id);if(track)previewTrack(id,{label:track.name||id});},
+  'live-restore':()=>restoreMix(),
+  'song-preview':()=>previewSelected(),
   'track-monitor':async(id,control)=>{
     const detail=state.detail, monitored=monitorState(headerMonitor(detail),id), what=control.dataset.control;
     if(monitored.available)return setMonitor(id,what,!monitored[what]);
@@ -1670,6 +1767,7 @@ document.addEventListener('change',async e=>{
 let search;
 document.addEventListener('input',e=>{
   if(e.target.dataset.monitor)monitorChange(e.target);
+  if(e.target.name==='live-volume')songPlayer.controls(e.target.dataset.track,{volume:Number(e.target.value)});
   if(e.target.id==='project-search'){state.projectQuery=e.target.value;projectFilter();}
   if(e.target.id==='query'){state.query=e.target.value;clearTimeout(search);search=setTimeout(()=>loadLibrary().catch(err=>notice(err.message,true)),170);}
   if(e.target.dataset.param){const el=e.target,v=el.dataset.log==='true'?Math.exp(Number(el.value)):Number(el.value);
@@ -1835,6 +1933,7 @@ const runCommand=command=>composition.command({dataset:{command}},state.detail).
 installShortcuts({studio:()=>state.tab==='Studio'});
 registerAction('transport.play',{run:()=>state.tab==='Studio'&&state.detail&&!transport.context()?playSong():transport.toggle()});
 registerAction('transport.mark',{available:()=>state.tab==='Studio'&&Boolean(state.detail),run:event=>markHere(event.shiftKey)});
+registerAction('song.preview',{available:()=>state.tab==='Studio'&&Boolean(state.detail)&&songLive(),run:()=>previewSelected()});
 // L: the recording loop of the open Keyboard or Microphone when it shows one (left alone while it records), otherwise
 // the song transport's Loop.
 registerAction('tool.loop',{available:()=>state.tab==='Studio'&&Boolean(state.detail),run:()=>{

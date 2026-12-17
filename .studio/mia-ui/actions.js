@@ -21,6 +21,8 @@ export const ACTIONS = Object.freeze([
     {kind: 'help', doc: 'docs-mode', owner: 'docs', hint: 'Turn Docs mode on or off', when: 'Inside an editor that duplicates with the same keys, the editor keeps them'}),
   action('shortcuts.open', 'Keyboard shortcuts', 'keys', 'page', ['?'],
     {kind: 'help', doc: 'shortcuts', hint: 'Search, change and reset these keys'}),
+  action('song.preview', 'Preview', 'preview', 'studio', ['P'],
+    {kind: 'toggle', doc: 'song.mix', hint: 'Hear the selected Clip alone, looped, or the selected Track alone; again to restore the mix', when: 'A song plays live and a Clip or Track is selected'}),
   action('tool.record', 'Record', 'record', 'studio', ['R'],
     {kind: 'record', doc: 'dock.record', hint: 'Record against the song in the open tool, or stop', when: 'Keyboard or Microphone is open and the song can play'}),
   action('tool.loop', 'Loop', 'loop', 'studio', ['L'],
