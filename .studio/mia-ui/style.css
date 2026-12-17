@@ -1460,3 +1460,45 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 
 .glyph-label > .icon, .beat-steps > .icon { margin-inline-end:var(--space-1); color:var(--text-3) }
 .beat-strokes button { display:inline-flex; align-items:center; gap:var(--space-1) }
+
+/* Arrangement controls and track headers: one tool switch, one grouped toolbar row, quiet status, mix access per Track. */
+.studio-view { container:studio / inline-size }
+.studio-tools { display:flex; align-items:center; gap:2px }
+.studio-panel-actions .dock-action { white-space:nowrap }
+.studio-switcher .workspace-tabs { flex-wrap:nowrap }
+.arrangement-tools { gap:0; row-gap:2px }
+.toolbar-group { display:flex; align-items:center; gap:2px; padding-inline:6px; min-width:0 }
+.toolbar-group:first-child { padding-left:0 }
+.toolbar-group + .toolbar-group { border-left:1px solid var(--border) }
+.toolbar-group .toolbar-divider { display:none }
+.arrangement-tools .performance-select select,.arrangement-tools .production-select select { max-width:150px }
+.arrangement-tools .snap-select select { max-width:112px }
+.arrangement-length { padding-left:6px; white-space:nowrap }
+.section-index > .toolbar-popover { inset-inline-start:0; inset-inline-end:auto }
+.section-jumps { margin-block:0 0 var(--space-2) }
+.playhead-status[data-quiet] { flex:none; width:10px; max-width:none; min-width:10px; height:10px; min-height:10px; margin-inline:4px; padding:0; border:0; border-radius:50%; font-size:0; background:currentColor; color:var(--text-3) }
+.playhead-status.good[data-quiet] { color:var(--state-positive) }
+.playhead-status:not([data-quiet]) { max-width:24ch }
+.track-header { position:sticky; left:0; z-index:5; display:grid; grid-template-columns:minmax(0,1fr) auto 5px; align-items:stretch; min-width:0; border-right:1px solid var(--border); background:var(--surface-header) }
+.track-header > .track-head { position:static; gap:6px; padding-right:2px; border-right:0; background:transparent }
+.track-header:hover > .track-head:not([aria-pressed=true]) { background:var(--surface-hover) }
+.track-header > .track-head[aria-pressed=true] { background:var(--surface-raised) }
+.track-mix { align-self:center; display:inline-grid; grid-template-columns:auto; justify-items:end; gap:0; min-height:var(--control-compact); margin-right:3px; padding:2px 3px; border:1px solid transparent; border-radius:var(--radius-sm); background:transparent; color:var(--text-3); font:var(--type-figure); line-height:1.2 }
+.track-mix-values { display:grid; justify-items:end }
+.track-mix:hover:not(:disabled) { color:var(--text); border-color:var(--border); background:var(--surface-hover) }
+.track-level { align-self:stretch; margin-block:6px; border-radius:2px; background:var(--surface-sunken); box-shadow:inset 0 0 0 1px var(--border-subtle) }
+.track-mix-panel { margin-top:var(--space-3); padding-top:var(--space-2); border-top:1px solid var(--border-subtle) }
+.track-mix-panel h3 { display:flex; align-items:center; gap:6px; margin:0 0 var(--space-2); font-size:var(--text-md) }
+@container studio (max-width:1320px) {
+  .studio-switcher .workspace-tabs button:not([aria-pressed=true]) .label-text,
+  .studio-panel-actions > button:not(.dock-action) .label-text,
+  .arrangement-tools .overlay-toggle .label-text,
+  .arrangement-tools .snap-select .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
+  .studio-switcher .workspace-tabs button { padding-inline:8px }
+  .studio-switcher .project-select select { max-width:150px }
+  .arrangement-tools .performance-select select,.arrangement-tools .production-select select { max-width:118px }
+}
+@container studio (max-width:1100px) {
+  .arrangement-length { display:none }
+  .arrangement-tools [data-command=toggle_time] .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
+}

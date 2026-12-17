@@ -58,6 +58,7 @@ export function createPlayhead({transport, op, notice, detail, cue, cueable = ()
     node.textContent = text;
     node.className = `badge playhead-status ${tone}`.trim();
     node.title = value.reason || text;
+    node.toggleAttribute('data-quiet', tone !== 'warning');
     node.hidden = !text;
   }
 

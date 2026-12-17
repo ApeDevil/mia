@@ -38,7 +38,7 @@ export function createProductionUI({escape, op, redraw, notice, listen = () => {
     const current = p.selected_production || "legacy";
     const active = selected(p);
     const choices = [["legacy", "Legacy (Track mix settings)"], ...(p.productions || []).map(item => [item.id, item.name])];
-    return `<span class="toolbar-divider"></span><label class="production-select f-structure" title="The Production that renders">
+    return `<label class="production-select f-structure" title="The Production that renders">
       ${icon("structure")}<span class="sr-only">Production</span>
       <select id="production-select" aria-label="Production used by the next render" ${detail.protected ? "disabled" : ""}>${options(choices, current)}</select></label>
       ${detail.protected ? "" : `<details class="toolbar-menu production-menu"><summary class="icon-button" title="Production actions" aria-label="Production actions">${icon("mixer")}</summary>

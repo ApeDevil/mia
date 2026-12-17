@@ -63,14 +63,21 @@ export const DOCS = Object.freeze({
   'studio.clip': {title: 'Clip', text: ['A placement of material on a Track. A Clip pins one Pattern revision; existing Clips keep their pinned revision when the Pattern changes.'], see: ['pattern.revision']},
   'studio.section': {title: 'Section', text: ['A named span of the arrangement, such as a verse or chorus. Sections structure the song and never move material by themselves.']},
   'studio.ruler': {title: 'Ruler', text: ['Bars and beats through the Tempo and Meter Map, or elapsed time when Time is chosen. Click to set the position.'], see: ['time.tempo', 'time.meter']},
-  'studio.playhead': {title: 'Playhead', text: ['Shown only when the audio on the transport was rendered from this exact composition revision, so its position matches what you hear.']},
+  'studio.playhead': {title: 'Playhead', text: ['Shown only when the audio on the transport was rendered from this exact composition revision, so its position matches what you hear.',
+    'The dot beside Follow is green when it follows the current render and grey while there is nothing to follow; hover it for the exact state. Click the ruler to cue the current render there. An outdated render, one whose timing differs or one whose timing cannot be verified shows its reason as text instead, because the playhead may not match.']},
+  'studio.arrangement-tools': {title: 'Arrangement toolbar', text: [
+    'One row in four groups: Transport (go to the start, the playhead or the end, follow the playhead), Timeline (fit, zoom, time or bars, the song sections and the analysis overlay), Editing (undo, redo and snap) and Project (the Performance and Production that render).',
+    'The tools, LYNXtone, Voice and the Beat Maker, sit in the row above; the + on a lane opens them at that position.'], see: ['studio.timeline-tools', 'studio.follow', 'studio.undo', 'performance.select', 'production.select']},
+  'studio.track-mix': {title: 'Track mix', text: [
+    'The saved gain and pan of the Track. Click it to select the Track and edit its gain, pan, bus and effects in the inspector; the change is a new revision and is heard after the next render.',
+    'When a named Production renders the song, the Mixer edits its channels instead.'], see: ['studio.inspector', 'production.select']},
   'studio.inspector': {title: 'Inspector', text: ['Shows and edits what is selected: the project, a Section, Track, Clip, Pattern, tempo or meter point. With nothing selected it shows the project facts.']},
   'studio.resources': {title: 'Resources', text: ['The Patterns of this project. Drag or place one to add a Clip; v2 compositions only.']},
   'studio.revision': {title: 'Creative revision', text: [
     'The number of the composition revision you are editing. Every validated edit, undo and redo makes a new revision; renders and analyses name the revision they came from.']},
   'studio.render-state': {title: 'Render state', text: [
     'Whether a render of exactly this revision exists. Outdated means the newest render was made from an earlier revision; Rendering and Render queued show a job in progress.']},
-  'studio.follow': {title: 'Follow', text: ['Scrolls the arrangement with the playhead while audio plays. The badge beside it says whether there is a current render to follow.']},
+  'studio.follow': {title: 'Follow', text: ['Scrolls the arrangement with the playhead while audio plays. The dot beside it says whether there is a current render to follow.']},
   'shortcuts': {title: 'Keyboard shortcuts', text: [
     'Press ? to list every action with its keys. Search by name or key, choose Change and press the new keys, or Reset. Keys the browser or the system keeps, or another action uses in the same place, are refused with the reason; changes stay in this browser.',
     'The innermost place decides: inside the capture editor or Sample Lab their own keys act, and Ctrl+D duplicates a focused selected Clip; elsewhere it turns Docs mode on or off. While musical keys are on, keys without Ctrl or Alt only play notes, and Space plays or pauses. Holding a key never repeats an action.'],
@@ -92,7 +99,7 @@ export const DOCS = Object.freeze({
     'Opens the keyboard in the creative dock at this position. On a pitched Track the notes are added to that Track; elsewhere to a new Track playing a project Instrument. Without a project Instrument you can capture, but adding waits for one.'], see: ['dock.keyboard']},
   'studio.create-beats': {title: 'Beat Maker', text: [
     'Opens the Beat Maker in the creative dock with its loop starting at this position. On a percussion Track the first Ring is added to that Track; every other Ring gets a new percussion Track playing its sound.'], see: ['dock.beats', 'beats.add']},
-  'dock.keyboard': {title: 'Keyboard in the Arrangement', text: [
+  'dock.keyboard': {title: 'LYNXtone in the Arrangement', text: [
     'Opens the creative dock with the musical keyboard: play along with the song or a loop, capture what you play and add it as notes at the insertion point.',
     'With a Track or Clip selected, the tool works on that Track. The same button closes it again; so does Esc on the dock’s bar, and the focus returns to where you opened it.']},
   'dock.frame': {title: 'Collapse and close', text: [
@@ -223,7 +230,7 @@ export const DOCS = Object.freeze({
   'acoustic.transcribe': {title: 'Transcribe', text: [
     'Offers measured, quantized and quantized-with-Performance alternatives. Nothing is written until you apply one; the project tempo never changes.']},
 
-  'dock.microphone': {title: 'Microphone', text: [
+  'dock.microphone': {title: 'Voice', text: [
     'Record against the song (up to 30 s from the insertion point, placed where you sang), or a free take of up to 30 s without the song.',
     'The microphone is never played back while recording. The take appears in the Draft lane.'], see: ['dock.listen', 'dock.keep-take']},
   'dock.beats': {title: 'Beat Maker', text: [
@@ -425,6 +432,8 @@ export const TARGETS = Object.freeze([
   ['#monitor', 'transport.waveform'],
   ['.transport .volume', 'transport.volume'],
   ['button.track-head', 'studio.track'],
+  ['.track-mix, #track-mix', 'studio.track-mix'],
+  ['.toolbar-group', 'studio.arrangement-tools'],
   ['.ruler-row .track-head', 'studio.ruler'],
   ['.section-row .track-head, .section-marker, [data-command=jump_section]', 'studio.section'],
   ['.tempo-point', 'time.tempo'],

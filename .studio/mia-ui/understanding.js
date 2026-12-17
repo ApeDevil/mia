@@ -3,7 +3,7 @@
 // an optional arrangement overlay and the Review Realization panel. Every result is a shared Core
 // Observation or Proposal; this module only presents them. Nothing here writes the score except
 // an explicit, revision-checked proposal_apply.
-import {json, preference, remember} from "/ui.js";
+import {icon, json, preference, remember} from "/ui.js";
 
 const METHODS = ["key-candidates", "register", "melodic-intervals", "rhythm-profile", "harmonic-function", "cadence-candidates", "voice-leading"];
 const CATEGORY = {
@@ -386,7 +386,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
   }
 
   function overlayToggle() {
-    return btn(overlay ? "Hide analysis overlay" : "Analysis overlay", "overlay", "", `aria-pressed="${overlay}"`);
+    return btn(`${icon("observe")}<span class="label-text">Analysis overlay</span>`, "overlay", "", `class="overlay-toggle" aria-pressed="${overlay}" title="${overlay ? "Hide the analysis overlay" : "Show the analysis overlay on the arrangement"}"`);
   }
 
   // ---- Review: realization ------------------------------------------------------------------

@@ -45,7 +45,7 @@ export function projectDetails(detail, className='') {
     <details><summary>Sources, sessions and technical provenance</summary>${json({instruments:p.instruments,assets:detail.assets.filter(a=>p.instruments.some(i=>i.assets.includes(a.id))||(p.audio_clips||[]).some(c=>c.asset===a.id)),sessions:detail.sessions,experiments:detail.experiments})}</details></section>`;
 }
 
-function mixForm(track, inheritedBus) {
+export function mixForm(track, inheritedBus) {
   const numeric=(name,label,min,max,step,value)=>`<label>${label}<input required name="${name}" type="number" value="${value}" min="${min}" max="${max}" step="${step}"></label>`;
   return `<form class="mix-form" data-track-mix="${escape(track.id)}">
     ${numeric('gain_db','Gain (dB)',-80,12,'any',track.gain_db)}

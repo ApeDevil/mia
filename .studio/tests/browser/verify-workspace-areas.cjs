@@ -79,7 +79,7 @@ async function main() {
       const e = text.parentElement;
       if (!text.textContent.trim() || !e || e.closest('[hidden],.sr-only,svg,option,:disabled,[aria-disabled=true]')) continue;
       const box = e.getBoundingClientRect();
-      if (!box.width || !box.height || getComputedStyle(e).visibility !== 'visible' || miaAreaProbe.faded(e)) continue;
+      if (!box.width || !box.height || getComputedStyle(e).visibility !== 'visible' || parseFloat(getComputedStyle(e).fontSize) === 0 || miaAreaProbe.faded(e)) continue;
       const ink = miaAreaProbe.parse(getComputedStyle(e).color);
       if (!ink) continue;
       const ratio = miaAreaProbe.contrast(ink, miaAreaProbe.backdrop(e));

@@ -3,6 +3,8 @@ import {icon, iconOnly, button, json, preference, remember, familyClass, tagClas
 import {audioClipBeats, clamp, pitchName, roll, snapBeat} from "/musical-edit.js";
 import {audioClipPlacement, quarterBpm, timeMap} from "/musical-time.js";
 import {vocalPhraseMarkup} from "/vocal-editor.js";
+import {trackHeaderMarkup} from "/track-header.js";
+import {mixForm} from "/workspace.js";
 
 // UI selection is ephemeral. Every edit is sent to the shared Core.
 export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, playhead, voices, vocalAudition, understanding, performance, production, draftLane, creation}) {
@@ -16,7 +18,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
   }
   const glyphBtn=(glyph,label,action,value="")=>btn(`${icon(glyph)}<span class="label-text">${label}</span>`,action,value);
   const tool=(glyph,label,command,disabled=false,shortcut='')=>iconOnly(glyph,label,`data-action="composition" data-command="${command}"${shortcut?` data-shortcut="${shortcut}"`:''}${disabled?' disabled':''}`);
-  const snapLabel=id=>`<label class="glyph-label">${icon('quantize')}Snap <select id="${id}">${snapOptions()}</select></label>`;
+  const snapLabel=id=>`<label class="glyph-label snap-select" title="Snap: the grid that moves and new events align to">${icon('quantize')}<span class="label-text">Snap</span> <select id="${id}">${snapOptions()}</select></label>`;
 
   function state(detail) {
     const p=detail.project;
@@ -75,8 +77,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     const lane=(track,material,kind,source)=>{
       const tag=tagClass(colours[track.id]?.color);
       return `<div class="arrange-row lane-row ${kind} ${familyClass(family[kind]||'pattern')} ${tag}">
-      <button class="track-head" type="button" data-action="composition" data-command="track" data-value="${escape(track.id)}" aria-pressed="${selection.context==='track'&&selection.track===track.id}">
-      <i class="stripe" aria-hidden="true"></i>${icon(glyph[kind]||'instrument')}<span class="name"><strong>${escape(track.name)}</strong><small>${escape([source,track.bus].filter(Boolean).join(' · '))}</small></span>${tag?'<i class="tag-dot" aria-hidden="true"></i>':''}</button>
+      ${trackHeaderMarkup({track,glyph:glyph[kind]||'instrument',source:[source,track.bus].filter(Boolean).join(' · '),pressed:selection.context==='track'&&selection.track===track.id,tag})}
       <div class="track-lane" data-track="${escape(track.id)}" data-track-kind="${kind}">${material}${creation?.controlMarkup(detail,track.id)||''}</div></div>`;
     };
     function block(item,kind,label,content,row=0,extra='') {
@@ -234,19 +235,28 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
 
   function toolbar(detail) {
     const {p}=state(detail);
-    return `<div class="arrangement-tools tools" role="toolbar" aria-label="Arrangement view">
-      ${tool('fit','Fit the song','fit')}${tool('zoom-out','Zoom out','zoom_out')}${tool('zoom-in','Zoom in','zoom_in')}
-      <span class="toolbar-divider"></span>${tool('restart','Go to start','jump_start')}${tool('end','Go to end','jump_end')}
-      ${tool('clock','Go to playhead','jump_playback')}${playhead?.markup.tools()||''}${selection.clip?tool('clip','Go to selected Clip','jump_clip'):''}
-      ${glyphBtn('timeline',selection.time?'Bars':'Time','toggle_time')}${p.schema_version===2?understanding?.overlayToggle()||'':''}
-      ${p.schema_version===2?`<span class="toolbar-divider"></span>
-      ${tool('undo','Undo','composition_undo',!detail.can_undo,'composition.undo')}${tool('redo','Redo','composition_redo',!detail.can_redo,'composition.redo')}
-      ${snapLabel('compose-snap')}
-      ${performance?.toolbar(detail)||''}${production?.toolbar(detail)||''}
-      ${detail.protected?'':`<details class="toolbar-menu section-append"><summary class="icon-button" title="Append section" aria-label="Append section">${icon('structure')}</summary>
-        <div class="toolbar-popover" role="group" aria-label="Append section">${form("section_append",'<label>Section name <input name="name" maxlength="100" required></label>'+
-        field("Length in beats","duration",16,.001),"Append")}</div></details>`}`:''}
-      <span class="quiet arrangement-length num">${clock(timeMap(p).seconds(p.beats))} · ${timeMap(p).constant?p.tempo+' BPM':'Tempo Map'} · ${p.meter}${p.time?.meter?.length>1?' …':''}</span></div>`;
+    const map=timeMap(p), v2=p.schema_version===2;
+    const group=(name,body)=>`<div class="toolbar-group" role="group" aria-label="${name}" data-group="${name.toLowerCase()}">${body}</div>`;
+    const length=`${clock(map.seconds(p.beats))} · ${map.constant?p.tempo+' BPM':'Tempo Map'} · ${p.meter}${p.time?.meter?.length>1?' …':''}`;
+    return `<div class="arrangement-tools tools" role="toolbar" aria-label="Arrangement">
+      ${group('Transport',`${tool('restart','Go to start','jump_start')}${tool('clock','Go to playhead','jump_playback')}${tool('end','Go to end','jump_end')}
+        ${selection.clip?tool('clip','Go to selected Clip','jump_clip'):''}${playhead?.markup.tools()||''}`)}
+      ${group('Timeline',`${tool('fit','Fit the song','fit')}${tool('zoom-out','Zoom out','zoom_out')}${tool('zoom-in','Zoom in','zoom_in')}
+        <button type="button" data-action="composition" data-command="toggle_time" data-value="" title="${selection.time?'Show bars and beats on the ruler':'Show elapsed time on the ruler'}">${icon('timeline')}<span class="label-text">${selection.time?'Bars':'Time'}</span></button>${sectionMenu(detail)}${v2?understanding?.overlayToggle()||'':''}`)}
+      ${v2?group('Editing',`${tool('undo','Undo','composition_undo',!detail.can_undo,'composition.undo')}${tool('redo','Redo','composition_redo',!detail.can_redo,'composition.redo')}
+        ${snapLabel('compose-snap')}`):''}
+      ${v2?group('Project',`${performance?.toolbar(detail)||''}${production?.toolbar(detail)||''}`):''}
+      <span class="quiet arrangement-length num" title="Length, tempo and meter: ${escape(length)}">${escape(length)}</span></div>`;
+  }
+
+  function sectionMenu(detail) {
+    const {p}=state(detail);
+    const append=p.schema_version===2&&!detail.protected?`<div class="section-new">${form("section_append",'<label>Section name <input name="name" maxlength="100" required></label>'+
+      field("Length in beats","duration",16,.001),"Append")}</div>`:'';
+    return `<details class="toolbar-menu section-index section-append"><summary class="icon-button" title="Song sections" aria-label="Song sections">${icon('structure')}</summary>
+      <div class="toolbar-popover" role="group" aria-label="Song sections"><div class="tools section-jumps">
+      ${p.sections.map((section,i)=>btn(escape(section.name),"jump_section",String(i))).join('')||'<span>No authored sections</span>'}
+      ${selection.section!=null?btn('Fit selected section','fit_section'):''}</div>${append}</div></details>`;
   }
 
   function editor(detail) {
@@ -268,6 +278,14 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     const phrase=track?.phrases.find(item=>item.id===selection.phrase);
     const voice=detail.project.voices?.find(item=>item.id===track?.voice);
     return {track,phrase,voice};
+  }
+
+  function trackMix(detail,track,group,fields) {
+    const p=detail.project, production=p.selected_production&&p.productions?.find(item=>item.id===p.selected_production);
+    const body=production?`<p class="quiet">The Production ${escape(production.name)} mixes this Track.</p>${button(icon('mixer')+'<span class="label-text">Open Mixer</span>','studio-mode','Mixer')}`
+      :p.schema_version===2&&!detail.protected?mixForm(track,group?.bus)
+      :fields([['Gain',track.gain_db+' dB'],['Pan',track.pan]]);
+    return `<section class="track-mix-panel" id="track-mix" data-doc="studio.track-mix"><h3>${icon('mixer')}Mix</h3>${body}</section>`;
   }
 
   function inspector(detail) {
@@ -356,7 +374,8 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       fields([['Revision','r'+pattern.revision],['Length',pattern.duration+' beats'],['Events',pattern.events.length]])+
       button('Open Pattern editor','open-detail')+disclose({id:pattern.id,revision:pattern.revision});
     if(track)return header(track.name,track.voice?'Vocal track':track.instrument?'Instrumental track':'Audio track')+
-      trackColour(detail,track)+fields([['Source',instrument?.name||p.voices?.find(v=>v.id===track.voice)?.name||track.instrument||'Recorded audio'],['Bus',group?group.name+' → '+group.bus:track.bus],['Gain',track.gain_db+' dB'],['Pan',track.pan]])+disclose(track);
+      trackColour(detail,track)+fields([['Source',instrument?.name||p.voices?.find(v=>v.id===track.voice)?.name||track.instrument||'Recorded audio'],['Bus',group?group.name+' → '+group.bus:track.bus]])+
+      trackMix(detail,track,group,fields)+disclose(track);
     // The header values are the first points of a Tempo or Meter Map; say so when the map changes later.
     const tempoPoints=p.time?.tempo?.length||1, meterPoints=p.time?.meter?.length||1;
     return header(p.title,'Project')+fields([['Tempo',p.tempo+' BPM'+(tempoPoints>1?` at the start · ${tempoPoints} tempo points`:'')],['Key',p.key],
@@ -381,13 +400,6 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     return `<div class="track-colour"><span class="quiet">Track colour</span><div class="swatches" role="group" aria-label="Track colour">
       <button type="button" class="swatch none" data-action="composition" data-command="track_color" data-value="" aria-pressed="${!current}" title="Family colour" aria-label="Use family colour" ${state.protected?'disabled':''}></button>
       ${state.palette.map(swatch).join('')}</div><small>Organizational only. Kept in the project presentation file, not the score.</small></div>`;
-  }
-
-  function progress(detail) {
-    const {p}=state(detail);
-    return `<details class="section-index"><summary>Song sections</summary><div class="tools">
-      ${p.sections.map((section,i)=>btn(escape(section.name),"jump_section",String(i))).join('')||'<span>No authored sections</span>'}
-      ${selection.section!=null?btn('Fit selected section','fit_section'):''}</div></details>`;
   }
 
   async function command(button,detail) {
@@ -608,5 +620,5 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
   }
   function clearSelection(){Object.assign(selection,{clip:null,audioClip:null,phrase:null,section:null,event:null,track:null,context:'track'});}
   return {clearSelection,arrange,toolbar,editor,patterns:detail=>patternLibrary(detail.project,state(detail).pattern),
-    progress,inspector:detail=>inspector(detail)+(understanding?.inspector(detail)||''),command,duplicate,submit,change,gesture,state,selection,vocalMutation};
+    inspector:detail=>inspector(detail)+(understanding?.inspector(detail)||''),command,duplicate,submit,change,gesture,state,selection,vocalMutation};
 }
