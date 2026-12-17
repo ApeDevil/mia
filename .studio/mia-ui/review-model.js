@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-export const INSPECTOR_VIEWS = ['selection', 'review'];
+export const INSPECTOR_VIEWS = ['selection', 'review', 'keyboard'];
 
-export function inspectorView(stored) {
-  return INSPECTOR_VIEWS.includes(stored) ? stored : 'selection';
+export function inspectorView(stored, keyboard = false) {
+  return INSPECTOR_VIEWS.includes(stored) && (stored !== 'keyboard' || keyboard) ? stored : 'selection';
 }
 
 const SELECTING = new Set(['clip', 'audioClip', 'phrase', 'track', 'section', 'event', 'pattern', 'tempoPoint', 'meterPoint']);

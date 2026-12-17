@@ -126,9 +126,9 @@ async function main() {
     await page.dblclick('#arrangement-scroll .music-block[data-command=clip]');
     await page.waitForSelector('#detail-dock [data-command=roll_fit]');
     await settle(500);
-    const views = {Arrangement: 'arrangement', Editor: 'notes', Keyboard: 'lynx', Mixer: 'mixer', Review: 'review'};
-    for (const [view, expected] of Object.entries(views))
-      check(`Studio ${view} tab shows the ${expected} glyph`, await glyph(`[data-action=studio-mode][data-value=${view}]`) === expected);
+    const panels = {'resources-toggle': 'library', 'editor-toggle': 'notes', 'mixer-toggle': 'mixer', 'review-toggle': 'review'};
+    for (const [id, expected] of Object.entries(panels))
+      check(`Studio ${id} shows the ${expected} glyph`, await glyph(`#${id}`) === expected);
     const tools = {keyboard: 'lynx', microphone: 'microphone', beats: 'beats'};
     for (const [tool, expected] of Object.entries(tools))
       check(`the ${tool} tool shows the ${expected} glyph with its word`, await glyph(`[data-action=creative-dock][data-value=${tool}]`) === expected
@@ -181,10 +181,10 @@ async function main() {
     await page.click('#creative-dock [data-dock=close]');
     await page.waitForFunction(() => !document.getElementById('creative-dock'));
 
-    // ---- Header and the secondary views keep the same rules.
+    // ---- Header and the places of the retired Studio views keep the same rules.
     await sweep('.app-header', 'application header');
     for (const view of ['Editor', 'Keyboard', 'Mixer', 'Review']) {
-      await page.click(`[data-action=studio-mode][data-value=${view}]`);
+      await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, view);
       await settle(900);
       await sweep('#view', `${view} view`);
     }

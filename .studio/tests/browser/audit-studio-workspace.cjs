@@ -241,7 +241,7 @@ async function main() {
           const button = page.locator(`#view button:has-text("${label}")`).first();
           if (await button.count()) { await button.click(); await page.waitForTimeout(2500); }
         }
-        if (how.then) { await page.click(`[data-action=studio-mode][data-value=${how.then}]`); await page.waitForTimeout(900); }
+        if (how.then) { await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, how.then); await page.waitForTimeout(900); }
         if (how.dock) { await page.click(`[data-action=creative-dock][data-value=${how.dock}]`); await page.waitForSelector('#creative-dock'); await page.waitForTimeout(800); }
         if (how.mode === 'Keyboard') await page.waitForSelector('.kb-diagram', {timeout: 15000}).catch(() => {});
         const m = await page.evaluate(measure);

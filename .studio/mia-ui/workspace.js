@@ -40,7 +40,7 @@ export function projectDetails(detail, className='') {
     <span class="badge">${detail.acceptance.length?'Acceptance recorded':'Pending artistic acceptance'}</span></div>
     <div class="project-facts"><span>${p.tempo} BPM</span><span>${escape(p.key)}</span><span>${p.tracks.length} instrumental · ${p.vocal_tracks?.length||0} vocal${p.audio_tracks?.length?' · '+p.audio_tracks.length+' audio':''}</span><span>Creative r${p.revision}</span></div>
     <div class="notes">${notesHTML(detail.description)||'<p class="quiet">No project notes.</p>'}</div>
-    <div class="tools">${iconButton('arrangement','Open Studio','open-studio',p.id,'primary')}${iconButton('review','Open Review','studio-mode','Review')}
+    <div class="tools">${iconButton('arrangement','Open Studio','open-studio',p.id,'primary')}${iconButton('review','Open Review','studio-open','review')}
     ${detail.candidate?iconButton('play','Audition candidate','project-play','Masters|'+detail.candidate):''}</div>
     <details><summary>Sources, sessions and technical provenance</summary>${json({instruments:p.instruments,assets:detail.assets.filter(a=>p.instruments.some(i=>i.assets.includes(a.id))||(p.audio_clips||[]).some(c=>c.asset===a.id)),sessions:detail.sessions,experiments:detail.experiments})}</details></section>`;
 }
@@ -132,6 +132,7 @@ export function renderCandidates(detail, production) {
           <div><dt>Render</dt><dd><code>${escape(r.run||'project render folder')}</code></dd></div>
           <div><dt>Revision</dt><dd>${revisionLabel(r)} · ${duration(r.duration)}</dd></div>
           <div><dt>Validation</dt><dd>${r.validation||'Evidence unavailable'}</dd></div>
+          <div class="measured"><dt>Measured</dt><dd>${num(m.integrated_lufs)} LUFS · ${num(m.true_peak_dbtp)} dBTP · LRA ${num(m.loudness_range_lu)} LU · PLR ${num(m.peak_to_loudness_ratio_db)} dB · correlation ${num(m.correlation,2)}</dd></div>
           <div><dt>Loudness stage</dt><dd>${escape(r.loudness_mode||'—')}${m.feasibility&&m.feasibility!=='not-requested'?' · '+escape(m.feasibility):''}</dd></div>
           ${r.stage_reuse?`<div><dt>Realizations</dt><dd>${r.stage_reuse.reused} stages reused · ${r.stage_reuse.computed} computed${r.stage_reuse.corrupt?` · ${r.stage_reuse.corrupt} recomputed after a failed check`:''}</dd></div>`:''}
           ${r.charts&&r.charts!=='available'?`<div><dt>Charts</dt><dd>${r.charts==='pending'?'Being drawn; the audio and measurements are ready'
@@ -146,31 +147,6 @@ export function renderCandidates(detail, production) {
     return {render:r,name,status,targets,facts,play,pick,stems,measured:m,num,
       clipped:m.clipped?' <span class="badge warning">Clipped samples</span>':''};
   });
-}
-
-export function reviewMarkup(detail, production, jobs, jobRows, realization='', ab=null) {
-  const p=detail.project;
-  const rows=renderCandidates(detail,production).map(({render:r,name,status,targets,facts,play,pick,stems,measured:m,num,clipped})=>
-    `<tr class="${r.current||r.production_current?'':'historical-row'}"><th scope="row"><span class="candidate-name">${escape(name)}</span>
-        <details class="candidate-details"><summary>Details</summary>${facts}</details></th>
-      <td>${status}</td><td class="num">${num(m.integrated_lufs)}</td><td class="num">${num(m.true_peak_dbtp)}</td><td class="num">${num(m.loudness_range_lu)}</td>
-      <td class="num">${num(m.peak_to_loudness_ratio_db)}</td><td class="num">${num(m.correlation,2)}</td><td>${targets}${clipped}</td>
-      <td class="row-actions">${play}
-        ${pick(0)}${pick(1)}${stems}</td></tr>`).join('');
-  const renderCards=rows?`<div class="table-scroll"><table class="review-table"><caption class="sr-only">Render candidates with delivery measurements</caption>
-    <thead><tr><th scope="col">Candidate</th><th scope="col">Status</th><th scope="col" class="num">Integrated LUFS</th><th scope="col" class="num">True peak dBTP</th>
-    <th scope="col" class="num">LRA LU</th><th scope="col" class="num">PLR dB</th><th scope="col" class="num">Correlation</th><th scope="col">Targets</th><th scope="col">Listen</th></tr></thead>
-    <tbody>${rows}</tbody></table></div>`:'';
-  return `<div class="review-layout"><section class="surface review-state"><div><h2>Production review</h2>
-    <p class="quiet">Creative r${p.revision} · ${acceptanceLabel(detail)}</p></div>
-    ${detail.renderable?(detail.current_candidate?iconButton('render','Render again','render-project'):iconButton('render','Render candidate','render-project','','primary')):''}</section>
-    ${ab?abMarkup(ab):''}
-    <section class="surface"><h2>Render candidates</h2>${renderCards||'<p class="empty">There are no recorded render candidates.</p>'}</section>
-    ${realization}
-    <section class="surface"><h2>Production activity</h2><div id="jobs">${jobRows(jobs,[{id:p.id,title:p.title}])}</div></section>
-    <section class="surface"><h2>Retained vocal takes</h2>${retainedTakes(detail,production)}</section>
-    <section class="surface"><h2>Sessions and access</h2>${sessionsMarkup(detail)}</section>
-    </div>`;
 }
 
 const acceptanceLabel=detail=>detail.acceptance.length?'Acceptance recorded':'Pending artistic acceptance';

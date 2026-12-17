@@ -30,7 +30,7 @@ def test_the_tool_shares_follow_the_brief():
 
 
 def test_every_separator_comes_from_one_helper():
-    for name in ("app.js", "sample-lab.js", "keyboard-panel.js", "creative-dock.js"):
+    for name in ("app.js", "sample-lab.js", "creative-dock.js"):
         source = code(name)
         assert 'class="resize-handle"' not in source, name
         assert "resizeHandle(" in source, name

@@ -27,8 +27,8 @@ def test_the_model_is_served_and_pure():
 def test_studio_routes_come_from_the_model():
     app = (UI / "app.js").read_text()
     assert "const studio=readStudioRoute(args);" in app
-    assert "studioRouteParams({view:mode,project:state.project,tool:dock.open&&!dock.collapsed?dock.tool:null})" in app
-    assert "studioModes" not in app
+    assert "studioRouteParams({project:state.project,tool:dock.open&&!dock.collapsed?dock.tool:null})" in app
+    assert "studioModes" not in app and "state.mode" not in app
 
 
 def test_opening_or_closing_a_tool_is_not_a_history_entry():
@@ -69,16 +69,14 @@ def test_the_interaction_model_is_specified():
         assert view in page
 
 
-def test_every_studio_view_and_tool_has_a_workspace_area():
+def test_the_arrangement_and_every_tool_have_a_workspace_area():
     model = code("studio-model.js")
-    views = dict(re.findall(r"(\w+): '(\w+)'", re.search(r"VIEW_AREAS = Object\.freeze\(\{([^}]*)\}", model)[1]))
     tools = dict(re.findall(r"(\w+): '(\w+)'", re.search(r"TOOL_AREAS = Object\.freeze\(\{([^}]*)\}", model)[1]))
-    assert set(views) == set(re.findall(r"'(\w+)'", re.search(r"STUDIO_VIEWS = Object\.freeze\(\[([^\]]*)\]", model)[1]))
     assert set(tools) == set(re.findall(r"'(\w+)'", re.search(r"STUDIO_TOOLS = Object\.freeze\(\[([^\]]*)\]", model)[1]))
     tokens = (UI / "tokens.css").read_text()
-    for area in {*views.values(), *tools.values(), "nav", "resources", "monitor"}:
+    for area in {"arrangement", *tools.values(), "nav", "resources", "monitor"}:
         assert f"[data-area={area}]" in tokens, area
     page = (UI / "index.html").read_text()
     assert 'class="app-header" data-area="nav"' in page and 'data-area="monitor"' in page and 'id="inspector" aria-label="Inspector" data-area="resources"' in page
-    assert "view.dataset.area=VIEW_AREAS[state.mode]" in code("app.js")
+    assert "view.dataset.area='arrangement'" in code("app.js")
     assert code("creative-dock.js").count("root.dataset.area = TOOL_AREAS[tool];") == 2

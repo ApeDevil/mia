@@ -30,14 +30,14 @@ A subtle tone says where you are; it never says what something is or what is hap
 | --- | --- | --- | --- |
 | `nav` | application header | `#111315` | `#f3f3f0` |
 | `arrangement` | Studio Arrangement (bar, toolbar, lanes) | `#181e26` | `#eef2f7` |
-| `notes` | detail editor and the Editor view | `#1c1b29` | `#f2f1f9` |
-| `lynxtone` | the Keyboard tool and the Keyboard view | `#142322` | `#edf6f4` |
+| `notes` | the detail editor | `#1c1b29` | `#f2f1f9` |
+| `lynxtone` | the Keyboard tool and its profile in the inspector | `#142322` | `#edf6f4` |
 | `voice` | the Microphone tool | `#261b20` | `#f9f1f4` |
 | `beats` | the Beat Maker tool | `#221c2b` | `#f7eff8` |
-| `mixer` | the Mixer view | `#20231b` | `#f2f4ec` |
+| `mixer` | the Mixer panel | `#20231b` | `#f2f4ec` |
 | `resources` | resource panel and inspector | `#1c1e21` | `#f2f3f4` |
 | `monitor` | transport | `#101214` | `#efefeb` |
-| `review` | the Review view, a muted warm tone of its own | `#28201b` | `#f7ecdf` |
+| `review` | Review in the inspector, a muted warm tone of its own | `#28201b` | `#f7ecdf` |
 
 An element joins an area with `data-area`: the header, inspector and transport in `index.html`, the Studio workspace by its view (`VIEW_AREAS` in `studio-model.js`), the creative dock by its tool (`TOOL_AREAS`), the resource panel and the detail editor by their markup. Elsewhere the shell stays neutral. Within an area, `tokens.css` derives four levels from the base and points the shell surface tokens at them, so components keep using `--surface-*`:
 
@@ -148,7 +148,7 @@ One glyph means one action everywhere:
 | Fit to width | `fit` |
 | Fewer, More (one step down or up) | `minus`, `add` |
 
-Studio's places and tools have their own glyphs: Arrangement `arrangement` (lanes), Editor and the detail editor `notes` (a piano roll), LYNXtone and the Keyboard view `lynx` (the split board), Voice `microphone`, Beat Maker `beats` (concentric rings), Mixer `mixer` (faders), Review `review` (measured levels with a check), Time and Bars `timeline`, Library `library`, Academy `academy`. Musical glyphs mirror what they set: `hit`, `accent`, `hold` and `rest` draw the Beat Maker step they apply (a solid dot, a ringed dot, a dot held on, a hollow dot), `subdivision` marks a step count, `quantize` the snap and timing grids, `sustain` the pedal, `velocity` the strike strength of notes.
+Studio's places and tools have their own glyphs: Arrangement `arrangement` (lanes), the detail editor `notes` (a piano roll), LYNXtone `lynx` (the split board), Voice `microphone`, Beat Maker `beats` (concentric rings), Mixer `mixer` (faders), Review `review` (measured levels with a check), Time and Bars `timeline`, Library `library`, Academy `academy`. Musical glyphs mirror what they set: `hit`, `accent`, `hold` and `rest` draw the Beat Maker step they apply (a solid dot, a ringed dot, a dot held on, a hollow dot), `subdivision` marks a step count, `quantize` the snap and timing grids, `sustain` the pedal, `velocity` the strike strength of notes.
 
 **Glyph with words or glyph alone.** Unfamiliar controls and every choice that sets how later input behaves (stroke, snap, timing, sustain, velocity, Time or Bars) show the glyph beside the word. Familiar actions (transport, zoom, fit, pitch scroll, undo and redo, fewer or more, collapse and close) may be compact: the glyph alone, made with `iconOnly` from `ui.js`, whose label is both the accessible name and the tooltip; Docs mode explains each one through its own entry or its toolbar's.
 

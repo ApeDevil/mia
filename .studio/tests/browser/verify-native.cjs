@@ -87,7 +87,7 @@ async function main() {
 
     // ---- Studio: the native Instrument's inspector, assignment and an offline audition.
     await page.click('#nav [data-value=Studio]');
-    await page.click('[data-action=studio-mode][data-value=Editor]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Editor');
     const panel = page.locator('details.graph-instruments');
     await panel.waitFor();
     if (!(await panel.evaluate(node => node.open))) await panel.locator('summary').first().click();

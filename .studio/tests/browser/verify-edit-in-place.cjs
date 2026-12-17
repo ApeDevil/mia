@@ -279,7 +279,7 @@ async function main() {
     await page.keyboard.press('Escape');
     await settle();
     check('Esc inside a field keeps the editor and the typed value', await editorOpen() && await page.inputValue('#detail-content [data-compose-form=audio_clip_edit] [name=repeats]') === '2');
-    check('the Arrangement stayed open throughout', await page.getAttribute('[data-action=studio-mode][data-value=Arrangement]', 'aria-pressed') === 'true' && !/view=Editor/.test(await page.evaluate(() => location.hash)));
+    check('the Arrangement stayed open throughout', await page.isVisible('#arrangement-scroll') && !/view=Editor/.test(await page.evaluate(() => location.hash)));
     check('no page errors', !errors.length, errors.join(' | '));
   } finally {
     await browser.close();

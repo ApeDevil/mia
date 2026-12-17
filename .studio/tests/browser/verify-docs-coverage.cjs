@@ -34,7 +34,7 @@ async function main() {
         await page.click(`#nav [data-value=${destination}]`);
       }
       await page.waitForTimeout(900);
-      if (mode) { await page.click(`[data-action=studio-mode][data-value=${mode}]`).catch(() => {}); await page.waitForTimeout(900); }
+      if (mode) { await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, mode); await page.waitForTimeout(900); }
       await page.click('#docs-toggle');
       await page.waitForTimeout(300);
       const found = await page.evaluate(() => {

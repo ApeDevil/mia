@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-export const STUDIO_VIEWS = Object.freeze(['Arrangement', 'Editor', 'Keyboard', 'Mixer', 'Review']);
 export const STUDIO_TOOLS = Object.freeze(['keyboard', 'microphone', 'beats']);
-export const VIEW_AREAS = Object.freeze({Arrangement: 'arrangement', Editor: 'notes', Keyboard: 'lynxtone', Mixer: 'mixer', Review: 'review'});
+export const RETIRED_VIEWS = Object.freeze({Editor: 'editor', Keyboard: 'keyboard', Mixer: 'mixer', Review: 'review'});
 export const TOOL_AREAS = Object.freeze({keyboard: 'lynxtone', microphone: 'voice', beats: 'beats'});
 
 export function readStudioRoute(params) {
-  const asked = params.get('view');
-  const view = STUDIO_VIEWS.includes(asked) ? asked : 'Arrangement';
-  const tool = view === 'Arrangement' && STUDIO_TOOLS.includes(params.get('tool')) ? params.get('tool') : null;
-  return {view, project: params.get('project') || null, tool};
+  const retired = RETIRED_VIEWS[params.get('view')] || null;
+  const asked = retired === 'keyboard' ? 'keyboard' : !retired && params.get('tool');
+  return {view: 'Arrangement', project: params.get('project') || null, tool: STUDIO_TOOLS.includes(asked) ? asked : null, arrival: retired};
 }
 
-export function studioRouteParams({view = 'Arrangement', project = null, tool = null}) {
-  return {view, ...(project ? {project} : {}), ...(view === 'Arrangement' && STUDIO_TOOLS.includes(tool) ? {tool} : {})};
+export function studioRouteParams({project = null, tool = null}) {
+  return {view: 'Arrangement', ...(project ? {project} : {}), ...(STUDIO_TOOLS.includes(tool) ? {tool} : {})};
 }
 
 export function selectedTrack(project, selection) {

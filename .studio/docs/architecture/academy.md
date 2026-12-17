@@ -12,14 +12,14 @@ The first scope follows the A0 recommendations D1 to D9, which the owner had not
 | `mia-ui/academy-model.js` | Pure model without imports: lesson validation, targets through the mapping, demonstration schedules, the hint ladder, the runner as one reducer, the progress record |
 | `mia-ui/academy-lessons.js` | The lessons: versioned data in the `mia-academy-lesson/1` format, no code |
 | `mia-ui/academy-practice.js` | Pure adaptive practice without imports, clock or randomness: practice items and their skills, the skill record, the schedule, session plans, a session as a lesson, export and import |
-| `mia-ui/keyboard-surface.js` | The playable surface shared with Studio → Keyboard: binding, musical-mode key handling and the diagram |
+| `mia-ui/keyboard-surface.js` | The playable surface shared with LYNXtone in Studio: binding, musical-mode key handling and the diagram |
 | `mia-ui/tonal-axis.js` | The Tonal Axis: one octave of pitch as a line, pure and without imports, with its HTML view; drawn above the keys of every LYNXtone surface through `keyboard-surface.js` ([#140](https://github.com/ApeDevil/mia/issues/140)) |
 
 The app loads `academy.js` with the first visit to the Academy, so opening Mia fetches none of these modules.
 
 ## Reuse, not a second keyboard
 
-The Academy plays through the same layers as [Studio → Keyboard](keyboard-controller.md): the built-in LYNX v4 descriptor, this browser's binding and calibration of it (read, never written), `mapLayout()` for the effective LYNXtone mapping, `createNoteState()` for the note lifecycle, the musical-mode rules and the one audition host (`createAudition`, at most 16 voices, the −6 dBFS ceiling) on the page's one audio context. The binding, the key-event decision and the diagram are one module both workspaces mount (`keyboard-surface.js`). Each lesson sets its own root, scale, registers and lower row for the Academy's surface; the Keyboard workspace's saved settings are never read for a lesson or changed by one. The default sound is the reference tone; thumb controls (register, sustain, dynamics) are not used in lessons.
+The Academy plays through the same layers as [LYNXtone in Studio](keyboard-controller.md): the built-in LYNX v4 descriptor, this browser's binding and calibration of it (read, never written), `mapLayout()` for the effective LYNXtone mapping, `createNoteState()` for the note lifecycle, the musical-mode rules and the one audition host (`createAudition`, at most 16 voices, the −6 dBFS ceiling) on the page's one audio context. The binding, the key-event decision and the diagram are one module both workspaces mount (`keyboard-surface.js`). Each lesson sets its own root, scale, registers and lower row for the Academy's surface; the Keyboard workspace's saved settings are never read for a lesson or changed by one. The default sound is the reference tone; thumb controls (register, sustain, dynamics) are not used in lessons.
 
 ## Lessons
 

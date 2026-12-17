@@ -9,7 +9,7 @@ export const DOCS = Object.freeze({
     'The starting workspace: every project in the creative workspace, with its title, kind and revision. Open one to make it the active project for Studio, Lab and Masters.',
     'The creative workspace lives outside the application; its location is shown under the projects.'], see: ['header.new-project', 'project.select']},
   'destination.studio': {title: 'Studio', text: [
-    'The arrangement of the active project: Sections, Tracks and the Clips placed on them, with the Editor, Mixer and Review views.',
+    'The arrangement of the active project: Sections, Tracks and the Clips placed on them. The detail editor, the creative tools and the Mixer open under the song; Review and the selection open beside it.',
     'Every edit is applied to the exact current revision and validated; undo and redo create new validated revisions.'],
     see: ['studio.arrangement', 'studio.inspector', 'performance.select', 'production.select']},
   'destination.library': {title: 'Library', text: [
@@ -90,8 +90,14 @@ export const DOCS = Object.freeze({
     'Shows the review of this project in the inspector beside the song: the render state with its checks (validation, loudness, true peak, targets, realizations, charts and files), every render with Play, A and B for comparison and Stems, the render jobs, retained performances, Realization, retained evidence, annotations, preview storage and sessions.',
     'Selecting a Clip, Track or Section shows the selection again; V or Review switches back. Playing a render, comparing and loading stems are temporary listening; only Use in production and Stop using the selected take change the project, as revision-checked edits.'],
     see: ['studio.render-state', 'studio.render', 'understanding.realization', 'stems.monitor']},
-  'studio.inspector-view': {title: 'Selection or Review', text: [
-    'The inspector shows either what is selected in the song or the review of the project\'s renders. The choice is kept in this browser.'], see: ['studio.inspector', 'studio.review']},
+  'studio.inspector-view': {title: 'Selection, Review or Keyboard', text: [
+    'The inspector shows what is selected in the song, the review of the project\'s renders or, while LYNXtone is open, the profile of your keyboard. The choice is kept in this browser.'], see: ['studio.inspector', 'studio.review', 'keyboard.profile']},
+  'keyboard.profile': {title: 'Keyboard profile', text: [
+    'The keyboard LYNXtone plays: its layout, the selected switch and what it sends and plays, the layout check with calibration and keymap import, the legend of the diagram and the facts of the chosen sound.',
+    'Calibration and an imported keymap are kept in this browser; nothing here changes the project.'], see: ['keyboard.calibration', 'dock.full-keyboard']},
+  'dock.full-keyboard': {title: 'Full Keyboard', text: [
+    'Gives the whole centre to LYNXtone and shows the keyboard profile in the inspector, as the former Keyboard view did. The song, the transport and any capture stay as they are; Focus again, F or closing the tool shows the arrangement.'],
+    see: ['dock.layout', 'keyboard.profile']},
   'studio.render-level': {title: 'Render level', text: [
     'The peak level of the project\'s render, drawn under the song when the analysis overlay is on and lined up with the beats through the Tempo Map.',
     'It is drawn only for audio whose timing is verified against the open composition: the current render, or an outdated one with the same timing (shown faint). A render with different or unverifiable timing says so instead of drawing a level that would not line up.'],
@@ -112,7 +118,7 @@ export const DOCS = Object.freeze({
     see: ['dock.keyboard', 'dock.microphone', 'shortcuts']},
   'studio.undo': {title: 'Undo and redo', text: ['Undo and redo create new validated revisions from the exact current one; nothing is erased from the history.']},
   'studio.snap': {title: 'Snap', text: ['The grid that moves and new events align to, in beats or triplets. Hold Alt while dragging to bypass it.']},
-  'studio.detail-editor': {title: 'Detail editor', text: ['Shows or hides the editor for the selected Pattern, Clip, vocal phrase or Audio Clip below the arrangement.'], see: ['studio.edit-in-place']},
+  'studio.detail-editor': {title: 'Detail editor', text: ['Shows or hides the editor for the selected Pattern, Clip, vocal phrase or Audio Clip below the arrangement; Close in its heading hides it again.'], see: ['studio.edit-in-place']},
   'studio.sections-index': {title: 'Song sections', text: ['Jumps to a Section of the arrangement. The menu beside the timeline appends a new Section at the end.']},
   'studio.create': {title: 'Add music here', text: [
     'A + follows the pointer along each Track at the snap grid; click it, or the empty lane, to add music at that position. The Add row starts a new Track. Focus a + and use the arrow keys to move it by a beat (Shift: a bar), then Enter.',
@@ -127,6 +133,9 @@ export const DOCS = Object.freeze({
   'dock.keyboard': {title: 'LYNXtone in the Arrangement', text: [
     'Opens the creative dock with the musical keyboard: play along with the song or a loop, capture what you play and add it as notes at the insertion point.',
     'With a Track or Clip selected, the tool works on that Track. The same button closes it again; so does Esc on the dock’s bar, and the focus returns to where you opened it.']},
+  'dock.insertion': {title: 'Insertion point', text: [
+    'Where a draft starts in the arrangement, in quarter-note beats, with its bar, beat and time through the Tempo Map. − and + move it by one bar; Playhead puts it where the arrangement playhead is (only when the render’s timing matches this composition), and Selection at the start of the selected Clip, Audio Clip or Section.',
+    'Moving it changes nothing in the song until a take, notes or a rhythm is added there.'], see: ['dock.keyboard', 'dock.microphone', 'dock.beats', 'studio.playhead']},
   'dock.frame': {title: 'Collapse and close', text: [
     'Collapse folds the dock to its bar and expands it again; Close closes the tool. Neither changes the song, the transport or the selection, and drafts stay in this page until you add or discard them.'], see: ['dock.keyboard', 'dock.microphone', 'dock.beats']},
   'dock.layout': {title: 'Proportions and focus', text: [
@@ -444,7 +453,7 @@ export const TARGETS = Object.freeze([
   ['[data-lab=transform]', 'lab.transform'],
   ['[data-lab=save]', 'lab.save'],
   ['[data-lab=studio]', 'lab.studio'],
-  ['.masters-empty [data-action=studio-mode]', 'masters.review'],
+  ['.masters-empty [data-action=studio-open]', 'masters.review'],
   ['[data-ac=practise]', 'academy.practise'],
   ['#nav-toggle', 'header.nav'],
   ['#nav [data-value=Projects]', 'destination.projects'],
@@ -496,7 +505,7 @@ export const TARGETS = Object.freeze([
   ['#shortcut-sheet .shortcut-row, #shortcut-search', 'shortcuts'],
   ['#compose-snap, #compose-roll-snap', 'studio.snap'],
   ['#resources-toggle', 'studio.resources'],
-  ['#editor-toggle', 'studio.detail-editor'],
+  ['#editor-toggle, #detail-dock > .section-heading [data-action=panel]', 'studio.detail-editor'],
   ['#detail-subject', 'studio.edit-in-place'],
   ['[data-action=arrangement-create], .create-lane, .create-menu-where', 'studio.create'],
   ['[data-create-tool=microphone]', 'studio.create-voice'],
@@ -533,7 +542,7 @@ export const TARGETS = Object.freeze([
   ['[data-value=intel-measure]', 'production.measure'],
   ['.production-activity > summary', 'production.jobs'],
   ['.job-dot', 'production.jobs'],
-  ['.review-table', 'review.measurements'],
+  ['.facts .measured', 'review.measurements'],
   ['[data-action=understanding][data-value=analyse]', 'understanding.analyse'],
   ['[data-understanding-form=proposal]', 'understanding.alternatives'],
   ['[data-understanding-form=harmonize], [data-understanding-form=bass]', 'understanding.harmonize-bass'],
@@ -541,6 +550,8 @@ export const TARGETS = Object.freeze([
   ['[data-dock=mic-listen]', 'dock.listen'],
   ['[data-voice-wave], [data-voice-status], [data-dock=voice-side], [data-dock=voice-stop], [data-dock=voice-record]', 'dock.voice-take'],
   ['[data-dock=collapse], [data-dock=close]', 'dock.frame'],
+  ['.dock-insert input, .dock-insert output, .dock-insert button', 'dock.insertion'],
+  ['[data-dock=expand][data-tool=keyboard]', 'dock.full-keyboard'],
   ['[data-dock=focus], [data-dock=reset-size], [data-resize]', 'dock.layout'],
   ['[data-action=creative-dock][data-value=beats]', 'dock.beats'],
   ['.beat-step, [data-beat-circle]', 'beats.circle'],
@@ -592,6 +603,7 @@ export const AREAS = Object.freeze([
   ['.transport', 'transport'],
   ['.arrangement-grid, #arrangement-scroll', 'studio.arrangement'],
   ['.review-inspector', 'studio.review'],
+  ['#keyboard-inspector', 'keyboard.profile'],
   ['#inspector', 'studio.inspector'],
   ['#resource-panel', 'studio.resources'],
   ['.production-mixer', 'production.mixer'],

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The unified Studio interaction model (issue 144), without a browser: Studio routes with the open tool, legacy views,
+// The unified Studio interaction model (issues 144 and 156), without a browser: Studio routes with the open tool, retired views,
 // and which Track a tool opened from the Arrangement works on. Run:
 //   node .studio/tests/browser/verify-studio-model.mjs
-import {STUDIO_TOOLS, STUDIO_VIEWS, readStudioRoute, selectedTrack, studioRouteParams, toolForSelection} from '../../mia-ui/studio-model.js';
+import {RETIRED_VIEWS, STUDIO_TOOLS, readStudioRoute, selectedTrack, studioRouteParams, toolForSelection} from '../../mia-ui/studio-model.js';
 
 const results = [];
 const check = (name, ok, detail = '') => {
@@ -14,21 +14,24 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const write = state => new URLSearchParams(studioRouteParams(state)).toString();
 
 try {
-  check('Studio keeps its five views until they are retired', same(STUDIO_VIEWS, ['Arrangement', 'Editor', 'Keyboard', 'Mixer', 'Review']));
+  check('the four secondary views are retired', same(Object.keys(RETIRED_VIEWS), ['Editor', 'Keyboard', 'Mixer', 'Review']));
   check('the Arrangement has three tools', same(STUDIO_TOOLS, ['keyboard', 'microphone', 'beats']));
-  check('no view opens the Arrangement', same(read(''), {view: 'Arrangement', project: null, tool: null}));
-  check('an unknown view opens the Arrangement', read('view=Piano&project=P').view === 'Arrangement');
-  for (const view of ['Editor', 'Keyboard', 'Mixer', 'Review'])
-    check(`the legacy view ${view} stays reachable`, same(read(`view=${view}&project=P`), {view, project: 'P', tool: null}));
-  check('a tool opens in the Arrangement', same(read('view=Arrangement&project=P&tool=beats'), {view: 'Arrangement', project: 'P', tool: 'beats'}));
+  check('no view opens the Arrangement', same(read(''), {view: 'Arrangement', project: null, tool: null, arrival: null}));
+  check('an unknown view opens the Arrangement', same(read('view=Piano&project=P'), {view: 'Arrangement', project: 'P', tool: null, arrival: null}));
+  check('the old Editor address arrives at the detail editor', same(read('view=Editor&project=P'), {view: 'Arrangement', project: 'P', tool: null, arrival: 'editor'}));
+  check('the old Keyboard address opens LYNXtone', same(read('view=Keyboard&project=P'), {view: 'Arrangement', project: 'P', tool: 'keyboard', arrival: 'keyboard'}));
+  check('the old Mixer address arrives at the Mixer panel', same(read('view=Mixer&project=P'), {view: 'Arrangement', project: 'P', tool: null, arrival: 'mixer'}));
+  check('the old Review address arrives at Review in the inspector', same(read('view=Review&project=P'), {view: 'Arrangement', project: 'P', tool: null, arrival: 'review'}));
+  check('a tool on an old address is ignored', read('view=Mixer&project=P&tool=beats').tool === null);
+  check('a tool opens in the Arrangement', same(read('view=Arrangement&project=P&tool=beats'), {view: 'Arrangement', project: 'P', tool: 'beats', arrival: null}));
   check('a tool without a view opens in the Arrangement', read('project=P&tool=microphone').tool === 'microphone');
-  check('a tool belongs only to the Arrangement', read('view=Mixer&project=P&tool=keyboard').tool === null);
   check('an unknown tool is ignored', read('view=Arrangement&tool=drums').tool === null);
-  check('the address names view, project and open tool', write({view: 'Arrangement', project: 'P', tool: 'keyboard'}) === 'view=Arrangement&project=P&tool=keyboard');
-  check('without an open tool the address keeps its old form', write({view: 'Arrangement', project: 'P', tool: null}) === 'view=Arrangement&project=P');
-  check('other views never carry a tool', write({view: 'Review', project: 'P', tool: 'keyboard'}) === 'view=Review&project=P');
-  for (const query of ['view=Arrangement&project=P&tool=keyboard', 'view=Editor&project=P', 'view=Arrangement&project=P'])
+  check('the address names project and open tool', write({project: 'P', tool: 'keyboard'}) === 'view=Arrangement&project=P&tool=keyboard');
+  check('without an open tool the address keeps its old form', write({project: 'P', tool: null}) === 'view=Arrangement&project=P');
+  for (const query of ['view=Arrangement&project=P&tool=keyboard', 'view=Arrangement&project=P'])
     check(`reading and writing ${query} is a round trip`, write(read(query)) === query);
+  for (const [view, query] of [['Editor', 'view=Arrangement&project=P'], ['Keyboard', 'view=Arrangement&project=P&tool=keyboard'], ['Mixer', 'view=Arrangement&project=P'], ['Review', 'view=Arrangement&project=P']])
+    check(`the old ${view} address is rewritten to ${query}`, write(read(`view=${view}&project=P`)) === query);
 
   const project = {id: 'P', tracks: [{id: 'lead'}, {id: 'kit'}], audio_tracks: [{id: 'vox'}],
     clips: [{id: 'c1', track: 'lead'}, {id: 'r1', track: 'kit'}], audio_clips: [{id: 'a1', track: 'vox'}]};

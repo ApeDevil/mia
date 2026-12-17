@@ -99,7 +99,8 @@ async function main() {
     await page.goto(`${appURL}#studio?view=Keyboard&project=${project}`);
     await page.waitForSelector(`${panel} [data-kb-diagram]`);
     if (await page.locator(`${panel} [data-kb=side][data-value=sound]`).isVisible() && await page.getAttribute(`${panel} [data-kb=side][data-value=sound]`, 'aria-expanded') !== 'true') await page.click(`${panel} [data-kb=side][data-value=sound]`);
-    check('Studio offers a Keyboard workspace', await page.locator('[data-action=studio-mode][data-value=Keyboard][aria-pressed=true]').count() === 1);
+    check('the old Keyboard address opens LYNXtone with its profile in the inspector', await page.locator('[data-action=creative-dock][data-value=keyboard][aria-pressed=true]').count() === 1
+      && await page.locator('#inspector [data-kb-inspector]').count() === 1);
     check('musical keys are off by default', (await page.locator(`${panel} [data-kb-mode]`).getAttribute('data-kb-mode')) === 'off');
     check('the LYNX v4 is the keyboard, with no other profile and no layout import', await probe('profile') === 'lynxtone-lynx-v4'
       && /LYNX v4/.test(await page.locator(`${panel} [data-kb-device]`).textContent())
@@ -579,9 +580,9 @@ async function main() {
     // ---- Leaving the workspace releases everything.
     await enable();
     await page.keyboard.down('KeyA');
-    await page.click('[data-action=studio-mode][data-value=Arrangement]');
-    await page.waitForSelector('#arrangement-scroll, .arrangement-scroll');
-    check('leaving the workspace releases notes and musical mode', await probe('voices') === 0 && !(await page.evaluate(() => document.body.classList.contains('musical-keys'))));
+    await page.click('[data-action=creative-dock][data-value=keyboard]');
+    await page.waitForFunction(() => !document.querySelector('.creative-dock [data-dock-title]'));
+    check('closing LYNXtone releases notes and musical mode', await probe('voices') === 0 && !(await page.evaluate(() => document.body.classList.contains('musical-keys'))));
     await page.keyboard.up('KeyA');
 
     // ---- A project without an Instrument: audition works, adding names the path to an Instrument.
@@ -595,7 +596,7 @@ async function main() {
     await page.click(`${panel} [data-kb=capture-stop]`);
     await page.waitForSelector(`${panel} [data-kb-capture]`);
     check('without an Instrument the capture names how to add one', /no Instrument that can play/.test(await page.locator(panel).textContent())
-      && await page.locator(`${panel} [data-action=studio-mode][data-value=Editor]`).count() === 1);
+      && await page.locator(`${panel} [data-action=open-instruments]`).count() === 1);
     check('each project keeps its own capture', (await probe('take')).original.length === 1);
     // An empty capture shows an empty state.
     await page.click(`${panel} [data-kb=capture-start]`);

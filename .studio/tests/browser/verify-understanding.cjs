@@ -44,7 +44,7 @@ async function main() {
     check('arrangement overlay is off by default', await page.locator('.overlay-row').count() === 0);
 
     // Review first: the render belongs to this exact revision.
-    await page.click('[data-action=studio-mode][data-value=Review]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Review');
     await page.click('[data-action=understanding][data-value=realization]');
     await page.waitForSelector('.realization-panel table, .realization-panel .badge.warning', {timeout: 120000});
     const realization = await page.locator('.realization-panel').innerText();
@@ -54,7 +54,7 @@ async function main() {
     await shot('review-realization');
 
     // Studio inspector: contextual Understanding for a Clip.
-    await page.click('[data-action=studio-mode][data-value=Arrangement]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Arrangement');
     await page.click('.music-block[data-command=clip][data-value=c-motif-1]');
     await open('understanding');
     await page.click('#understanding-body [data-action=understanding][data-value=analyse]');
@@ -72,7 +72,7 @@ async function main() {
     await shot('inspector-understanding');
 
     // Editor: related material and alternatives for the selected Pattern.
-    await page.click('[data-action=studio-mode][data-value=Editor]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Editor');
     await page.waitForSelector('details[data-disclosure=related]');
     await open('related');
     await page.click('[data-action=understanding][data-value=related]');
@@ -83,7 +83,7 @@ async function main() {
     check('related material labels the category', related.includes('Derived'));
     await shot('editor-related');
     await page.click('[data-action=understanding][data-value=overlay]');
-    await page.click('[data-action=studio-mode][data-value=Arrangement]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Arrangement');
     await page.waitForSelector('.overlay-row .overlay-mark');
     check('overlay shows related passages once enabled', await page.locator('.overlay-mark').count() >= 3);
     await shot('arrangement-overlay');
@@ -91,7 +91,7 @@ async function main() {
     await page.waitForFunction(() => !document.querySelector('.overlay-row'));
 
     await page.click('.music-block[data-command=clip][data-value=c-motif-1]');
-    await page.click('[data-action=studio-mode][data-value=Editor]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Editor');
     await open('alternatives');
     await page.click('[data-action=understanding][data-value=alternatives]');
     await page.waitForSelector('form[data-understanding-form=proposal]');
@@ -154,14 +154,14 @@ async function main() {
     await page.click('.music-block[data-command=clip][data-value=c-motif-1]').catch(() => {});
 
     // The render now belongs to an earlier revision: realization reports unavailable, not a negative.
-    await page.click('[data-action=studio-mode][data-value=Review]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Review');
     await page.click('[data-action=understanding][data-value=realization]');
     await page.waitForFunction(() => document.querySelector('.realization-panel')?.innerText.includes('Unavailable'), null, {timeout: 60000});
     check('stale render is reported as unavailable', true);
     await shot('review-unavailable');
 
     // Back in the Arrangement, the earlier Understanding result is marked as computed from an earlier revision.
-    await page.click('[data-action=studio-mode][data-value=Arrangement]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Arrangement');
     await page.click('.music-block[data-command=clip][data-value=c-motif-1]');
     await open('understanding');
     await page.waitForSelector('#understanding-body [data-value=currency]');
@@ -187,7 +187,7 @@ async function main() {
     check('redo records a further revision', revisionOf(redone) > revisionOf(undone), `${undone} / ${redone}`);
 
     // Retained evidence: the pinned Observation stays as computed and states its currency explicitly.
-    await page.click('[data-action=studio-mode][data-value=Review]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Review');
     await page.click('.evidence-panel [data-action=understanding][data-value=evidence]');
     await page.waitForSelector('.evidence-panel table tr[data-observation]', {timeout: 30000});
     const evidence = await page.locator('.evidence-panel').innerText();

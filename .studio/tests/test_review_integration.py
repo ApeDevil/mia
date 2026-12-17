@@ -5,7 +5,7 @@ The render state, the transport's offer and the render level are a pure browser 
 tests/browser/verify-review-model.mjs; the running Studio with a rendered synthetic song at several window sizes by
 tests/browser/verify-review-integration.cjs. These tests pin the contract on the source: rendering sits in the project
 controls, the transport plays the render, the level is drawn only for verified timing, Review moves to the inspector
-without losing a P0 section, and the Review view stays until it is retired.
+without losing a P0 section; the Review view was retired in P13 (issue 156).
 """
 import re
 
@@ -35,7 +35,7 @@ def test_rendering_sits_in_the_project_controls():
     assert "renderControl?.(detail)" in toolbar
     app = code("app.js")
     context = between(app, "function contextBar(){", "function renderControl(detail){")
-    assert "state.mode==='Arrangement'" in context and "paintRenderControl();" in context
+    assert "renderBadge" not in app and "paintRenderControl();" in context
     assert "renderState(detail,state.jobs||[])" in between(app, "function renderControl(detail){", "function paintRenderControl(){")
 
 
@@ -47,12 +47,12 @@ def test_the_transport_offers_the_render_and_writes_nothing():
     assert "transportCue(state.detail)" in offer and "cueRender(0)" in offer
     assert not re.search(r"\bop\(", offer)
     frame = between(app, "function studioFrame(", "function fullMixer(")
-    assert "state.mode==='Arrangement'?'':candidate" in frame
+    assert "render-media" not in frame
 
 
 def test_the_level_is_drawn_only_for_verified_timing_and_writes_nothing():
     app = code("app.js")
-    level = between(app, "function renderLevelRow(detail){", "function renderBadge(detail){")
+    level = between(app, "function renderLevelRow(detail){", "function jobRows(")
     assert "playhead.timing(detail,cue.source)" in level and "levelRow({cue,alignment" in level
     assert "decoded?.release()" in level and not re.search(r"\bop\(", level)
     assert "timing(current, source)" in code("playhead.js")
@@ -68,7 +68,8 @@ def test_review_moves_to_the_inspector_with_every_p0_section():
     assert "abMarkup(ab)" in inspector and 'id="jobs"' in inspector
     app = code("app.js")
     assert "understanding.realization(detail)+understanding.evidencePanel(detail)" in between(app, "function studioInspector(detail){", "let inspectorShows=")
-    assert "if(state.mode==='Review')return heading+" in app
+    assert "reviewMarkup" not in app and "reviewMarkup" not in code("workspace.js")
+    assert "if(arrival==='review')return showStudioInspector('review');" in app
     assert "action('review.toggle', 'Review', 'review', 'studio', ['V']" in code("actions.js")
 
 

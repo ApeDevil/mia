@@ -68,7 +68,7 @@ async function main() {
     await shot('arrangement');
 
     // Mixer: compact vertical strips, one per Track, then buses and master; every edit is staged.
-    await page.click('[data-action=studio-mode][data-value=Mixer]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Mixer');
     await page.waitForSelector('.production-mixer .strip-channel');
     await page.waitForTimeout(500);
     const strips = await page.locator('.production-mixer .strip-channel').count();
@@ -169,7 +169,7 @@ async function main() {
     check('an out-of-range trim is refused, not clamped', after.master.trim_db === 0 && Boolean(refused?.error), JSON.stringify(refused ?? null).slice(0, 200));
 
     // Review: render the Production, then compare it with the Legacy render on one clock.
-    await page.click('[data-action=studio-mode][data-value=Review]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Review');
     await page.waitForSelector('.review-layout');
     await page.click('[data-action=render-project]');
     const rows = () => page.locator('.review-table tbody tr');
@@ -178,7 +178,7 @@ async function main() {
     for (let i = 0; i < 120; i++) {
       await page.waitForTimeout(2000);
       if (await rendered()) break;
-      await page.click('[data-action=studio-mode][data-value=Review]');   // Review reloads its render records
+      await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Review');   // Review reloads its render records
     }
     if (!await rendered()) await shot('review-timeout');
     check('the Production render appears in Review as current', await rendered(), (await failNotice()) + ' ' + (await page.locator('.review-layout').innerText().catch(() => '')).slice(0, 400));
@@ -205,7 +205,7 @@ async function main() {
     await page.click('.ab-compare [data-action=ab-stop]');
 
     // Mixer after the render: meters show measurements of the current render.
-    await page.click('[data-action=studio-mode][data-value=Mixer]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Mixer');
     await page.waitForSelector('.strip-meter[data-state=measured]', {timeout: 20000});
     check('meters are measured from the current render', /Meters: current render/.test(await page.locator('.mixer-status').innerText()));
     const label = await page.locator(`.strip[data-strip="channel:${firstTrack}"] .strip-meter`).getAttribute('aria-label');

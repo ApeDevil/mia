@@ -52,7 +52,7 @@ def test_studio_wires_the_dock_into_the_arrangement_only():
     assert "'creative-dock':(tool,control)=>openTool(tool,control)" in app
     assert "return dock.toggle(tool);" in app
     assert "${dock.actions()}" in app and "creative-dock-slot" in app
-    assert "if(state.mode==='Arrangement')void dock.attach(" in app
+    assert "void dock.attach($('creative-dock-slot'),detail)" in app
     # Delete and Undo inside the dock never edit the arrangement.
     assert "if(event.key!=='Delete'||!editableStudio()||event.target.closest?.('.creative-dock'))return;" in app
     assert "const outsideDock=event=>!event.target.closest?.('.creative-dock');" in app
