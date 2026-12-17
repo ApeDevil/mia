@@ -324,7 +324,11 @@ export const DOCS = Object.freeze({
     'When the rhythm is added, each new percussion Track takes its Ring’s colour in the project presentation; a Track that already has a colour keeps it.'], see: ['beats.rings', 'beats.sound', 'beats.division', 'beats.stroke']},
   'beats.sound': {title: 'Sound of a Ring', text: [
     'Each choice shows a glyph for what the sound is (kick, snare, tom, hi-hat, cymbal, clap, snap, drop, shaker or click) beside its name; a sound Mia cannot place gets the plain percussion glyph. The same glyph marks the Ring in the circle and its percussion Track in the arrangement.',
-    'Open the list with Enter, Space or the arrow keys; move with the arrow keys, Home, End or by typing the name; Enter chooses and Esc closes.'], see: ['beats.rings']},
+    'Open the list with Enter, Space or the arrow keys; move with the arrow keys, Home, End or by typing the name; Enter chooses and Esc closes.'], see: ['beats.rings', 'beats.compare']},
+  'beats.compare': {title: 'Compare sounds', text: [
+    'Compare beside a Ring’s sound, or the centre of the circle, opens a drawer: each sound against Hit, Accent, Hold and Rest. One click plays that stroke once, or, while the loop plays, on the running loop in that Ring only, without restarting it.',
+    'Hold is heard in context; = marks a sound too short for Hold to differ from Hit, and Rest is silence. Audition only sounds cannot become a Track.',
+    'Apply gives the Ring the sound; Cancel or Esc keeps the old one. The drawing stroke stays your own. Add waits until you decide.'], see: ['beats.sound', 'beats.stroke']},
   'beats.division': {title: 'Straight or triplet', text: [
     'Switches the current Ring between straight steps and triplet steps of the same span: 8 eighths become 12 eighth-note triplets and back. Strokes on steps both divisions share stay. A step count without a counterpart between 1 and 24 cannot switch.']},
   'beats.presets': {title: 'Start from', text: ['Replaces the Rings with a straight, a shuffled triplet or a three-against-four rhythm; the sounds chosen for the first Rings stay.']},
@@ -609,6 +613,7 @@ export const TARGETS = Object.freeze([
   ['[data-beat-settings-ring], [data-beat=solo], [data-beat=mute], [data-beat=duplicate], [data-beat=remove]', 'beats.settings'],
   ['[data-beat=preset]', 'beats.presets'],
   ['[data-glyph-select=beat-sound]', 'beats.sound'],
+  ['[data-beat=compare], [data-beat-compare]', 'beats.compare'],
   ['[data-beat=division]', 'beats.division'],
   ['[data-beat=play], [data-beat=stop], [data-beat-where]', 'beats.play'],
   ['[name=beat-bars]', 'beats.bars'],

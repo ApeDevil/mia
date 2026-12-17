@@ -137,6 +137,42 @@ export function strike(current, index, stroke) {
   return {ring: {...current, cells: settle(cells)}, refused: null};
 }
 
+// ---- Comparing sounds and strokes --------------------------------------------------------------------------------
+// While a Ring's sounds are compared, the running loop plays the Ring as if every stroke on it were the candidate
+// stroke: Hit and Accent set every struck step's loudness, Hold lets each stroke last until the next is due (on a
+// Ring struck on every step, every second stroke holds the one before), and Rest silences the Ring. The Ring itself
+// is unchanged; only Apply writes its sound.
+export function previewRing(current, stroke) {
+  if (stroke === 'rest') return {...current, cells: current.cells.map(() => 'rest')};
+  if (stroke === 'hit' || stroke === 'accent') return {...current, cells: current.cells.map(cell => sounding(cell) ? stroke : cell)};
+  if (stroke !== 'hold') return current;
+  const out = [];
+  current.cells.forEach((cell, i) => {
+    const before = i ? out[i - 1] : 'rest';
+    out.push(sounding(cell) ? (sounding(before) ? 'hold' : cell) : before === 'rest' ? 'rest' : 'hold');
+  });
+  return {...current, cells: out};
+}
+
+// One stroke heard alone, a step of `step` seconds long: its strokes ({at, gate, velocity} in seconds) and how long
+// it lasts. Hold is heard in context: the stroke alone for one step, a step of rest, then held through the next step.
+export function strokeDemo(stroke, step) {
+  const one = (at, steps, velocity = VELOCITY.hit) => ({at: at * step, gate: steps * step, velocity});
+  const strokes = {hit: [one(0, 1)], accent: [one(0, 1, VELOCITY.accent)], hold: [one(0, 1), one(2, 2)], rest: []}[stroke] || [];
+  return {strokes, seconds: (stroke === 'hold' ? 4 : 1) * step};
+}
+
+// Whether a stroke can be told apart with a sound: {state, note}. state 'ok', 'same' (heard exactly as Hit, because
+// the sound ends within one step) or 'silent' (Rest). seconds: the sound's length, or null while it is not known.
+export function strokeFit(stroke, {name, seconds = null, step}) {
+  if (stroke === 'rest') return {state: 'silent', note: 'Rest is silence: nothing sounds for the step.'};
+  if (stroke !== 'hold') return {state: 'ok', note: ''};
+  if (seconds !== null && seconds <= step + BEAT_LIMITS.release) {
+    return {state: 'same', note: `${name} ends within one step (${seconds.toFixed(2)} s of ${step.toFixed(2)} s), so Hold sounds like Hit.`};
+  }
+  return {state: 'ok', note: ''};
+}
+
 // The cycle the rhythm loops over: whole bars of the meter at the loop origin, in beats and in seconds.
 export function cycleOf(map, origin, bars) {
   const start = Math.max(0, Number(origin) || 0), bar = map.barOf(start);

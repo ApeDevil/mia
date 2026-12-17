@@ -15,7 +15,7 @@
 import {BEAT_LIMITS, phaseAt, scheduleWindow} from '/beat-maker-model.js';
 
 export const CLICK_HZ = Object.freeze([1000, 1500, 750, 2000]);
-const CLICK_SECONDS = 0.03;
+export const CLICK_SECONDS = 0.03;
 const level = event => (event.velocity / 127) ** 2;
 
 // Starts one stroke on `destination` at `when`; returns {stop(at), ends} or null.
@@ -116,6 +116,11 @@ export function createBeatPlayer({context, timing, sounds, map, onState = () => 
     horizon = now;
     tick();
   }
+  // Strokes of one Ring scheduled twice for the same moment, which an edit must never leave behind.
+  function doubled() {
+    const live = voices.filter(v => !v.done && v.when > ctx.currentTime).map(v => `${v.event.ring}@${v.when.toFixed(6)}`);
+    return live.length - new Set(live).size;
+  }
   const playing = () => origin !== null;
   const time = () => origin === null ? position : phaseAt(timing(), origin, ctx.currentTime).seconds;
   const deck = {
@@ -151,7 +156,7 @@ export function createBeatPlayer({context, timing, sounds, map, onState = () => 
     context: ctx,
     output,
     report: () => ({...stats, sounding: voices.filter(v => !v.done && v.ends > ctx.currentTime).length, pending: voices.filter(v => v.when > ctx.currentTime).length,
-      timer: interval !== null, origin, position}),
+      timer: interval !== null, origin, position, doubled: doubled()}),
   };
 }
 
