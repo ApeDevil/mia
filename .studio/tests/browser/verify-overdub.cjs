@@ -132,7 +132,9 @@ async function main() {
     await page.waitForSelector(`${D} [data-overdub-state]`);
     await page.waitForSelector(`${D} [data-kb-surface]`);
     let state = await od();
-    check('the dock offers the current render and the click as accompaniment', state.choices.join() === 'render,click' && state.source === 'render', JSON.stringify(state.choices));
+    check('the dock offers the live song first, the current render and the click as accompaniment', state.choices.join() === 'song,render,click' && state.source === 'song', JSON.stringify(state.choices));
+    await strip('overdub-source', 'render');
+    state = await od();
     const buttons = await page.$$eval(`${D} .overdub-bar button[data-overdub]`, nodes => nodes.map(n => ({action: n.dataset.overdub, icon: Boolean(n.querySelector('svg.icon')), label: n.querySelector('.label-text')?.textContent || ''})));
     check('Play along, Record and Stop have an icon and a label', ['practice', 'record', 'stop'].every(a => buttons.some(b => b.action === a && b.icon && b.label)), JSON.stringify(buttons));
     check('opening the dock fetches no song and runs nothing', audioSince(mark) === 0 && !opsSince(mark).some(op => ACTIVE.test(op) || op === 'playback_timing'), JSON.stringify(opsSince(mark)));
@@ -287,8 +289,8 @@ async function main() {
     await page.reload();
     await page.waitForSelector(`${D} [data-overdub-state]`);
     state = await od();
-    check('without a current render the newest is offered as outdated, beside the click', state.choices.join() === 'outdated,click', JSON.stringify(state.choices));
-    check('the strip offers to render the project', await page.isVisible(`${D} [data-overdub-norender] [data-action=render-project]`));
+    check('without a current render the live song and the newest render, as outdated, are offered beside the click', state.choices.join() === 'song,outdated,click', JSON.stringify(state.choices));
+    check('the live song needs no render: the strip does not ask for one', !(await page.isVisible(`${D} [data-overdub-norender]`)));
     await strip('overdub-source', 'outdated');
     mark = requests.length;
     await page.click(`${D} [data-overdub=practice]`);

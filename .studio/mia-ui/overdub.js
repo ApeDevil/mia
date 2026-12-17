@@ -24,6 +24,11 @@
 // and never played back. Recording starts only on Record, after the browser granted the microphone and audio arrived.
 // The result (the immutable take, the clock origin of the passage start and the latencies the browser reports) goes
 // to `onVoice`; the dock derives the placed passes from it (overdub-model.js voicePasses).
+//
+// The live song (Live Transport 5). When the open revision plays live, the song player itself accompanies: it starts at
+// the passage start after the count-in, its metronome clicks on the same windows, and its loop is the song transport's
+// Loop over the timeline selection, so the passes are its repetitions. No render is fetched or decoded; the transport
+// keeps the song. Stopping, seeking or changing what Play covers while recording stops the capture and keeps it.
 import {escape, icon, preference, remember} from '/ui.js';
 import {timeMap} from '/musical-time.js';
 import {PCM_BUDGET} from '/transport.js';
@@ -31,6 +36,7 @@ import {decodeShared} from '/page-audio.js';
 import {createStemGraph} from '/stem-monitor.js';
 import {ceilingCurve, renderPreview} from '/keyboard-audition.js';
 import {timingKey} from '/keyboard-panel.js';
+import {rangeOf} from '/song-model.js';
 import {OVERDUB, VOICE, passageOf, clickPlan, countInPlan, songSeconds, splitPasses, defaultPass, heardAt, spread, voiceCompensation} from '/overdub-model.js';
 import {TAKE_LIMIT_SECONDS, captureMessage, microphoneSupport, startCapture} from '/mic-capture.js';
 
@@ -170,6 +176,86 @@ export function createPlayer(ctx, {buffer = null, tracks = null, settings = {}, 
   };
 }
 
+// The live song as the player (Live Transport 5): the song player (app.js liveSong) plays the passage on the page's one
+// clock and is the accompaniment, so nothing is decoded. A layer on the song tells the capture when the song stops,
+// ends, seeks or changes what it plays, and carries audio heard with it (a draft or take being previewed). The level is
+// read from the song's own output.
+export function createLivePlayer(live, {onEnded = () => {}, onMoved = () => {}} = {}) {
+  const ctx = live.context(), meter = ctx.createAnalyser(), readings = new Float32Array(2048), id = 'overdub';
+  meter.fftSize = 2048;
+  live.signal().connect(meter);
+  let origin = null, extra = [], timer = 0, closed = false;
+  const layer = {
+    id,
+    due: (from, until) => extra.filter(item => item.at >= from - 1e-9 && item.at < until - 1e-9),
+    sound(c, destination, item, when) {
+      const source = c.createBufferSource();
+      source.buffer = item.buffer;
+      source.connect(destination);
+      source.start(when);
+      let done = false;
+      source.onended = () => { done = true; source.disconnect(); };
+      return {stop: at => { try { source.stop(at); } catch { /* not started */ } }, ends: when + item.buffer.duration, get done() { return done; }};
+    },
+    ended() { if (!origin) return; origin = null; clearTimeout(timer); onEnded(); },
+    moved() { if (origin) onMoved(); },
+  };
+  function pause() {
+    if (!origin) return;
+    origin = null; extra = [];
+    clearTimeout(timer);
+    live.removeLayer(id);
+    live.pause();
+  }
+  return {
+    ctx, live: true,
+    get duration() { return live.duration(); },
+    get bus() { return live.signal(); },
+    songAt: () => live.time(),
+    // Plays from `at` (song seconds) after the count-in; `with` holds audio [{buffer, at}] heard with the song, `until`
+    // the audio-clock time at which it stops by itself. Returns the audio-clock time at which `at` is rendered.
+    play({at = live.time(), count = null, until = Infinity, with: withExtra = []} = {}) {
+      if (closed) return null;
+      pause();
+      if (live.playing()) live.pause();
+      extra = withExtra.map((item, index) => ({id: index, at: item.at, buffer: item.buffer}));
+      live.addLayer(layer);
+      const start = live.playFrom(at, count);
+      if (start == null) { live.removeLayer(id); extra = []; throw new Error(live.reason() || 'the song cannot play live'); }
+      origin = {at: start, song: at};
+      if (Number.isFinite(until)) timer = setTimeout(() => { pause(); onEnded(); }, Math.max(0, until - ctx.currentTime) * 1000);
+      return start;
+    },
+    pause,
+    playing: () => Boolean(origin) && live.playing(),
+    origin: () => origin && {...origin},
+    seek: value => live.seek(value),
+    setLoop() {},
+    loop: null,
+    setClicks: on => live.setMetronome(on),
+    volume() {},
+    controls() {},
+    level() {
+      meter.getFloatTimeDomainData(readings);
+      let most = 0;
+      for (const v of readings) if (Math.abs(v) > most) most = Math.abs(v);
+      return most;
+    },
+    close() {
+      if (closed) return;
+      pause(); closed = true;
+      try { live.signal().disconnect(meter); } catch { /* gone */ }
+    },
+    // Lets go of the song without stopping it: the song follows a new revision by itself while nothing records.
+    detach() {
+      origin = null; extra = []; closed = true;
+      clearTimeout(timer);
+      live.removeLayer(id);
+      try { live.signal().disconnect(meter); } catch { /* gone */ }
+    },
+  };
+}
+
 // The click processor, loaded once per context.
 const clickContexts = new WeakMap();
 function clickReady(ctx) {
@@ -186,9 +272,10 @@ function clickReady(ctx) {
 // source, duration}} for the stem monitor's loaded set. anchor(): the insertion point (beats). onChange(): repaint.
 // input: 'keyboard' (#66) or 'microphone' (#67). audioClock: {context(), release()} for the AudioContext everything plays
 // in; the keys use the Keyboard's own. onVoice(result): a finished microphone capture. canRecord(): false while the
-// dock asks whether an unkept take may be replaced.
+// dock asks whether an unkept take may be replaced. live: the live song (app.js liveSong) or null; songPlaces(): what the
+// song transport plays ({mode, range, loop}), which is the recording passage with the live song.
 export function createOverdub({op, keyboard, transport, stems = {available: () => null, take: () => null}, anchor = () => 0, onChange = () => {},
-  input = 'keyboard', audioClock = null, onVoice = () => {}, canRecord = () => true}) {
+  input = 'keyboard', audioClock = null, onVoice = () => {}, canRecord = () => true, live = null, songPlaces = () => null}) {
   const voice = input === 'microphone';
   const audio = audioClock || {context: () => keyboard.audioContext(), release: () => {}};
   let detail = null, player = null, loaded = null, loading = null, message = '', host = null, level = 0, stopping = null, holding = false;
@@ -203,6 +290,11 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
   const remembered = () => remember('overdub', settings);
   const projectId = () => detail?.project.id ?? null;
   const map = () => timeMap(detail.project);
+  const liveNow = () => Boolean(live?.recordable(detail));
+  const liveSource = () => sourceId() === 'song';
+  // With the live song, count-in and metronome are the song transport's own (one setting for every recording tool).
+  const countBars = () => liveSource() ? live.countIn() : settings.countIn;
+  const clickOn = () => liveSource() ? live.metronome() : settings.metronome;
 
   // ---- Sources ----------------------------------------------------------------------------------------------
   // What can accompany the keys, without a request: the current render, the stem set loaded in Review when it is
@@ -212,6 +304,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     const list = [];
     const current = detail.current_candidate;
     const loadedStems = stems.available(detail);
+    if (liveNow()) list.push({id: 'song', label: 'Live song', detail: 'The current arrangement played live with its Mute, Solo and trims; no render needed'});
     if (loadedStems) list.push({id: 'stems', label: `Stem mix · ${loadedStems.name}`, detail: 'The stems loaded in Review, with their Mute, Solo and levels'});
     if (current) list.push({id: 'render', label: 'Current render', detail: `Render of revision ${detail.project.revision}`});
     else if (detail.newest_render) list.push({id: 'outdated', label: `Newest render r${detail.newest_render.revision} (outdated)`, detail: 'Usable only when its timing matches this composition; checked when chosen'});
@@ -220,6 +313,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
   }
   function sourceId() {
     const list = choices();
+    if (settings.source === 'song' && !list.some(c => c.id === 'song') && list.length) return list.find(c => c.id !== 'click')?.id || 'click';
     return list.some(c => c.id === settings.source) ? settings.source : list[0]?.id || 'click';
   }
   const sourceKey = id => `${projectId()}|${detail.revision}|${id}|${id === 'stems' ? stems.available(detail)?.name : id === 'render' ? detail.current_candidate?.run || '' : id === 'outdated' ? detail.newest_render?.source : ''}`;
@@ -248,6 +342,13 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
       const ctx = audio.context();
       if (ctx.state !== 'running') await ctx.resume().catch(() => {});
       let buffer = null, tracks = null, mix = {}, source = revision, label = '', bytes = 0, status = 'exact', renderRevision = p.revision, held = null;
+      if (id === 'song') {
+        if (!liveNow()) throw new Error(live?.reason() || 'the song cannot play live');
+        player = createLivePlayer(live, {onEnded: ended, onMoved: moved});
+        loaded = {key, id, label: 'Live song', source, revision, status, renderRevision, bytes: 0, duration: player.duration, project, timing: timingKey(p)};
+        message = 'The live song is ready: it plays on the clock the keys and the microphone use, with its metronome and count-in.';
+        return loaded;
+      }
       if (id === 'render') {
         ({buffer, bytes, held} = await fetchRender(detail.current_candidate, controller.signal));
         label = 'Current render';
@@ -289,7 +390,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
   }
   // The transport's deck: the shared transport, playhead and Stop control this player.
   function ensureInTransport() {
-    if (!player || transport.deckProbe?.()?.overdub === loaded?.key) return;
+    if (!player || player.live || transport.deckProbe?.()?.overdub === loaded?.key) return;
     const deck = {
       duration: player.duration, stems: [], bytes: loaded.bytes, headroom: 1,
       play: () => { if (capture) return; player.play(); paint(); },
@@ -326,8 +427,11 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     if (!quiet) message = 'The song was released; its decoded audio is freed.';
     paint();
   }
+  function moved() {
+    if (capture) stop({reason: 'The song moved (a seek or a new range): the capture stopped there and was kept.'});
+  }
   function ended() {
-    if (capture) stop({reason: 'The song ended: the capture stopped there and was kept.'});
+    if (capture) stop({reason: player?.live ? 'The song stopped: the capture stopped there and was kept.' : 'The song ended: the capture stopped there and was kept.'});
     preview = preview && {...preview, state: 'done'};
     transport.refresh?.();
     paint();
@@ -336,10 +440,21 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
   // ---- Practice and capture ---------------------------------------------------------------------------------
   function passage() {
     const p = detail.project;
+    if (liveSource()) return livePassage();
     return passageOf(map(), {start: anchor(), bars: settings.bars, loop: settings.loop, arrangement: p.beats});
   }
+  // With the live song the passage is what its transport plays: the looped selection from its start (each repetition a
+  // pass), else from the insertion point (inside the selection, if one is chosen) to the end of the song or selection.
+  function livePassage() {
+    const p = detail.project, here = songPlaces() || {}, mark = anchor();
+    const range = here.mode === 'selection' && here.range ? rangeOf(here.range.start, here.range.end, p.beats) : null;
+    if (range && here.loop) return passageOf(map(), {start: range.start, end: range.end, loop: true, arrangement: p.beats});
+    if (range) return passageOf(map(), {start: mark >= range.start - 1e-9 && mark < range.end - 1e-9 ? mark : range.start, end: range.end, arrangement: p.beats});
+    if (mark >= p.beats - 1e-9) throw new RangeError('The insertion point lies at or after the end of the song: mark an earlier point');
+    return passageOf(map(), {start: mark, arrangement: p.beats});
+  }
   function applyLoop(range) {
-    if (!player) return;
+    if (!player || player.live) return;
     if (range && range.endSeconds > player.duration + 1e-6) throw new Error(`the loop ends at ${clock(range.endSeconds)}, after the end of the song audio (${clock(player.duration)})`);
     player.setLoop(range?.loop ? {start: range.startSeconds, end: range.endSeconds} : null);
   }
@@ -365,9 +480,11 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     catch (error) { if (error.name !== 'AbortError') message = `Recording did not start: ${error.message}`; paint(); return; }
     if (!range.loop && range.startSeconds >= player.duration - 0.05) { message = 'The insertion point lies after the end of the song audio: choose an earlier point.'; paint(); return; }
     preview = null;
-    const count = countInPlan(map(), range.start, settings.countIn);
+    const count = countInPlan(map(), range.start, countBars());
     const ctx = player.ctx;
-    const start = player.play({at: range.startSeconds, count});
+    let start;
+    try { start = player.play({at: range.startSeconds, count}); }
+    catch (error) { message = `Recording did not start: ${error.message}`; paint(); return; }
     const events = [], alignment = {methods: {}, delay: [], handled: [], estimate: []};
     // Notes already sounding when Record is pressed count as pressed before the start.
     for (const note of keyboard.sounding().notes) events.push({type: 'on', id: note.id, key: note.key, velocity: note.velocity, t: -count.seconds - OVERDUB.lead});
@@ -387,7 +504,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     capture = {state: count.seconds ? 'count-in' : 'recording', passage: range, start, events, untap, alignment, count, project: projectId(), revision: detail.revision,
       source: loaded.label, sourceStatus: loaded.status, timing: timingKey(detail.project), anchor: range.start};
     keyboard.lock('Recording against the song: stop it first (the sound and the free capture are locked meanwhile).');
-    message = count.seconds ? `Count-in: ${settings.countIn} bar${settings.countIn === 1 ? '' : 's'}, then recording from bar ${map().label(range.start)}.` : `Recording from bar ${map().label(range.start)}.`;
+    message = count.seconds ? `Count-in: ${countBars()} bar${countBars() === 1 ? '' : 's'}, then recording from bar ${map().label(range.start)}.` : `Recording from bar ${map().label(range.start)}.`;
     tick();
     paint();
   }
@@ -401,7 +518,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     catch (error) { if (error.name !== 'AbortError') message = `Recording did not start: ${error.message}`; paint(); return; }
     if (!range.loop && range.startSeconds >= player.duration - 0.05) { message = 'The insertion point lies after the end of the song audio: choose an earlier point.'; paint(); return; }
     preview = null;
-    const count = countInPlan(map(), range.start, settings.countIn);
+    const count = countInPlan(map(), range.start, countBars());
     const pending = {kind: 'voice', state: 'requesting', project: projectId(), events: []};
     capture = pending; level = 0;
     message = 'Waiting for the microphone (the browser may ask for permission)…';
@@ -420,10 +537,12 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     }
     // Cancelled, released or switched away while the browser asked.
     if (capture !== pending || !player) { session.cancel(); return; }
-    const start = player.play({at: range.startSeconds, count});
+    let start;
+    try { start = player.play({at: range.startSeconds, count}); }
+    catch (error) { session.cancel(); capture = null; message = `Recording did not start: ${error.message} The microphone was closed; nothing was recorded.`; paint(); return; }
     capture = {kind: 'voice', state: count.seconds ? 'count-in' : 'recording', passage: range, start, session, events: [], count, project: projectId(), revision: detail.revision,
       source: loaded.label, sourceStatus: loaded.status, timing: timingKey(detail.project), anchor: range.start, device: session.device};
-    message = count.seconds ? `Count-in: ${settings.countIn} bar${settings.countIn === 1 ? '' : 's'}, then recording the microphone from bar ${map().label(range.start)}.` : `Recording the microphone from bar ${map().label(range.start)}.`;
+    message = count.seconds ? `Count-in: ${countBars()} bar${countBars() === 1 ? '' : 's'}, then recording the microphone from bar ${map().label(range.start)}.` : `Recording the microphone from bar ${map().label(range.start)}.`;
     tick();
     paint();
   }
@@ -455,7 +574,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
       paint();
       return;
     }
-    if (stopAt <= 0) { message = reason || 'Stopped during the count-in: nothing was recorded.'; paint(); return; }
+    if (stopAt <= 0) { message = 'Stopped during the count-in: nothing was recorded.'; paint(); return; }
     const compensation = voiceCompensation({baseLatency: ctx?.baseLatency, outputLatency: ctx?.outputLatency, inputLatency: current.session.inputLatency});
     const result = {take, passage: current.passage, origin: current.start, stop: stopAt, compensation, project: current.project, revision: current.revision,
       timing: current.timing, source: current.source, sourceStatus: current.sourceStatus, countIn: current.count.seconds, device: current.device, serial: Date.now(),
@@ -473,6 +592,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     if (capture.state === 'count-in' && t >= 0) { capture.state = 'recording'; message = `Recording ${voice ? 'the microphone ' : ''}from bar ${map().label(capture.passage.start)}.`; paint(); }
     const range = capture.passage;
     if (range.loop && t >= OVERDUB.passes * range.seconds) { stop({reason: `The capture stopped after ${OVERDUB.passes} passes, its limit.`}); return; }
+    if (!range.loop && player.live && t >= range.seconds) { stop({reason: 'The passage ended: the capture stopped there and was kept.'}); return; }
     if (voice && t >= TAKE_LIMIT_SECONDS) { stop({reason: `The take reached its limit of ${TAKE_LIMIT_SECONDS} s and stopped.`}); return; }
     if (t >= OVERDUB.seconds) { stop({reason: `The capture stopped at its limit of ${OVERDUB.seconds / 60} minutes.`}); return; }
     paintStatus();
@@ -493,7 +613,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     const stopAt = ctx ? heardAt(now, {stamp: ctx.getOutputTimestamp?.(), now, currentTime: ctx.currentTime, baseLatency: ctx.baseLatency, outputLatency: ctx.outputLatency}).context - current.start : 0;
     if (!fromClose) player?.pause();
     transport.refresh?.();
-    if (stopAt <= 0) { message = reason || 'Stopped during the count-in: nothing was recorded.'; paint(); return; }
+    if (stopAt <= 0) { message = 'Stopped during the count-in: nothing was recorded.'; paint(); return; }
     const offset = settings.offset / 1000;
     const split = splitPasses(current.events, {passage: current.passage, stop: Math.min(stopAt, current.passage.loop ? Infinity : current.passage.seconds), offset});
     const a = current.alignment;
@@ -592,11 +712,12 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     if (!detail) return '';
     const list = choices(), id = sourceId(), recording = Boolean(capture), busy = Boolean(loading);
     const result = results.get(projectId());
-    const loopText = settings.loop ? `bars ${(() => { try { const r = passage(); return `${map().label(r.start)}–${map().label(r.end)}`; } catch { return '—'; } })()}` : '';
+    const songLoop = liveSource() ? (() => { try { const r = passage(); return r.loop ? `bars ${map().label(r.start)}–${map().label(r.end)}` : ''; } catch { return ''; } })() : '';
+    const loopText = liveSource() ? songLoop : settings.loop ? `bars ${(() => { try { const r = passage(); return `${map().label(r.start)}–${map().label(r.end)}`; } catch { return '—'; } })()}` : '';
     const state = capture ? capture.state : player?.playing() ? (preview?.state === 'playing' ? 'preview' : 'playing') : busy ? 'loading' : loaded ? 'ready' : 'idle';
     const stateText = {idle: 'Ready to load', loading: 'Loading the song…', ready: 'Stopped', playing: 'Playing along', preview: 'Previewing', requesting: 'Waiting for the microphone', 'count-in': 'Counting in', recording: 'Recording'}[state];
     const sourceState = loaded ? (loaded.status === 'compatible' ? 'warning' : 'good') : '';
-    const noRender = !detail.current_candidate && !stems.available(detail);
+    const noRender = !detail.current_candidate && !stems.available(detail) && !liveNow();
     return `<div class="overdub-bar tools" role="toolbar" aria-label="Play along with the song" data-overdub-state="${state}">
         <label class="overdub-source" title="What plays while you play">${icon('audio')}<span class="sr-only">Accompaniment</span>
           <select name="overdub-source" ${recording || busy ? 'disabled' : ''} aria-label="Accompaniment">${list.map(c => `<option value="${c.id}" ${c.id === id ? 'selected' : ''} title="${escape(c.detail)}">${escape(c.label)}</option>`).join('')}</select></label>
@@ -605,14 +726,14 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
         <button type="button" data-overdub="stop" data-shortcut="tool.record" ${state === 'idle' || state === 'ready' || state === 'loading' ? 'disabled' : ''} title="${state === 'requesting' ? 'Cancel: nothing is recorded' : 'Stop (a capture is kept)'}">${icon('stop')}<span class="label-text">${state === 'requesting' ? 'Cancel' : 'Stop'}</span></button>
         ${voice && recording && state !== 'requesting' ? `<meter data-overdub-level min="0" max="1" low=".5" high=".9" optimum=".3" value="${level.toFixed(3)}" aria-label="Microphone input level"></meter>` : ''}
         <span class="toolbar-divider"></span>
-        <label class="choice" title="Repeat a passage from the insertion point; each repetition is one pass"><input type="checkbox" name="overdub-loop" data-shortcut="tool.loop" ${settings.loop ? 'checked' : ''} ${recording ? 'disabled' : ''}>${icon('loop')}<span class="label-text">Loop</span></label>
-        <label title="Loop length in bars"><select name="overdub-bars" ${recording || !settings.loop ? 'disabled' : ''} aria-label="Loop length">${[1, 2, 4, 8].map(n => `<option value="${n}" ${n === settings.bars ? 'selected' : ''}>${n} bar${n === 1 ? '' : 's'}</option>`).join('')}</select></label>
-        <label title="Clicks before recording starts, at the tempo and meter of the start"><span class="sr-only">Count-in</span><select name="overdub-count" ${recording ? 'disabled' : ''} aria-label="Count-in">${OVERDUB.countIn.map(n => `<option value="${n}" ${n === settings.countIn ? 'selected' : ''}>${n ? `Count-in ${n} bar${n === 1 ? '' : 's'}` : 'No count-in'}</option>`).join('')}</select></label>
-        <label class="choice" title="A click on every beat of the Tempo Map and meter (accented on the bar)"><input type="checkbox" name="overdub-metronome" ${settings.metronome || id === 'click' ? 'checked' : ''} ${id === 'click' ? 'disabled' : ''}>${icon('clock')}<span class="label-text">Click</span></label>
+        ${id === 'song' ? `<span class="quiet overdub-song-loop" data-overdub-song-loop title="With the live song, the song transport's Loop and timeline selection decide the passage; each repetition is one pass">${icon('loop')}<span class="label-text">${escape(songLoop ? `Loop ${songLoop}` : 'From the insertion point')}</span></span>` : `<label class="choice" title="Repeat a passage from the insertion point; each repetition is one pass"><input type="checkbox" name="overdub-loop" data-shortcut="tool.loop" ${settings.loop ? 'checked' : ''} ${recording ? 'disabled' : ''}>${icon('loop')}<span class="label-text">Loop</span></label>
+        <label title="Loop length in bars"><select name="overdub-bars" ${recording || !settings.loop ? 'disabled' : ''} aria-label="Loop length">${[1, 2, 4, 8].map(n => `<option value="${n}" ${n === settings.bars ? 'selected' : ''}>${n} bar${n === 1 ? '' : 's'}</option>`).join('')}</select></label>`}
+        <label title="Clicks before recording starts, at the tempo and meter of the start"><span class="sr-only">Count-in</span><select name="overdub-count" ${recording ? 'disabled' : ''} aria-label="Count-in">${OVERDUB.countIn.map(n => `<option value="${n}" ${n === countBars() ? 'selected' : ''}>${n ? `Count-in ${n} bar${n === 1 ? '' : 's'}` : 'No count-in'}</option>`).join('')}</select></label>
+        <label class="choice" title="A click on every beat of the Tempo Map and meter (accented on the bar)"><input type="checkbox" name="overdub-metronome" ${clickOn() || id === 'click' ? 'checked' : ''} ${id === 'click' ? 'disabled' : ''}>${icon('clock')}<span class="label-text">Click</span></label>
         ${voice ? '' : `<label title="Move captured notes by a constant number of milliseconds (negative = earlier) when you hear a steady offset; applied to the next capture"><span class="label-text">Offset</span>
           <input type="number" name="overdub-offset" min="-${OVERDUB.offset}" max="${OVERDUB.offset}" step="5" value="${settings.offset}" ${recording ? 'disabled' : ''} aria-label="Placement offset in milliseconds"> ms</label>`}
         <span class="dock-spacer"></span>
-        ${loaded ? `<span class="badge ${sourceState}" data-overdub-source="${escape(loaded.id)}" title="${escape(loaded.label)}">${escape(loaded.status === 'compatible' ? 'Outdated · same timing' : loaded.id === 'click' ? 'Click' : 'Current')}</span>
+        ${loaded ? `<span class="badge ${sourceState}" data-overdub-source="${escape(loaded.id)}" title="${escape(loaded.label)}">${escape(loaded.status === 'compatible' ? 'Outdated · same timing' : loaded.id === 'click' ? 'Click' : loaded.id === 'song' ? 'Live' : 'Current')}</span>
           <button type="button" class="icon-only" data-overdub="release" ${recording ? 'disabled' : ''} aria-label="Release the song" title="Release the song (frees its decoded audio)">${icon('silence')}</button>` : ''}
       </div>
       <p class="overdub-status muted" role="status" data-overdub-status>${escape(statusText(state, stateText, loopText))}</p>
@@ -680,8 +801,8 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     if (name === 'overdub-source') { settings.source = value; remembered(); if (loaded && loaded.id !== value) release({quiet: true}); message = ''; }
     if (name === 'overdub-loop') settings.loop = checked;
     if (name === 'overdub-bars') settings.bars = Number(value);
-    if (name === 'overdub-count') settings.countIn = Number(value);
-    if (name === 'overdub-metronome') { settings.metronome = checked; player?.setClicks(checked || loaded?.id === 'click'); }
+    if (name === 'overdub-count') { if (liveSource()) live.setCountIn(Number(value)); else settings.countIn = Number(value); }
+    if (name === 'overdub-metronome') { if (liveSource()) live.setMetronome(checked); else { settings.metronome = checked; player?.setClicks(checked || loaded?.id === 'click'); } }
     if (name === 'overdub-offset') settings.offset = Math.max(-OVERDUB.offset, Math.min(OVERDUB.offset, Math.round(Number(value) || 0)));
     remembered();
     if ((name === 'overdub-loop' || name === 'overdub-bars') && player?.playing() && !capture) {
@@ -704,6 +825,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     setDetail(next) {
       const changed = detail && (detail.project.id !== next.project.id || detail.revision !== next.revision);
       detail = next;
+      if (changed && player?.live && !capture && !loading) { player.detach(); player = null; loaded = null; paint(); return; }
       if (changed && (player || loading || capture)) {
         const text = 'The composition changed, so the loaded song may no longer match it: it was released. Choose Play along or Record to load it again.';
         if (capture) stop({reason: 'The composition changed during the capture: it stopped and was kept.'});
@@ -713,6 +835,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
       paint();
     },
     release: () => release({quiet: true}),
+    repaint: () => paint(),
     stop: () => stop(),
     // Plays audio of this project (a take's pass) with the song from one bar before `at` (beats), once, on the same
     // clock: listening against the existing song (#67). Nothing is recorded or written.
@@ -722,7 +845,14 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     settled: () => stopping || Promise.resolve(),
     get recording() { return Boolean(capture); },
     get captureState() { return capture?.state || null; },
-    get monitor() { return {source: loaded?.label || '', playing: Boolean(player?.playing()), click: Boolean(settings.metronome || loaded?.id === 'click')}; },
+    get monitor() { return {source: loaded?.label || '', playing: Boolean(player?.playing()), click: Boolean(clickOn() || loaded?.id === 'click')}; },
+    // Record or stop from the song transport (R or its Record button): with the live song when it plays this revision.
+    async toggleRecord() {
+      if (capture) { stop(); return 'stopped'; }
+      if (liveNow() && settings.source !== 'song') { settings.source = 'song'; remembered(); if (loaded && loaded.id !== 'song') release({quiet: true}); }
+      await record();
+      return capture ? 'recording' : 'idle';
+    },
     // The live draft for the arrangement's Draft lane while recording: the passage and this pass's notes so far.
     live() {
       if (!capture || !player || capture.state === 'requesting') return null;
@@ -745,7 +875,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     probe: Object.freeze({
       state: () => ({input, settings: {...settings}, loaded: loaded && {...loaded}, capture: capture && {kind: capture.kind || 'keys', state: capture.state, passage: capture.passage, events: capture.events.length, start: capture.start},
         result: results.get(projectId()) && (({passes, chosen, report, passage: range}) => ({passes: passes.map(p => ({index: p.index, notes: p.notes, length: p.length, complete: p.complete, carried: p.carried, held: p.held, clamped: p.clamped, events: p.events})), chosen, report, passage: range}))(results.get(projectId())),
-        message, preview, playing: Boolean(player?.playing()), source: sourceId(), choices: choices().map(c => c.id)}),
+        message, preview, playing: Boolean(player?.playing()), source: sourceId(), choices: choices().map(c => c.id), countIn: countBars(), click: clickOn()}),
       player: () => player && {ctx: player.ctx, origin: player.origin(), loop: player.loop, duration: player.duration, bus: player.bus, songAt: player.songAt},
       // Evidence (tests only): an AudioWorklet that records where the song bus and the Keyboard output begin, in
       // context frames. Returns {read(), stop()}.
@@ -753,11 +883,12 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
         const ctx = audio.context();
         await ctx.audioWorklet.addModule('/overdub-probe-worklet.js');
         const node = new AudioWorkletNode(ctx, 'overdub-probe', {numberOfInputs: 2, numberOfOutputs: 0, processorOptions: options});
-        player?.bus.connect(node, 0, 0);
+        const bus = player?.bus || (live?.recordable(detail) ? live.signal() : null);
+        bus?.connect(node, 0, 0);
         keyboard.analyser?.connect(node, 0, 1);
         return {
           read: () => new Promise(resolve => { node.port.onmessage = event => resolve(event.data); node.port.postMessage('read'); }),
-          stop: () => { node.port.postMessage('stop'); try { player?.bus.disconnect(node); } catch { /* gone */ } try { keyboard.analyser?.disconnect(node); } catch { /* gone */ } },
+          stop: () => { node.port.postMessage('stop'); try { bus?.disconnect(node); } catch { /* gone */ } try { keyboard.analyser?.disconnect(node); } catch { /* gone */ } },
         };
       },
     }),

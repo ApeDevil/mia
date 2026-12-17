@@ -69,6 +69,12 @@ export const DOCS = Object.freeze({
     'Preview (P) hears the selected Clip alone, looped as the selection, or the selected Track alone; P again or Restore mix puts back the mix and what Play covered. Preview in a Mixer row hears that Track alone.',
     'Nothing here is saved: the song, its renders and its saved mix stay as they are. Saved gain and pan are the Track mix in the inspector.'],
     see: ['studio.track-monitor', 'song.range', 'studio.mixer']},
+  'song.record': {title: 'Record, metronome and count-in', text: [
+    'Arm a Track with the record button in its header: it opens LYNXtone for an instrument Track or Voice for an audio Track. Record (R) in the song transport then counts in and records against the live song from the insertion point; Record again stops and keeps the take. Nothing is written until you Add or place it, and Undo removes it again as a new revision.',
+    'With Selection and Loop on, recording starts at the selection and every repetition is one pass of the same capture; pick the pass afterwards. Stopping, seeking or changing what Play covers while recording stops the capture there and keeps what was played. Stopping during the count-in records nothing, and an earlier take is never replaced without asking.',
+    'Click turns the metronome on for every playback: a click on every beat of the Tempo Map, accented on the bar. The count-in (none, one or two bars) clicks at the tempo and meter where recording starts, before any music. Voice opens the microphone only after you choose Record in Voice; use headphones, because the microphone records what reaches it.',
+    'Timing uses the browser’s audio clock and the latencies it reports; the delay of a physical keyboard, its USB report and the audio device beyond that is not measured, and only listening can confirm it.'],
+    see: ['dock.record', 'song.places', 'song.range', 'studio.track-monitor']},
   'song.source': {title: 'Now playing', text: [
     'What the transport plays: Song · live (this revision, no render), Monitor · rendered (a render, its revision named), Beat Maker preview (the draft loop, not the song) or another audition. Play in the song transport always switches to the song.']},
   'transport.controls': {title: 'Play controls', text: ['Play, pause, stop and return to the start of the queued audio.']},
@@ -136,8 +142,8 @@ export const DOCS = Object.freeze({
     'The innermost place decides: inside the capture editor or Sample Lab their own keys act, and Ctrl+D duplicates a focused selected Clip; elsewhere it turns Docs mode on or off. While musical keys are on, keys without Ctrl or Alt only play notes, and Space plays or pauses. Holding a key never repeats an action.'],
     see: ['docs-mode', 'studio.undo']},
   'dock.record': {title: 'Record against the song', text: [
-    'Record counts in and records the Keyboard or the microphone against the song from the insertion point; Stop ends it and keeps the take. Loop repeats the passage, each repetition one pass. R and L do the same while the focus is outside a text field and musical keys are off.'],
-    see: ['dock.keyboard', 'dock.microphone', 'shortcuts']},
+    'Record counts in and records the Keyboard or the microphone against the song from the insertion point; Stop ends it and keeps the take. With the Live song as accompaniment the song transport’s Loop and selection decide the passage and its Click and count-in apply; with a render, Loop here repeats the passage. Each repetition is one pass. R and L do the same while the focus is outside a text field and musical keys are off.'],
+    see: ['song.record', 'dock.keyboard', 'dock.microphone', 'shortcuts']},
   'studio.undo': {title: 'Undo and redo', text: ['Undo and redo create new validated revisions from the exact current one; nothing is erased from the history.']},
   'studio.snap': {title: 'Snap', text: ['The grid that moves and new events align to, in beats or triplets. Hold Alt while dragging to bypass it.']},
   'studio.detail-editor': {title: 'Detail editor', text: ['Shows or hides the editor for the selected Pattern, Clip, vocal phrase or Audio Clip below the arrangement; Close in its heading hides it again.'], see: ['studio.edit-in-place']},
@@ -506,6 +512,8 @@ export const TARGETS = Object.freeze([
   ['#song-source', 'song.source'],
   ['#song-monitor', 'song.source'],
   ['.song-mix', 'song.mix'],
+  ['.song-record', 'song.record'],
+  ['[data-overdub-song-loop]', 'dock.record'],
   ['[data-live-mix]', 'song.mix'],
   ['#playback-kind', 'transport.kind'],
   ['#playing', 'transport.playing'],

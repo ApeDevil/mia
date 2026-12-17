@@ -112,6 +112,8 @@ const holdsSong=()=>transport.holds(songPlayer.deck);
 // transport, so the accompaniment keeps playing in sync while a rhythm is tried at the insertion point.
 const liveSong={
   live:detail=>songLive()&&songPlayer.detail?.revision===detail?.revision&&songPlayer.duration()>0,
+  // A song with something to hear accompanies a recording; an empty one leaves the click to accompany it.
+  recordable:detail=>liveSong.live(detail)&&songPlayer.status.state!=='empty',
   reason:()=>songPlayer.status.text||'',
   playing:()=>holdsSong()&&songPlayer.playing(),
   time:()=>songPlayer.time(),
@@ -121,7 +123,28 @@ const liveSong={
   removeLayer:id=>songPlayer.removeLayer(id),
   relayer:()=>songPlayer.relayer(),
   hide:clips=>songPlayer.hide(clips),
+  // Recording against the song (overdub.js): the song from `at` song seconds after a count-in, on the page's clock.
+  context:()=>songPlayer.context,
+  signal:()=>songPlayer.signal,
+  duration:()=>songPlayer.duration(),
+  seek:seconds=>{if(holdsSong())transport.jump(seconds);},
+  playFrom:(at,count)=>{
+    if(!songLive())return null;
+    if(!holdsSong())transport.loadDeck(songPlayer.deck,songSource());
+    if(songPlayer.playing())songPlayer.pause();
+    const started=songPlayer.playFrom(at,count);
+    transport.refresh();paintSongBar();
+    return started;
+  },
+  metronome:()=>songPlayer.metronome,
+  setMetronome:on=>{songPlayer.setMetronome(on);remember('song-click',Boolean(on));paintSongBar();dock.refreshStrip();},
+  countIn:()=>songCountIn,
+  setCountIn:bars=>{songCountIn=SONG_COUNT_IN.includes(Number(bars))?Number(bars):1;remember('song-count-in',songCountIn);paintSongBar();},
 };
+// The song transport's metronome and count-in: browser-local preferences, shared by every recording tool.
+const SONG_COUNT_IN=[0,1,2];
+let songCountIn=SONG_COUNT_IN.includes(preference('song-count-in',1))?preference('song-count-in',1):1;
+songPlayer.setMetronome(Boolean(preference('song-click',false)));
 // Previewing a Clip or a Track changes the live mix and what Play covers for a moment; Restore puts both back.
 let preview=null;
 function previewTrack(trackId,{range=null,label}={}){
@@ -846,6 +869,9 @@ function songBar(detail){
     <div class="song-meta num"><span id="song-tempo" class="song-tempo" title="Tempo at the playhead; edit it in the Tempo lane">${escape(tempoText(detail.project.tempo))}</span><span id="song-meter" class="song-meter" title="Meter at the playhead">${escape(detail.project.meter)}</span></div>
     <div class="song-places" role="group" aria-label="Insertion point">${songControl('song-mark','pin','Mark the insertion point where the song is heard, on the Snap grid (Shift: exactly)','transport.mark')}
       <button type="button" id="song-mark-go" class="song-mark-go num" data-action="song-mark-go" disabled title="No insertion point yet: press Mark while listening">No mark</button></div>
+    <div class="song-record" role="group" aria-label="Recording">${songControl('song-record','record','Record at the insertion point on the armed Track, or stop and keep the take','tool.record','aria-pressed="false"')}
+      ${songControl('song-click','clock','Metronome: click every beat of the Tempo Map while the song plays','','aria-pressed="false"')}
+      <label class="song-count" title="Count-in before recording starts, at the tempo and meter of its start"><span class="sr-only">Count-in</span><select id="song-count" name="song-count" aria-label="Count-in">${SONG_COUNT_IN.map(n=>`<option value="${n}">${n?`${n} bar${n===1?'':'s'} in`:'No count-in'}</option>`).join('')}</select></label></div>
     <div class="song-range" role="group" aria-label="What Play covers">
       <button type="button" id="song-mode-song" data-action="song-mode" data-value="song" aria-pressed="true" title="Play covers the whole song">Song</button>
       <button type="button" id="song-mode-selection" data-action="song-mode" data-value="selection" aria-pressed="false" title="Play covers the selection: Shift-drag on the ruler, or choose bars here">${icon('play-range')}<span class="label-text">Selection</span></button>
@@ -914,6 +940,40 @@ function paintSongPosition(context,seconds){
   play.disabled=!songLive()&&!(state.detail.current_candidate||state.detail.newest_render);
   $('song-stop').disabled=!song;
   paintSongPlaces(map);
+  paintSongRecord();
+}
+// Record shows the armed Track and the capture: off, counting in or recording; Click and the count-in their settings.
+function paintSongRecord(){
+  const record=$('song-record');
+  if(!record||!state.detail)return;
+  const running=dock.recording, armed=dock.armed, tool=dock.open&&!dock.collapsed&&['keyboard','microphone'].includes(dock.tool)?dock.tool:null;
+  const name=id=>state.detail.project.tracks?.find(t=>t.id===id)?.name||id;
+  const label=running?(running.state==='count-in'?'Counting in: Record again stops, nothing is recorded yet':running.state==='requesting'?'Waiting for the microphone: Record again cancels':'Recording: Record again stops and keeps the take')
+    :tool?`Record ${tool==='keyboard'?'LYNXtone':'Voice'} at the insertion point${armed?` onto ${name(armed.track)}`:''} against the song`
+    :'Record: arm a Track first (its record button in the Track header)';
+  if(record.title!==label){record.title=label;record.setAttribute('aria-label',label);}
+  setAttribute(record,'aria-pressed',String(Boolean(running)));
+  setAttribute(record,'data-state',running?.state||(tool?'armed':'idle'));
+  const click=$('song-click'), on=songPlayer.metronome;
+  setAttribute(click,'aria-pressed',String(on));
+  const count=$('song-count');
+  if(count&&document.activeElement!==count&&count.value!==String(songCountIn))count.value=String(songCountIn);
+  if(count)count.disabled=Boolean(running);
+}
+// The song transport's Record (R): the armed LYNXtone or Voice records against the live song, or a capture stops.
+async function recordSong(){
+  if(state.tab!=='Studio'||!state.detail)return false;
+  if(!dock.recording&&!(dock.open&&!dock.collapsed&&['keyboard','microphone'].includes(dock.tool))){
+    notice('Arm a Track to record: its record button in the Track header opens LYNXtone or Voice for it. Then Record (R) counts in at the insertion point.',true);
+    view.querySelector('[data-action=track-arm][aria-disabled=false]')?.focus({preventScroll:true});
+    paintSongRecord();
+    return false;
+  }
+  const pending=setInterval(paintSongRecord,100);
+  const result=await dock.record().finally(()=>clearInterval(pending));
+  if(result==='refused')notice('This song cannot be recorded onto: choose an editable v2 composition.',true);
+  paintSongBar();
+  return true;
 }
 function paintSongPlaces(map){
   const p=state.detail.project, here=places.of(p.id), range=here.range&&rangeOf(here.range.start,here.range.end,p.beats);
@@ -1423,6 +1483,8 @@ const actions = {
   'song-mark-go':()=>{const p=state.detail?.project, mark=places.mark(p?.id);if(mark==null)return;const at=timeMap(p).seconds(mark);if(!cueSong(at))transport.jump(at);paintSongBar();},
   'song-mode':value=>setPlayMode(value),
   'song-loop':()=>toggleSongLoop(),
+  'song-record':()=>recordSong(),
+  'song-click':()=>{liveSong.setMetronome(!songPlayer.metronome);notice(songPlayer.metronome?'Metronome on: it clicks every beat while the song plays (accented on the bar).':'Metronome off.');},
   'song-range-use':value=>{
     const detail=state.detail, p=detail?.project;
     if(!p)return;
@@ -1717,6 +1779,7 @@ document.addEventListener('keydown',e=>{if(e.target.matches('.point')&&(e.key===
 document.addEventListener('change',e=>{if(e.target.closest?.('#creative-dock'))queueMicrotask(paintTrackControls);});
 document.addEventListener('change',async e=>{
   if(['compose-snap','compose-roll-snap','compose-pattern-revision'].includes(e.target.id)){await composition.change(e.target);return;}
+  if(e.target.name==='song-count'){liveSong.setCountIn(Number(e.target.value));dock.refreshStrip();return;}
   if(['song-range-from','song-range-to'].includes(e.target.name)&&state.detail){
     const p=state.detail.project, map=timeMap(p), value=name=>Number(view.querySelector(`[name=${name}]`)?.value);
     const range=barSpan(map,value('song-range-from'),value('song-range-to'),p.beats);
@@ -1936,6 +1999,7 @@ registerAction('transport.mark',{available:()=>state.tab==='Studio'&&Boolean(sta
 registerAction('song.preview',{available:()=>state.tab==='Studio'&&Boolean(state.detail)&&songLive(),run:()=>previewSelected()});
 // L: the recording loop of the open Keyboard or Microphone when it shows one (left alone while it records), otherwise
 // the song transport's Loop.
+registerAction('tool.record',{available:()=>state.tab==='Studio'&&Boolean(state.detail),run:()=>{void recordSong();return true;}});
 registerAction('tool.loop',{available:()=>state.tab==='Studio'&&Boolean(state.detail),run:()=>{
   const recording=[...document.querySelectorAll('#creative-dock input[name=overdub-loop]')].find(box=>box.getClientRects().length);
   if(recording){if(recording.disabled)return false;recording.click();return true;}
