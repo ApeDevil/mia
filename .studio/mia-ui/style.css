@@ -1464,6 +1464,22 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .beat-compare-actions { display:flex; flex-wrap:wrap; gap:4px }
 .beat-compare-actions button { display:inline-flex; align-items:center; gap:4px }
 .beat-compare-hit { fill:transparent; cursor:pointer; outline:none }
+.beat-panel button.beat-patterns-open, .beat-panel button.beat-pattern-undo { display:inline-flex; align-items:center; gap:4px; flex:none }
+/* The pattern list replaces the selected Ring's settings like the sound drawer; each pattern shows its steps small. */
+.beat-pattern-list { display:flex; flex-direction:column; gap:2px; margin:0; padding:0; list-style:none; max-height:18rem; overflow-y:auto }
+.beat-panel button.beat-pattern { display:grid; grid-template-columns:minmax(6.5em,auto) minmax(0,1fr); grid-template-areas:"name cells" "note note"; column-gap:6px; row-gap:1px; align-items:center; width:100%; padding:3px 6px; text-align:start }
+.beat-pattern[aria-pressed=true] { border-color:var(--tag); background:var(--surface-hover) }
+.beat-pattern[aria-disabled=true] { border-style:dashed; color:var(--text-3) }
+.beat-pattern-name { grid-area:name; display:inline-flex; align-items:baseline; gap:4px; font-weight:600 }
+.beat-pattern-name small { color:var(--text-3); font-weight:400; font-size:var(--text-sm) }
+.beat-pattern-note { grid-area:note; color:var(--text-2); font-size:var(--text-sm); overflow-wrap:anywhere }
+.beat-pattern[aria-disabled=true] .beat-pattern-note { color:var(--text-2); font-style:italic }
+.beat-pattern-cells { grid-area:cells; display:flex; gap:1px; min-width:0; overflow:hidden }
+.beat-pattern-cells > i { flex:1 1 0; max-width:9px; height:9px; border-radius:50%; border:1px solid var(--text-3) }
+.beat-pattern-cells > i[data-cell=hit] { background:var(--tag); border-color:var(--tag) }
+.beat-pattern-cells > i[data-cell=accent] { background:var(--tag); border-color:var(--text) }
+.beat-pattern-cells > i[data-cell=hold] { background:var(--tag); border-color:transparent; border-radius:2px; height:4px; align-self:center }
+.beat-ring.trial .beat-track { stroke-dasharray:4 3 }
 .beat-compare-hit:hover, .beat-compare-hit:focus-visible { stroke:var(--focus); stroke-width:2 }
 .beat-ring-actions { display:flex; flex-wrap:wrap; gap:4px }
 .beat-ring-actions button { display:inline-flex; align-items:center; gap:4px }
@@ -1506,6 +1522,7 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
   .beat-centre { height:min(60cqw,320px) }
   .beat-maker[data-comparing] .beat-centre { height:auto }
   .beat-maker[data-comparing] .beat-compare-grid { max-height:9.5rem }
+  .beat-maker[data-comparing] .beat-pattern-list { max-height:11rem }
 }
 .glyph-select { position:relative; display:inline-flex; min-width:0 }
 .glyph-select-button { display:flex; align-items:center; gap:var(--space-1); width:100%; min-width:0; justify-content:flex-start; text-align:start }

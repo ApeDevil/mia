@@ -16,7 +16,7 @@ import {CLICK_KIND, soundKind, trackSoundKind} from '/sound-identity.js';
 import {timeMap} from '/musical-time.js';
 import {fetchDecoded, pageContext} from '/page-audio.js';
 import {ARRANGE_LIMITS, BEAT_LIMITS, PRESETS, STROKES, arrangePlan, countMarks, countOf, cycleOf, describeRing, divisionOf, duplicateRing, freeColour, freshRhythm,
-  percussionTracks, phaseAt, placedRhythm, placementReach, previewRing, readRingLine, resize, revisePlan, rhythmOfPlaced, ring, scheduleWindow, soundInstrument, soundingRings,
+  percussionTracks, phaseAt, placedRhythm, placementReach, previewRing, readRingLine, resize, revisePlan, rhythmOfPlaced, ring, ringPattern, ringPatterns, RING_PATTERNS, scheduleWindow, soundInstrument, soundingRings,
   stepAt, strike, strokeDemo, strokeFit, suggestSound, swapDivision, timingOf, TRIGGER_KEYS} from '/beat-maker-model.js';
 import {CLICK_SECONDS, createBeatPlayer, strokeVoice} from '/beat-maker-audio.js';
 
@@ -48,10 +48,22 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   // compare: the sound drawer of one Ring (issue 179). The Ring keeps its sound until Apply; meanwhile the loop plays
   // it with the candidate that was last prepared (heard) and the candidate stroke. demo: a stroke auditioned alone.
   let compare = null, demo = null;
+  // trial: the pattern list of one Ring. The chosen pattern is heard on the running loop with the other
+  // Rings and drawn on the circle; the Ring takes it only on Apply, which Undo takes back. started: the list started
+  // the loop, so Cancel stops it again.
+  let trial = null, patternUndo = null;
 
   const map = () => timeMap(detail.project);
   const origin = () => editing ? editing.start : anchor();
-  const heardValue = () => compare?.stroke ? {...value, rings: value.rings.map(r => r.id === compare.ring ? previewRing(r, compare.stroke) : r)} : value;
+  const candidate = () => {
+    const r = trial?.pattern && detail ? value.rings.find(entry => entry.id === trial.ring) : null;
+    return r ? ringPattern(trial.pattern, r, cycle()).ring || null : null;
+  };
+  const shownRings = () => { const tried = candidate(); return tried ? value.rings.map(r => r.id === tried.id ? tried : r) : value.rings; };
+  const heardValue = () => {
+    const rings = shownRings();
+    return compare?.stroke ? {...value, rings: rings.map(r => r.id === compare.ring ? previewRing(r, compare.stroke) : r)} : rings === value.rings ? value : {...value, rings};
+  };
   const timing = () => timingOf(heardValue(), map(), origin());
   const cycle = () => cycleOf(map(), origin(), value.bars);
   const writable = () => Boolean(detail && !detail.protected && detail.project.schema_version === 2);
@@ -138,6 +150,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   const soundLabel = id => id ? soundItem(id)?.name || sounds.get(id)?.name || id : 'Click';
   function openCompare(index, opener = '') {
     if (!value.rings[index]) return;
+    cancelPatterns('');
     if (compare && compare.ring !== value.rings[index].id) cancelCompare('');
     if (cursor.ring !== index) cursor = {ring: index, step: Math.min(cursor.step, value.rings[index].steps - 1)};
     if (!compare) {
@@ -249,6 +262,83 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     (host?.querySelector(`[data-beat=compare][data-ring="${index}"]:not(.beat-compare-hit)`) || host?.querySelector('[data-beat=compare]'))?.focus({preventScroll: true});
   }
 
+  // ---- Ring patterns ---------------------------------------------------------------------------------------------
+  // Patterns beside the selected Ring's steps list the starting patterns for the meter at the loop's start; one that
+  // does not fit stays listed with its reason. Choosing one plays it at once on the running loop (starting the loop if it
+  // is stopped) with the other Rings at the song's tempo, on the song when With the song is on. Apply replaces only that
+  // Ring's steps; Cancel, Close, Esc or selecting another Ring leave it as it was.
+  const trialIndex = () => trial ? value.rings.findIndex(r => r.id === trial.ring) : -1;
+  const patternLabel = id => RING_PATTERNS[id]?.label || id;
+  function openPatterns(index) {
+    if (!value.rings[index]) return;
+    cancelCompare('');
+    if (trial && trial.ring !== value.rings[index].id) cancelPatterns('');
+    if (cursor.ring !== index) cursor = {ring: index, step: 0};
+    trial ??= {ring: value.rings[index].id, pattern: null, started: false, status: ''};
+    message = `Patterns for Ring ${index + 1}: choose one to hear it with the other Rings; Apply keeps it.`;
+    paint();
+    (host.querySelector('[data-beat=pattern][aria-pressed=true]') || host.querySelector('[data-beat=pattern]'))?.focus({preventScroll: true});
+  }
+  async function tryPattern(id) {
+    const index = trialIndex(), r = value.rings[index];
+    if (!r || !RING_PATTERNS[id]) return;
+    const made = ringPattern(id, r, cycle());
+    if (made.refused) { trial.status = made.refused; paint(); return; }
+    trial.pattern = id;
+    const c = cycle(), alone = soundingRings(heardValue()).length === 0;
+    if (playing()) edited();
+    else if (!alone) { trial.started = true; await play(); }
+    if (!trial) return;
+    trial.status = alone ? `${patternLabel(id)} is silent, and so is every other Ring: nothing to play.`
+      : `${patternLabel(id)} on Ring ${index + 1}: ${made.ring.steps} steps, with the other Rings at ♩ ${Math.round(c.tempo * 100) / 100}${layered ? ' over the song' : ''}.`;
+    paint();
+  }
+  function applyPattern() {
+    const index = trialIndex(), tried = candidate();
+    if (index < 0 || !tried) return;
+    const before = value.rings[index], label = patternLabel(trial.pattern);
+    trial = null;
+    setRing(index, tried);
+    patternUndo = {ring: tried.id, before, after: tried, label};
+    cursor = {ring: index, step: 0};
+    changed(`Ring ${index + 1} now plays ${label} (${tried.steps} steps); Undo takes it back.`);
+    host?.querySelector(`[data-beat=patterns][data-ring="${index}"]`)?.focus({preventScroll: true});
+  }
+  function cancelPatterns(text) {
+    const index = trialIndex();
+    if (!trial) return;
+    const {started} = trial;
+    trial = null;
+    if (started && playing()) stop(); else edited();
+    if (text !== '') message = text ?? `Cancelled: Ring ${index + 1} keeps its steps.`;
+  }
+  function closePatterns() {
+    const index = trialIndex();
+    cancelPatterns();
+    paint();
+    host?.querySelector(`[data-beat=patterns][data-ring="${index}"]`)?.focus({preventScroll: true});
+  }
+  const undoable = index => Boolean(patternUndo && value.rings[index] === patternUndo.after);
+  function undoPattern(index) {
+    if (!undoable(index)) return;
+    const {before, label} = patternUndo;
+    patternUndo = null;
+    setRing(index, before);
+    cursor = {ring: index, step: 0};
+    changed(`Undone: Ring ${index + 1} has its steps from before ${label} again.`);
+  }
+  function onPatternsKey(event) {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closePatterns(); return; }
+    const item = event.target.closest?.('[data-beat=pattern]');
+    if (!item || event.ctrlKey || event.metaKey || event.altKey) return;
+    const items = [...host.querySelectorAll('[data-beat-patterns] [data-beat=pattern]')], at = items.indexOf(item);
+    const next = {ArrowDown: at + 1, ArrowRight: at + 1, ArrowUp: at - 1, ArrowLeft: at - 1, Home: 0, End: items.length - 1}[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    items[Math.max(0, Math.min(items.length - 1, next))]?.focus({preventScroll: true});
+  }
+
   // ---- Playback ---------------------------------------------------------------------------------------------
   function ensurePlayer() {
     if (player && !player.closed) return player;
@@ -262,7 +352,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   }
   async function play() {
     if (!detail) return;
-    if (!soundingRings(value).length) { message = 'Every Ring is silent: strike a step first.'; paint(); return; }
+    if (!soundingRings(heardValue()).length) { message = 'Every Ring is silent: strike a step first.'; paint(); return; }
     stopDemo();
     if (live?.live(detail) && (live.playing() || withSong)) { playOverSong(); return; }
     if (withSong) message = `The loop plays alone: ${live?.reason(detail) || 'the song cannot play live'}.`;
@@ -350,7 +440,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     svg.querySelector('[data-beat-playhead]')?.setAttribute('transform', `rotate(${fixed(360 * fraction)})`);
     const identity = svg.querySelector('[data-beat-identity]'), shown = playing() ? 'hidden' : 'visible';
     if (identity && identity.getAttribute('visibility') !== shown) identity.setAttribute('visibility', shown);
-    const now = value.rings.map(r => playing() ? stepAt(r.steps, fraction) : -1);
+    const now = shownRings().map(r => playing() ? stepAt(r.steps, fraction) : -1);
     const key = now.join(',');
     if (key === painted) return;
     painted = key;
@@ -359,7 +449,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     const c = cycle(), count = Math.min(c.counts - 1, Math.floor(fraction * c.counts + 1e-9));
     const center = host.querySelector('[data-beat-count]');
     if (center) {
-      const focus = value.rings[cursor.ring] || value.rings[0];
+      const focus = shownRings()[cursor.ring] || value.rings[0];
       const sub = focus && playing() ? countOf(focus.steps, c, stepAt(focus.steps, fraction)) : null;
       center.innerHTML = playing() ? `<tspan class="beat-count-main" x="0" dy="0">${escape(String((count % c.countsPerBar) + 1))}</tspan><tspan class="beat-count-sub" x="0" dy="22">${escape(sub && !sub.onCount && sub.scheme === 'subdivision' ? sub.label : c.bars > 1 ? `bar ${Math.floor(count / c.countsPerBar) + 1}` : ' ')}</tspan>` : '';
     }
@@ -376,6 +466,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   function applyStroke(ringIndex, stepIndex, chosen = stroke) {
     const current = value.rings[ringIndex];
     if (!current) return;
+    if (trialIndex() === ringIndex && trial.pattern) { message = `Ring ${ringIndex + 1} is playing ${patternLabel(trial.pattern)} on trial: Apply or cancel it to draw on it.`; paint(); return; }
     const {ring: next, refused} = strike(current, stepIndex, chosen);
     cursor = {ring: ringIndex, step: stepIndex};
     if (refused) { message = refused; paint(); return; }
@@ -385,7 +476,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   // A new Ring is selected at once, so the settings that follow are its own.
   function addRing() {
     if (value.rings.length >= BEAT_LIMITS.rings) return;
-    cancelCompare('');
+    cancelCompare(''); cancelPatterns('');
     const used = new Set(value.rings.map(r => r.id));
     let n = 1; while (used.has(`r${n}`)) n++;
     value = {...value, rings: [...value.rings, ring({id: `r${n}`, steps: 4, hits: [0], key: TRIGGER_KEYS[value.rings.length % TRIGGER_KEYS.length], colour: freeColour(value.rings)})]};
@@ -395,7 +486,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   function duplicate(index) {
     const copied = duplicateRing(value, index);
     if (!copied) return;
-    cancelCompare('');
+    cancelCompare(''); cancelPatterns('');
     value = copied.value;
     const copy = value.rings[copied.index], sound = choices.get(value.rings[index].id);
     if (sound) choices.set(copy.id, sound);
@@ -404,7 +495,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   }
   function removeRing(index) {
     if (value.rings.length <= 1) return;
-    cancelCompare('');
+    cancelCompare(''); cancelPatterns('');
     const [gone] = value.rings.splice(index, 1);
     value = {...value, rings: [...value.rings]};
     choices.delete(gone.id);
@@ -417,6 +508,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   function select(index) {
     if (!value.rings[index]) return;
     if (compare && compare.ring !== value.rings[index].id) cancelCompare('');
+    if (trial && trial.ring !== value.rings[index].id) cancelPatterns('');
     cursor = {ring: index, step: Math.min(cursor.step, value.rings[index].steps - 1)};
     message = `Ring ${index + 1} is selected.`;
     paint();
@@ -424,7 +516,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   function loadPreset(id) {
     const preset = PRESETS[id];
     if (!preset) return;
-    cancelCompare('');
+    cancelCompare(''); cancelPatterns('');
     const kept = value.rings.map(r => choices.get(r.id)), placed = value.rings.map(r => origins.get(r.id));
     value = {...preset.make(), bars: value.bars};
     choices.clear();
@@ -440,7 +532,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   // ---- The arrangement ---------------------------------------------------------------------------------------
   // A new project or revision: a placed rhythm of another project is closed, a render of another revision released.
   function adopt(next) {
-    if (detail && next.project.id !== detail.project.id) { cancelCompare(''); if (layered) leaveSong(); if (editing) stopEditing(''); target = ''; trackChoice.clear(); }
+    if (detail && next.project.id !== detail.project.id) { cancelCompare(''); cancelPatterns(''); if (layered) leaveSong(); if (editing) stopEditing(''); target = ''; trackChoice.clear(); }
     detail = next;
     if (fresh && !editing) {
       const opening = freshRhythm(cycleOf(map(), origin(), 1).countsPerBar);
@@ -485,7 +577,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   }
 
   async function addToArrangement() {
-    if (!writable() || busy || compare) return;
+    if (!writable() || busy || compare || trial) return;
     const project = detail.project.id, start = origin();
     busy = true;
     message = editing ? 'Updating the rhythm…' : 'Adding the rhythm…';
@@ -563,6 +655,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     if (!placed) { stopEditing('The Clip is no longer a Beat Maker rhythm; the Beat Maker keeps the Rings as a new rhythm.'); return false; }
     const opened = rhythmOfPlaced(placed);
     cancelCompare('');
+    cancelPatterns('');
+    patternUndo = null;
     const kept = value.rings.map(r => choices.get(r.id));
     value = opened.value;
     origins.clear();
@@ -609,7 +703,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       const [x1, y1] = polar(RADIUS.marks - (m.bar ? 8 : 4), m.fraction), [x2, y2] = polar(RADIUS.marks, m.fraction), [tx, ty] = polar(RADIUS.marks + 9, m.fraction);
       return `<line class="beat-mark${m.bar ? ' bar' : ''}" x1="${fixed(x1)}" y1="${fixed(y1)}" x2="${fixed(x2)}" y2="${fixed(y2)}"/><text class="beat-mark-label" x="${fixed(tx)}" y="${fixed(ty)}">${escape(m.label)}</text>`;
     }).join('');
-    const rings = value.rings.map((r, i) => {
+    const tried = candidate();
+    const rings = value.rings.map(r => tried && r.id === tried.id ? tried : r).map((r, i) => {
       const radius = RADIUS.outer - i * RADIUS.gap, size = Math.max(3.5, Math.min(9, Math.PI * radius / r.steps * 0.55));
       const holds = [];
       r.cells.forEach((cell, s) => {
@@ -628,7 +723,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       }).join('');
       const [lx, ly] = polar(radius, -0.5 / r.steps);
       const chip = `<g class="beat-ring-chip" data-beat="ring" data-ring="${i}" aria-hidden="true"><circle cx="${fixed(lx)}" cy="${fixed(ly)}" r="6.5"/><text x="${fixed(lx)}" y="${fixed(ly)}">${i + 1}</text></g>`;
-      return `<g class="beat-ring ${tone(r)}${r.muted ? ' muted' : ''}${current ? ' current' : ''}" data-ring-index="${i}" data-ring-colour="${escape(r.colour || '')}" data-sound-kind="${kind.id}" role="group" aria-label="${escape(`Ring ${i + 1}${current ? ' (selected)' : ''}, ${kind.label}: ${describeRing(r)}${r.muted ? ', muted' : ''}${r.soloed ? ', soloed' : ''}`)}">
+      return `<g class="beat-ring ${tone(r)}${r.muted ? ' muted' : ''}${current ? ' current' : ''}${r === tried ? ' trial' : ''}" data-ring-index="${i}" ${r === tried ? `data-trial="${escape(trial.pattern)}"` : ''} data-ring-colour="${escape(r.colour || '')}" data-sound-kind="${kind.id}" role="group" aria-label="${escape(`Ring ${i + 1}${current ? ' (selected)' : ''}${r === tried ? `, trying ${patternLabel(trial.pattern)}` : ''}, ${kind.label}: ${describeRing(r)}${r.muted ? ', muted' : ''}${r.soloed ? ', soloed' : ''}`)}">
         <circle class="beat-track" r="${radius}"/><circle class="beat-track-hit" data-beat="ring" data-ring="${i}" r="${radius}"><title>${escape(`Select Ring ${i + 1}`)}</title></circle>${chip}${holds.join('')}${steps}</g>`;
     });
     const order = rings.map((markup, i) => [markup, i]).sort((a, b) => (a[1] === cursor.ring) - (b[1] === cursor.ring)).map(([markup]) => markup).join('');
@@ -688,6 +783,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
         <button type="button" class="icon-only" data-beat="steps" data-ring="${i}" data-value="-1" aria-label="${escape(`Fewer steps on Ring ${i + 1}`)}" title="Fewer steps" ${r.steps <= BEAT_LIMITS.minSteps ? 'disabled' : ''}>${icon('minus')}</button>
         <input type="number" name="beat-steps" data-ring="${i}" min="${BEAT_LIMITS.minSteps}" max="${BEAT_LIMITS.maxSteps}" step="1" value="${r.steps}" aria-label="${escape(`Steps on Ring ${i + 1}`)}">
         <button type="button" class="icon-only" data-beat="steps" data-ring="${i}" data-value="1" aria-label="${escape(`More steps on Ring ${i + 1}`)}" title="More steps" ${r.steps >= BEAT_LIMITS.maxSteps ? 'disabled' : ''}>${icon('add')}</button></span></div>
+      <div class="beat-setting"><span class="beat-setting-name">Pattern</span><button type="button" class="beat-patterns-open" data-beat="patterns" data-ring="${i}" aria-label="${escape(`Try patterns on Ring ${i + 1}`)}" title="Try starting patterns on this Ring while the loop plays">${icon('pattern')}<span class="label-text">Patterns</span></button>
+        ${undoable(i) ? `<button type="button" class="beat-pattern-undo" data-beat="pattern-undo" data-ring="${i}" aria-label="${escape(`Undo ${patternUndo.label} on Ring ${i + 1}`)}" title="${escape(`Give Ring ${i + 1} its steps from before ${patternUndo.label}`)}">${icon('undo')}<span class="label-text">Undo ${escape(patternUndo.label)}</span></button>` : ''}</div>
       <div class="beat-division workspace-tabs" role="group" aria-label="${escape(`Division of Ring ${i + 1}`)}">${division}</div>
       ${strokesMarkup('Stroke')}
       <div class="beat-ring-actions" role="group" aria-label="${escape(`Ring ${i + 1}`)}">
@@ -728,6 +825,29 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
         <div role="row" class="beat-compare-head"><span role="columnheader">Sound</span>${STROKES.map(st => `<span role="columnheader" title="${escape(STROKE_LABELS[st])}">${icon(st)}<span class="label-text">${escape(STROKE_LABELS[st])}</span></span>`).join('')}</div>
         ${rows}</div>
       <h3 class="beat-heading">Draw with</h3>${strokesMarkup('Draw with')}</section>`;
+  }
+  // The patterns of the tried Ring, each with its steps drawn small: one that does not fit the loop says why, stays
+  // focusable and plays nothing.
+  function patternsMarkup() {
+    const i = trialIndex(), r = value.rings[i], c = cycle(), running = playing(), tried = candidate();
+    const items = ringPatterns(r, c).map(p => {
+      const chosen = trial.pattern === p.id, note = p.refused || p.hint;
+      const cells = p.ring ? `<span class="beat-pattern-cells" aria-hidden="true">${p.ring.cells.map(cell => `<i data-cell="${cell}"></i>`).join('')}</span>` : '';
+      const label = p.refused ? `${p.label}, not available: ${p.refused}` : `${p.label}, ${p.ring.steps} steps: ${p.hint}`;
+      return `<li><button type="button" class="beat-pattern" data-beat="pattern" data-value="${p.id}" aria-pressed="${chosen}" ${p.refused ? 'aria-disabled="true"' : ''} aria-label="${escape(label)}">
+        <span class="beat-pattern-name">${escape(p.label)}${p.ring ? `<small>${p.ring.steps}</small>` : ''}</span>${cells}<span class="beat-pattern-note">${escape(note)}</span></button></li>`;
+    }).join('');
+    const label = trial.pattern ? patternLabel(trial.pattern) : '';
+    const status = trial.status || (trial.pattern && !tried ? `${label} does not fit ${c.bars} bar${c.bars === 1 ? '' : 's'} of ${c.signature}.` : '');
+    return `<section class="beat-compare beat-patterns ${tone(r)}" data-beat-patterns data-ring="${i}" aria-labelledby="beat-patterns-title">
+      <h3 class="beat-heading beat-settings-title" id="beat-patterns-title"><i class="beat-swatch" aria-hidden="true"></i><span>Patterns · Ring ${i + 1}</span>
+        <button type="button" class="icon-only beat-compare-close" data-beat="patterns-cancel" aria-label="${escape(`Close and keep the steps of Ring ${i + 1}`)}" title="Close (Esc): the Ring keeps its steps">${icon('close')}</button></h3>
+      <p class="beat-compare-hint" data-patterns-mode="${running ? 'loop' : 'start'}">${running ? `Each pattern plays in the running loop on Ring ${i + 1}, with the other Rings.` : 'Choosing a pattern starts the loop, so you hear it with the other Rings.'} ${escape(`♩ ${Math.round(c.tempo * 100) / 100} · ${c.signature} · ${c.bars} bar${c.bars === 1 ? '' : 's'}`)}</p>
+      <p class="beat-compare-status" role="status" data-patterns-status>${escape(status)}</p>
+      <div class="beat-compare-actions">
+        <button type="button" class="primary" data-beat="patterns-apply" ${tried ? '' : 'disabled'} title="${escape(tried ? `Ring ${i + 1} takes ${label}; Undo takes it back` : 'Choose a pattern first')}">${icon('apply')}<span class="label-text">${escape(tried ? `Use ${label}` : 'Apply')}</span></button>
+        <button type="button" data-beat="patterns-cancel">${icon('close')}<span class="label-text">Cancel</span></button></div>
+      <ul class="beat-pattern-list" aria-label="${escape(`Patterns for Ring ${i + 1}`)}">${items}</ul></section>`;
   }
   function paintCompareState() {
     const drawer = host?.querySelector('[data-beat-compare]');
@@ -794,6 +914,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     }).join('');
     const reach = placementReach({beats: c.beats, anchor: start, arrangement: detail.project.beats, repeats: editing ? 1 : repeats});
     const blocked = compare ? `Apply or cancel the sound comparison of Ring ${compareIndex() + 1} to ${editing ? 'update' : 'add'} the rhythm.`
+      : trial ? `Apply or cancel the pattern of Ring ${trialIndex() + 1} to ${editing ? 'update' : 'add'} the rhythm.`
       : missing.length ? `Choose a percussion sound or Track for ${ringList(missing.map(m => m.index))} to ${editing ? 'update' : 'add'} the rhythm.` : '';
     const others = new Set([...origins.values()].flatMap(o => o.others).map(id => detail.project.clips.find(clip => clip.id === id)?.start)).size;
     const actions = editing
@@ -828,12 +949,12 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     const active = document.activeElement, keep = host.contains(active) ? {beat: active.dataset.beat, ring: active.dataset.ring ?? active.closest('.glyph-select')?.dataset.ring,
       step: active.dataset.step, name: active.name || active.closest('.glyph-select')?.dataset.glyphSelect, value: active.dataset.value, stroke: active.dataset.stroke} : null;
     const scroll = [...host.querySelectorAll('.beat-panel')].map(panel => panel.scrollTop);
-    host.innerHTML = `<div class="beat-maker" data-beat-maker ${compare ? 'data-comparing' : ''}>
+    host.innerHTML = `<div class="beat-maker" data-beat-maker ${compare || trial ? 'data-comparing' : ''}>
       ${rhythmMarkup()}
       <div class="beat-centre" data-beat-centre>${circleMarkup()}</div>
       <section class="beat-panel beat-side" data-beat-side aria-label="Audition, the selected Ring and arrangement">
         <div class="beat-transport" data-beat-transport role="group" aria-label="Audition">${transportMarkup()}</div>
-        ${compare ? compareMarkup() : settingsMarkup()}
+        ${compare ? compareMarkup() : trial ? patternsMarkup() : settingsMarkup()}
         ${arrangeMarkup()}</section></div>`;
     host.querySelectorAll('.beat-panel').forEach((panel, i) => { panel.scrollTop = scroll[i] || 0; });
     painted = null;
@@ -864,6 +985,11 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     else if (action === 'audition') void audition(target.dataset.value, target.dataset.stroke);
     else if (action === 'compare-apply') applyCompare();
     else if (action === 'compare-cancel') closeCompare();
+    else if (action === 'patterns') openPatterns(index);
+    else if (action === 'pattern') void tryPattern(target.dataset.value);
+    else if (action === 'patterns-apply') applyPattern();
+    else if (action === 'patterns-cancel') closePatterns();
+    else if (action === 'pattern-undo') undoPattern(index);
     else if (action === 'add' || action === 'update') void addToArrangement();
     else if (action === 'use-sound') void useSound(value.rings[index].id, target.dataset.value);
     else if (action === 'choose-sound') openSoundList(index);
@@ -941,10 +1067,11 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   }
   function onKey(event) {
     if (compare && (event.key === 'Escape' || event.target.closest?.('[data-beat-compare]'))) { onCompareKey(event); return; }
+    if (trial && (event.key === 'Escape' || event.target.closest?.('[data-beat-patterns]'))) { onPatternsKey(event); return; }
     if (event.target.matches?.('.beat-compare-hit') && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.stopPropagation(); openCompare(Number(event.target.dataset.ring), 'centre'); return; }
     const node = event.target.closest?.('.beat-step');
     if (!node || !host.contains(node) || event.ctrlKey || event.metaKey) return;
-    const i = Number(node.dataset.ring), s = Number(node.dataset.step), r = value.rings[i];
+    const rings = shownRings(), i = Number(node.dataset.ring), s = Number(node.dataset.step), r = rings[i];
     const move = (ringIndex, stepIndex) => {
       const otherRing = ringIndex !== cursor.ring;
       cursor = {ring: ringIndex, step: stepIndex};
@@ -956,8 +1083,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     };
     const across = direction => {
       const j = i + direction;
-      if (j < 0 || j >= value.rings.length) return;
-      move(j, Math.min(value.rings[j].steps - 1, Math.round(s / r.steps * value.rings[j].steps)));
+      if (j < 0 || j >= rings.length) return;
+      move(j, Math.min(rings[j].steps - 1, Math.round(s / r.steps * rings[j].steps)));
     };
     const keys = {
       ArrowRight: () => move(i, (s + 1) % r.steps), ArrowLeft: () => move(i, (s - 1 + r.steps) % r.steps),
@@ -990,6 +1117,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     // The + menu (target: '' or 'track:ID' for the first Ring) or a placed rhythm's Clip (edit: its id).
     begin({target: chosen = '', edit = null} = {}) {
       cancelCompare('');
+      cancelPatterns('');
       if (edit) {
         if (!detail || !reopen(detail.project, edit)) { paint(); return; }
         added = null;
@@ -1013,6 +1141,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     // Leaving the tool stops the loop and frees the transport and the decoded sounds; the rhythm stays in this page.
     unmount() {
       endCompare();
+      trial = null;
       if (layered) leaveSong();
       if (player) { transport.release(); player = null; }
       stopFrames();
@@ -1044,6 +1173,9 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       heard: () => JSON.parse(JSON.stringify(heardValue())),
       demo: () => demo && {stroke: demo.stroke, sound: demo.sound, ring: demo.ring, strokes: demo.strokes, seconds: demo.ends - demo.when},
       stroke: () => stroke,
+      patterns: () => trial && {ring: trialIndex(), pattern: trial.pattern, started: trial.started, status: trial.status,
+        options: ringPatterns(value.rings[trialIndex()], cycle()).map(p => ({id: p.id, steps: p.ring?.steps ?? null, refused: p.refused || ''}))},
+      patternUndo: () => patternUndo && {ring: value.rings.findIndex(r => r.id === patternUndo.ring), label: patternUndo.label, undoable: undoable(value.rings.findIndex(r => r.id === patternUndo.ring))},
     }),
   };
 }

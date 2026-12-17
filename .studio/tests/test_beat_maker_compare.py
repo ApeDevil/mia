@@ -37,7 +37,7 @@ def test_the_ring_changes_only_on_apply_and_the_drawing_stroke_never():
 
 def test_add_waits_for_the_comparison():
     editor = code("beat-maker.js")
-    assert "if (!writable() || busy || compare) return;" in editor
+    assert "if (!writable() || busy || compare || trial) return;" in editor
     assert "Apply or cancel the sound comparison" in editor
 
 
