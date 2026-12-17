@@ -77,6 +77,7 @@ export function createTransport(notice, follow, onMeters, onMediaChange) {
     player.addEventListener(name,tick);
   player.addEventListener('error',()=>{if(!deck&&player.getAttribute('src'))notice('This audio could not be loaded. Check the recording or choose another source.',true);});
   $('play').onclick=toggle;
+  $('play').dataset.shortcut='transport.play';
   $('stop').onclick=()=>{pause();jump(0);};
   $('restart').onclick=()=>{jump(0);if(!active())toggle();};
   // Dragging the transport's seek bar scrubs too (any loaded source, aligned to the arrangement or not); keyboard

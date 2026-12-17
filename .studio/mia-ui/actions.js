@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+export const SCOPES = Object.freeze({
+  page: {name: 'Everywhere', within: null},
+  studio: {name: 'Studio', within: 'page'},
+  arrangement: {name: 'Arrangement timeline', within: 'studio'},
+  capture: {name: 'Capture editor', within: 'studio'},
+  lab: {name: 'Sample Lab editor', within: 'page'},
+});
+
+const action = (id, name, glyph, scope, keys, {hint = '', doc = null, kind = 'edit', when = '', owner = 'shared', repeat = false} = {}) =>
+  Object.freeze({id, name, glyph, scope, keys: Object.freeze(keys), hint, doc, kind, when, owner, repeat});
+
+export const ACTIONS = Object.freeze([
+  action('transport.play', 'Play or pause', 'play', 'page', ['Space'],
+    {kind: 'play', doc: 'transport.controls', hint: 'Play or pause what the transport holds', when: 'Audio is queued and the focus is not on a button'}),
+  action('docs.toggle', 'Docs mode', 'docs', 'page', ['Ctrl+D'],
+    {kind: 'help', doc: 'docs-mode', owner: 'docs', hint: 'Turn Docs mode on or off', when: 'Inside an editor that duplicates with the same keys, the editor keeps them'}),
+  action('shortcuts.open', 'Keyboard shortcuts', 'keys', 'page', ['?'],
+    {kind: 'help', doc: 'shortcuts', hint: 'Search, change and reset these keys'}),
+  action('tool.record', 'Record', 'record', 'studio', ['R'],
+    {kind: 'record', doc: 'dock.record', hint: 'Record against the song in the open tool, or stop', when: 'Keyboard or Microphone is open and the song can play'}),
+  action('tool.loop', 'Loop', 'loop', 'studio', ['L'],
+    {kind: 'toggle', doc: 'dock.record', hint: 'Repeat the passage from the insertion point while recording', when: 'Keyboard or Microphone is open and not recording'}),
+  action('composition.undo', 'Undo', 'undo', 'studio', ['Ctrl+Z'],
+    {doc: 'studio.undo', hint: 'Undo the last edit as a new revision', when: 'An earlier revision exists and the focus is outside the dock'}),
+  action('composition.redo', 'Redo', 'redo', 'studio', ['Ctrl+Shift+Z', 'Ctrl+Y'],
+    {doc: 'studio.undo', hint: 'Redo as a new revision', when: 'An undone edit exists and the focus is outside the dock'}),
+  action('track.add', 'Add a Track', 'add', 'studio', ['Shift+T'],
+    {kind: 'tool', doc: 'studio.create', hint: 'Choose Voice, LYNXtone or Beat Maker for a new Track', when: 'The Arrangement of an editable song is open'}),
+  action('tool.keyboard', 'Keyboard', 'lynx', 'studio', ['Alt+K'],
+    {kind: 'tool', doc: 'dock.keyboard', hint: 'Open or close LYNXtone in the Arrangement', when: 'The Arrangement is open'}),
+  action('tool.microphone', 'Microphone', 'microphone', 'studio', ['Alt+V'],
+    {kind: 'tool', doc: 'dock.microphone', hint: 'Open or close Voice in the Arrangement', when: 'The Arrangement is open'}),
+  action('tool.beats', 'Beat Maker', 'beats', 'studio', ['Alt+B'],
+    {kind: 'tool', doc: 'dock.beats', hint: 'Open or close the Beat Maker in the Arrangement', when: 'The Arrangement is open'}),
+  action('focus.arrangement', 'Focus the arrangement', 'arrangement', 'studio', ['F'],
+    {kind: 'focus', doc: 'studio.arrangement', hint: 'Move the focus to the selected Clip, otherwise to the timeline', when: 'The Arrangement is open'}),
+  action('clip.duplicate', 'Duplicate the Clip', 'duplicate', 'arrangement', ['Ctrl+D'],
+    {doc: 'studio.clip', hint: 'Place a copy right after the selected Clip on its Track', when: 'The focus is on the selected Clip of an editable song'}),
+  action('capture.play', 'Play the capture', 'play', 'capture', ['Space'], {kind: 'play', owner: 'capture', doc: 'keyboard.capture'}),
+  action('capture.undo', 'Undo in the capture', 'undo', 'capture', ['Ctrl+Z'], {owner: 'capture', doc: 'keyboard.capture', hint: 'Undo the last local edit'}),
+  action('capture.redo', 'Redo in the capture', 'redo', 'capture', ['Ctrl+Shift+Z', 'Ctrl+Y'], {owner: 'capture', doc: 'keyboard.capture'}),
+  action('capture.duplicate', 'Duplicate notes', 'duplicate', 'capture', ['Ctrl+D'],
+    {owner: 'capture', doc: 'keyboard.capture', hint: 'Copy the selected notes to just after them'}),
+  action('lab.play', 'Play the sequence', 'play', 'lab', ['Space'], {kind: 'play', owner: 'lab', doc: 'lab.lanes'}),
+  action('lab.undo', 'Undo in Sample Lab', 'undo', 'lab', ['Ctrl+Z'], {owner: 'lab', doc: 'lab.lanes', hint: 'Undo the last edit'}),
+  action('lab.redo', 'Redo in Sample Lab', 'redo', 'lab', ['Ctrl+Shift+Z', 'Ctrl+Y'], {owner: 'lab', doc: 'lab.lanes'}),
+  action('lab.duplicate', 'Duplicate the slice', 'duplicate', 'lab', ['Ctrl+D'],
+    {owner: 'lab', doc: 'lab.lanes', hint: 'Copy the selected slice to the end of the sequence'}),
+  action('lab.split', 'Split at the playhead', 'split', 'lab', ['S'], {owner: 'lab', doc: 'lab.lanes'}),
+  action('lab.loop', 'Loop the selection', 'loop', 'lab', ['L'], {kind: 'toggle', owner: 'lab', doc: 'lab.lanes'}),
+]);
+
+export const ACTION = Object.freeze(Object.fromEntries(ACTIONS.map(item => [item.id, item])));
+
+export const FIXED = Object.freeze([
+  {keys: ['←', '→'], scope: 'arrangement', text: 'Previous or next Clip in the Track'},
+  {keys: ['↑', '↓'], scope: 'arrangement', text: 'Nearest Clip in the Track above or below'},
+  {keys: ['Home', 'End'], scope: 'arrangement', text: 'First or last Clip in the Track'},
+  {keys: ['Enter'], scope: 'arrangement', text: 'Select the focused Clip'},
+  {keys: ['Delete'], scope: 'arrangement', text: 'Remove the selected Clip, or the selected note in the piano roll'},
+  {keys: ['←', '→', '↑', '↓'], scope: 'studio', text: 'Pattern editor: move the focused note in time or pitch; with Shift, its length or velocity'},
+  {keys: ['←', '→'], scope: 'studio', text: 'Playhead, lane + and dock draft: one beat; with Shift, one bar'},
+  {keys: ['Esc'], scope: 'page', text: 'Innermost first: cancel a drag or scrub, close a sheet or menu, leave musical keys, close the dock tool, clear the selection'},
+  {keys: ['Esc'], scope: 'studio', text: 'In Studio Keyboard: leave musical keys and release every note'},
+  {keys: ['Ctrl', 'A'], scope: 'capture', text: 'Select every note'},
+  {keys: ['Delete'], scope: 'capture', text: 'Remove the selected notes or cut the range'},
+  {keys: ['←', '→', '↑', '↓'], scope: 'capture', text: 'Move the selected notes; with Shift, further'},
+  {keys: ['R', 'V'], scope: 'lab', text: 'Range or move tool'},
+  {keys: ['C'], scope: 'lab', text: 'Compare with the original'},
+  {keys: ['P'], scope: 'lab', text: 'Play the selected span'},
+  {keys: ['A'], scope: 'lab', text: 'Monitor all lanes or the chosen lane'},
+  {keys: ['+', '−', '0'], scope: 'lab', text: 'Zoom in, out, fit'},
+  {keys: ['Delete'], scope: 'lab', text: 'Remove the slice; with Shift, remove and close the gap'},
+]);
+
+const MODIFIERS = ['Ctrl', 'Alt', 'Shift'];
+const NAMED = new Map(['Space', 'Enter', 'Tab', 'Escape', 'Backspace', 'Delete', 'Insert', 'Home', 'End', 'PageUp', 'PageDown',
+  'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ...Array.from({length: 12}, (_, i) => `F${i + 1}`)].map(name => [name.toLowerCase(), name]));
+NAMED.set('esc', 'Escape');
+
+function compose(mods, raw) {
+  let key;
+  if (raw === ' ') key = 'Space';
+  else if (raw.length === 1) key = /[a-z]/i.test(raw) ? raw.toUpperCase() : raw;
+  else key = NAMED.get(raw.toLowerCase());
+  if (!key) return null;
+  if (key.length === 1 && !/[A-Z0-9]/.test(key)) mods.delete('Shift');
+  return [...MODIFIERS.filter(name => mods.has(name)), key].join('+');
+}
+
+const modifierNamed = part => MODIFIERS.find(name => name.toLowerCase() === part.toLowerCase()) || (/^(control|cmd|meta|⌘)$/i.test(part) ? 'Ctrl' : null);
+
+export function normalizeChord(text) {
+  const value = String(text ?? '');
+  const split = value === '+' ? ['+'] : value.endsWith('++') ? [...value.slice(0, -2).split('+').filter(Boolean), '+'] : value.split('+');
+  const raw = split.pop() ?? '';
+  const mods = new Set();
+  for (const part of split) {
+    const mod = modifierNamed(part.trim());
+    if (!mod) return null;
+    mods.add(mod);
+  }
+  return compose(mods, raw.length === 1 ? raw : raw.trim());
+}
+
+const NOT_KEYS = new Set(['Control', 'Meta', 'Alt', 'Shift', 'AltGraph', 'CapsLock', 'Dead', 'Unidentified', 'Process']);
+
+// Letters follow the character the layout types (Engram, QWERTZ); with Alt, macOS types a symbol, so the physical key
+// names the letter.
+export function chordOf(event) {
+  if (NOT_KEYS.has(event.key)) return null;
+  const mods = new Set([event.ctrlKey || event.metaKey ? 'Ctrl' : '', event.altKey ? 'Alt' : '', event.shiftKey ? 'Shift' : ''].filter(Boolean));
+  const physical = event.altKey && !/^[a-z0-9]$/i.test(event.key) && /^(Key[A-Z]|Digit[0-9])$/.test(event.code || '');
+  return compose(mods, physical ? event.code.slice(-1) : event.key);
+}
+
+const SYMBOLS = {Ctrl: '⌘', Alt: '⌥', Shift: '⇧'};
+const ARROWS = {ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc'};
+const partsOf = chord => chord.endsWith('++') ? [...chord.slice(0, -2).split('+').filter(Boolean), '+'] : chord.split('+');
+
+export function keycaps(chord, {mac = false} = {}) {
+  const parts = partsOf(chord);
+  return parts.map(part => (mac && SYMBOLS[part]) || ARROWS[part] || part);
+}
+
+export function ariaChord(chord, {mac = false} = {}) {
+  return partsOf(chord).map(part => part === 'Ctrl' ? (mac ? 'Meta' : 'Control') : part === '+' ? 'Plus' : part).join('+');
+}
+
+const RESERVED = new Map([
+  ...['Ctrl+W', 'Ctrl+Shift+W', 'Ctrl+T', 'Ctrl+Shift+T', 'Ctrl+N', 'Ctrl+Shift+N', 'Ctrl+Tab', 'Ctrl+Shift+Tab', 'Ctrl+Q', 'Ctrl+PageUp', 'Ctrl+PageDown',
+    'Alt+F4', 'Alt+Tab', 'Ctrl+Alt+T', 'Ctrl+Alt+Delete', 'Ctrl+Alt+ArrowLeft', 'Ctrl+Alt+ArrowRight', 'Ctrl+Alt+ArrowUp', 'Ctrl+Alt+ArrowDown',
+    ...Array.from({length: 9}, (_, i) => `Ctrl+${i + 1}`), ...Array.from({length: 9}, (_, i) => `Alt+${i + 1}`)]
+    .map(chord => [chord, 'The browser or the system keeps these keys for windows and tabs']),
+  ...['Ctrl+R', 'Ctrl+Shift+R', 'F5', 'Ctrl+L', 'Alt+D', 'Ctrl+F', 'Ctrl+P', 'Ctrl+O', 'F11', 'F12', 'Ctrl+Shift+I', 'Ctrl+Shift+J', 'Ctrl+Shift+C',
+    'Alt+ArrowLeft', 'Alt+ArrowRight', 'Alt+Home', 'Alt+F', 'Alt+E', 'Ctrl++', 'Ctrl+-', 'Ctrl+0']
+    .map(chord => [chord, 'The browser uses these keys to reload, navigate, find, zoom or inspect']),
+  ...['Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+A'].map(chord => [chord, 'Copy, paste, cut and select all stay with text and the editors']),
+  ...['Tab', 'Shift+Tab', 'Enter', 'Shift+Enter', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Shift+ArrowLeft', 'Shift+ArrowRight',
+    'Shift+ArrowUp', 'Shift+ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', 'Delete', 'Backspace', 'Shift+Delete', 'Shift+Backspace']
+    .map(chord => [chord, 'These keys move the focus, edit what it is on or close the innermost layer']),
+]);
+
+export function reserved(chord) {
+  return RESERVED.get(chord) || '';
+}
+
+export const musicalReach = chord => !/^(Ctrl|Alt)\+/.test(chord);
+export const allowedWhileMusical = (item, chord) => !musicalReach(chord) || item.kind === 'play';
+
+export function bindingsWith(overrides = {}) {
+  const bindings = new Map();
+  for (const item of ACTIONS) {
+    const chosen = Array.isArray(overrides?.[item.id]) ? overrides[item.id] : item.keys;
+    bindings.set(item.id, [...new Set(chosen.map(normalizeChord).filter(chord => chord && !reserved(chord)))]);
+  }
+  return bindings;
+}
+
+export function scopeChain(scope) {
+  const chain = [];
+  for (let current = scope; current; current = SCOPES[current]?.within) chain.push(current);
+  return chain;
+}
+
+const related = (a, b) => scopeChain(a).includes(b) || scopeChain(b).includes(a);
+
+export function conflicts(bindings) {
+  const found = new Map();
+  for (const [id, chords] of bindings) for (const chord of chords) {
+    const key = `${ACTION[id].scope} ${chord}`;
+    found.set(key, [...(found.get(key) || []), id]);
+  }
+  return [...found].filter(([, ids]) => ids.length > 1).map(([key, ids]) => ({scope: key.split(' ')[0], chord: key.slice(key.indexOf(' ') + 1), ids}));
+}
+
+export function shadows(bindings, id, chord) {
+  return ACTIONS.filter(other => other.id !== id && other.scope !== ACTION[id].scope && related(other.scope, ACTION[id].scope) &&
+    bindings.get(other.id)?.includes(chord)).map(other => other.id);
+}
+
+export function checkRemap(bindings, id, chord) {
+  const normal = normalizeChord(chord);
+  if (!ACTION[id]) return {ok: false, reason: 'Unknown action'};
+  if (!normal) return {ok: false, reason: 'Not a key Mia can bind'};
+  const why = reserved(normal);
+  if (why) return {ok: false, chord: normal, reason: why};
+  const taken = ACTIONS.find(other => other.id !== id && other.scope === ACTION[id].scope && bindings.get(other.id)?.includes(normal));
+  if (taken) return {ok: false, chord: normal, conflict: taken.id, reason: `Already ${taken.name} in ${SCOPES[taken.scope].name}`};
+  return {ok: true, chord: normal, shadows: shadows(bindings, id, normal)};
+}
+
+export function resolve(bindings, chord, scopes, usable = () => true) {
+  for (const scope of scopes) {
+    const found = ACTIONS.find(item => item.scope === scope && bindings.get(item.id)?.includes(chord) && usable(item));
+    if (found) return found;
+  }
+  return null;
+}
+
+export function overridesOf(bindings) {
+  const changed = {};
+  for (const item of ACTIONS) {
+    const current = bindings.get(item.id) || [];
+    if (current.join(' ') !== item.keys.map(normalizeChord).join(' ')) changed[item.id] = current;
+  }
+  return changed;
+}

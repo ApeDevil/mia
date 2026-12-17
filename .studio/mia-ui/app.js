@@ -22,6 +22,7 @@ import {placedRhythm} from "/beat-maker-model.js";
 import {continueStrip,projectDirectory,projectDetails,projectSelect,mixer,reviewMarkup} from "/workspace.js";
 import {createJobEvents} from "/job-events.js";
 import {createDocsMode} from "/docs-mode.js";
+import {installShortcuts, registerAction} from "/shortcuts.js";
 // SPDX-License-Identifier: GPL-3.0-or-later
 const view=$('view'), inspector=$('inspector');
 // Projects is the starting workspace; the former Home route resolves to it.
@@ -1224,10 +1225,8 @@ document.addEventListener('keydown',async event=>{
     cancelPointer();
     return;
   }
-  if(event.key==='Escape'&&$('shortcut-sheet')){closeShortcuts();return;}
   if(event.defaultPrevented||event.target.closest('input,textarea,select,[contenteditable=true]'))return;
   if(state.tab==='Studio'&&(dock.onLaneKey(event)||creator.onKey(event)))return;
-  if(event.key==='?'&&!event.ctrlKey&&!event.metaKey){event.preventDefault();openShortcuts();return;}
   // Arrow keys move focus between Clips without changing the selection; Enter or Space selects.
   const block=event.target.closest?.('.music-block,.section-marker');
   if(block&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key)&&!event.altKey&&!event.shiftKey&&!event.ctrlKey&&!event.metaKey){
@@ -1238,26 +1237,29 @@ document.addEventListener('keydown',async event=>{
   if(event.key==='Escape'&&state.tab==='Studio'&&event.target.closest('.arrangement-scroll')){
     composition.clearSelection?.();renderStudioSelection();return;
   }
-  if(event.key===' '&&!event.target.closest('button,a,summary,.point')&&transport.toggle()){event.preventDefault();return;}
-  if(state.tab!=='Studio'||!state.detail||state.detail.protected)return;
-  // Inside the creative dock, Delete and Undo belong to the draft (its editor has its own keys); they never edit the
-  // arrangement from there (#65).
-  if(event.target.closest?.('.creative-dock'))return;
+  if(event.key!=='Delete'||!editableStudio()||event.target.closest?.('.creative-dock'))return;
+  const selected=composition.selection;
   let command;
-  if(event.key==='Delete'){
-    const selected=composition.selection;
-    if(selected.context==='clip'&&selected.clip&&event.target.closest('.arrangement-scroll'))command='clip_remove';
-    if(selected.context==='event'&&selected.event&&event.target.closest('.piano-scroll'))command='event_remove';
-  }
-  if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='z'){
-    if(event.shiftKey&&state.detail.can_redo)command='composition_redo';
-    else if(!event.shiftKey&&state.detail.can_undo)command='composition_undo';
-  }
-  if((event.ctrlKey||event.metaKey)&&!event.shiftKey&&event.key.toLowerCase()==='y'&&state.detail.can_redo)command='composition_redo';
+  if(selected.context==='clip'&&selected.clip&&event.target.closest('.arrangement-scroll'))command='clip_remove';
+  if(selected.context==='event'&&selected.event&&event.target.closest('.piano-scroll'))command='event_remove';
   if(!command)return;
   event.preventDefault();
   try{await composition.command({dataset:{command}},state.detail);}catch(error){notice(error.message,true);}
 });
+const editableStudio=()=>state.tab==='Studio'&&state.detail&&!state.detail.protected;
+const outsideDock=event=>!event.target.closest?.('.creative-dock');
+const runCommand=command=>composition.command({dataset:{command}},state.detail).catch(error=>notice(error.message,true));
+installShortcuts({studio:()=>state.tab==='Studio'});
+registerAction('transport.play',{run:()=>transport.toggle()});
+// Inside the creative dock, Delete and Undo belong to the draft (its editor has its own keys); they never edit the arrangement
+// from there (#65).
+registerAction('composition.undo',{available:event=>editableStudio()&&outsideDock(event)&&state.detail.can_undo,run:()=>runCommand('composition_undo')});
+registerAction('composition.redo',{available:event=>editableStudio()&&outsideDock(event)&&state.detail.can_redo,run:()=>runCommand('composition_redo')});
+registerAction('clip.duplicate',{available:event=>editableStudio()&&state.detail.project.schema_version===2&&
+  Boolean(event.target.closest?.('.arrangement-scroll .music-block[aria-pressed=true]:is([data-command=clip],[data-command=audioClip])')),
+  run:()=>composition.duplicate(state.detail).catch(error=>notice(error.message,true))});
+registerAction('focus.arrangement',{available:()=>state.tab==='Studio'&&state.mode==='Arrangement'&&Boolean($('arrangement-scroll')),
+  run:()=>(view.querySelector('.arrangement-scroll .music-block[aria-pressed=true]')||$('arrangement-scroll')).focus()});
 
 function neighbourBlock(block,key){
   const lane=block.closest('.track-lane');
@@ -1275,23 +1277,6 @@ function neighbourBlock(block,key){
   const x=start(block);
   return [...next.querySelectorAll('.music-block,.section-marker')].sort((a,b)=>Math.abs(start(a)-x)-Math.abs(start(b)-x))[0];
 }
-let shortcutReturn;
-function openShortcuts(){
-  if($('shortcut-sheet'))return;
-  shortcutReturn=document.activeElement;
-  const row=(keys,what)=>`<dt>${keys.map(k=>`<kbd>${k}</kbd>`).join(' ')}</dt><dd>${what}</dd>`;
-  document.body.insertAdjacentHTML('beforeend',`<div class="shortcut-sheet" id="shortcut-sheet" role="dialog" aria-modal="true" aria-labelledby="shortcut-title"><div>
-    <div class="section-heading"><h2 id="shortcut-title">Keyboard shortcuts</h2><button type="button" id="shortcut-close">Close</button></div>
-    <dl>${row(['Space'],'Play or pause the monitor')+row(['←','→'],'Previous or next Clip in the Track')+row(['↑','↓'],'Nearest Clip in the Track above or below')+
-      row(['Home','End'],'First or last Clip in the Track')+row(['Enter'],'Select the focused Clip')+row(['Esc'],'Cancel a drag, close this sheet, or clear the selection')+
-      row(['Delete'],'Remove the selected Clip or note')+row(['←','→','↑','↓'],'In the Pattern editor: move the focused note in time or pitch; with Shift, change length or velocity')+
-      row(['Ctrl','Z'],'Undo (a new revision)')+row(['Ctrl','Shift','Z'],'Redo')+row(['Ctrl','Y'],'Redo')+row(['Ctrl','D'],'Docs mode on or off')+row(['?'],'Show this sheet')+row(['Esc'],'In Studio Keyboard: leave musical keys and release every note')}</dl>
-    <p class="quiet">Edits are applied to the exact current revision; undo and redo create new validated revisions.</p></div></div>`);
-  $('shortcut-close').onclick=closeShortcuts;
-  $('shortcut-sheet').onclick=event=>{if(event.target.id==='shortcut-sheet')closeShortcuts();};
-  $('shortcut-close').focus();
-}
-function closeShortcuts(){$('shortcut-sheet')?.remove();shortcutReturn?.focus?.();}
 $('nav-toggle').innerHTML=icon('menu');$('inspector-toggle').innerHTML=icon('inspect');
 function showTheme(){const next=theme()==='dark'?'light':'dark';$('theme-toggle').innerHTML=icon(next==='light'?'sun':'moon');
   $('theme-toggle').title=$('theme-toggle').ariaLabel=`Switch to ${next} appearance`;}

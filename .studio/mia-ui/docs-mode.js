@@ -2,6 +2,8 @@
 import {DOCS, TARGETS, AREAS, docEntry} from '/docs-catalog.js';
 import {escape, icon} from '/ui.js';
 import {isBroad, placeBeside, pointRect} from '/docs-placement.js';
+import {ACTIONS} from '/actions.js';
+import {keycapMarkup, keysOf, matches, shadowed} from '/shortcuts.js';
 
 const POINTER_EVENTS = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'dragstart'];
 const VALUE_EVENTS = ['input', 'change', 'submit', 'beforeinput'];
@@ -23,7 +25,6 @@ export function documentedTarget(element, destination) {
   return {id: destinationDoc(destination), element: null};
 }
 
-const isDocsShortcut = event => event.type === 'keydown' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'd';
 
 const disabledAt = (x, y) => [...document.querySelectorAll(':disabled')].filter(element => {
   const box = element.getBoundingClientRect();
@@ -39,15 +40,22 @@ export function markDocumented(root) {
   }
 }
 
-function sheetMarkup(id, canGoBack, usable) {
+const shortcutsOf = (id, element) => {
+  const named = element?.closest?.('[data-shortcut]')?.dataset.shortcut.split(/\s+/) || [];
+  return (named.length ? named : ACTIONS.filter(item => item.doc === id).map(item => item.id)).filter(action => keysOf(action).length);
+};
+
+function sheetMarkup(id, canGoBack, usable, element) {
   const entry = docEntry(id);
+  const keys = shortcutsOf(id, element);
   const related = entry.see.filter(other => DOCS[other]);
   return `<header class="docs-sheet-head">
       ${canGoBack ? `<button type="button" class="icon-only" data-docs-back aria-label="Back" title="Back">${icon('undo')}</button>` : ''}
       <h2 id="docs-sheet-title" tabindex="-1">${escape(entry.title)}</h2>
       <button type="button" class="icon-only" data-docs-close aria-label="Close documentation" title="Close (Esc)">${icon('close')}</button>
     </header>
-    <div class="docs-sheet-body" data-docs-entry="${escape(id)}">${entry.text.map(line => `<p>${escape(line)}</p>`).join('')}</div>
+    <div class="docs-sheet-body" data-docs-entry="${escape(id)}">${entry.text.map(line => `<p>${escape(line)}</p>`).join('')}
+      ${keys.length ? `<p class="docs-keys" data-docs-keys>Keys ${keys.map(keycapMarkup).join('<span class="keycap-or">or</span>')}</p>` : ''}</div>
     ${related.length ? `<nav class="docs-related" aria-label="Related"><h3>Related</h3>${related.map(other =>
       `<button type="button" data-docs-see="${escape(other)}">${escape(DOCS[other].title)}</button>`).join('')}</nav>` : ''}
     ${usable ? `<footer class="docs-sheet-foot"><button type="button" data-docs-use>${icon('apply')}<span>Use it now</span></button></footer>` : ''}`;
@@ -85,7 +93,7 @@ export function createDocsMode({toggle, sheet, destination = () => ''}) {
 
   const show = () => {
     const usable = current?.element && current.element.isConnected && current.element.matches(USABLE) && !current.element.matches(':disabled');
-    sheet.innerHTML = sheetMarkup(current.id, history.length > 0, usable);
+    sheet.innerHTML = sheetMarkup(current.id, history.length > 0, usable, current.element);
     sheet.hidden = false;
     place();
     sheet.querySelector('#docs-sheet-title').focus({preventScroll: true});
@@ -112,7 +120,7 @@ export function createDocsMode({toggle, sheet, destination = () => ''}) {
     on = Boolean(value);
     root.dataset.docs = on ? 'on' : 'off';
     toggle.setAttribute('aria-pressed', String(on));
-    toggle.title = toggle.ariaLabel = on ? 'Leave Docs mode (Ctrl+D)' : 'Docs mode: explain what you click (Ctrl+D)';
+    toggle.title = toggle.ariaLabel = on ? 'Leave Docs mode' : 'Docs mode: explain what you click';
     if (on) {
       refresh();
       observer = new MutationObserver(() => { pending ||= requestAnimationFrame(refresh); });
@@ -157,7 +165,7 @@ export function createDocsMode({toggle, sheet, destination = () => ''}) {
     }
   };
   const toggleShortcut = event => {
-    if (!isDocsShortcut(event)) return;
+    if (event.type !== 'keydown' || !matches(event, 'docs.toggle') || (!on && shadowed(event, 'docs.toggle'))) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (!event.repeat) set(!on);
@@ -184,6 +192,7 @@ export function createDocsMode({toggle, sheet, destination = () => ''}) {
     }
   });
   toggle.innerHTML = icon('docs') + '<span class="label-text">Docs</span>';
+  toggle.dataset.shortcut = 'docs.toggle';
   toggle.addEventListener('click', () => set(!on));
   set(false);
   return {set, isOn: () => on, open: id => open({id, element: null}, {at: null}), close, entry: docEntry};

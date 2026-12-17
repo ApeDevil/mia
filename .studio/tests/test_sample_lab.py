@@ -47,10 +47,10 @@ def test_lanes_and_editing_never_reach_the_core():
         source = code(name)
         assert not re.search(r"\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|EventSource)\b", source), name
         assert not re.search(r"\bop\(|composition_apply|audio_transform", source), name
-    # The timeline imports only the shared UI helpers, the WAV encoder, the edit model and the monitor; the monitor imports
-    # nothing.
+    # The timeline imports only the shared UI helpers and shortcuts, the WAV encoder, the edit model and the monitor; the
+    # monitor imports nothing.
     imports = set(re.findall(r'^import .* from "(.*)";', code("lab-timeline.js"), re.M))
-    assert imports <= {"/ui.js", "/mic-capture.js", "/audio-edit.js", "/lab-lanes.js", "/lab-monitor.js", "/page-audio.js"}, imports
+    assert imports <= {"/ui.js", "/shortcuts.js", "/mic-capture.js", "/audio-edit.js", "/lab-lanes.js", "/lab-monitor.js", "/page-audio.js"}, imports
     assert not re.search(r"^\s*import\b", code("lab-monitor.js"), re.M)
 
 
