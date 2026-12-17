@@ -8,7 +8,7 @@ const STORE = 'shortcuts';
 const TEXT = 'input:not([type=radio]):not([type=checkbox]),textarea,select,[contenteditable=""],[contenteditable=true]';
 const ACTIVATES_ON_SPACE = 'button,a[href],summary,[role=button],[role=menuitem],[role=slider],[role=tab],.point,input[type=checkbox],input[type=radio]';
 const MODAL = 'dialog[open],[aria-modal=true]';
-const SCOPE_AT = [['capture', '[data-take-scroll]'], ['lab', '[data-lab-timeline]'], ['arrangement', '.arrangement-scroll']];
+const SCOPE_AT = [['capture', '[data-take-scroll]'], ['lab', '[data-lab-timeline]'], ['rhythm', '[data-beat-maker]'], ['arrangement', '.arrangement-scroll']];
 
 let bindings = bindingsWith(preference(STORE, {}));
 const handlers = new Map();

@@ -59,6 +59,22 @@ export function resize(current, steps) {
 }
 
 // A hold continues the stroke before it; one with nothing to continue is a rest.
+const divisor = (a, b) => b ? divisor(b, a % b) : a;
+
+// Triplet when the Ring's steps per counted beat, as a reduced fraction, have a factor of three.
+export function divisionOf(steps, counts) {
+  return (steps / divisor(steps, Math.max(1, counts))) % 3 === 0 ? 'triplet' : 'straight';
+}
+
+export function swapDivision(current, counts) {
+  const triplet = divisionOf(current.steps, counts) === 'triplet';
+  const steps = triplet ? current.steps * 2 / 3 : current.steps * 3 / 2;
+  if (!Number.isInteger(steps) || steps < BEAT_LIMITS.minSteps || steps > BEAT_LIMITS.maxSteps) {
+    return {ring: current, refused: `${current.steps} steps have no ${triplet ? 'straight' : 'triplet'} counterpart within ${BEAT_LIMITS.minSteps} to ${BEAT_LIMITS.maxSteps} steps.`};
+  }
+  return {ring: resize(current, steps), refused: ''};
+}
+
 function settle(cells) {
   const out = [];
   cells.forEach((cell, i) => out.push(cell === 'hold' && (i === 0 || out[i - 1] === 'rest') ? 'rest' : cell));

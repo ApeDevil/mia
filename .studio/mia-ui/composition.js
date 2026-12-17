@@ -5,6 +5,8 @@ import {audioClipPlacement, quarterBpm, timeMap} from "/musical-time.js";
 import {vocalPhraseMarkup} from "/vocal-editor.js";
 import {trackHeaderMarkup} from "/track-header.js";
 import {mixForm} from "/workspace.js";
+import {percussionTracks} from "/beat-maker-model.js";
+import {trackSoundKind} from "/sound-identity.js";
 
 // UI selection is ephemeral. Every edit is sent to the shared Core.
 export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, playhead, voices, vocalAudition, understanding, performance, production, draftLane, creation}) {
@@ -72,12 +74,14 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     const patterns=new Map((p.patterns||[]).map(item=>[item.id+':'+item.revision,item]));
     const colours=detail.presentation?.tracks||{};
     const glyph={vocal:'sung',rhythmic:'trigger',audio:'audio'};
+    const percussive=new Set(percussionTracks(p).map(track=>track.id));
+    const trackGlyph=(track,kind)=>(percussive.has(track.id)&&trackSoundKind(p,track)?.glyph)||glyph[kind]||'instrument';
     const family={vocal:'vocal',audio:'audio'};
     // Track identity: family stripe and glyph; a project colour (presentation file) replaces only the stripe.
     const lane=(track,material,kind,source)=>{
       const tag=tagClass(colours[track.id]?.color);
       return `<div class="arrange-row lane-row ${kind} ${familyClass(family[kind]||'pattern')} ${tag}">
-      ${trackHeaderMarkup({track,glyph:glyph[kind]||'instrument',source:[source,track.bus].filter(Boolean).join(' · '),pressed:selection.context==='track'&&selection.track===track.id,tag})}
+      ${trackHeaderMarkup({track,glyph:trackGlyph(track,kind),source:[source,track.bus].filter(Boolean).join(' · '),pressed:selection.context==='track'&&selection.track===track.id,tag})}
       <div class="track-lane" data-track="${escape(track.id)}" data-track-kind="${kind}">${material}${creation?.controlMarkup(detail,track.id)||''}</div></div>`;
     };
     function block(item,kind,label,content,row=0,extra='') {

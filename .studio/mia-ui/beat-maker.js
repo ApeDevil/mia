@@ -11,11 +11,13 @@
 // Update writes the next revision of each opened Pattern and moves only the chosen Clips to it, so every other
 // placement keeps its pinned revision. Undo restores the previous revision as a new one.
 import {escape, icon} from '/ui.js';
+import {attachGlyphSelects, glyphSelectMarkup} from '/glyph-select.js';
+import {CLICK_KIND, soundKind, trackSoundKind} from '/sound-identity.js';
 import {timeMap} from '/musical-time.js';
 import {fetchDecoded, pageContext} from '/page-audio.js';
 import {PCM_BUDGET} from '/transport.js';
-import {ARRANGE_LIMITS, BEAT_LIMITS, PRESETS, STROKES, arrangePlan, countMarks, countOf, cycleOf, describeRing, percussionTracks, phaseAt, placedRhythm,
-  resize, revisePlan, rhythmOfPlaced, ring, soundInstrument, soundingRings, stepAt, strike, timingOf, TRIGGER_KEYS} from '/beat-maker-model.js';
+import {ARRANGE_LIMITS, BEAT_LIMITS, PRESETS, STROKES, arrangePlan, countMarks, countOf, cycleOf, describeRing, divisionOf, percussionTracks, phaseAt, placedRhythm,
+  resize, revisePlan, rhythmOfPlaced, ring, soundInstrument, soundingRings, stepAt, strike, swapDivision, timingOf, TRIGGER_KEYS} from '/beat-maker-model.js';
 import {createBeatPlayer} from '/beat-maker-audio.js';
 
 const STROKE_LABELS = Object.freeze({hit: 'Hit', accent: 'Accent', hold: 'Hold', rest: 'Rest'});
@@ -29,7 +31,7 @@ const fixed = value => Number(value.toFixed(2));
 // refresh(): repaints Studio after an edit. onRhythm(): the rhythm or its placement changed (the Draft lane follows).
 export function createBeatMaker({op, transport, anchor = () => 0, refresh = async () => {}, onRhythm = () => {}}) {
   let detail = null, host = null, value = PRESETS.straight.make(), stroke = 'hit', message = '';
-  let player = null, frame = 0, painted = null, cursor = {ring: 0, step: 0};
+  let player = null, frame = 0, painted = null, cursor = {ring: 0, step: 0}, detachSelects = null;
   let library = null, libraryError = '', libraryProject = null;
   const sounds = new Map();            // Sound Object id → {state, name, buffer, handle, error}
   const choices = new Map();           // ring id → Sound Object id ('' = the click)
@@ -61,7 +63,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       const items = await op('library', {kind: 'sound-object', measure: false, project_id: project});
       if (libraryProject !== project) return;
       library = items.filter(item => PERCUSSIVE.includes(item.morphology)).map(item => ({id: item.id, name: item.name || item.id, morphology: item.morphology,
-        graph: item.primitive === 'graph', resource: item.resource_id || item.id, owner: item.project_id ?? null}))
+        graph: item.primitive === 'graph', resource: item.resource_id || item.id, owner: item.project_id ?? null, kind: soundKind(item)}))
         .sort((a, b) => Number(b.graph) - Number(a.graph) || a.name.localeCompare(b.name));
       libraryError = '';
       for (const [ringId, soundId] of choices) if (soundId && !library.some(item => item.id === soundId)) choices.set(ringId, '');
@@ -168,6 +170,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     if (!svg || !detail) return;
     const fraction = player ? player.phase().fraction : 0;
     svg.querySelector('[data-beat-playhead]')?.setAttribute('transform', `rotate(${fixed(360 * fraction)})`);
+    const identity = svg.querySelector('[data-beat-identity]'), shown = playing() ? 'hidden' : 'visible';
+    if (identity && identity.getAttribute('visibility') !== shown) identity.setAttribute('visibility', shown);
     const now = value.rings.map(r => playing() ? stepAt(r.steps, fraction) : -1);
     const key = now.join(',');
     if (key === painted) return;
@@ -352,6 +356,14 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   }
 
   // ---- Painting ---------------------------------------------------------------------------------------------
+  const ringKind = r => soundItem(choices.get(r?.id))?.kind || CLICK_KIND;
+  function identityMarkup() {
+    const r = value.rings[cursor.ring] || value.rings[0];
+    if (!r) return '';
+    const name = soundItem(choices.get(r.id))?.name || 'Click';
+    return `<g class="beat-identity" data-beat-identity aria-hidden="true">${icon(ringKind(r).glyph).replace('<svg class="icon"', '<svg class="beat-identity-glyph" x="-22" y="-46" width="44" height="44"')}
+      <text class="beat-identity-ring" x="0" y="12">Ring ${cursor.ring + 1}</text><text class="beat-identity-name" x="0" y="30">${escape(name)}</text></g>`;
+  }
   function circleMarkup() {
     const c = cycle();
     const marks = countMarks(c).map(m => {
@@ -366,53 +378,82 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
         const [x1, y1] = polar(radius, (s - 1) / r.steps), [x2, y2] = polar(radius, s / r.steps);
         holds.push(`<path class="beat-hold" d="M${fixed(x1)} ${fixed(y1)} A${radius} ${radius} 0 0 1 ${fixed(x2)} ${fixed(y2)}"/>`);
       });
+      const kind = ringKind(r);
       const steps = r.cells.map((cell, s) => {
         const [x, y] = polar(radius, s / r.steps), count = countOf(r.steps, c, s);
-        const label = `Ring ${i + 1}, step ${s + 1} of ${r.steps}, count ${count.label}: ${CELL_TEXT[cell]}`;
+        const label = `Ring ${i + 1} (${kind.label}), step ${s + 1} of ${r.steps}, count ${count.label}: ${CELL_TEXT[cell]}`;
         const focus = cursor.ring === i && cursor.step === s;
         return `<g class="beat-step" data-cell="${cell}" data-ring="${i}" data-step="${s}" role="button" tabindex="${focus ? 0 : -1}" aria-pressed="${cell !== 'rest'}" aria-label="${escape(label)}">
           <title>${escape(label)}</title><circle class="beat-hit-area" cx="${fixed(x)}" cy="${fixed(y)}" r="${fixed(Math.max(size + 4, 11))}"/>
           <circle class="beat-dot${count.onCount ? ' on-count' : ''}" cx="${fixed(x)}" cy="${fixed(y)}" r="${fixed(cell === 'hold' ? size * 0.55 : size)}"/></g>`;
       }).join('');
-      return `<g class="beat-ring${r.muted ? ' muted' : ''}" data-ring-index="${i}" role="group" aria-label="${escape(`Ring ${i + 1}: ${describeRing(r)}${r.muted ? ', muted' : ''}`)}">
+      return `<g class="beat-ring${r.muted ? ' muted' : ''}${cursor.ring === i ? ' current' : ''}" data-ring-index="${i}" data-sound-kind="${kind.id}" role="group" aria-label="${escape(`Ring ${i + 1}, ${kind.label}: ${describeRing(r)}${r.muted ? ', muted' : ''}`)}">
         <circle class="beat-track" r="${radius}"/>${holds.join('')}${steps}</g>`;
     }).join('');
-    return `<svg class="beat-circle" data-beat-circle viewBox="-172 -172 344 344" role="group" aria-label="${escape(`Beat circle: ${c.bars} bar${c.bars === 1 ? '' : 's'} of ${c.signature}`)}">
-      <g aria-hidden="true">${marks}</g>${rings}
+    return `<svg class="beat-circle" data-beat-circle viewBox="-168 -168 336 336" role="group" aria-label="${escape(`Beat circle: ${c.bars} bar${c.bars === 1 ? '' : 's'} of ${c.signature}`)}">
+      <g aria-hidden="true">${marks}</g>${rings}${identityMarkup()}
       <line class="beat-playhead" data-beat-playhead x1="0" y1="-30" x2="0" y2="${-RADIUS.marks}" aria-hidden="true"/>
       <text class="beat-count" data-beat-count aria-hidden="true" x="0" y="-4"></text></svg>`;
   }
-  function soundOptions(r) {
+  const soundOption = item => ({value: item.id, label: item.name, glyph: item.kind.glyph, kind: item.kind.id, detail: [item.kind.label, item.owner ? 'project' : ''].filter(Boolean).join(' · ')});
+  function soundSelect(r, index) {
     const chosen = choices.get(r.id) || '';
-    const rows = graph => (library || []).filter(item => item.graph === graph).map(item => `<option value="${escape(item.id)}" ${item.id === chosen ? 'selected' : ''}>${escape(item.name)}${item.owner ? ' · project' : ''}</option>`).join('');
-    const state = chosen ? sounds.get(chosen)?.state : '', instruments = rows(true), audition = rows(false);
-    return `<select name="beat-sound" data-ring="${value.rings.indexOf(r)}" aria-label="${escape(`Sound of Ring ${value.rings.indexOf(r) + 1}`)}" ${state === 'loading' ? 'aria-busy="true"' : ''}>
-      <option value="" ${chosen ? '' : 'selected'}>Click</option>${instruments ? `<optgroup label="Percussion Sound Objects">${instruments}</optgroup>` : ''}${audition ? `<optgroup label="Audition only">${audition}</optgroup>` : ''}</select>`;
+    const groups = [{label: '', options: [{value: '', label: 'Click', glyph: CLICK_KIND.glyph, kind: CLICK_KIND.id, detail: 'Metronome tone'}]},
+      {label: 'Percussion Sound Objects', options: (library || []).filter(item => item.graph).map(soundOption)},
+      {label: 'Audition only', options: (library || []).filter(item => !item.graph).map(soundOption)}];
+    return glyphSelectMarkup({name: 'beat-sound', ring: index, label: `Sound of Ring ${index + 1}`, value: chosen, groups, busy: chosen && sounds.get(chosen)?.state === 'loading'});
+  }
+  const keycap = id => `<span class="beat-keycap" data-keycap="${id}" hidden></span>`;
+  function rhythmMarkup() {
+    const c = cycle(), r = value.rings[cursor.ring] || value.rings[0], now = divisionOf(r.steps, c.counts), swap = swapDivision(r, c.counts);
+    const division = ['straight', 'triplet'].map(d => `<button type="button" data-beat="division" data-value="${d}" aria-pressed="${d === now}"
+      ${d === now ? '' : `data-shortcut="rhythm.division" ${swap.refused ? `disabled title="${escape(swap.refused)}"` : ''}`}>${escape(d === 'straight' ? 'Straight' : 'Triplet')}</button>`).join('');
+    return `<section class="beat-panel beat-rhythm" data-beat-rhythm aria-label="Rhythm">
+      <div class="beat-loop"><label class="beat-bars">${icon('loop')}<span class="label-text">Bars</span><select name="beat-bars" aria-label="Bars in the loop" ${editing ? 'disabled title="A placed rhythm keeps its length; Stop editing to change it"' : ''}>${Array.from({length: BEAT_LIMITS.maxBars}, (_, i) => `<option ${i + 1 === value.bars ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label>${whereMarkup()}</div>
+      <h3 class="beat-heading">Stroke</h3>
+      <div class="beat-strokes" role="group" aria-label="Stroke">${STROKES.map(s => `<button type="button" data-beat="stroke" data-value="${s}" data-shortcut="rhythm.${s}" aria-pressed="${s === stroke}">${icon(s)}<span class="label-text">${escape(STROKE_LABELS[s])}</span>${keycap(`rhythm.${s}`)}</button>`).join('')}</div>
+      <div class="beat-division-row"><h3 class="beat-heading" id="beat-division-heading" title="Division of the current Ring">${icon('subdivision')}Ring ${cursor.ring + 1}</h3>
+      <div class="beat-division workspace-tabs" role="group" aria-label="Division of Ring ${cursor.ring + 1}">${division}</div></div>
+      <h3 class="beat-heading">Start from</h3>
+      <div class="beat-presets" role="group" aria-label="Start from">${Object.entries(PRESETS).map(([id, p]) => `<button type="button" data-beat="preset" data-value="${id}">${escape(p.label)}</button>`).join('')}</div>
+      <p class="dock-message muted" role="status" data-beat-message>${escape(message)}</p></section>`;
   }
   function ringsMarkup() {
-    return `<ol class="beat-rings">${value.rings.map((r, i) => `<li class="beat-ring-row${cursor.ring === i ? ' current' : ''}" data-ring-row="${i}">
-        <span class="beat-ring-name"><i class="beat-swatch" style="--ring:${i}" aria-hidden="true"></i>Ring ${i + 1}</span>
-        <span class="beat-steps" role="group" aria-label="${escape(`Steps of Ring ${i + 1}`)}" title="Steps: the subdivision of the loop">${icon('subdivision')}
+    return `<h3 class="beat-heading">Rings</h3><ol class="beat-rings">${value.rings.map((r, i) => `<li class="beat-ring-row${cursor.ring === i ? ' current' : ''}" data-ring-row="${i}" data-sound-kind="${ringKind(r).id}">
+        <div class="beat-ring-head"><button type="button" class="beat-ring-name" data-beat="ring" data-ring="${i}" aria-pressed="${cursor.ring === i}" title="Make Ring ${i + 1} current"><i class="beat-swatch" style="--ring:${i}" aria-hidden="true"></i>Ring ${i + 1}</button>
+        ${soundSelect(r, i)}</div>
+        <div class="beat-ring-tools"><span class="beat-steps" role="group" aria-label="${escape(`Steps of Ring ${i + 1}`)}" title="Steps: the subdivision of the loop">${icon('subdivision')}
           <button type="button" class="icon-only" data-beat="steps" data-ring="${i}" data-value="-1" aria-label="${escape(`Fewer steps on Ring ${i + 1}`)}" title="Fewer steps" ${r.steps <= BEAT_LIMITS.minSteps ? 'disabled' : ''}>${icon('minus')}</button>
           <input type="number" name="beat-steps" data-ring="${i}" min="${BEAT_LIMITS.minSteps}" max="${BEAT_LIMITS.maxSteps}" step="1" value="${r.steps}" aria-label="${escape(`Steps on Ring ${i + 1}`)}">
           <button type="button" class="icon-only" data-beat="steps" data-ring="${i}" data-value="1" aria-label="${escape(`More steps on Ring ${i + 1}`)}" title="More steps" ${r.steps >= BEAT_LIMITS.maxSteps ? 'disabled' : ''}>${icon('add')}</button></span>
-        ${soundOptions(r)}
         <button type="button" class="icon-only" data-beat="mute" data-ring="${i}" aria-pressed="${r.muted}" aria-label="${escape(`${r.muted ? 'Unmute' : 'Mute'} Ring ${i + 1}`)}" title="${r.muted ? 'Unmute' : 'Mute'}">${icon(r.muted ? 'silence' : 'volume')}</button>
-        <button type="button" class="icon-only" data-beat="remove" data-ring="${i}" aria-label="${escape(`Remove Ring ${i + 1}`)}" title="Remove" ${value.rings.length <= 1 ? 'disabled' : ''}>${icon('delete')}</button></li>`).join('')}</ol>
-      <button type="button" data-beat="add-ring" ${value.rings.length >= BEAT_LIMITS.rings ? 'disabled' : ''}>${icon('add')}<span class="label-text">Ring</span></button>
+        <button type="button" class="icon-only" data-beat="remove" data-ring="${i}" aria-label="${escape(`Remove Ring ${i + 1}`)}" title="Remove" ${value.rings.length <= 1 ? 'disabled' : ''}>${icon('delete')}</button></div></li>`).join('')}</ol>
+      <button type="button" class="beat-add-ring" data-beat="add-ring" data-shortcut="rhythm.ring-add" ${value.rings.length >= BEAT_LIMITS.rings ? 'disabled' : ''}>${icon('add')}<span class="label-text">Ring</span>${keycap('rhythm.ring-add')}</button>
       ${libraryError ? `<p class="muted">${escape(libraryError)}</p>` : ''}`;
   }
   function transportMarkup() {
-    const c = cycle(), on = playing(), current = Boolean(detail.current_candidate);
+    const on = playing(), current = Boolean(detail.current_candidate);
     return `<button type="button" class="${on ? '' : 'primary'}" data-beat="${on ? 'stop' : 'play'}" aria-label="${on ? 'Stop the loop' : 'Play the loop'}">${icon(on ? 'stop' : 'play')}<span class="label-text">${on ? 'Stop' : 'Play'}</span></button>
       <label class="beat-song" title="${current ? 'Play the loop over the current render, from the loop’s position' : 'This revision has no render yet: render the project to hear the loop over the song'}"><input type="checkbox" name="beat-song" ${withSong && current ? 'checked' : ''} ${current ? '' : 'disabled'}><span class="label-text">With the song</span></label>
-      <output class="beat-where" data-beat-where title="Tempo, meter and bar of the loop's start, from the composition's Tempo Map">♩ ${escape(String(Math.round(c.tempo * 100) / 100))} · ${escape(c.signature)} · bar ${escape(c.label)}</output>`;
+`;
   }
-  // Where the rhythm goes: per sounding Ring its Track, how often the loop is placed, Add; or, for a placed rhythm, its
-  // Patterns and which of their Clips Update moves to the new revision.
+  function whereMarkup() {
+    const c = cycle();
+    return `<output class="beat-where" data-beat-where title="Tempo, meter and bar of the loop's start, from the composition's Tempo Map">♩ ${escape(String(Math.round(c.tempo * 100) / 100))} · ${escape(c.signature)} · bar ${escape(c.label)}</output>`;
+  }
+  function trackSelect(r, index, chosen) {
+    const item = soundItem(choices.get(r.id));
+    const fresh = item?.graph ? {value: '', label: `New Track · ${item.name}`, glyph: item.kind.glyph, kind: item.kind.id, detail: 'A new percussion Track playing this sound'}
+      : {value: '', label: 'New Track · choose a percussion sound', glyph: 'percussion', kind: 'percussion', detail: 'Give the Ring a percussion Sound Object first'};
+    const tracks = percussionTracks(detail.project).map(track => {
+      const kind = trackSoundKind(detail.project, detail.project.tracks.find(entry => entry.id === track.id));
+      return {value: track.id, label: track.name, glyph: kind?.glyph || 'percussion', kind: kind?.id || 'percussion', detail: kind ? `${kind.label} · percussion Track` : 'Percussion Track'};
+    });
+    return glyphSelectMarkup({name: 'beat-track', ring: index, label: `Track for Ring ${index + 1}`, value: chosen, groups: [{label: '', options: [fresh]}, {label: 'Percussion Tracks', options: tracks}]});
+  }
   function arrangeMarkup() {
-    if (!writable()) return `<section class="beat-arrange" data-beat-arrange aria-label="Add to the arrangement"><p class="muted">${detail.protected ? 'This reference project is protected: the rhythm can be played here but not added.' : 'Adding a rhythm needs a v2 composition.'}</p></section>`;
-    const tracks = percussionTracks(detail.project), rings = soundingRings(value), c = cycle(), start = origin();
+    if (!writable()) return `<section class="beat-arrange" data-beat-arrange aria-label="Add to the arrangement"><h3 class="beat-heading">Arrangement</h3><p class="muted">${detail.protected ? 'This reference project is protected: the rhythm can be played here but not added.' : 'Adding a rhythm needs a v2 composition.'}</p></section>`;
+    const rings = soundingRings(value), c = cycle(), start = origin();
     const rows = value.rings.map((r, index) => {
       if (!r.cells.some(cell => cell === 'hit' || cell === 'accent') && !origins.has(r.id)) return '';
       const placed = origins.get(r.id);
@@ -420,14 +461,9 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
         return `<li data-beat-target="${index}"><span class="beat-ring-name">Ring ${index + 1}</span><span class="beat-target-text">${r.muted ? 'muted: left as it is' : `${escape(placed.source?.name || 'its Pattern')} r${placed.revision}`}</span></li>`;
       }
       if (r.muted) return '';
-      const chosen = chosenTrack(r, index), item = soundItem(choices.get(r.id));
-      const fresh = item?.graph ? `New Track · ${item.name}` : 'New Track · choose a percussion sound';
-      return `<li data-beat-target="${index}"><span class="beat-ring-name">Ring ${index + 1}</span>
-        <select name="beat-track" data-ring="${index}" aria-label="${escape(`Track for Ring ${index + 1}`)}"><option value="" ${chosen ? '' : 'selected'}>${escape(fresh)}</option>
-        ${tracks.length ? `<optgroup label="Percussion Tracks">${tracks.map(track => `<option value="${escape(track.id)}" ${track.id === chosen ? 'selected' : ''}>${escape(track.name)}</option>`).join('')}</optgroup>` : ''}</select></li>`;
+      return `<li data-beat-target="${index}"><span class="beat-ring-name">Ring ${index + 1}</span>${trackSelect(r, index, chosenTrack(r, index))}</li>`;
     }).join('');
     const end = start + c.beats * (editing ? 1 : repeats), beyond = end - detail.project.beats;
-    // Other placements of the rhythm: the distinct positions of the other Clips of its Patterns.
     const others = new Set([...origins.values()].flatMap(o => o.others).map(id => detail.project.clips.find(clip => clip.id === id)?.start)).size;
     const actions = editing
       ? `<button type="button" class="primary" data-beat="update" ${busy ? 'disabled' : ''}>${icon('apply')}<span class="label-text">${everywhere && others ? 'Update every placement' : 'Update this placement'}</span></button>
@@ -439,7 +475,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     const done = added && added.project === detail.project.id
       ? `<p class="beat-added" data-beat-added>${escape(added.text)} <button type="button" data-beat="undo" ${busy ? 'disabled' : ''}>${icon('undo')}<span class="label-text">Undo</span></button>
         <button type="button" data-action="render-project">${icon('render')}<span class="label-text">Render the project</span></button></p>` : '';
-    return `<section class="beat-arrange" data-beat-arrange aria-label="${editing ? 'Update the placed rhythm' : 'Add to the arrangement'}">
+    return `<section class="beat-arrange" data-beat-arrange aria-label="${editing ? 'Update the placed rhythm' : 'Add to the arrangement'}"><h3 class="beat-heading">Arrangement</h3>
       <p class="beat-arrange-where" data-beat-placement>${icon('pin')}<span>${editing ? `Editing the rhythm placed at ${escape(where(start))}` : `From ${escape(where(start))} to ${escape(where(end))} · ${c.bars} bar${c.bars === 1 ? '' : 's'} of ${escape(c.signature)}${editing || repeats === 1 ? '' : ` × ${repeats}`}`}${beyond > 1e-9 && !editing ? ` · passes the end by ${Math.round(beyond * 1000) / 1000} beats` : ''}</span></p>
       ${rows ? `<ul class="beat-targets">${rows}</ul>` : '<p class="muted">Strike a step to add the rhythm.</p>'}
       <div class="beat-arrange-actions">${actions}</div>${done}</section>`;
@@ -453,23 +489,23 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   }
   function paint() {
     if (!host || !detail) return;
-    const active = document.activeElement, keep = host.contains(active) ? {beat: active.dataset.beat, ring: active.dataset.ring, step: active.dataset.step, name: active.name, value: active.dataset.value} : null;
+    const active = document.activeElement, keep = host.contains(active) ? {beat: active.dataset.beat, ring: active.dataset.ring ?? active.closest('.glyph-select')?.dataset.ring,
+      step: active.dataset.step, name: active.name || active.closest('.glyph-select')?.dataset.glyphSelect, value: active.dataset.value} : null;
+    const scroll = [...host.querySelectorAll('.beat-panel')].map(panel => panel.scrollTop);
     host.innerHTML = `<div class="beat-maker" data-beat-maker>
-      <div class="beat-toolbar" role="toolbar" aria-label="Beat Maker">
-        <span class="beat-transport" data-beat-transport>${transportMarkup()}</span>
-        <span class="toolbar-divider"></span>
-        <label class="beat-bars">${icon('loop')}<span class="label-text">Bars</span><select name="beat-bars" aria-label="Bars in the loop" ${editing ? 'disabled title="A placed rhythm keeps its length; Stop editing to change it"' : ''}>${Array.from({length: BEAT_LIMITS.maxBars}, (_, i) => `<option ${i + 1 === value.bars ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label>
-        <span class="workspace-tabs beat-strokes" role="group" aria-label="Stroke">${STROKES.map(s => `<button type="button" data-beat="stroke" data-value="${s}" aria-pressed="${s === stroke}">${icon(s)}<span class="label-text">${escape(STROKE_LABELS[s])}</span></button>`).join('')}</span>
-        <span class="beat-presets" role="group" aria-label="Start from">${Object.entries(PRESETS).map(([id, p]) => `<button type="button" data-beat="preset" data-value="${id}">${escape(p.label)}</button>`).join('')}</span>
-      </div>
-      <div class="beat-body">${circleMarkup()}<div class="beat-side">${ringsMarkup()}${arrangeMarkup()}</div></div>
-      <p class="dock-message muted" role="status" data-beat-message>${escape(message)}</p></div>`;
+      ${rhythmMarkup()}
+      <div class="beat-centre" data-beat-centre>${circleMarkup()}</div>
+      <section class="beat-panel beat-side" data-beat-side aria-label="Audition, Rings and arrangement">
+        <div class="beat-transport" data-beat-transport role="group" aria-label="Audition">${transportMarkup()}</div>
+        ${ringsMarkup()}
+        ${arrangeMarkup()}</section></div>`;
+    host.querySelectorAll('.beat-panel').forEach((panel, i) => { panel.scrollTop = scroll[i] || 0; });
     painted = null;
     paintFrame();
     onRhythm();
     if (keep) {
       const target = keep.step !== undefined ? host.querySelector(`.beat-step[data-ring="${keep.ring}"][data-step="${keep.step}"]`)
-        : keep.name ? host.querySelector(`[name="${keep.name}"]${keep.ring !== undefined ? `[data-ring="${keep.ring}"]` : ''}`)
+        : keep.name ? host.querySelector(`[name="${keep.name}"]${keep.ring !== undefined ? `[data-ring="${keep.ring}"]` : ''}, [data-glyph-select="${keep.name}"]${keep.ring !== undefined ? `[data-ring="${keep.ring}"]` : ''} .glyph-select-button`)
         : host.querySelector(`[data-beat="${keep.beat}"]${keep.ring !== undefined ? `[data-ring="${keep.ring}"]` : ''}${keep.value !== undefined ? `[data-value="${keep.value}"]` : ''}:not([disabled])`)
           || host.querySelector('[data-beat=play], [data-beat=stop]');
       target?.focus({preventScroll: true});
@@ -494,6 +530,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     else if (action === 'stop') stop();
     else if (action === 'stroke') { stroke = target.dataset.value; message = `Clicking a step applies ${STROKE_LABELS[stroke]}.`; paint(); }
     else if (action === 'preset') loadPreset(target.dataset.value);
+    else if (action === 'division') setDivision(target.dataset.value);
+    else if (action === 'ring') { cursor = {ring: index, step: Math.min(cursor.step, value.rings[index].steps - 1)}; message = `Ring ${index + 1} is current.`; paint(); }
     else if (action === 'add-ring') addRing();
     else if (action === 'remove') removeRing(index);
     else if (action === 'mute') { setRing(index, {...value.rings[index], muted: !value.rings[index].muted}); changed(`Ring ${index + 1} ${value.rings[index].muted ? 'muted' : 'sounds again'}.`); }
@@ -502,20 +540,34 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   function onChange(event) {
     const target = event.target, index = Number(target.dataset.ring);
     if (target.name === 'beat-steps') { setRing(index, resize(value.rings[index], target.value)); changed(`Ring ${index + 1} has ${value.rings[index].steps} steps.`); }
-    else if (target.name === 'beat-sound') void useSound(value.rings[index].id, target.value);
     else if (target.name === 'beat-bars') { value = {...value, bars: Number(target.value)}; changed(`The loop is ${value.bars} bar${value.bars === 1 ? '' : 's'} long.`); restartUnderSong(); }
     else if (target.name === 'beat-song') { withSong = target.checked; message = withSong ? 'The loop plays over the current render from its position.' : 'The loop plays alone.'; if (playing()) { player.stop(); void play(); } else paint(); }
-    else if (target.name === 'beat-track') { trackChoice.set(value.rings[index].id, target.value); paint(); }
     else if (target.name === 'beat-repeats') { repeats = Math.max(1, Math.min(ARRANGE_LIMITS.repeats, Math.round(Number(target.value)) || 1)); paint(); }
     else if (target.name === 'beat-extend') { extend = target.checked; paint(); }
     else if (target.name === 'beat-everywhere') { everywhere = target.checked; paint(); }
+  }
+  function onPick({name, ring: at, value: chosen}) {
+    const index = Number(at);
+    if (name === 'beat-sound') void useSound(value.rings[index].id, chosen);
+    else if (name === 'beat-track') { trackChoice.set(value.rings[index].id, chosen); paint(); }
+  }
+  function setDivision(wanted) {
+    const index = Math.min(cursor.ring, value.rings.length - 1), current = value.rings[index], c = cycle();
+    if (divisionOf(current.steps, c.counts) === wanted) return;
+    const {ring: next, refused} = swapDivision(current, c.counts);
+    if (refused) { message = refused; paint(); return; }
+    setRing(index, next);
+    cursor = {ring: index, step: Math.min(cursor.step, next.steps - 1)};
+    changed(`Ring ${index + 1} is ${wanted}: ${next.steps} steps.`);
   }
   function onKey(event) {
     const node = event.target.closest?.('.beat-step');
     if (!node || !host.contains(node) || event.ctrlKey || event.metaKey) return;
     const i = Number(node.dataset.ring), s = Number(node.dataset.step), r = value.rings[i];
     const move = (ringIndex, stepIndex) => {
+      const otherRing = ringIndex !== cursor.ring;
       cursor = {ring: ringIndex, step: stepIndex};
+      if (otherRing) paint();
       host.querySelectorAll('.beat-step[tabindex="0"]').forEach(n => n.setAttribute('tabindex', '-1'));
       const next = host.querySelector(`.beat-step[data-ring="${ringIndex}"][data-step="${stepIndex}"]`);
       next?.setAttribute('tabindex', '0');
@@ -543,8 +595,10 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     async mount(next, nextDetail) {
       if (host !== next) {
         host?.removeEventListener('click', onClick); host?.removeEventListener('change', onChange); host?.removeEventListener('keydown', onKey);
+        detachSelects?.();
         host = next;
         host.addEventListener('click', onClick); host.addEventListener('change', onChange); host.addEventListener('keydown', onKey);
+        detachSelects = attachGlyphSelects(host, onPick);
       }
       adopt(nextDetail);
       paint();
@@ -582,6 +636,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       sounds.clear();
       releaseSong();
       if (host) { host.removeEventListener('click', onClick); host.removeEventListener('change', onChange); host.removeEventListener('keydown', onKey); host.innerHTML = ''; }
+      detachSelects?.();
+      detachSelects = null;
       host = null;
     },
     probe: Object.freeze({
@@ -599,6 +655,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       added: () => added && {...added},
       song: () => ({chosen: withSong, loaded: song ? {key: song.key, seconds: song.buffer.duration} : null}),
       targets: () => value.rings.map((r, i) => ({ring: i, track: detail ? chosenTrack(r, i) : '', sound: choices.get(r.id) || ''})),
+      cursor: () => ({...cursor}),
+      kinds: () => value.rings.map(r => ringKind(r).id),
     }),
   };
 }
