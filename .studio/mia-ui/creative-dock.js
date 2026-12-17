@@ -109,11 +109,12 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
   const writable = () => Boolean(detail && !detail.protected && detail.project.schema_version === 2);
   const holdsKeyboard = () => open && !collapsed && tool === 'keyboard';
   // Playing along and recording against the song (#66), above the Keyboard.
-  const overdub = createOverdub({op, keyboard, transport, stems, anchor: () => anchor(), onChange: () => paintLane()});
+  const songPlaces = () => places.of(projectId());
+  const overdub = createOverdub({op, keyboard, transport, stems, anchor: () => anchor(), onChange: () => paintLane(), live, songPlaces});
   // Singing against the song (#67): the page's one AudioContext (#88), the clock the Keyboard, the transport and the
   // monitors share. Releasing the voice strip frees its song and nodes; the context stays open for the page.
   const voiceClock = {context: () => pageContext(), release: () => {}};
-  const voice = createOverdub({op, keyboard, transport, stems, anchor: () => anchor(), onChange: () => voiceChanged(), input: 'microphone', audioClock: voiceClock,
+  const voice = createOverdub({op, keyboard, transport, stems, anchor: () => anchor(), onChange: () => voiceChanged(), input: 'microphone', audioClock: voiceClock, live, songPlaces,
     onVoice: result => adoptVoice(result), canRecord: () => mayRecordVoice()});
   // The Beat Maker: a page-local rhythm looped from the insertion point on the shared transport.
   const beats = createBeatMaker({op, transport, live, anchor: () => anchor(), refresh: async () => { await refresh(); paintLane(); }, onRhythm: () => paintLane()});
@@ -941,6 +942,22 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
       return target?.startsWith('track:') ? {tool, track: target.slice(6)} : null;
     },
     holdsKeyboard,
+    // The song transport's Record (R): records the open LYNXtone or Voice against the live song at the insertion point
+    // (its looped selection, when Loop is on), or stops a running capture and keeps it. Voice records only after the
+    // musician opened it and chose Record; the browser asks for the microphone the first time.
+    get recording() {
+      if (overdub.recording) return {tool: 'keyboard', state: overdub.captureState};
+      if (voice.recording) return {tool: 'microphone', state: voice.captureState};
+      return null;
+    },
+    refreshStrip() { overdub.repaint(); if (tool === 'microphone') voice.repaint(); },
+    async record() {
+      if (!open || collapsed || !['keyboard', 'microphone'].includes(tool)) return 'closed';
+      if (!writable()) { message = 'This song cannot be recorded onto: choose an editable v2 composition.'; paintBar(); return 'refused'; }
+      const result = await (tool === 'keyboard' ? overdub : voice).toggleRecord();
+      paintLane(); paintBar();
+      return result;
+    },
     laneMarkup,
     onLaneClick,
     onLaneKey,

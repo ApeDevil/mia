@@ -6,10 +6,13 @@
 // Monitoring (Mute, Solo and a volume trim per Track) is temporary and page-local, as for the Stem monitor. A layer
 // (the Beat Maker's draft loop) is scheduled on the same clock and windows as the song's Events, so it stays in sync
 // through loops, seeks and edits; the Clips it replaces can be hidden so the backing never sounds twice.
+// The metronome clicks every meter unit of the Tempo Map in the same windows, and a count-in sounds its clicks before
+// the start without earlier music, so recording against the song (overdub.js) hears one clock.
 import {ceilingCurve} from '/keyboard-audition.js';
 import {createSoundLibrary} from '/live-instrument.js';
 import {audibleOf, monitorGain} from '/mixing-model.js';
 import {timeMap} from '/musical-time.js';
+import {clickPlan} from '/overdub-model.js';
 import {pageContext} from '/page-audio.js';
 import {SONG_LIMITS, dueBetween, legAt, legShift, playEnd, playRange, rangeOf, songOf, songSeconds, songState, startIn, timeline, windowsBetween} from '/song-model.js';
 
@@ -17,20 +20,24 @@ export const SONG_LEVEL = 0.5;
 const CUT = 0.003;
 const FADE = 0.012;
 const RAMP = 0.008;
+// The metronome's click: a sine at 1000 Hz (1500 Hz on the bar) starting at full level and decaying to 0.0001 in 30 ms,
+// as click-worklet.js synthesizes it, at the level of the play-along metronome.
+export const SONG_CLICK = Object.freeze({hz: 1000, accent: 1500, seconds: 0.03, floor: 0.0001, level: 0.32, quiet: 0.6});
 
 const instrumentKey = (project, id) => `${id}|${JSON.stringify((project.instruments || []).find(item => item.id === id) || null)}`;
 
 export function createSongPlayer({op, context = pageContext, timer = globalThis, onChange = () => {}}) {
   const library = createSoundLibrary({op, keep: SONG_LIMITS.instruments});
   const sounds = new Map();            // instrument key → {state, sound, reason, ms}
-  let ctx = null, output = null, bus = null, layerBus = null, signal = null, tracks = new Map();
+  let ctx = null, output = null, bus = null, layerBus = null, clickBus = null, clickSounds = null, signal = null, tracks = new Map();
+  let metronome = false, clicks = [], clickVoices = [], countIn = null;
   let monitor = {}, hidden = new Set(), layers = [], layerVoices = [], readings = null;
   let detail = null, song = null, map = null, events = [], status = songState({v2: false, tracks: []});
   // Playing: `begun` is the audio-clock time of Play, `start` the song seconds it started from, `plan` what Play covers
   // (the song or the selection, looping or not); `horizon` is the elapsed time scheduled so far.
   let begun = null, start = 0, plan = null, position = 0, horizon = 0, interval = null, voices = [], wanted = false, volume = 1, preparing = null;
   let range = {mode: 'song', range: null, loop: false};
-  const stats = {loads: 0, updates: 0, scheduled: 0, layered: 0, cancelled: 0, started: 0, stopped: 0, ended: 0, prepared: 0, log: [],
+  const stats = {loads: 0, updates: 0, scheduled: 0, layered: 0, clicked: 0, counted: 0, cancelled: 0, started: 0, stopped: 0, ended: 0, prepared: 0, log: [],
     lastUpdate: null, startup: null};
 
   function graph() {
@@ -46,6 +53,9 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     bus.connect(ceiling).connect(output).connect(ctx.destination);
     layerBus = ctx.createGain();
     layerBus.connect(ceiling);
+    clickBus = ctx.createGain();
+    clickBus.gain.value = SONG_CLICK.level;
+    clickBus.connect(ceiling);
     signal = ceiling;
     return ctx;
   }
@@ -92,6 +102,24 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     for (const id of tracks.keys()) mixTrack(id);
     status = songState(song, trackSounds());
     events = timeline(song, beat => map.seconds(beat), status.playable).slice(0, SONG_LIMITS.events);
+    clicks = song.beats > 0 ? clickPlan(map, 0, song.beats).map(item => ({at: item.seconds, accent: item.accent, beat: item.beat})) : [];
+  }
+  function clickBuffer(accent) {
+    clickSounds ??= new Map();
+    if (!clickSounds.has(accent)) {
+      const rate = ctx.sampleRate, frames = Math.ceil(SONG_CLICK.seconds * rate), buffer = ctx.createBuffer(1, frames, rate), data = buffer.getChannelData(0);
+      const hz = accent ? SONG_CLICK.accent : SONG_CLICK.hz, level = accent ? 1 : SONG_CLICK.quiet, decay = Math.log(SONG_CLICK.floor) / frames;
+      for (let i = 0; i < frames; i++) data[i] = level * Math.exp(decay * i) * Math.sin(2 * Math.PI * hz * i / rate);
+      clickSounds.set(accent, buffer);
+    }
+    return clickSounds.get(accent);
+  }
+  function click(when, accent) {
+    const source = ctx.createBufferSource();
+    source.buffer = clickBuffer(accent);
+    source.connect(clickBus);
+    source.start(when);
+    clickVoices.push({when, source, ends: when + SONG_CLICK.seconds});
   }
 
   // Prepares, one at a time, the Instrument of every Track with Events that has no sound yet for its exact definition.
@@ -165,6 +193,11 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
       stats.scheduled++;
       if (stats.log.length < 4000) stats.log.push({id: event.id, at: event.at, when, leg, revision: detail.revision, key: event.key, track: event.track});
     }
+    if (metronome) for (const item of dueBetween(clicks, from, until)) {
+      click(begun + shift + item.at, item.accent);
+      stats.clicked++;
+      if (stats.log.length < 4000) stats.log.push({id: `click:${item.beat}`, at: item.at, when: begun + shift + item.at, leg, revision: detail.revision, click: item.accent ? 'bar' : 'beat'});
+    }
     for (const layer of layers) for (const event of layer.due(from, until)) {
       const when = begun + shift + event.at, voice = layer.sound(ctx, layerBus, event, when);
       if (!voice) continue;
@@ -184,6 +217,7 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
       return !done;
     });
     layerVoices = layerVoices.filter(item => !item.voice.done && item.voice.ends > now - 0.05);
+    clickVoices = clickVoices.filter(item => item.ends > now - 0.05);
     if (elapsed >= end) finish();
   }
   // Every Event not yet started is replaced from the current moment: kept voices started before the cut, scheduled
@@ -195,7 +229,9 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     voices = voices.filter(item => !item.cancelled);
     for (const item of layerVoices) if (item.when >= cut) { item.voice.stop(item.when); item.cancelled = true; stats.cancelled++; }
     layerVoices = layerVoices.filter(item => !item.cancelled);
-    horizon = cut - begun;
+    for (const item of clickVoices) if (item.when >= cut && !item.counting) { stopClick(item); item.cancelled = true; }
+    clickVoices = clickVoices.filter(item => !item.cancelled);
+    horizon = Math.max(0, cut - begun);
     tick();
   }
   function silence(at) {
@@ -206,6 +242,16 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     voices = [];
     for (const item of layerVoices) item.voice.stop(Math.max(at, item.when));
     layerVoices = [];
+    for (const item of clickVoices) stopClick(item);
+    clickVoices = [];
+  }
+  function stopClick(item) {
+    try { item.source.stop(); } catch { /* not started */ }
+    item.source.disconnect();
+  }
+  // A seek or a new range moves what the song plays under a layer: a layer that depends on the position is told.
+  function moveLayers() {
+    for (const layer of layers) layer.moved?.();
   }
   // Layers sound only while the song plays: stopping it ends them, and each layer is told.
   function endLayers() {
@@ -214,19 +260,29 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     for (const layer of ended) layer.ended?.();
   }
 
-  function begin() {
+  // count: {seconds, clicks: [{offset (seconds before the start, negative), accent}]} sounds before the start; the
+  // song's first sample then lies `count.seconds` later. Returns the audio-clock time at which the start is rendered.
+  function begin(count = null) {
     graph();
     if (ctx.state === 'suspended') void ctx.resume();
     const requested = performance.now();
     plan = planNow();
     start = startIn(position, plan);
-    begun = ctx.currentTime + SONG_LIMITS.lead;
+    begun = ctx.currentTime + SONG_LIMITS.lead + (count?.seconds || 0);
     horizon = 0;
+    countIn = count?.seconds ? {seconds: count.seconds, clicks: count.clicks.length, at: begun} : null;
+    for (const item of count?.clicks || []) {
+      click(begun + item.offset, item.accent);
+      clickVoices.at(-1).counting = true;
+      stats.counted++;
+      if (stats.log.length < 4000) stats.log.push({id: `count:${stats.counted}`, at: start + item.offset, when: begun + item.offset, leg: -1, revision: detail.revision, click: 'count-in'});
+    }
     tick();
     interval = timer.setInterval(tick, SONG_LIMITS.interval * 1000);
     stats.started++;
     stats.startup = {ms: performance.now() - requested, lead: SONG_LIMITS.lead, output: ctx.outputLatency || ctx.baseLatency || 0};
     onChange();
+    return begun;
   }
   function play() {
     if (begun !== null || !detail) return;
@@ -259,7 +315,16 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     stats.ended++;
     onChange();
   }
+  // Starts the song from `at` song seconds after an optional count-in, for recording against it: nothing else may be
+  // playing, the instruments must be ready. Returns the audio-clock time at which `at` is rendered, or null.
+  function playFrom(at, count = null) {
+    if (begun !== null || !detail || status.state === 'preparing' || !(duration() > 0) || ['legacy', 'unsupported'].includes(status.state)) return null;
+    wanted = false;
+    position = Math.max(0, Math.min(duration(), Number(at) || 0));
+    return begin(count);
+  }
   function seek(seconds) {
+    if (begun !== null) moveLayers();
     const was = begun !== null, kept = layers;
     if (was) { layers = []; pause(); layers = kept; }
     position = Math.max(0, Math.min(duration(), Number(seconds) || 0));
@@ -303,7 +368,16 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     const chosen = {mode: next.mode === 'selection' && next.range ? 'selection' : 'song', range: next.range || null, loop: Boolean(next.loop)};
     if (JSON.stringify(chosen) === JSON.stringify(range)) return;
     range = chosen;
+    if (begun !== null) moveLayers();
     if (begun !== null && map) replan(elapsedSong());
+    onChange();
+  }
+
+  // The metronome on the song: on or off at once, from the next unscheduled click.
+  function setMetronome(on) {
+    if (Boolean(on) === metronome) return;
+    metronome = Boolean(on);
+    reschedule();
     onChange();
   }
 
@@ -318,6 +392,7 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     pending: voices.filter(item => item.when > (ctx?.currentTime ?? 0)).length, voices: voices.length,
     monitor: JSON.parse(JSON.stringify(monitor)), hidden: [...hidden], layers: layers.map(item => item.id),
     layerPending: layerVoices.filter(item => item.when > (ctx?.currentTime ?? 0)).length, layerVoices: layerVoices.length, layered: stats.layered,
+    metronome, clicks: clicks.length, clicked: stats.clicked, counted: stats.counted, countIn,
     sounds: [...sounds.entries()].map(([key, entry]) => ({instrument: key.split('|')[0], state: entry.state, reason: entry.reason ?? null, ms: entry.ms ?? null,
       identity: entry.sound?.identity?.key ?? null, family: entry.sound?.family ?? null})),
     scheduled: stats.scheduled, cancelled: stats.cancelled, started: stats.started, stopped: stats.stopped, ended: stats.ended,
@@ -334,7 +409,8 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     probe: () => ({song: true, ...report()}),
   };
   return {
-    deck, load, play, pause: () => pause(), stop: () => pause({rewind: true}), seek, setRange, playing, time, duration, report,
+    deck, load, play, playFrom, pause: () => pause(), stop: () => pause({rewind: true}), seek, setRange, playing, time, duration, report,
+    setMetronome, get metronome() { return metronome; },
     controls, setMonitor, hide, addLayer, removeLayer, relayer: () => reschedule(),
     monitor: () => JSON.parse(JSON.stringify(monitor)),
     audible: id => audibleOf(monitor, id),

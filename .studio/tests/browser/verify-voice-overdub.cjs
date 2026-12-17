@@ -161,10 +161,13 @@ async function main() {
     if (submit) await page.click(`${D} [data-take-form=keep] button.primary`);
   };
   // reload: a fresh page; without it the page (and its unkept take) stays, as when the musician returns to Studio.
-  const openMicDock = async (id, reload = true) => {
+  // Studio prepares the song's Instruments for live playback by itself (issue 173); `ready` runs once that is done.
+  const openMicDock = async (id, reload = true, ready = () => {}) => {
     await page.goto(`${appURL}#studio?view=Arrangement&project=${id}`);
     if (reload) await page.reload();
     await page.waitForSelector('[data-action=creative-dock][data-value=microphone]');
+    await page.waitForFunction(() => globalThis.miaSongProbe?.report().state !== 'preparing', null, {timeout: 30000});
+    ready();
     if (!(await dock()).open || (await dock()).tool !== 'microphone') await page.click('[data-action=creative-dock][data-value=microphone]');
     await page.waitForSelector(`${V} [data-overdub=record]`);
   };
@@ -192,13 +195,14 @@ async function main() {
 
     // ---- The Microphone tool: the play-along strip, headphones guidance, nothing fetched on opening.
     let mark = requests.length;
-    await openMicDock(project);
+    await openMicDock(project, true, () => { mark = requests.length; });
     const buttons = await page.$$eval(`${V} .overdub-bar button[data-overdub]`, nodes => nodes.map(n => ({action: n.dataset.overdub, icon: Boolean(n.querySelector('svg.icon')), label: n.querySelector('.label-text')?.textContent || ''})));
     check('the microphone strip has Play along, Record and Stop with icon and label', ['practice', 'record', 'stop'].every(a => buttons.some(b => b.action === a && b.icon && b.label)), JSON.stringify(buttons));
     check('headphones guidance and the no-monitoring promise are shown', /headphones/i.test(await page.textContent(`${V} [data-overdub-headphones]`)) && /never played back/.test(await page.textContent(`${V} [data-overdub-headphones]`)));
     check('opening the Microphone tool fetches no song, opens no microphone and runs nothing', !requests.slice(mark).some(r => r.path === '/audio') && (await mic()).calls === 0 && !opsSince(mark).some(op => ACTIVE.test(op)), JSON.stringify(opsSince(mark)));
     let state = await vo();
-    check('the voice strip offers the current render and the click', state.input === 'microphone' && state.choices.join() === 'render,click', JSON.stringify(state.choices));
+    check('the voice strip offers the current render and the click (after the live song when it plays live)', state.input === 'microphone' && state.choices.filter(c => c !== 'song').join() === 'render,click', JSON.stringify(state.choices));
+    if (state.choices.includes('song')) { await strip('overdub-source', 'render'); state = await vo(); }
     await shot('strip');
 
     // ---- Permission denied: nothing starts.

@@ -1735,6 +1735,19 @@ button.beat-ring-name { background:transparent; border-color:transparent; paddin
 .song-mix button { min-height:var(--control-compact); padding:var(--pad-compact) }
 .song-mix #song-preview[aria-pressed=true] { background:var(--action-bg); color:var(--action-ink); border-color:var(--action-bg) }
 @media (max-width:880px) { .song-mix .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0) } }
+/* Live Transport 5: Record, metronome and count-in in the song transport. */
+.song-record { display:flex; align-items:center; gap:var(--space-1) }
+.song-record button, .song-record select { min-height:var(--control-compact); padding:var(--pad-compact) }
+.song-record #song-record .icon { color:var(--state-error) }
+.song-record #song-record[data-state=armed] { border-color:var(--state-error) }
+.song-record #song-record[aria-pressed=true] { background:var(--state-error); color:var(--action-ink); border-color:var(--state-error) }
+.song-record #song-record[aria-pressed=true] .icon { color:inherit }
+.song-record #song-record[data-state=count-in] { animation:song-count 0.5s steps(2) infinite }
+@keyframes song-count { 50% { opacity:.55 } }
+@media (prefers-reduced-motion:reduce) { .song-record #song-record[data-state=count-in] { animation:none } }
+.song-record #song-click[aria-pressed=true] { background:var(--action-bg); color:var(--action-ink); border-color:var(--action-bg) }
+.song-count select { width:auto; min-width:0; font-size:var(--text-sm) }
+.overdub-song-loop { display:inline-flex; align-items:center; gap:var(--space-1); font-size:var(--text-sm) }
 .live-mix { padding-bottom:var(--space-2); border-bottom:1px solid var(--border) }
 .live-mix .section-heading { display:flex; align-items:center; gap:var(--space-2); flex-wrap:wrap }
 .live-mix .section-heading small { flex:1 1 16ch }

@@ -24,7 +24,7 @@ export const ACTIONS = Object.freeze([
   action('song.preview', 'Preview', 'preview', 'studio', ['P'],
     {kind: 'toggle', doc: 'song.mix', hint: 'Hear the selected Clip alone, looped, or the selected Track alone; again to restore the mix', when: 'A song plays live and a Clip or Track is selected'}),
   action('tool.record', 'Record', 'record', 'studio', ['R'],
-    {kind: 'record', doc: 'dock.record', hint: 'Record against the song in the open tool, or stop', when: 'Keyboard or Microphone is open and the song can play'}),
+    {kind: 'record', doc: 'song.record', hint: 'Record at the insertion point on the armed Track against the song, or stop and keep the take', when: 'A Track is armed: LYNXtone or Voice is open in the Arrangement'}),
   action('tool.loop', 'Loop', 'loop', 'studio', ['L'],
     {kind: 'toggle', doc: 'song.range', hint: 'Repeat what the song transport plays: the song or the selection; with Keyboard or Microphone open, repeat the recording passage', when: 'A song is open in Studio; the open tool’s recording loop first, when it is not recording'}),
   action('composition.undo', 'Undo', 'undo', 'studio', ['Ctrl+Z'],
