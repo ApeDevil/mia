@@ -128,7 +128,7 @@ export const DOCS = Object.freeze({
   'keyboard.settings': {title: 'Where settings live', text: [
     'Scales come from the knowledge collection, or a built-in fallback when it cannot be read. Settings, layouts and calibration stay in this browser.']},
   'keyboard.sound-facts': {title: 'Sound', text: [
-    'What the keys play now. The reference tone is Mia’s light audition synthesizer on this device; choose an Instrument in the toolbar to play its actual samples or graph, or render the project to hear any Instrument through its engine.']},
+    'What the keys play now. The reference tone is Mia’s light audition synthesizer on this device; choose an Instrument on the keyboard’s sound side to play its actual samples or graph, or render the project to hear any Instrument through its engine.']},
   'keyboard.panic': {title: 'All notes off', text: ['Releases every held and sustained note at once, and stops a demonstration or reading aloud.']},
   'keyboard.instrument': {title: 'Instrument', text: ['What the keyboard plays: the reference tone, a sampled Instrument or a native graph Instrument of this project. Ready means it plays at once; Live means its sound is being prepared in this page.'],
     see: ['keyboard.make-instrument']},
@@ -138,6 +138,7 @@ export const DOCS = Object.freeze({
   'keyboard.tonal': {title: 'Root and scale', text: ['The keys play the degrees of this scale from this root. Changing them remaps the keys; the readout lists the notes now in reach.']},
   'keyboard.status': {title: 'Keyboard status', text: ['Sustain state, how many voices are sounding of the limit, and the current dynamic and velocity.']},
   'keyboard.size': {title: 'Keyboard size', text: ['Fits the diagram to the width or makes it smaller or larger. Display only.']},
+  'keyboard.sides': {title: 'Keyboard sides', text: ['Where the keyboard is narrow, its sides fold above the keys: Play along opens capture and practice with the song, Sound and scale opens the Instrument settings, registers, root and scale. Which sides stay open is kept in this browser.']},
   'studio.create-pattern': {title: 'Create Pattern', text: ['Makes an empty Pattern of the given length in beats. It belongs to this project and can be placed as Clips.']},
   'studio.instruments': {title: 'Instruments', text: ['The project’s Instruments: graph, sampled and sound-font Instruments with their exact sources. Changing a shared Instrument changes every Track that uses it; a variation changes one Track.']},
   'vocal.lyrics-form': {title: 'Create shared lyric', text: ['A lyric in one language that phrases can share, one syllable per line.'], see: ['vocal.shared-lyrics']},
@@ -392,6 +393,7 @@ export const TARGETS = Object.freeze([
   ['.kb-tonal', 'keyboard.tonal'],
   ['.kb-status', 'keyboard.status'],
   ['.kb-zoom', 'keyboard.size'],
+  ['[data-kb=side]', 'keyboard.sides'],
   ['[data-kb-sound]', 'keyboard.sound-facts'],
   ['.graph-instruments > summary, [data-action=graph-library]', 'studio.instruments'],
   ['.vocal-form', 'vocal.lyrics-form'],

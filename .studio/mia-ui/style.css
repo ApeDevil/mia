@@ -918,7 +918,8 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .workspace-location.warning { margin:0 0 12px; color:var(--state-warning) }
 
 /* Studio Keyboard (#37): musical keys, the physical diagram and capture. */
-.keyboard-page { display:grid; gap:var(--space-3); align-content:start }
+.keyboard-page { display:grid; gap:var(--space-3); align-content:start; container:keyboard-page / size }
+.keyboard-page .kb-play { --kb-height:calc(100cqh - 2 * 12px) }
 .kb-play.enabled { box-shadow:inset 0 0 0 2px var(--focus) }
 .kb-surface { border:1px solid var(--border-subtle); border-radius:var(--radius); background:var(--surface-sunken); padding:var(--space-2); overflow-x:auto }
 .kb-surface:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
@@ -1003,10 +1004,38 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
   .lab-toolbar .lab-monitor-mode label { font-size:var(--text-xs) }
 }
 
-/* Studio Keyboard (#50): one toolbar for playing and capturing, grouped settings, the diagram as the main surface. */
-.kb-play { display:flex; flex-direction:column; gap:6px }
-.kb-play > * { margin-block:0 }
+.kb-frame { container:kb-frame / inline-size }
+.kb-play { display:grid; grid-template-columns:minmax(196px,1fr) minmax(0,3fr) minmax(210px,1fr); grid-template-rows:minmax(0,1fr);
+  grid-template-areas:"play keys sound"; gap:var(--space-2) var(--space-3); max-height:var(--kb-height, none) }
+.kb-side { min-height:0; min-width:0; overflow-y:auto; display:flex; flex-direction:column; gap:var(--space-2); padding:2px }
+.kb-side-play { grid-area:play }
+.kb-side-sound { grid-area:sound }
+.kb-side-head, .kb-side-body { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0 }
+.kb-side-body { flex-direction:column; align-items:stretch; gap:var(--space-2) }
+.kb-side-body > * { margin:0 }
+.kb-side-toggle { display:none }
+.kb-centre { grid-area:keys; min-width:0; min-height:0; display:flex; flex-direction:column; gap:6px }
+.kb-centre > * { margin-block:0 }
+.kb-centre > .kb-surface { flex:0 1 auto; min-height:0; display:flex; flex-direction:column }
+.kb-centre .kb-axis { flex:none }
+.kb-centre .kb-diagram[data-kb-zoom="1"] { flex:0 1 auto; min-height:72px; height:auto }
+.kb-message:empty { display:none }
 .kb-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
+.kb-side .kb-status { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; flex:1 1 100%; min-height:0 }
+.kb-side .kb-held { flex:1 1 100% }
+.kb-practice:empty { display:none }
+.kb-practice .overdub-bar { flex-wrap:wrap }
+.kb-practice .overdub-status, .kb-practice .overdub-note { margin:0; font-size:var(--text-sm) }
+.kb-practice .dock-spacer { display:none }
+.kb-registers { display:grid; gap:4px }
+.kb-side .kb-mode-note { flex:1 1 100%; margin:0 }
+@container dock-body (max-height:340px) { .kb-centre .ta-gaps, .kb-centre .ta-caption { display:none } }
+@container dock-body (max-height:240px) {
+  .kb-centre .ta-intervals, .kb-centre .ta-degree { display:none }
+  .kb-centre .ta-line { height:54px }
+  .kb-centre .ta-name { top:36px }
+}
+@container keyboard-page (max-height:340px) { .kb-centre .ta-gaps, .kb-centre .ta-caption { display:none } }
 .kb-device { display:inline-flex; align-items:center; gap:6px; min-width:0; font-weight:600 }
 .kb-sound-host { display:inline-flex; min-width:0 }
 /* The Instrument selector (#58): an icon and the current sound's name; the menu lists real Instruments with readiness. */
@@ -1155,60 +1184,64 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
   .kb-take-tools button:not(.primary) .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
 }
 
-/* LYNXtone tonal controls (#54): a register ladder beside each hand, the shared root and scale below the keyboard, the
-   performance settings in the toolbar. Choices are native radios styled as steps: one tab stop, arrows move them. */
 .kb-place label { display:inline-flex; align-items:center; gap:var(--space-1) }
-.kb-play { container-type:inline-size }
-.kb-perform { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; margin-inline-start:auto }
+.kb-perform { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
 .kb-perform label { display:inline-flex; align-items:center; gap:4px; font-size:var(--text-sm); color:var(--text-2) }
 .kb-perform select { max-width:9.5em }
-.kb-perform input[type=range] { width:84px }
+.kb-perform input[type=range] { width:96px }
 .kb-perform button { min-height:28px; font-size:var(--text-sm) }
-.kb-instrument { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; align-items:stretch }
-.kb-instrument.two-hands { grid-template-columns:auto minmax(0,1fr) auto }
-.kb-instrument > .kb-surface { min-width:0; display:flex; flex-direction:column; justify-content:center }
-.kb-register { display:flex; flex-direction:column; align-items:stretch; gap:1px; margin:0; padding:2px 3px; min-width:44px;
-  border:1px solid var(--border-subtle); border-radius:var(--radius); background:var(--surface-panel) }
-.kb-register-hand { font-size:var(--text-xs); color:var(--text-3); text-align:center }
-.kb-register > button { min-height:20px; padding:0; font-size:var(--text-sm); line-height:1 }
-.kb-steps { display:flex; flex-direction:column; gap:1px }
+.kb-register { display:grid; grid-template-columns:auto 1fr auto auto; grid-template-areas:"hand now down up" "steps steps steps steps"; align-items:center; gap:2px 4px;
+  margin:0; padding:3px 4px; border:1px solid var(--border-subtle); border-radius:var(--radius); background:var(--surface-panel) }
+.kb-register-hand { grid-area:hand; font-size:var(--text-xs); color:var(--text-3) }
+.kb-register-now { grid-area:now; font-weight:600; font-variant-numeric:tabular-nums; color:var(--composition-ink) }
+.kb-register .kb-step-down { grid-area:down }
+.kb-register .kb-step-up { grid-area:up }
+.kb-register > button { min-width:26px; min-height:22px; padding:0; font-size:var(--text-sm); line-height:1 }
+.kb-steps { grid-area:steps; display:grid; grid-template-columns:repeat(9,minmax(0,1fr)); gap:1px }
 .kb-step, .kb-seg { position:relative; display:flex; align-items:center; justify-content:center; cursor:pointer; border-radius:calc(var(--radius) - 2px);
   font-size:var(--text-sm); font-variant-numeric:tabular-nums; color:var(--text-2); border:1px solid transparent }
-.kb-step { min-height:16px; padding:0 4px; line-height:1 }
+.kb-step { min-height:20px; padding:0; line-height:1 }
 .kb-step input, .kb-seg input { position:absolute; inset:0; opacity:0; margin:0; width:100%; height:100%; cursor:pointer; min-height:0; padding:0; border:0 }
 .kb-step:hover, .kb-seg:hover { background:var(--surface-hover); color:var(--text) }
 .kb-step.current, .kb-seg.current { background:var(--composition-fill); color:var(--composition-ink); border-color:var(--composition-mark); font-weight:600 }
 .kb-step:has(input:focus-visible), .kb-seg:has(input:focus-visible) { outline:2px solid var(--focus); outline-offset:1px; z-index:1 }
-.kb-register-now { display:none; min-width:2.6em; text-align:center; font-weight:600; font-variant-numeric:tabular-nums; color:var(--composition-ink) }
 .kb-tonal { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin:0 }
-.kb-tonal > .kb-scales { flex:1 0 100% }
-.kb-roots, .kb-modes { display:inline-flex; flex-wrap:wrap; align-items:center; gap:2px; padding:2px; border:1px solid var(--border-subtle); border-radius:var(--radius) }
-.kb-roots > .icon { margin-inline:4px 2px; color:var(--text-3) }
-.kb-roots .kb-seg { min-width:2.3em; min-height:26px; padding:0 4px }
-.kb-modes .kb-seg { min-height:26px; padding:0 8px }
-.kb-scales { display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px 8px; min-width:0 }
-.kb-scales select { max-width:14em; font-size:var(--text-sm) }
+.kb-tonal > * { flex:1 1 100% }
+.kb-roots, .kb-modes { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); align-items:center; gap:2px; padding:2px; border:1px solid var(--border-subtle); border-radius:var(--radius) }
+.kb-modes { grid-template-columns:repeat(4,minmax(0,1fr)) }
+.kb-roots > .icon { display:none }
+.kb-roots .kb-seg { min-height:24px; padding:0 }
+.kb-modes .kb-seg { min-height:24px; padding:0 2px }
+.kb-scales { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; min-width:0 }
+.kb-scales > * { flex:1 1 100% }
+.kb-scales select { max-width:none; font-size:var(--text-sm) }
 .kb-scales select.current { border-color:var(--composition-mark); background:var(--composition-fill); color:var(--composition-ink); font-weight:600 }
 .kb-scales button { min-height:28px; font-size:var(--text-sm) }
 .kb-scale-now { font-size:var(--text-sm); color:var(--text-2); overflow-wrap:anywhere }
 .kb-scale-now strong { color:var(--text) }
-/* Narrow: each hand's register becomes a compact − C4 + stepper above its own half of the keyboard; the keyboard keeps
-   the full width instead of shrinking between two ladders. */
-@container (max-width:700px) {
-  .kb-instrument.two-hands { grid-template-columns:1fr 1fr; grid-template-areas:"left right" "board board" }
-  .kb-instrument.two-hands > .kb-surface { grid-area:board }
-  .kb-instrument.two-hands > [data-kb-register-control=left] { grid-area:left; justify-self:start }
-  .kb-instrument.two-hands > [data-kb-register-control=right] { grid-area:right; justify-self:end }
-  .kb-register { flex-direction:row; align-items:center; gap:4px; padding:2px 4px }
-  .kb-register .kb-steps { display:none }
-  .kb-register-now { display:inline-block }
-  .kb-register > button { min-width:28px; min-height:26px }
-  .kb-register .kb-step-down { order:-1 }
-  .kb-register .kb-step-up { order:1 }
-  .kb-modes .kb-seg { padding:0 5px }
-  .kb-roots .kb-seg { min-width:1.9em; padding:0 2px }
-  .kb-roots > .icon { display:none }
-  .kb-register-hand { order:-2; margin-inline-end:2px }
+.kb-side .kb-zoom { align-self:flex-start }
+@container kb-frame (max-width:900px) {
+  .kb-play { grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto auto auto minmax(96px,1fr);
+    grid-template-areas:"play-head sound-head" "play-body play-body" "sound-body sound-body" "keys keys"; row-gap:6px }
+  .kb-side { display:contents }
+  .kb-side-play > .kb-side-head { grid-area:play-head }
+  .kb-side-play > .kb-side-body { grid-area:play-body }
+  .kb-side-sound > .kb-side-head { grid-area:sound-head; justify-content:flex-end }
+  .kb-side-sound > .kb-side-body { grid-area:sound-body }
+  .kb-side-head button:not(.primary) .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
+  .kb-side-head .kb-sound .label-text { max-width:12ch }
+  .kb-side .kb-mode-note:not(.on) { display:none }
+  .kb-side-toggle { display:inline-flex }
+  .kb-side:not(.open) > .kb-side-body { display:none }
+  .kb-side.open > .kb-side-body { flex-direction:row; flex-wrap:wrap; align-items:flex-start; padding:var(--space-1); border:1px solid var(--border-subtle); border-radius:var(--radius) }
+  .kb-side.open .kb-registers { grid-auto-flow:column }
+  .kb-side .kb-status { flex:1 1 auto }
+  .kb-side .kb-held { flex:0 1 auto }
+  .kb-side .kb-status .badge:not([data-kb-sustain]):not([data-kb-recording]), .kb-side .kb-status .quiet { display:none }
+  .kb-side-sound > .kb-side-head .kb-device { display:none }
+  .kb-tonal > * { flex:0 1 auto }
+  .kb-roots { grid-template-columns:repeat(12,minmax(1.9em,1fr)) }
+  .kb-modes { grid-template-columns:repeat(7,auto) }
 }
 
 /* Arrangement's creative dock (#65): Keyboard and Microphone below the arrangement, drafts in a Draft lane. */
@@ -1229,8 +1262,9 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .dock-spacer { flex:1 }
 .dock-message { margin:0; padding:0 10px; min-height:0; font-size:var(--text-sm) }
 .dock-message:empty { display:none }
-.creative-dock-body { flex:1; min-height:0; overflow:auto; padding:var(--space-1) var(--space-3) var(--space-2) }
-.creative-dock-body > div > .kb-play, .creative-dock-body .kb-transfer { margin-block:0 0 var(--space-2) }
+.creative-dock-body { flex:1; min-height:0; overflow:auto; padding:var(--space-1) var(--space-3) var(--space-2); container:dock-body / size }
+.creative-dock-body .kb-play { --kb-height:calc(100cqh - var(--space-1) - var(--space-2)) }
+.creative-dock-body .kb-frame, .creative-dock-body .kb-transfer { margin-block:0 0 var(--space-2) }
 .creative-dock-body [data-dock-keyboard] { display:grid; gap:var(--space-2); align-content:start }
 .dock-mic-bar { margin-block:0 var(--space-2) }
 .dock-take { display:grid; gap:var(--space-2); padding:var(--space-2) var(--space-3); margin-block:0 var(--space-2) }

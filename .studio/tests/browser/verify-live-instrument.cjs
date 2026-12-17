@@ -132,7 +132,7 @@ async function main() {
     const opsAtOpen = requests.length;
 
     // ---- The selector: compact in the toolbar, the reference tone named, nothing read until it opens.
-    check('the toolbar shows an Instrument selector with icon and label', await page.locator(`${panel} .kb-toolbar [data-kb-sound-menu] > summary .icon`).count() === 1
+    check('the sound side shows an Instrument selector with icon and label', await page.locator(`${panel} [data-kb-side=sound] [data-kb-sound-menu] > summary .icon`).count() === 1
       && (await page.locator(`${panel} [data-kb-sound-name]`).textContent()) === 'Reference tone');
     check('the reference tone plays by default', (await probe('sound')).kind === 'reference');
     check('no Instrument list is read before the menu opens', !operationsSince(opsAtOpen).some(r => r.operation === 'live_instruments'));

@@ -70,6 +70,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
   // from an imported Vial keymap. Browser-local, like the calibration it accompanies.
   let bindingNotes = preference('keyboard-binding-notes', {}) || {};
   let zoom = Math.max(0, ZOOMS.indexOf(preference('keyboard-zoom', 1)));
+  const sidesOpen = new Set([].concat(preference('keyboard-sides', [])).filter(side => side === 'play' || side === 'sound'));
   let selected = null;                    // the switch last pressed or clicked, shown in the inspector
   let inspectorEl = null, reveal = null;
   let calibrating = null;                 // {keys: [...ids], index}
@@ -795,34 +796,32 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     drawTransfer();
   }
 
-  // Performance settings beside the playing actions: dynamics, the sustain latch, the audition volume and what the lower
-  // keys play. Each keeps a label and its selected value.
-  function performView() {
-    return `<form class="kb-perform" data-kb-form="settings" role="group" aria-label="Performance">
+  function dynamicsView() {
+    return `<form class="kb-perform" data-kb-form="settings" role="group" aria-label="Dynamics and sustain">
       <label title="A computer key is not touch-sensitive: this sets the velocity of the next notes">${icon('velocity')}<span class="sr-only">Dynamics</span><select name="dynamics" aria-label="Dynamics">${DYNAMICS.map(([n, v], i) => `<option value="${i}" ${i === settings.dynamics ? 'selected' : ''}>${n} (${v})</option>`).join('')}</select></label>
-      ${kbButton('sustain', 'Sustain latch', 'sustain-latch', {pressed: notes.latched, title: 'Keep sustain down until pressed again'})}
-      <label title="What the key below each home key plays">Lower <select name="lowerRow" aria-label="Lower keys"><option value="flat" ${settings.lowerRow === 'flat' ? 'selected' : ''}>Home ♭</option><option value="off" ${settings.lowerRow === 'off' ? 'selected' : ''}>Unassigned</option></select></label>
-      <label title="Audition volume">${icon('volume')}<span class="sr-only">Audition volume</span><input type="range" name="gain" min="0" max="1" step="0.05" value="${preference('keyboard-gain', 0.5)}" aria-label="Audition volume"></label></form>`;
+      ${kbButton('sustain', 'Sustain latch', 'sustain-latch', {pressed: notes.latched, title: 'Keep sustain down until pressed again'})}</form>`;
+  }
+  function levelView() {
+    return `<form class="kb-perform" data-kb-form="settings" role="group" aria-label="Volume and lower keys">
+      <label title="Audition volume">${icon('volume')}<span class="sr-only">Audition volume</span><input type="range" name="gain" min="0" max="1" step="0.05" value="${preference('keyboard-gain', 0.5)}" aria-label="Audition volume"></label>
+      <label title="What the key below each home key plays">Lower <select name="lowerRow" aria-label="Lower keys"><option value="flat" ${settings.lowerRow === 'flat' ? 'selected' : ''}>Home ♭</option><option value="off" ${settings.lowerRow === 'off' ? 'selected' : ''}>Unassigned</option></select></label></form>`;
   }
 
   // The hands the mapping gives a register: both LYNXtone hands, or none for a layout without hands.
   const registerHands = () => ['left', 'right'].filter(hand => profile.layout.keys.some(k => k.hand === hand && mapped.actions.get(k.id)?.type === 'note'));
   const tonicName = (hand, octave = settings[hand]) => noteName(12 * (octave + 1) + settings.root, mapped.flats);
-  // A stepped register ladder beside one hand (#54): every supported register is a direct choice (C8 at the top), one
-  // tab stop with the arrow keys moving it, and an octave up and down step. At narrow widths only the current register
-  // shows between the steps, still beside its hand.
   function registerView(hand) {
     const Hand = hand === 'left' ? 'Left' : 'Right', value = settings[hand];
     const steps = [];
-    for (let octave = REGISTERS.high; octave >= REGISTERS.low; octave--) {
+    for (let octave = REGISTERS.low; octave <= REGISTERS.high; octave++) {
       const name = tonicName(hand, octave);
-      steps.push(`<label class="kb-step${octave === value ? ' current' : ''}" title="${Hand} hand from ${name}"><input type="radio" name="register-${hand}" value="${octave}" ${octave === value ? 'checked' : ''} aria-label="${Hand} hand register ${name}"><span>${name}</span></label>`);
+      steps.push(`<label class="kb-step${octave === value ? ' current' : ''}" title="${Hand} hand from ${name}"><input type="radio" name="register-${hand}" value="${octave}" ${octave === value ? 'checked' : ''} aria-label="${Hand} hand register ${name}"><span>${octave}</span></label>`);
     }
     return `<fieldset class="kb-register" data-kb-register-control="${hand}"><legend class="sr-only">${Hand} hand register</legend><span class="kb-register-hand" aria-hidden="true">${Hand}</span>
-      <button type="button" class="kb-step-up" data-kb="register" data-value="${hand}:1" aria-label="${Hand} hand an octave higher" title="${Hand} hand an octave higher" ${value >= REGISTERS.high ? 'disabled' : ''}>+</button>
-      <div class="kb-steps" role="radiogroup" aria-label="${Hand} hand register">${steps.join('')}</div>
       <output class="kb-register-now" data-kb-register="${hand}" aria-label="${Hand} hand register">${escape(tonicName(hand))}</output>
-      <button type="button" class="kb-step-down" data-kb="register" data-value="${hand}:-1" aria-label="${Hand} hand an octave lower" title="${Hand} hand an octave lower" ${value <= REGISTERS.low ? 'disabled' : ''}>−</button></fieldset>`;
+      <button type="button" class="kb-step-down" data-kb="register" data-value="${hand}:-1" aria-label="${Hand} hand an octave lower" title="${Hand} hand an octave lower" ${value <= REGISTERS.low ? 'disabled' : ''}>−</button>
+      <div class="kb-steps" role="radiogroup" aria-label="${Hand} hand register">${steps.join('')}</div>
+      <button type="button" class="kb-step-up" data-kb="register" data-value="${hand}:1" aria-label="${Hand} hand an octave higher" title="${Hand} hand an octave higher" ${value >= REGISTERS.high ? 'disabled' : ''}>+</button></fieldset>`;
   }
 
   // The shared tonality below the whole keyboard (#54): the twelve roots as one segmented choice, the seven common modes
@@ -845,20 +844,29 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
         ${key ? `<button type="button" data-kb="project-key" title="Only the controller changes; the project key is not written">Use project key (${escape(detail.project.key)})</button>` : ''}</div></form>`;
   }
 
-  function toolbar() {
+  const sideToggle = (side, glyph, label) => `<button type="button" class="kb-side-toggle" data-kb="side" data-value="${side}" aria-expanded="${sidesOpen.has(side)}" title="${escape(label)}">${icon(glyph)}<span class="label-text">${escape(label)}</span></button>`;
+  function playHead() {
     const recording = recorder.recording;
-    return `<div class="kb-toolbar" role="toolbar" aria-label="Keyboard">
-      ${kbButton('keys', enabled ? 'Musical keys on' : 'Musical keys', 'toggle', {cls: enabled ? 'primary' : '', pressed: enabled, title: enabled ? 'Esc leaves musical keys' : 'Play notes from your keyboard'})}
+    return `${kbButton('keys', enabled ? 'Musical keys on' : 'Musical keys', 'toggle', {cls: enabled ? 'primary' : '', pressed: enabled, title: enabled ? 'Esc leaves musical keys' : 'Play notes from your keyboard'})}
       ${kbButton('silence', 'All notes off', 'panic', {title: 'Release every held and sustained note'})}
-      <span class="toolbar-divider"></span>
-      <span class="kb-device" data-kb-device title="${escape(LYNX_V4.origin)}">${icon('keys')}<span class="label-text">${escape(PROFILE.name)}</span></span>
-      <span class="kb-sound-host" data-kb-sound-host>${soundPicker()}</span>
-      <span class="toolbar-divider"></span>
       ${recording ? kbButton('stop', 'Stop capture', 'capture-stop', {cls: 'primary'}) : external ? `<button type="button" data-kb="capture-start" disabled title="${escape(external)}">${icon('record')}<span class="label-text">Capture</span></button>`
         : kbButton('record', capture ? 'Capture again' : 'Capture', 'capture-start', {title: embedded ? 'Free capture: record what you play without the song; nothing is written until you add it' : 'Record what you play; nothing is written until you add it'})}
-      <span class="toolbar-divider"></span>
-      ${performView()}
-</div>`;
+      ${embedded ? sideToggle('play', 'loop', 'Play along') : ''}
+      <p class="kb-mode-note muted ${enabled ? 'on' : ''}" data-kb-mode-note>${enabled ? '<strong>Musical keys are on.</strong> Esc leaves; text fields and Ctrl/Alt/⌘ shortcuts keep working.'
+        : 'Musical keys are off: keys type as usual. Turn them on, or click and hold a key.'}</p>
+      <div class="kb-status" data-kb-status></div>`;
+  }
+  function soundHead() {
+    return `<span class="kb-device" data-kb-device title="${escape(LYNX_V4.origin)}">${icon('keys')}<span class="label-text">${escape(PROFILE.name)}</span></span>
+      <span class="kb-sound-host" data-kb-sound-host>${soundPicker()}</span>
+      ${sideToggle('sound', 'instrument', 'Sound and scale')}`;
+  }
+  function soundBody(hands) {
+    return `${dynamicsView()}
+      ${hands.length ? `<div class="kb-registers" role="group" aria-label="Registers">${hands.map(registerView).join('')}</div>` : ''}
+      ${levelView()}
+      ${tonalView()}
+      <div class="kb-zoom" role="group" aria-label="Diagram size">${kbTool('fit', 'Fit to width', 'zoom', '0', zoom === 0)}${kbTool('zoom-out', 'Smaller', 'zoom', String(zoom - 1), zoom === 0)}${kbTool('zoom-in', 'Larger', 'zoom', String(zoom + 1), zoom === ZOOMS.length - 1)}</div>`;
   }
 
   // One line for problems that stop keys the mapping uses from playing: always visible where the artist plays.
@@ -891,31 +899,49 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     drawCapture();
     notify();
   }
+  function frame() {
+    container.innerHTML = `<div class="kb-frame" data-kb-frame><section class="surface kb-play" data-kb-main aria-label="Musical keyboard">
+      <div class="kb-side kb-side-play" data-kb-side="play"><div class="kb-side-head kb-toolbar" role="toolbar" aria-label="Keyboard" data-kb-head="play"></div>
+        <div class="kb-side-body"><div class="kb-practice" data-kb-practice></div></div></div>
+      <div class="kb-centre" data-kb-centre data-kb-instrument></div>
+      <div class="kb-side kb-side-sound" data-kb-side="sound"><div class="kb-side-head" data-kb-head="sound"></div>
+        <div class="kb-side-body" data-kb-body="sound"></div></div></section></div><div data-kb-take-host></div><div data-kb-transfer></div>`;
+  }
   // The keyboard alone (#54): a tonal or register change redraws the playing surface and its controls, never the
   // capture editor below, so its draft and rendered previews are untouched.
   function drawKeys() {
     if (!container) return;
     remap();
     const focus = focusKey();
-    if (!container.querySelector('[data-kb-main]')) container.innerHTML = '<div data-kb-main></div><div data-kb-take-host></div><div data-kb-transfer></div>';
+    if (!container.querySelector('[data-kb-main]')) frame();
     const hands = registerHands();
-    container.querySelector('[data-kb-main]').innerHTML = `<section class="surface kb-play ${enabled ? 'enabled' : ''}" data-kb-mode="${enabled ? 'on' : 'off'}" aria-label="Musical keyboard">
-      ${toolbar()}
-      <p class="kb-mode-note muted ${enabled ? 'on' : ''}" data-kb-mode-note>${enabled ? '<strong>Musical keys are on.</strong> Esc leaves; text fields and Ctrl/Alt/⌘ shortcuts keep working.'
-        : 'Musical keys are off: keys type as usual. Turn them on, or click and hold a key below.'}</p>
-      ${warningLine()}
+    const play = container.querySelector('[data-kb-main]');
+    play.classList.toggle('enabled', enabled);
+    play.dataset.kbMode = enabled ? 'on' : 'off';
+    for (const side of ['play', 'sound']) play.querySelector(`[data-kb-side=${side}]`).classList.toggle('open', sidesOpen.has(side));
+    play.querySelector('[data-kb-head=play]').innerHTML = playHead();
+    play.querySelector('[data-kb-head=sound]').innerHTML = soundHead();
+    play.querySelector('[data-kb-body=sound]').innerHTML = soundBody(hands);
+    play.querySelector('[data-kb-centre]').innerHTML = `${warningLine()}
       ${calibrationView()}
-      <div class="kb-instrument${hands.length === 2 ? ' two-hands' : ''}" data-kb-instrument>
-        ${hands.includes('left') ? registerView('left') : ''}
-        ${playableKeys({diagram: diagram(), attrs: `tabindex="0" data-kb-surface aria-label="Musical keyboard: ${escape(profile.name)}"`})}
-        ${hands.includes('right') ? registerView('right') : ''}</div>
-      ${tonalView()}
-      <div class="kb-foot"><div class="kb-status tools" data-kb-status></div>
-        <div class="kb-zoom" role="group" aria-label="Diagram size">${kbTool('fit', 'Fit to width', 'zoom', '0', zoom === 0)}${kbTool('zoom-out', 'Smaller', 'zoom', String(zoom - 1), zoom === 0)}${kbTool('zoom-in', 'Larger', 'zoom', String(zoom + 1), zoom === ZOOMS.length - 1)}</div></div>
-      <p role="status" class="muted" data-kb-message></p></section>`;
+      ${playableKeys({diagram: diagram(), attrs: `tabindex="0" data-kb-surface aria-label="Musical keyboard: ${escape(profile.name)}"`})}
+      <p role="status" class="muted kb-message" data-kb-message></p>`;
     paintHeld();
     paintInspector();
     restoreFocus(focus);
+  }
+  function practiceSlot() {
+    if (!container) return null;
+    if (!container.querySelector('[data-kb-main]')) drawKeys();
+    return container.querySelector('[data-kb-practice]');
+  }
+  function onKeyDownSteps(event) {
+    const register = /^register-(left|right)$/.exec(event.target?.name || '');
+    const step = {ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1}[event.key];
+    if (!register || !step || event.ctrlKey || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    settings = applyControl(settings, {control: step > 0 ? 'register-up' : 'register-down', hand: register[1]});
+    save(); drawKeys();
   }
 
   // ---- Inspector: the keyboard's own context (#50) -----------------------------------------------------------
@@ -968,6 +994,14 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     if (!target) return;
     const action = target.dataset.kb;
     if (action === 'toggle') { enabled ? disable() : enable(); return; }
+    if (action === 'side') {
+      const side = target.dataset.value;
+      if (!sidesOpen.delete(side)) sidesOpen.add(side);
+      remember('keyboard-sides', [...sidesOpen]);
+      container.querySelector(`[data-kb-side=${side}]`)?.classList.toggle('open', sidesOpen.has(side));
+      target.setAttribute('aria-expanded', String(sidesOpen.has(side)));
+      return;
+    }
     if (action === 'panic') { const n = release('panic'); message = `All notes off${n ? ` (${n} released)` : ''}.`; drawStatus(); return; }
     if (action === 'register') { const [hand, step] = target.dataset.value.split(':'); settings = applyControl(settings, {control: Number(step) < 0 ? 'register-down' : 'register-up', hand}); save(); drawKeys(); return; }
     if (action === 'sustain-latch') { notes.setSustain(!notes.latched, now(), {latch: true}); target.setAttribute('aria-pressed', String(notes.latched)); drawStatus(); return; }
@@ -1138,6 +1172,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       container.addEventListener('submit', onSubmit);
       container.addEventListener('toggle', onToggle, true);
       container.addEventListener('input', onInput);
+      container.addEventListener('keydown', onKeyDownSteps);
       container.addEventListener('pointerdown', onPointerDown);
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) container.addEventListener(type, onPointerUp);
       draw();
@@ -1164,6 +1199,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       void audition.dispose();
     },
     release,
+    practiceSlot,
     // Synchronized overdubbing (#66). tap(fn): every performed event ({type, id, key, velocity, down, at}); returns an
     // unsubscribe. sounding(): the notes held or sustained now. lock(text): while text is set, this panel's own capture
     // and the sound choice are locked (text says why). adopt(...): makes a pass of a synchronized capture this panel's
