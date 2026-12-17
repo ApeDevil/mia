@@ -71,6 +71,13 @@ export const DOCS = Object.freeze({
   'studio.render-state': {title: 'Render state', text: [
     'Whether a render of exactly this revision exists. Outdated means the newest render was made from an earlier revision; Rendering and Render queued show a job in progress.']},
   'studio.follow': {title: 'Follow', text: ['Scrolls the arrangement with the playhead while audio plays. The badge beside it says whether there is a current render to follow.']},
+  'shortcuts': {title: 'Keyboard shortcuts', text: [
+    'Press ? to list every action with its keys. Search by name or key, choose Change and press the new keys, or Reset. Keys the browser or the system keeps, or another action uses in the same place, are refused with the reason; changes stay in this browser.',
+    'The innermost place decides: inside the capture editor or Sample Lab their own keys act, and Ctrl+D duplicates a focused selected Clip; elsewhere it turns Docs mode on or off. While musical keys are on, keys without Ctrl or Alt only play notes, and Space plays or pauses. Holding a key never repeats an action.'],
+    see: ['docs-mode', 'studio.undo']},
+  'dock.record': {title: 'Record against the song', text: [
+    'Record counts in and records the Keyboard or the microphone against the song from the insertion point; Stop ends it and keeps the take. Loop repeats the passage, each repetition one pass. R and L do the same while the focus is outside a text field and musical keys are off.'],
+    see: ['dock.keyboard', 'dock.microphone', 'shortcuts']},
   'studio.undo': {title: 'Undo and redo', text: ['Undo and redo create new validated revisions from the exact current one; nothing is erased from the history.']},
   'studio.snap': {title: 'Snap', text: ['The grid that moves and new events align to, in beats or triplets. Hold Alt while dragging to bypass it.']},
   'studio.detail-editor': {title: 'Detail editor', text: ['Shows or hides the editor for the selected Pattern, Clip or vocal phrase below the arrangement.']},
@@ -426,6 +433,8 @@ export const TARGETS = Object.freeze([
   ['#playhead-status', 'studio.playhead'],
   ['[data-command=toggle_time]', 'studio.ruler'],
   ['[data-command=composition_undo], [data-command=composition_redo]', 'studio.undo'],
+  ['[data-overdub=record], [data-overdub=stop], [name=overdub-loop]', 'dock.record'],
+  ['#shortcut-sheet .shortcut-row, #shortcut-search', 'shortcuts'],
   ['#compose-snap, #compose-roll-snap', 'studio.snap'],
   ['#resources-toggle', 'studio.resources'],
   ['#editor-toggle', 'studio.detail-editor'],

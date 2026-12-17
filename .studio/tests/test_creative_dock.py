@@ -54,6 +54,9 @@ def test_studio_wires_the_dock_into_the_arrangement_only():
     assert "${dock.actions()}" in app and "creative-dock-slot" in app
     assert "if(state.mode==='Arrangement')void dock.attach(" in app
     # Delete and Undo inside the dock never edit the arrangement.
-    assert "if(event.target.closest?.('.creative-dock'))return;" in app
+    assert "if(event.key!=='Delete'||!editableStudio()||event.target.closest?.('.creative-dock'))return;" in app
+    assert "const outsideDock=event=>!event.target.closest?.('.creative-dock');" in app
+    assert "registerAction('composition.undo',{available:event=>editableStudio()&&outsideDock(event)" in app
+    assert "registerAction('composition.redo',{available:event=>editableStudio()&&outsideDock(event)" in app
     recorder = (UI / "take-recorder.js").read_text()
     assert "async finish()" in recorder

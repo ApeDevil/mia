@@ -769,7 +769,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     onLaneClick,
     onLaneKey,
     // Arrangement's action buttons: open the dock on a tool, or close it when that tool is already showing.
-    actions: () => DOCK_TOOLS.map(([id, label, glyph]) => `<button type="button" class="dock-action" data-action="creative-dock" data-value="${id}" aria-pressed="${open && tool === id}"
+    actions: () => DOCK_TOOLS.map(([id, label, glyph]) => `<button type="button" class="dock-action" data-action="creative-dock" data-value="${id}" data-shortcut="tool.${id}" aria-pressed="${open && tool === id}"
       title="${escape(open && tool === id ? `Close ${label}` : `${label} in the Arrangement`)}">${icon(glyph)}<span class="label-text">${escape(label)}</span></button>`).join(''),
     async toggle(next) {
       if (open && tool === next && !collapsed) return api.close();

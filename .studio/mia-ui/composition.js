@@ -15,7 +15,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     return `<button type="button" data-action="composition" data-command="${action}" data-value="${escape(value)}">${label}</button>`;
   }
   const glyphBtn=(glyph,label,action,value="")=>btn(`${icon(glyph)}<span class="label-text">${label}</span>`,action,value);
-  const tool=(glyph,label,command,disabled=false)=>iconOnly(glyph,label,`data-action="composition" data-command="${command}"${disabled?' disabled':''}`);
+  const tool=(glyph,label,command,disabled=false,shortcut='')=>iconOnly(glyph,label,`data-action="composition" data-command="${command}"${shortcut?` data-shortcut="${shortcut}"`:''}${disabled?' disabled':''}`);
   const snapLabel=id=>`<label class="glyph-label">${icon('quantize')}Snap <select id="${id}">${snapOptions()}</select></label>`;
 
   function state(detail) {
@@ -240,7 +240,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       ${tool('clock','Go to playhead','jump_playback')}${playhead?.markup.tools()||''}${selection.clip?tool('clip','Go to selected Clip','jump_clip'):''}
       ${glyphBtn('timeline',selection.time?'Bars':'Time','toggle_time')}${p.schema_version===2?understanding?.overlayToggle()||'':''}
       ${p.schema_version===2?`<span class="toolbar-divider"></span>
-      ${tool('undo','Undo (Ctrl+Z)','composition_undo',!detail.can_undo)}${tool('redo','Redo (Ctrl+Shift+Z or Ctrl+Y)','composition_redo',!detail.can_redo)}
+      ${tool('undo','Undo','composition_undo',!detail.can_undo,'composition.undo')}${tool('redo','Redo','composition_redo',!detail.can_redo,'composition.redo')}
       ${snapLabel('compose-snap')}
       ${performance?.toolbar(detail)||''}${production?.toolbar(detail)||''}
       ${detail.protected?'':`<details class="toolbar-menu section-append"><summary class="icon-button" title="Append section" aria-label="Append section">${icon('structure')}</summary>
@@ -509,6 +509,17 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     return result;
   }
 
+  async function duplicate(detail) {
+    const {p,clip}=state(detail);
+    const audio=selection.context==='audioClip'&&p.audio_clips?.find(item=>item.id===selection.audioClip);
+    if(selection.context==='clip'&&clip)
+      await mutation('clip_duplicate',{clip_id:clip.id,changes:{track:clip.track,start:clip.start+clip.duration}},detail);
+    else if(audio)await mutation('audio_clip_duplicate',{clip_id:audio.id,start:audio.start+audioClipBeats(audio,p)},detail);
+    else return false;
+    await redraw();
+    document.querySelector('.arrangement-scroll .music-block[aria-pressed=true]')?.focus({preventScroll:true});
+  }
+
   async function submit(formElement,detail) {
     const {pattern,clip,event}=state(detail);
     const values=Object.fromEntries(new FormData(formElement));
@@ -597,5 +608,5 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
   }
   function clearSelection(){Object.assign(selection,{clip:null,audioClip:null,phrase:null,section:null,event:null,track:null,context:'track'});}
   return {clearSelection,arrange,toolbar,editor,patterns:detail=>patternLibrary(detail.project,state(detail).pattern),
-    progress,inspector:detail=>inspector(detail)+(understanding?.inspector(detail)||''),command,submit,change,gesture,state,selection,vocalMutation};
+    progress,inspector:detail=>inspector(detail)+(understanding?.inspector(detail)||''),command,duplicate,submit,change,gesture,state,selection,vocalMutation};
 }

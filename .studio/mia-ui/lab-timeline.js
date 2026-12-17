@@ -7,6 +7,7 @@
 // listening position, which is how lanes are compared) or all lanes together on one clock (lab-monitor.js), with
 // temporary mute, solo and gain. A time range on the ruler selects a passage across lanes to play once or loop.
 import {escape, icon} from "/ui.js";
+import {matches} from "/shortcuts.js";
 import {describeTake, encodeWav} from "/mic-capture.js";
 import * as edit from "/audio-edit.js";
 import {MONITOR, audibility, createLabDeck} from "/lab-monitor.js";
@@ -40,6 +41,8 @@ export function moveDraft(from, to) {
   drafts.delete(from);
   drafts.set(to, draft);
 }
+
+const LAB_SHORTCUTS = Object.freeze({split: 'lab.split', duplicate: 'lab.duplicate', undo: 'lab.undo', redo: 'lab.redo', loop: 'lab.loop'});
 
 // container: the timeline's element. transport: the shared transport. onChange(state) runs after every committed edit
 // or source change; onSelect(state) after the selected lane, slice or range changes; onNote(lane, index) when a
@@ -652,7 +655,7 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
       const mix = draft.monitor.mode === 'mix';
       const pausing = playing && (mix ? context.mode === 'mix' && !context.range : context.lane === draft.lane && context.mode === 'lane');
       const next = pausing ? 'Pause' : 'Play';
-      const title = `${pausing ? 'Pause' : 'Play'} ${mix ? 'all audible lanes' : laneName(draft.lane)} from the playhead (Space)`;
+      const title = `${pausing ? 'Pause' : 'Play'} ${mix ? 'all audible lanes' : laneName(draft.lane)} from the playhead`;
       if (play.dataset.label !== next) { play.dataset.label = next; play.innerHTML = `${icon(pausing ? 'pause' : 'play')}<span>${escape(next)}</span>`; }
       if (play.title !== title) play.title = title;
     }
@@ -719,7 +722,7 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
     const total = edit.length(current), gaps = total - current.placements.reduce((sum, p) => sum + p.end - p.start, 0);
     const canEdit = Boolean(editing), onLane = onEditLane(selection) || Boolean(item);
     const tool = (action, label, iconName, hint, disabled = false) =>
-      `<button type="button" data-edit="${action}" title="${escape(hint)}" aria-label="${escape(label || hint)}" ${disabled ? 'disabled' : ''}>${iconName ? icon(iconName) : ''}<span>${label}</span></button>`;
+      `<button type="button" data-edit="${action}"${LAB_SHORTCUTS[action] ? ` data-shortcut="${LAB_SHORTCUTS[action]}"` : ''} title="${escape(hint)}" aria-label="${escape(label || hint)}" ${disabled ? 'disabled' : ''}>${iconName ? icon(iconName) : ''}<span>${label}</span></button>`;
     // Redrawing must not take keyboard focus away from the timeline or the control that was used.
     const active = container.contains(document.activeElement) ? document.activeElement : null;
     const refocus = !active ? null : active.dataset?.edit ? `[data-edit="${active.dataset.edit}"]` : active.dataset?.labLane ? `[data-lab-lane="${active.dataset.labLane}"]`
@@ -732,12 +735,12 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
           <span class="editor-mode lab-monitor-mode" role="radiogroup" aria-label="Monitor">
             <label title="Play the selected lane alone (switching lanes keeps the position)"><input type="radio" name="lab-monitor" value="lane" ${mix ? '' : 'checked'}> Selected lane</label>
             <label title="Play every audible lane together on one clock; mute and solo in the lane headers (A)"><input type="radio" name="lab-monitor" value="mix" ${mix ? 'checked' : ''}> All lanes</label></span>
-          <button type="button" data-edit="play" class="primary" title="Play or pause from the playhead (Space)"></button>
+          <button type="button" data-edit="play" data-shortcut="lab.play" class="primary" title="Play or pause from the playhead"></button>
           ${tool('stop', '', 'stop', 'Stop and return to the start')}
           ${tool('original', 'Original', '', 'Play the original alone from the playhead')}
           ${tool('compare', 'Compare', 'compare', mix ? 'Solo the selected lane and the lane it came from in turn, at the same position (C)' : 'Switch between the selected lane and the lane it came from at the same position (C)', draft.lane === 'source')}
           ${tool('play-span', '', 'play-range', `Play the time range once (P): ${mix ? 'every audible lane' : 'the selected lane'}`, !span)}
-          ${tool('loop', '', 'loop', 'Loop the time range, the selected range or slice, or the selected lane (L)')}
+          ${tool('loop', '', 'loop', 'Loop the time range, the selected range or slice, or the selected lane')}
           ${anyControl ? tool('clear-monitor', 'Clear solo/mute', '', 'Clear every solo and mute so all available lanes are heard') : ''}
           <output data-edit-time class="editor-time"></output><span class="badge" data-edit-audible></span>
           <label class="choice" title="Keep the playhead in view while playing"><input type="checkbox" data-edit-follow ${draft.follow ? 'checked' : ''}> Follow</label></span>
@@ -746,13 +749,13 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
           <span class="editor-mode" role="radiogroup" aria-label="Pointer tool">
             <label title="Drag a slice to move it, drag its edge to trim (V)"><input type="radio" name="edit-tool" value="move" ${draft.tool === 'move' ? 'checked' : ''} ${canEdit ? '' : 'disabled'}> Move</label>
             <label title="Drag to select a range; Shift-drag selects with either tool (R)"><input type="radio" name="edit-tool" value="range" ${draft.tool === 'range' ? 'checked' : ''} ${canEdit ? '' : 'disabled'}> Range</label></span>
-          ${tool('split', '', 'split', 'Split the slice at the playhead (S)', !canEdit)}
+          ${tool('split', '', 'split', 'Split the slice at the playhead', !canEdit)}
           ${tool('remove', '', 'delete', 'Remove the selected slice or range, leaving silence (Delete)', !canEdit || !onLane)}
           ${tool('remove-close', 'Close up', '', 'Remove the selection and move later audio earlier (Shift+Delete)', !canEdit || !onLane)}
-          ${tool('duplicate', '', 'duplicate', 'Copy the selected slice to the end of the sequence (Ctrl+D)', !canEdit || !item)}
+          ${tool('duplicate', '', 'duplicate', 'Copy the selected slice to the end of the sequence', !canEdit || !item)}
           ${tool('close-gaps', 'Close gaps', '', 'Move every slice against the previous one', !canEdit || gaps === 0 && current.placements[0]?.at === 0)}
-          ${tool('undo', '', 'undo', 'Undo the last edit (Ctrl+Z)', !draft.history.canUndo)}
-          ${tool('redo', '', 'redo', 'Redo (Ctrl+Shift+Z)', !draft.history.canRedo)}
+          ${tool('undo', '', 'undo', 'Undo the last edit', !draft.history.canUndo)}
+          ${tool('redo', '', 'redo', 'Redo', !draft.history.canRedo)}
           ${tool('restore', 'Restore', '', 'Start again from the unedited source (one undoable edit)', !canEdit || !edited())}</span>
         <span class="toolbar-divider"></span>
         <span class="editor-zoom" role="group" aria-label="Zoom">${tool('zoom-out', '', 'zoom-out', 'Zoom out (−)')}${tool('zoom-in', '', 'zoom-in', 'Zoom in (+)')}${tool('fit', 'Fit', '', 'Show everything (0)')}</span></div>
@@ -1020,14 +1023,14 @@ export function createLabTimeline(container, {transport, onChange = () => {}, on
       if (draft.selection || draft.span) { event.preventDefault(); draft.selection = null; draft.span = null; draw(); selected(); }
       return;
     }
-    if (command && (key === 'z' || key === 'Z')) return run(event.shiftKey ? 'redo' : 'undo');
-    if (command && (key === 'y' || key === 'Y')) return run('redo');
-    if (command && (key === 'd' || key === 'D')) return run('duplicate');
+    if (matches(event, 'lab.undo')) return run('undo');
+    if (matches(event, 'lab.redo')) return run('redo');
+    if (matches(event, 'lab.duplicate')) return run('duplicate');
     if (command) return;
     if (!event.target.closest('[data-edit-scroll]')) return;
-    if (key === ' ') return run('play');
-    if (key === 's' || key === 'S') return run('split');
-    if (key === 'l' || key === 'L') return run('loop');
+    if (matches(event, 'lab.play')) return run('play');
+    if (matches(event, 'lab.split')) return run('split');
+    if (matches(event, 'lab.loop')) return run('loop');
     if (key === 'c' || key === 'C') return run('compare');
     if (key === 'p' || key === 'P') return run('play-span');
     if (key === 'a' || key === 'A') { event.preventDefault(); setMode(draft.monitor.mode === 'mix' ? 'lane' : 'mix'); return; }

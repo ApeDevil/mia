@@ -11,6 +11,7 @@
 // edited, a passage played once or looped, and the transport's scrubbing. Editing, selection and listening make no
 // request and write nothing; only the Keyboard panel's Prepare/Add path reaches the Composition.
 import {escape, icon} from '/ui.js';
+import {matches} from '/shortcuts.js';
 import * as take from '/keyboard-take.js';
 import {renderPreview, referenceSound} from '/keyboard-audition.js';
 import {createLabDeck, MONITOR, bytesOf} from '/lab-monitor.js';
@@ -26,8 +27,8 @@ const STATE_TEXT = {preparing: 'preparing the Instrument', pending: 'rendering',
 const STATE_TONE = {current: 'good', failed: 'warning', stale: 'warning', unprepared: 'warning', needed: 'warning'};
 const clock = seconds => `${Math.floor(Math.max(0, seconds) / 60)}:${(Math.max(0, seconds) % 60).toFixed(2).padStart(5, '0')}`;
 const fixed = (value, digits = 3) => Number(value).toFixed(digits);
-const tool = (glyph, label, action, {title = '', disabled = false, pressed = null, text = true} = {}) =>
-  `<button type="button" data-take="${action}" title="${escape(title || label)}" aria-label="${escape(label)}"${pressed == null ? '' : ` aria-pressed="${pressed}"`}${disabled ? ' disabled' : ''}${text ? '' : ' class="icon-only"'}>${icon(glyph)}${text ? `<span class="label-text">${escape(label)}</span>` : ''}</button>`;
+const tool = (glyph, label, action, {title = '', disabled = false, pressed = null, text = true, shortcut = ''} = {}) =>
+  `<button type="button" data-take="${action}"${shortcut ? ` data-shortcut="${shortcut}"` : ''} title="${escape(title || label)}" aria-label="${escape(label)}"${pressed == null ? '' : ` aria-pressed="${pressed}"`}${disabled ? ' disabled' : ''}${text ? '' : ' class="icon-only"'}>${icon(glyph)}${text ? `<span class="label-text">${escape(label)}</span>` : ''}</button>`;
 
 // A take: the capture's recorded events (frozen), its performed notes, the draft history and page-local view state.
 // `sound` is the identity of the sound the capture was played on ({kind, key, name, family}); its previews are
@@ -467,11 +468,11 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
         <output class="editor-time" data-take-time>${clock(position())}</output></span>
       <span class="toolbar-divider"></span>
       <span class="lab-group" role="group" aria-label="Edit the notes">
-        ${tool('undo', 'Undo', 'undo', {text: false, disabled: !t.past.length, title: 'Undo the last local edit (Ctrl+Z)'})}
-        ${tool('redo', 'Redo', 'redo', {text: false, disabled: !t.future.length, title: 'Redo (Ctrl+Shift+Z)'})}
+        ${tool('undo', 'Undo', 'undo', {text: false, disabled: !t.past.length, title: 'Undo the last local edit', shortcut: 'capture.undo'})}
+        ${tool('redo', 'Redo', 'redo', {text: false, disabled: !t.future.length, title: 'Redo', shortcut: 'capture.redo'})}
         ${tool('restart', 'Restore', 'restore', {disabled: !diff, title: 'Return to the notes as played (one undoable edit)'})}
         ${tool('delete', 'Remove', 'remove', {disabled: !sel, title: 'Remove the selected notes (Delete)'})}
-        ${tool('duplicate', 'Duplicate', 'duplicate', {disabled: !sel, title: 'Copy the selected notes to just after them (Ctrl+D)'})}
+        ${tool('duplicate', 'Duplicate', 'duplicate', {disabled: !sel, title: 'Copy the selected notes to just after them', shortcut: 'capture.duplicate'})}
         ${tool('split', 'Cut passage', 'cut', {disabled: !t.range, title: 'Remove the selected passage: notes starting in it go, notes sounding into it end at its start'})}
         <label class="choice" title="After a cut or a duplicate, move later notes so no gap or overlap is left"><input type="checkbox" name="take-close" ${t.close ? 'checked' : ''}> Close gap</label>
         ${tool('end', 'Trim silence', 'trim', {disabled: !t.present.notes.length, title: 'Remove the silence before the first note and after the last'})}</span>
@@ -859,13 +860,13 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     if (!t || !event.target.closest?.('[data-take-scroll]')) return;
     const mod = event.ctrlKey || event.metaKey, key = event.key;
     let handled = true;
-    if (mod && key.toLowerCase() === 'z') event.shiftKey ? redo() : undo();
-    else if (mod && key.toLowerCase() === 'y') redo();
-    else if (mod && key.toLowerCase() === 'd') act('duplicate');
+    if (matches(event, 'capture.undo')) undo();
+    else if (matches(event, 'capture.redo')) redo();
+    else if (matches(event, 'capture.duplicate')) act('duplicate');
     else if (mod && key.toLowerCase() === 'a') { t.selection = t.present.notes.map(n => n.id); draw(); }
     else if (key === 'Delete' || key === 'Backspace') { if (t.selection.length) act('remove'); else if (t.range) act('cut'); }
     else if (key === 'Escape') { t.selection = []; t.range = null; say(''); draw(); }
-    else if (key === ' ' && !mod) playPause();
+    else if (matches(event, 'capture.play')) playPause();
     else if (['ArrowLeft', 'ArrowRight'].includes(key) && t.selection.length) {
       const dt = (key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.1 : 0.01);
       attempt(() => commit(take.move(t.present, t.selection, {dt}), `Moved ${fixed(dt)} s (local edit).`));

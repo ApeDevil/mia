@@ -54,7 +54,7 @@ export function createArrangementCreator({currentDetail, snap, begin, loadTarget
   function rowMarkup(detail, empty) {
     if (!writable(detail)) return '';
     return `<div class="arrange-row lane-row create-row${empty ? ' empty-arrangement' : ''}">
-      <button type="button" class="track-head create-head" data-doc="studio.create" data-action="arrangement-create" data-track="" data-beat="${beatOf(detail)}" aria-label="${escape(describe(detail.project, '', beatOf(detail)))}">
+      <button type="button" class="track-head create-head" data-doc="studio.create" data-action="arrangement-create" data-shortcut="track.add" data-track="" data-beat="${beatOf(detail)}" aria-label="${escape(describe(detail.project, '', beatOf(detail)))}">
         <i class="stripe" aria-hidden="true"></i>${icon('add')}<span class="name"><strong>Add</strong><small>Voice · LYNXtone · Beat Maker</small></span></button>
       <div class="track-lane create-lane" data-create-lane>${empty ? '<span class="create-hint" aria-hidden="true">Choose where the music starts</span>' : ''}${controlMarkup(detail, '')}</div></div>`;
   }
@@ -98,7 +98,7 @@ export function createArrangementCreator({currentDetail, snap, begin, loadTarget
     menu.setAttribute('aria-label', describe(p, trackId, beat));
     menu.innerHTML = `<p class="create-menu-where" aria-hidden="true">${icon('pin')}<span>${escape(where(p, beat))}${trackId ? ` · ${escape(trackName(p, trackId) || trackId)}` : ''}</span></p>
       ${CREATE_TOOLS.map(tool => `<button type="button" role="menuitem" data-create-tool="${tool.id}">${icon(tool.glyph)}
-        <span><strong>${escape(tool.label)}</strong><small>${escape(tool.does)} · on ${escape(targets[tool.id].label)}</small>${targets[tool.id].missing ? `<small class="create-missing">${escape(targets[tool.id].missing)}</small>` : ''}</span></button>`).join('')}`;
+        <span><strong>${escape(tool.label)}</strong><small>${escape(tool.does)} · on ${escape(targets[tool.id].label)}</small>${targets[tool.id].missing ? `<small class="create-missing">${escape(targets[tool.id].missing)}</small>` : ''}</span><span class="menu-keycap" data-keycap="tool.${tool.id}" hidden></span></button>`).join('')}`;
     offer = {beat, targets, project: p.id};
     document.body.append(menu);
     const box = control.getBoundingClientRect(), size = menu.getBoundingClientRect();

@@ -521,9 +521,36 @@ label.choice { display:flex; gap:6px; align-items:center; flex-wrap:wrap }
 
 /* Keyboard shortcut sheet */
 .shortcut-sheet { position:fixed; inset:0; z-index:300; display:grid; place-items:center; background:var(--scrim) }
-.shortcut-sheet > div { width:min(560px,92vw); max-height:82vh; overflow:auto; background:var(--surface-panel); border:1px solid var(--border-strong); border-radius:var(--radius-lg); padding:16px; box-shadow:var(--shadow-pop) }
-.shortcut-sheet dl { display:grid; grid-template-columns:auto 1fr; gap:5px 14px; font-size:var(--text-md) }
-.shortcut-sheet dt { text-align:right }
+.shortcut-panel { display:grid; grid-template-rows:auto auto auto minmax(0,1fr) auto; gap:var(--space-2); width:min(760px,94vw); max-height:86vh; overflow:hidden; background:var(--surface-panel); border:1px solid var(--border-strong); border-radius:var(--radius-lg); padding:16px; box-shadow:var(--shadow-pop) }
+.shortcut-panel h2 { display:flex; align-items:center; gap:8px }
+.shortcut-search { display:flex; align-items:center; gap:8px }
+.shortcut-search input { flex:1 }
+.shortcut-status { min-height:1.2em; margin:0 }
+.shortcut-groups { overflow:auto; display:grid; gap:var(--space-2); padding-right:4px }
+.shortcut-group h3 { margin:0 0 4px; font-size:var(--text-sm); color:var(--text-2) }
+.shortcut-group ul { list-style:none; margin:0; padding:0; display:grid; gap:2px }
+.shortcut-row { display:grid; grid-template-columns:18px minmax(0,1fr) auto auto; align-items:center; gap:10px; padding:4px 6px; border-radius:var(--radius-sm) }
+.shortcut-row.fixed { grid-template-columns:18px minmax(0,1fr) auto auto }
+.shortcut-row.fixed > .shortcut-what { grid-column:2 }
+.shortcut-row:hover { background:var(--surface-hover) }
+.shortcut-what { display:grid; gap:1px; min-width:0 }
+.shortcut-what small { color:var(--text-3); font-size:var(--text-xs) }
+.shortcut-keys { display:flex; flex-wrap:wrap; align-items:center; gap:4px; justify-content:flex-end }
+.shortcut-edit { display:flex; gap:4px }
+.shortcut-edit button { padding:2px 8px }
+.shortcut-capture { width:12em; font:var(--text-xs) var(--font-code) }
+.shortcut-clash { display:flex; align-items:center; gap:6px; margin:0; color:var(--state-warning) }
+.shortcut-foot { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2) }
+.shortcut-foot p { margin:0; font-size:var(--text-xs) }
+.shortcut-foot button { white-space:nowrap }
+.shortcut-row.fixed .shortcut-what { font-size:var(--text-sm); color:var(--text-2) }
+.keycap { display:inline-flex; gap:2px; border:0; padding:0; background:transparent; box-shadow:none }
+.keycap-or { color:var(--text-3); font-size:var(--text-xs); margin:0 4px }
+.action-tip { position:fixed; z-index:320; display:flex; align-items:center; gap:8px; max-width:min(360px,92vw); padding:4px 8px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--surface-panel); color:var(--text); font-size:var(--text-xs); box-shadow:var(--shadow-pop); pointer-events:none }
+.action-tip[hidden] { display:none }
+.docs-keys { display:flex; flex-wrap:wrap; align-items:center; gap:6px; color:var(--text-2) }
+.create-menu [role=menuitem]:has(.menu-keycap:not([hidden])) { grid-template-columns:18px minmax(0,1fr) auto }
+.create-menu .menu-keycap { display:flex; align-self:center }
 kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong); border-bottom-width:2px; border-radius:var(--radius-sm); padding:0 5px; background:var(--surface-raised); color:var(--text) }
 .track-colour { display:grid; gap:4px; margin:4px 0 10px }
 .swatches { display:flex; flex-wrap:wrap; gap:4px }
