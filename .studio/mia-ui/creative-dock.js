@@ -44,7 +44,7 @@ const VOICE_SIDES = Object.freeze(['capture', 'takes']);
 const TRACE_LENGTH = 240;
 const WAVE_BINS = 480;
 export const DOCK_TOOLS = Object.freeze([['keyboard', 'LYNXtone', 'lynx'], ['microphone', 'Voice', 'microphone'], ['beats', 'Beat Maker', 'beats']]);
-const EXPANDS = Object.freeze({keyboard: ['Full Keyboard', 'Open the full Keyboard workspace'], microphone: ['Sample Lab', 'Open Sample Lab']});
+const EXPANDS = Object.freeze({keyboard: ['Full Keyboard', 'Give the centre to the Keyboard and show its profile in the inspector'], microphone: ['Sample Lab', 'Open Sample Lab']});
 const clock = seconds => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(2).padStart(5, '0')}`;
 const round = value => Math.round(value * 1000) / 1000;
 const stamp = () => new Date().toTimeString().slice(0, 5);
@@ -381,7 +381,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
           <button type="button" data-dock="insert-selection" ${chosen ? `title="${escape(`Insert at the start of ${chosen.label}`)}"` : 'disabled title="Select a Clip, Audio Clip or Section first"'}>${icon('clip')}<span class="label-text">Selection</span></button>
         </div>
         <span class="dock-spacer"></span>
-        ${expand ? `<button type="button" data-dock="expand" title="${escape(expand[1])}; the draft stays">${icon('fit')}<span class="label-text">${escape(expand[0])}</span></button>` : ''}
+        ${expand ? `<button type="button" data-dock="expand" data-tool="${tool}" title="${escape(expand[1])}; the draft stays">${icon('fit')}<span class="label-text">${escape(expand[0])}</span></button>` : ''}
         ${collapsed ? '' : `<button type="button" class="icon-only" data-dock="focus" data-shortcut="tool.focus" aria-pressed="${proportions.focused(tool)}" aria-label="Focus the tool" title="${proportions.focused(tool) ? 'Show the arrangement again' : 'Give the whole workspace to the tool'}">${icon('focus')}</button>
         <button type="button" class="icon-only" data-dock="reset-size" aria-label="Reset the proportions" title="Reset the arrangement and tool proportions">${icon('reset-layout')}</button>`}
         <button type="button" class="icon-only" data-dock="collapse" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand the dock' : 'Collapse the dock'}" title="${collapsed ? 'Expand' : 'Collapse'}">${icon(collapsed ? 'expand-up' : 'collapse')}</button>
@@ -766,7 +766,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     root.classList.toggle('collapsed', collapsed);
     root.dataset.area = TOOL_AREAS[tool];
     root.innerHTML = `<div data-dock-bar></div><div class="creative-dock-body" data-dock-body ${collapsed ? 'hidden' : ''}>
-      <div data-dock-keyboard ${tool === 'keyboard' ? '' : 'hidden'}></div>${voiceDeskMarkup()}<div data-dock-beats ${tool === 'beats' ? '' : 'hidden'}></div></div>`;
+      <div id="keyboard-panel" data-dock-keyboard ${tool === 'keyboard' ? '' : 'hidden'}></div>${voiceDeskMarkup()}<div data-dock-beats ${tool === 'beats' ? '' : 'hidden'}></div></div>`;
     keyboardHost = root.querySelector('[data-dock-keyboard]');
     paintBar();
   }

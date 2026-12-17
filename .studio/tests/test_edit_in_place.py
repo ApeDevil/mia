@@ -31,7 +31,7 @@ def test_double_click_enter_and_the_inspector_share_one_path():
     assert "editInPlace(block)" in dblclick.split("});", 1)[0]
     assert "event.key==='Enter'" in app and "getAttribute('aria-pressed')==='true'" in app
     detail = app[app.index("'open-detail':()=>{"):app.index("'run-monitor':")]
-    assert "editInPlace(block)" in detail and "navigate('Studio','Editor')" in detail
+    assert "editInPlace(block)" in detail and "navigate(" not in detail
 
 
 def test_a_placed_rhythm_opens_the_beat_maker_and_returns_to_its_clip():

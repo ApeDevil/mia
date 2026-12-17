@@ -209,7 +209,9 @@ async function main() {
 
     // ---- Arrangement: the dock's LYNXtone ------------------------------------------------------------------
     const D = '#creative-dock';
-    await page.goto(`${appURL}#studio?view=Arrangement&project=${project}`);
+    await page.evaluate(() => { localStorage.removeItem('mia:studio-layout'); localStorage.removeItem('mia:creative-dock'); });
+    await page.evaluate(p => { location.hash = `#studio?view=Arrangement&project=${p}`; }, project);
+    await page.reload();
     await page.waitForSelector('#arrangement-scroll');
     await freeWorkspace('#arrangement-scroll');
     await page.focus('.create-lane .lane-create');

@@ -2,7 +2,7 @@
 // The unified Studio interaction model (issue 144) on synthetic projects: the open tool in the address without history
 // entries, one tool switch, the selected Track as the tool's target, focus returning to where a tool was opened, the
 // song's context (transport position, selection, zoom, scroll, drafts) kept across tools, views and projects, and the
-// legacy Studio views still reachable. Run against a disposable workspace:
+// retired Studio views arriving in the Arrangement. Run against a disposable workspace:
 //   MIA_UI_URL=http://127.0.0.1:8791/ MIA_THEME=dark MIA_VIEWPORT=1280x900 node verify-studio-model.cjs
 // It creates projects titled "Model song <time>" and "Model other <time>" and renders the first once.
 const {chromium} = require('playwright');
@@ -98,7 +98,7 @@ async function main() {
     // ---- One Studio entry: the song, no tool, and the address in its old form.
     await openStudio(`project=${song}`);
     await freeLane();
-    check('Studio without a view opens the Arrangement of the project', await page.getAttribute('[data-action=studio-mode][data-value=Arrangement]', 'aria-pressed') === 'true');
+    check('Studio without a view opens the Arrangement of the project', await page.isVisible('#arrangement-scroll') && !(await page.$('[data-action=studio-mode]')));
     check('no tool is open and the address names none', !(await dock()).open && !(await route()).tool && !(await page.$(D)));
 
     // The song's context: a cued render position, a selected Clip, a zoomed and scrolled timeline.
@@ -183,19 +183,19 @@ async function main() {
     check('fixture: a keyboard draft of two notes', (await dock()).keyboard?.count === 2, JSON.stringify((await dock()).keyboard));
     await page.keyboard.press('Escape').catch(() => {});
 
-    // ---- Views are history; the Arrangement's context survives them. (Focusing the lane + scrolled the timeline to it.)
+    // ---- Destinations are history; the Arrangement's context survives them. (Focusing the lane + scrolled the timeline to it.)
     await page.evaluate(left => { document.getElementById('arrangement-scroll').scrollLeft = left; }, context.left);
     await settle(150);
     entries = await depth();
-    await page.click('[data-action=studio-mode][data-value=Mixer]');
-    await page.waitForSelector('#stem-controls');
-    check('a Studio view is a history entry and carries no tool', await depth() === entries + 1 && (await route()).view === 'Mixer' && !(await route()).tool, JSON.stringify(await route()));
+    await page.click('#nav [data-value=Library]');
+    await page.waitForFunction(() => location.hash.startsWith('#library'));
+    check('another destination is a history entry and carries no tool', await depth() === entries + 1 && !(await route()).tool, JSON.stringify(await route()));
     await page.goBack();
     await page.waitForSelector('#arrangement-scroll');
     await page.waitForSelector(`${D} [data-dock-keyboard]:not([hidden])`);
     await settle(400);
     check('Back returns to the Arrangement with its open tool', (await route()).view === 'Arrangement' && (await route()).tool === 'keyboard' && (await dock()).tool === 'keyboard', JSON.stringify(await route()));
-    await sameContext('a visit to the Mixer and Back');
+    await sameContext('a visit to the Library and Back');
     check('the keyboard draft is still there', (await dock()).keyboard?.count === 2 && Boolean(await page.$('#draft-lane [data-draft=keyboard]')));
 
     // ---- Switching project: each project keeps its own view of the song; the open tool follows.
@@ -229,16 +229,18 @@ async function main() {
     await page.click(`${D} [data-dock=close]`);
     await closedTool();
 
-    // ---- Legacy Studio views stay reachable until P13; a tool belongs only to the Arrangement.
-    const legacy = {Editor: '.editor-page', Keyboard: '#keyboard-panel', Mixer: '#stem-controls', Review: '.studio-page'};
-    for (const [name, selector] of Object.entries(legacy)) {
+    // ---- Retired Studio views (P13) arrive in the Arrangement; verify-studio-parity.cjs checks each place.
+    const retired = {Editor: '#detail-dock:not([hidden])', Keyboard: '#keyboard-panel [data-kb-main]', Mixer: '#mixer-dock', Review: '#inspector .review-inspector'};
+    for (const [name, selector] of Object.entries(retired)) {
       await openStudio(`view=${name}&project=${song}`, selector);
-      check(`#studio?view=${name} still opens the ${name} view`, await page.getAttribute(`[data-action=studio-mode][data-value=${name}]`, 'aria-pressed') === 'true');
+      check(`#studio?view=${name} arrives in the Arrangement`, (await route()).view === 'Arrangement' && !(await page.$('[data-action=studio-mode]')), JSON.stringify(await route()));
+      if (name === 'Keyboard') { await page.click(`${D} [data-dock=close]`); await closedTool(); }
     }
-    await openStudio(`view=Mixer&project=${song}&tool=beats`, '#stem-controls');
-    check('a tool named outside the Arrangement is ignored', !(await page.$(D)) && !(await dock()).open);
+    await openStudio(`view=Mixer&project=${song}&tool=beats`, '#mixer-dock');
+    check('a tool named with a retired view is ignored', !(await page.$(D)) && !(await dock()).open);
+    await page.click('#mixer-dock [data-action=panel][data-value=mixer]');
     await openStudio(`view=Piano&project=${song}`);
-    check('an unknown Studio view opens the Arrangement', await page.getAttribute('[data-action=studio-mode][data-value=Arrangement]', 'aria-pressed') === 'true');
+    check('an unknown Studio view opens the Arrangement', (await route()).view === 'Arrangement');
     await page.goto(`${appURL}#home`);
     await page.waitForFunction(() => location.hash.startsWith('#projects'));
     check('the retired #home still resolves to Projects', true);

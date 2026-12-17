@@ -340,14 +340,14 @@ async function main() {
     await page.click(`[data-action=creative-dock][data-value=keyboard]`);
     await page.waitForSelector(`${D} [data-kb-surface]`);
     await page.click(`${D} .creative-dock-bar [data-dock=expand]`);
-    await page.waitForSelector('#keyboard-panel [data-kb-surface]');
+    await page.waitForSelector('#inspector [data-kb-inspector]');
     const full = await page.evaluate(() => globalThis.miaKeyboardProbe.take());
     check('the full Keyboard continues the dock\'s capture', full && full.notes?.length === 1, JSON.stringify(full?.notes));
-    check('the full Keyboard has its own inspector context again', Boolean(await page.$('#inspector [data-kb-inspector]')));
-    // Deep links keep working.
+    check('the full Keyboard shows the keyboard profile in the inspector', Boolean(await page.$('#inspector [data-kb-inspector]')) && Boolean(await page.$('.studio-center.tool-focused')));
+    // Old deep links arrive in the Arrangement.
     await page.goto(`${appURL}#studio?view=Editor&project=${song}`);
-    await page.waitForSelector('.editor-page');
-    check('existing deep links open their views without the dock', !(await page.$(D)));
+    await page.waitForSelector('#detail-dock:not([hidden])');
+    check('an old Editor link opens the detail editor in the Arrangement', /view=Arrangement/.test(await page.evaluate(() => location.hash)));
     await open(song);
     await page.waitForSelector(`${D} [data-kb-surface]`);
     check('the dock reopens as it was left', (await dock()).open && (await dock()).tool === 'keyboard');

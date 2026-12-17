@@ -78,7 +78,7 @@ async function main() {
       await page.waitForFunction(() => Boolean(document.getElementById('app-version')?.textContent));
       await page.evaluate(() => { localStorage.removeItem('mia:keyboard-settings'); localStorage.removeItem('mia:creative-dock'); localStorage.removeItem('mia:studio-layout'); localStorage.removeItem('mia:keyboard-sides'); });
 
-      for (const [state, project, scope] of [['dock-song', song, '#creative-dock'], ['dock-empty', empty, '#creative-dock'], ['keyboard', song, '#keyboard-panel']]) {
+      for (const [state, project, scope] of [['dock-song', song, '#creative-dock'], ['dock-empty', empty, '#creative-dock'], ['full-keyboard', song, '#keyboard-panel']]) {
         const label = `${size} ${state}`;
         if (scope === '#creative-dock') {
           await page.goto(`${appURL}#studio?view=Arrangement&project=${project}`);

@@ -69,7 +69,7 @@ async function main() {
     // ---- Understanding: functional harmony, cadences and voice leading sit beside the 0.7 readings.
     await page.click('#nav [data-value=Studio]');
     await page.waitForSelector('.music-block[data-command=clip][data-value=c-motif-1]');
-    await page.click('[data-action=studio-mode][data-value=Arrangement]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Arrangement');
     await page.click('.music-block[data-command=clip][data-value=c-motif-1]');
     await open('understanding');
     await page.click('#understanding-body [data-action=understanding][data-value=analyse]');
@@ -83,7 +83,7 @@ async function main() {
     await shot('understanding-harmony');
 
     // ---- Editor: Harmonize the selected placed melody, then a bass line from that Proposal.
-    await page.click('[data-action=studio-mode][data-value=Editor]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Editor');
     await page.waitForSelector('details[data-disclosure=creative]');
     await open('creative');
     const before = await page.locator('.understanding-source').first().textContent().catch(() => '');

@@ -228,7 +228,7 @@ th { color:var(--text-3); font-weight:600; font-size:var(--text-sm) }
 .studio-heading-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
 .project-select select { max-width:220px; min-height:29px }
 .studio-switcher { display:flex; flex-wrap:nowrap; align-items:center; justify-content:space-between; gap:var(--bar-gap); padding:var(--bar-pad); border-bottom:1px solid var(--border) }
-.studio-switcher .tools,.studio-switcher .workspace-tabs { margin:0 }
+.studio-switcher .tools { margin:0 }
 .studio-panel-actions button { color:var(--text-2); background:transparent; border-color:transparent }
 .studio-panel-actions button[aria-expanded=true] { color:var(--text); background:var(--surface-raised); border-color:var(--border) }
 .studio-body { display:flex; flex:1; min-height:0; min-width:0 }
@@ -301,13 +301,6 @@ th { color:var(--text-3); font-weight:600; font-size:var(--text-sm) }
 .playhead-layer { position:absolute; left:var(--track-width); inset-block:0; width:calc(100% - var(--track-width)); pointer-events:none; z-index:4 }
 #arrangement-playhead { position:absolute; inset-block:0; width:2px; background:var(--playhead) }
 .detail-dock { flex:0 0 min(var(--editor-height,260px),55%); min-height:100px; overflow:auto; position:relative; padding:var(--panel-pad); border-top:1px solid var(--border-strong); background:var(--area-base) }
-.studio-page { flex:1; min-height:0; overflow:auto; padding:12px }
-.editor-page { display:grid; grid-template-columns:minmax(165px,26%) minmax(0,1fr); gap:12px; align-items:start }
-.editor-page > .surface .grid { grid-template-columns:1fr }
-@media (min-width:881px) {
-  /* Keep the Pattern list beside long editor content instead of leaving an empty column. */
-  .editor-page > .surface { position:sticky; top:0; max-height:calc(100dvh - 190px); overflow:auto }
-}
 .piano-scroll { max-height:240px; overflow:auto; border:1px solid var(--border); border-radius:var(--radius-sm); margin:8px 0; background:var(--surface-lane) }
 .piano-roll { min-width:var(--roll-width) }
 .piano-row { display:grid; grid-template-columns:64px 1fr; min-height:20px; border-bottom:1px solid var(--border-subtle) }
@@ -323,8 +316,6 @@ th { color:var(--text-3); font-weight:600; font-size:var(--text-sm) }
 .lyric { color:var(--voice-ink) }
 .channels,.review-candidates { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr)); gap:8px }
 .channel { background:var(--surface-panel); border:1px solid var(--border-subtle); border-top:3px solid var(--tag,var(--fam-mark,var(--border))); border-radius:var(--radius); padding:10px }
-.review-layout { display:grid; gap:14px }
-.review-state { display:flex; align-items:center; justify-content:space-between }
 .review-candidates { grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr)) }
 
 /* Transport */
@@ -382,7 +373,6 @@ th { color:var(--text-3); font-weight:600; font-size:var(--text-sm) }
   .local-status { display:none }
   .inspect { flex-basis:clamp(170px,var(--inspector-width,288px),37%) }
   #workspace-content { padding:12px }
-  .editor-page { grid-template-columns:1fr }
   .studio-heading-actions { justify-content:flex-end }
   .transport { grid-template-columns:minmax(64px,145px) auto minmax(78px,1fr) minmax(43px,85px); gap:6px; padding-inline:7px }
   #monitor,.context-revision { display:none }
@@ -562,7 +552,6 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .channel .section-heading > .icon { color:var(--fam-mark,var(--text-3)) }
 .card-kind { display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:2px }
 .grid > .card[class*=" f-"] { border-top:3px solid var(--fam-mark) }
-@media (max-width:1500px) { .studio-panel-actions .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0) } }
 .studio-panel-actions { flex-wrap:nowrap; min-width:0 }
 /* Focus ring wins over component shadows; a selected and focused item shows both cues. */
 :is(button,.music-block,.track-head,.graph-node,.piano-event,.section-marker,.swatch):focus-visible { outline:2px solid var(--focus); outline-offset:2px; box-shadow:0 0 0 4px var(--focus-halo) }
@@ -634,7 +623,7 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .mixer-status,.mixer-pending { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:6px 0 }
 .mixer-pending { padding:6px 8px; border:1px dashed var(--border-strong); border-radius:var(--radius); background:var(--surface-raised) }
 .badge.pending { color:var(--text); border-style:dashed }
-#production-mixer-root,.production-mixer,.studio-page > * { min-width:0; max-width:100% }
+#production-mixer-root,.production-mixer { min-width:0; max-width:100% }
 .mixer-strips { display:flex; gap:6px; overflow-x:auto; padding:2px 2px 10px; align-items:stretch }
 .strip { position:relative; flex:0 0 112px; display:flex; flex-direction:column; gap:5px; background:var(--surface-panel); border:1px solid var(--border-subtle);
   border-top:3px solid var(--tag,var(--fam-mark,var(--border))); border-radius:var(--radius); padding:6px; font-size:var(--text-sm); min-width:0 }
@@ -718,14 +707,6 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 
 /* ---- Review comparison ---- */
 .table-scroll { overflow-x:auto }
-.review-table { width:100%; border-collapse:collapse; font-size:var(--text-sm) }
-.review-table th,.review-table td { padding:5px 7px; border-bottom:1px solid var(--border-subtle); text-align:left; vertical-align:top }
-.review-table thead th { font-size:var(--text-xs); color:var(--text-2); font-weight:600; white-space:nowrap }
-.review-table .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap }
-.review-table .historical-row th,.review-table .historical-row td.num { color:var(--text-3) }
-.review-table th[scope=row] { min-width:13em }
-.review-table .row-actions { display:flex; flex-wrap:wrap; gap:3px; min-width:8.5em }
-.review-table .row-actions button { min-height:24px; padding:1px 7px }
 .candidate-name { display:block; font-weight:600 }
 .candidate-details summary { font-size:var(--text-xs); color:var(--text-3); font-weight:400 }
 .candidate-details[open] { min-width:300px }
@@ -918,8 +899,6 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .workspace-location.warning { margin:0 0 12px; color:var(--state-warning) }
 
 /* Studio Keyboard (#37): musical keys, the physical diagram and capture. */
-.keyboard-page { display:grid; gap:var(--space-3); align-content:start; container:keyboard-page / size }
-.keyboard-page .kb-play { --kb-height:calc(100cqh - 2 * 12px) }
 .kb-play.enabled { box-shadow:inset 0 0 0 2px var(--focus) }
 .kb-surface { border:1px solid var(--border-subtle); border-radius:var(--radius); background:var(--surface-sunken); padding:var(--space-2); overflow-x:auto }
 .kb-surface:focus-visible { outline:2px solid var(--focus); outline-offset:2px }
@@ -958,12 +937,8 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .graph-head-row > .tools, .graph-head-row > form { margin-block:4px }
 .graph-head button .icon { width:var(--icon-size-compact); height:var(--icon-size-compact) }
 
-/* Responsive view tabs: below 1180 px the Studio modes, and below 880 px every workspace's view tabs, keep the
-   label of the current view and show the others as icons with their name in the tooltip and accessible name. */
-@media (max-width:1180px) {
-  .studio-switcher .workspace-tabs button:not([aria-pressed=true]) .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
-  .studio-switcher .workspace-tabs button { padding-inline:8px }
-}
+/* Below 880 px every workspace's view tabs keep the label of the current view and show the others as icons with
+   their name in the tooltip and accessible name. */
 @media (max-width:880px) {
   .workspace-bar .workspace-tabs button:not([aria-pressed=true]) .label-text, .library-controls .workspace-tabs button:not([aria-pressed=true]) .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
   .workspace-bar .workspace-tabs button, .library-controls .workspace-tabs button { padding-inline:8px }
@@ -1035,7 +1010,6 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
   .kb-centre .ta-line { height:54px }
   .kb-centre .ta-name { top:36px }
 }
-@container keyboard-page (max-height:340px) { .kb-centre .ta-gaps, .kb-centre .ta-caption { display:none } }
 .kb-device { display:inline-flex; align-items:center; gap:6px; min-width:0; font-weight:600 }
 .kb-sound-host { display:inline-flex; min-width:0 }
 /* The Instrument selector (#58): an icon and the current sound's name; the menu lists real Instruments with readiness. */
@@ -1615,7 +1589,6 @@ button.beat-ring-name { background:transparent; border-color:transparent; paddin
 .studio-view { container:studio / inline-size }
 .studio-tools { display:flex; align-items:center; gap:2px }
 .studio-panel-actions .dock-action { white-space:nowrap }
-.studio-switcher .workspace-tabs { flex-wrap:nowrap }
 .arrangement-tools { gap:0; row-gap:2px }
 .toolbar-group { display:flex; align-items:center; gap:2px; padding-inline:6px; min-width:0 }
 .toolbar-group:first-child { padding-left:0 }
@@ -1660,12 +1633,12 @@ button.beat-ring-name { background:transparent; border-color:transparent; paddin
 .studio-center.mixer-expanded > :is(.arrangement-scroll,.detail-dock) { display:none }
 .track-mix-panel { margin-top:var(--space-3); padding-top:var(--space-2); border-top:1px solid var(--border-subtle) }
 .track-mix-panel h3 { display:flex; align-items:center; gap:6px; margin:0 0 var(--space-2); font-size:var(--text-md) }
+@container studio (max-width:1040px) {
+  .studio-panel-actions > button:not(.dock-action) .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
+}
 @container studio (max-width:1320px) {
-  .studio-switcher .workspace-tabs button:not([aria-pressed=true]) .label-text,
-  .studio-panel-actions > button:not(.dock-action) .label-text,
   .arrangement-tools .overlay-toggle .label-text,
   .arrangement-tools .snap-select .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
-  .studio-switcher .workspace-tabs button { padding-inline:8px }
   .studio-switcher .project-select select { max-width:150px }
   .arrangement-tools .performance-select select,.arrangement-tools .production-select select { max-width:118px }
 }
@@ -1676,7 +1649,8 @@ button.beat-ring-name { background:transparent; border-color:transparent; paddin
 
 /* Review in the Arrangement: the inspector view, the render control and the render level row. */
 .inspector-views { display:flex; margin:0 0 var(--space-2) }
-.inspector-views .workspace-tabs { margin:0 }
+.inspector-views .workspace-tabs { margin:0; flex-wrap:nowrap }
+.inspector-views .workspace-tabs:has(> :nth-child(3)) button:not([aria-pressed=true]) .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
 .review-inspector { display:grid; gap:var(--space-2); margin:0 calc(-1 * var(--space-3)); padding:var(--space-2) var(--space-3); background:var(--area-base) }
 .review-section > summary { display:flex; align-items:center; gap:6px; font:var(--type-panel-title); cursor:pointer }
 .review-section > summary > span { flex:1 1 auto; min-width:0 }

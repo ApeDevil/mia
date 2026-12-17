@@ -29,10 +29,10 @@ const check = (name, ok, detail = '') => {
 const views = [
   ['Projects', `#projects?project=${project}`, '#project-results, .projects-empty'],
   ['Studio · Arrangement', `#studio?view=Arrangement&project=${project}`, '#arrangement-scroll'],
-  ['Studio · Editor', `#studio?view=Editor&project=${project}`, '.studio-page'],
-  ['Studio · Keyboard', `#studio?view=Keyboard&project=${project}`, '.keyboard-page'],
-  ['Studio · Mixer', `#studio?view=Mixer&project=${project}`, '.studio-page'],
-  ['Studio · Review', `#studio?view=Review&project=${project}`, '.studio-page'],
+  ['Studio · detail editor', `#studio?view=Editor&project=${project}`, '#arrangement-scroll'],
+  ['Studio · Full Keyboard', `#studio?view=Keyboard&project=${project}`, '#keyboard-panel [data-kb-main]'],
+  ['Studio · Mixer', `#studio?view=Mixer&project=${project}`, '#arrangement-scroll'],
+  ['Studio · Review', `#studio?view=Review&project=${project}`, '#arrangement-scroll'],
   ['Library · Sounds', '#library', '#library-content'],
   ['Library · Atlas', '#library?view=Atlas', '#library-content'],
   ['Library · Patterns', `#library?kind=pattern&project=${project}`, '#library-content'],
@@ -161,12 +161,13 @@ async function main() {
     const useSound = await page.evaluate(() => document.querySelector('#inspector [data-action=use-sound] svg.icon path')?.getAttribute('d'));
     check('"Add to Studio" and "Use in Studio" share one glyph', useSound && useSound === sameGlyph.sampleStudio, `${useSound} ${sameGlyph.sampleStudio}`);
 
-    // ---- Studio modes: icon and label tabs that switch the mode; Render keeps its icon and text.
+    // ---- Studio has no row of views: the Mixer opens under the song; Render keeps its icon and text.
     await page.evaluate(value => { location.hash = value; }, `#studio?view=Arrangement&project=${project}`);
     await settle();
-    await page.click('.studio-switcher .workspace-tabs button:has-text("Mixer")');
+    check('Studio shows no row of views', await page.locator('[data-action=studio-mode], .studio-switcher .workspace-tabs').count() === 0);
+    await page.click('#mixer-toggle');
     await settle();
-    check('a Studio mode tab switches the mode', await page.evaluate(() => location.hash.includes('view=Mixer')));
+    check('the Mixer opens under the song', await page.isVisible('#mixer-dock') && await page.isVisible('#arrangement-scroll'));
     const render = await page.evaluate(() => { const b = document.querySelector('#context-actions [data-action=render-project]');
       return b && {icon: Boolean(b.querySelector('svg.icon')), text: b.textContent.trim()}; });
     check('the Render action has an icon and a visible label', !render || (render.icon && render.text), JSON.stringify(render));

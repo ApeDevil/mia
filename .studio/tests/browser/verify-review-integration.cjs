@@ -89,7 +89,7 @@ async function main() {
   const open = async (route = 'Arrangement') => {
     await page.goto('about:blank');
     await page.goto(`${appURL}#studio?view=${route}&project=${project}`);
-    await page.waitForSelector(route === 'Arrangement' ? '#render-control [data-render-state]' : '.studio-page', {timeout: 20000});
+    await page.waitForSelector('#render-control [data-render-state]', {timeout: 20000});
     await page.waitForTimeout(300);
   };
   const writes = () => operations.filter(name => WRITES.test(name));
@@ -229,10 +229,12 @@ async function main() {
     await page.waitForSelector('#inspector .review-inspector');
     check('the Review tab brings Review back', (await s()).inspector.view === 'review');
 
-    // ---- The legacy Review view still holds every workflow until it is retired.
+    // ---- The retired Review address arrives at the Arrangement with Review in the inspector.
+    await page.click('#inspector [data-action=inspector-view][data-value=selection]');
     await open('Review');
-    check('the Review view keeps its table and Render', await page.locator('.review-table').count() === 1 && await page.locator('.review-state [data-action=render-project]').count() === 1);
-    check('the header keeps the render state outside the Arrangement', (await s()).header.badge);
+    await page.waitForSelector('#inspector .review-inspector');
+    check('the old Review address opens Review beside the song', (await s()).inspector.view === 'review' && !/view=Review/.test(page.url())
+      && await page.locator('#inspector .review-inspector [data-action=render-project]').count() + await page.locator('#render-control [data-action=render-project]').count() >= 1);
 
     // ---- Every window size: Review beside the song, nothing overflows or hides a control.
     for (const [width, height] of sizes) {

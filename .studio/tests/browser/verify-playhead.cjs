@@ -289,13 +289,13 @@ async function main() {
     check('past the last beat the playhead says it is in the tail', (await status()).includes('tail') && await lineFraction() === null, await status());
 
     // ---- The stem monitor: the same playhead and scrubbing through the temporary monitor strips.
-    await page.click('[data-action=studio-mode][data-value=Mixer]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Mixer');
     await page.waitForSelector('#monitor-prepare');
     await page.click('#monitor-prepare button');
     await page.waitForSelector('#monitor-load button.primary');
     await page.click('#monitor-load button.primary');
     await page.waitForSelector('[data-action=monitor-release]', {timeout: 20000});
-    await page.click('[data-action=studio-mode][data-value=Arrangement]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Arrangement');
     await page.waitForSelector('#arrangement-ruler');
     const deckFrom = (await probe('log')).length;
     await page.mouse.click(await rulerX(.25), y);

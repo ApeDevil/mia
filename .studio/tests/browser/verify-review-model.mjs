@@ -61,6 +61,7 @@ try {
   check('the path covers every column', levelPath([0, 1], 32).startsWith('M0,16.0L1,0.0L2,16'));
 
   check('the inspector shows the selection by default', inspectorView(null) === 'selection' && inspectorView('x') === 'selection' && inspectorView('review') === 'review');
+  check('the inspector shows the keyboard profile only while LYNXtone is open', inspectorView('keyboard', true) === 'keyboard' && inspectorView('keyboard', false) === 'selection' && inspectorView('keyboard') === 'selection');
   check('selecting in the song selects', ['clip', 'audioClip', 'phrase', 'track', 'section', 'tempoPoint'].every(selects) && !selects('jump_section') && !selects('zoom_in'));
 } finally {
   const passed = results.filter(item => item.ok).length;

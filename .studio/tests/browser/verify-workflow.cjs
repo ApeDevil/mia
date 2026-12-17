@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Integrated creative workflow (0.14) browser check: create a v2 draft in Projects, construct a native legato
-// Instrument (typed Core operations), compose in Studio Editor, meet the arrangement-end refusal and continue by
+// Instrument (typed Core operations), compose in Studio's detail editor, meet the arrangement-end refusal and continue by
 // appending a Section, render the selected Performance and a neutral alternative, then follow the render through
 // Review, the Mixer's stem monitor and navigation to Lab and back. Run against a disposable workspace:
 //   MIA_UI_URL=http://127.0.0.1:8791/ MIA_VIEWPORT=1280x720 MIA_THEME=light node verify-workflow.cjs
@@ -93,10 +93,10 @@ async function main() {
 
     // ---- Studio from the navigation: the route names a real Studio view (0.14 fix).
     await page.click('#nav [data-value=Studio]');
-    await page.waitForSelector('[data-action=studio-mode][data-value=Editor]');
+    await page.waitForSelector('#arrangement-scroll');
     const studioHash = await page.evaluate(() => location.hash);
     check('Studio navigation keeps a valid view and the project', !studioHash.includes('object') && studioHash.includes(`project=${project}`), studioHash);
-    await page.click('[data-action=studio-mode][data-value=Editor]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Editor');
     await composeForm('pattern_create').waitFor();
     await composeForm('pattern_create').locator('[name=name]').fill('Motif');
     await composeForm('pattern_create').locator('[name=duration]').fill('8');
@@ -126,13 +126,13 @@ async function main() {
     check('nothing was written by the refusal', (await inspect()).revision === beforeRefusal);
     await shot('refusal');
 
-    await page.click('[data-action=studio-mode][data-value=Arrangement]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Arrangement');
     await page.click('details.section-append summary');
     await composeForm('section_append').locator('[name=name]').fill('Verse');
     await composeForm('section_append').locator('[name=duration]').fill('8');
     await submit('section_append');
     await page.waitForFunction(() => Number(document.querySelector('#arrangement-ruler')?.dataset.beats) === 12);
-    await page.click('[data-action=studio-mode][data-value=Editor]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Editor');
     await composeForm('clip_place').waitFor();
     await composeForm('clip_place').locator('[name=track]').selectOption(track);
     const beforePlacement = (await inspect()).revision;
@@ -140,7 +140,7 @@ async function main() {
     await changed(beforePlacement);
     const placed = (await inspect()).project.clips;
     check('the Pattern is placed after the Section was appended', placed.length === 1 && placed[0].track === track);
-    await page.click('[data-action=studio-mode][data-value=Arrangement]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Arrangement');
     await page.waitForSelector('.music-block[data-command=clip]');
     await noHorizontalOverflow('Arrangement');
 
@@ -168,20 +168,20 @@ async function main() {
     await shot('arrangement-rendered');
 
     // ---- Review: the current candidate and the outdated alternative, with measurements.
-    await page.click('[data-action=studio-mode][data-value=Review]');
-    await page.waitForSelector('.review-table tbody tr');
-    const rows = await page.locator('.review-table tbody tr').allInnerTexts();
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Review');
+    await page.waitForSelector('#inspector .review-candidates li');
+    const rows = await page.locator('#inspector .review-candidates > li').allInnerTexts();
     const gentle = rows.find(row => row.includes('Gentle')), neutralRow = rows.find(row => row.includes('Neutral'));
     check('Review lists the selection and the alternative', rows.length === 2 && gentle && neutralRow, rows.map(row => row.split('\n')[0]).join(' / '));
     check('the selection is current and the alternative is named as such', !gentle.includes('Current alternative')
       && neutralRow.includes('Current alternative') && neutralRow.includes('another Performance is selected'), neutralRow);
-    check('Review offers to render again', (await page.locator('.review-state [data-action=render-project]').innerText()).trim() === 'Render again');
-    check('the candidate is pending artistic acceptance', (await page.locator('.review-state').innerText()).includes('Pending artistic acceptance'));
+    check('Review offers to render again', (await page.locator('#render-control [data-action=render-project]').innerText()).trim() === 'Render again');
+    check('the candidate is pending artistic acceptance', (await page.locator('#inspector .review-render-state').innerText()).includes('Pending artistic acceptance'));
     await noHorizontalOverflow('Review');
     await shot('review');
 
     // ---- Mixer: the stem monitor offers the current render, not an older one.
-    await page.click('[data-action=studio-mode][data-value=Mixer]');
+    await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, 'Mixer');
     await page.waitForSelector('#monitor-prepare select[name=run]');
     const offered = await page.locator('#monitor-prepare select[name=run] option:checked').innerText();
     check('the stem monitor offers the current render', offered.includes('current'), offered);
@@ -194,7 +194,7 @@ async function main() {
     await page.click('#nav [data-value=Studio]');
     await page.waitForSelector('#monitor-prepare');
     const back = await page.evaluate(() => location.hash);
-    check('Studio returns to the Mixer of the same project', back.includes('view=Mixer') && back.includes(`project=${project}`), back);
+    check('Studio returns to the same project with its Mixer open', back.includes(`project=${project}`) && await page.locator('#mixer-dock #monitor-prepare').count() === 1, back);
 
     // ---- Masters stays empty: a candidate is not an accepted Master.
     await page.click('#nav [data-value=Masters]');

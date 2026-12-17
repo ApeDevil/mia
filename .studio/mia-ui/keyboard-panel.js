@@ -8,7 +8,7 @@
 // transport's source and "All notes off" release everything. Auditioning never writes: only "Add notes" applies one
 // exact-revision composition batch (one revision, one undo step). Controller settings, calibrations and imported
 // keymaps are browser-local preferences and never reach the score or the server.
-import {escape, icon, preference, remember, resizeHandle} from '/ui.js';
+import {escape, icon, preference, remember} from '/ui.js';
 import {DEFAULT_SETTINGS, DYNAMICS, FALLBACK_SCALES, CHROMATIC, RESERVED_CODES, REGISTERS, codeLabel,
   diagnose, survey, vilBinding, applyControl, createNoteState, noteName, chordName,
   tonalChoices, rootNames, scaleNotes} from '/keyboard-model.js';
@@ -60,7 +60,7 @@ export function parseKeyLabel(text) {
 // The part of a composition that decides where seconds fall (#66): a synchronized capture remembers it.
 export const timingKey = project => JSON.stringify([project?.tempo, project?.meter, project?.time?.tempo || null, project?.time?.meter || null, project?.time?.pickup || 0]);
 
-export function createKeyboardPanel({op, notice, refresh, transport}) {
+export function createKeyboardPanel({op, notice, refresh, transport, revealInspector = async () => {}}) {
   let container = null, detail = null, enabled = false, scales = FALLBACK_SCALES, scaleSource = 'fallback', hostLabels = new Map();
   let settings = {...DEFAULT_SETTINGS, ...preference('keyboard-settings', {})};
   // The artist's own keyboard is the only profile: the LYNX v4 with the LYNXtone mapping.
@@ -72,7 +72,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
   let zoom = Math.max(0, ZOOMS.indexOf(preference('keyboard-zoom', 1)));
   const sidesOpen = new Set([].concat(preference('keyboard-sides', [])).filter(side => side === 'play' || side === 'sound'));
   let selected = null;                    // the switch last pressed or clicked, shown in the inspector
-  let inspectorEl = null, reveal = null;
+  let inspectorEl = null;
   let calibrating = null;                 // {keys: [...ids], index}
   let message = '', profile = null, mapped = null, codeToKey = new Map(), bound = new Map();
   // The hand whose register the Tonal Axis starts from: the hand that began what sounds now, so a two-hand chord keeps one axis.
@@ -743,8 +743,8 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       ...instruments.map(i => [`instrument:${i.id}`, `New Track playing ${i.name}`, i.reason])];
     const usable = choices.filter(c => !c[2]);
     if (!usable.some(c => c[0] === placement.target)) placement.target = usable[0]?.[0] || '';
-    if (!usable.length) return `<p class="quiet">This project has no Instrument that can play these notes yet. Create one in Studio Editor (Sample instruments) or Sound Lab, then add the capture. You can keep auditioning meanwhile.</p>
-      <div class="tools"><button type="button" data-action="studio-mode" data-value="Editor">${icon('pattern')}<span class="label-text">Open Studio Editor</span></button></div>`;
+    if (!usable.length) return `<p class="quiet">This project has no Instrument that can play these notes yet. Create one under Instruments in the detail editor or in Sound Lab, then add the capture. You can keep auditioning meanwhile.</p>
+      <div class="tools"><button type="button" data-action="open-instruments">${icon('instrument')}<span class="label-text">Open Instruments</span></button></div>`;
     return `<form class="tools kb-place" data-kb-form="prepare">
       <label title="Which notes to add: the edited draft or the notes exactly as played">Notes <select name="source"><option value="edited" ${placement.source !== 'original' ? 'selected' : ''}>${edited(capture) ? 'Edited notes' : 'Notes as played'} (${capture.present.notes.length})</option>${edited(capture) ? `<option value="original" ${placement.source === 'original' ? 'selected' : ''}>Original capture (${capture.original.notes.length})</option>` : ''}</select></label>
       <span class="quiet" data-kb-use="${escape(editor.realization(capture).id || 'capture')}" title="Choose the realization under Realizations in the capture editor">With ${escape((() => { const u = editor.realization(capture); return u.kind === 'variation' ? `${u.name} (${u.row.name}${u.octave ? `, octave ${u.octave > 0 ? '+' : ''}${u.octave}` : ''}${u.velocity ? `, velocity ${u.velocity}` : ''})` : 'the captured sound'; })())}</span>
@@ -777,7 +777,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       body += placementForm() + planView();
     }
     if (added) body += `<div class="kb-added surface" data-kb-added><p>Added ${added.events} notes to ${escape(added.target)}. You auditioned ${escape(added.heard)}; to hear them on <strong>${escape(added.instrument || 'the Instrument')}</strong> through its production engine, render the project.</p>
-      <div class="tools"><button type="button" data-action="render-project">${icon('render')}<span class="label-text">Render the project</span></button>${embedded ? '' : `<button type="button" data-action="studio-mode" data-value="Arrangement">${icon('arrangement')}<span class="label-text">Open Arrangement</span></button>`}${kbButton('undo', 'Undo adding the notes', 'undo')}</div></div>`;
+      <div class="tools"><button type="button" data-action="render-project">${icon('render')}<span class="label-text">Render the project</span></button>${kbButton('undo', 'Undo adding the notes', 'undo')}</div></div>`;
     if (!body) return '';
     return `<section class="surface kb-transfer" aria-label="Add to the project"><h2>Add to the project</h2>${body}</section>`;
   }
@@ -958,8 +958,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     const layout = profile.layout;
     const kind = 'Your keyboard';
     const notesUsed = [...mapped.actions.values()].filter(a => a.type === 'note').length, controls = mapped.actions.size - notesUsed;
-    return `${resizeHandle('inspector')}
-      <div class="kb-inspector" data-kb-inspector>
+    return `<div class="kb-inspector" data-kb-inspector>
       <p class="eyebrow">Keyboard profile</p><h2>${escape(layout.name)}</h2>
       <p><span class="badge" data-kb-kind="${escape(layout.kind)}">${escape(kind)}</span></p>
       <p class="quiet">${escape(layout.origin)}${layout.geometry ? ` · ${escape(layout.geometry)}` : ''}</p>
@@ -970,6 +969,13 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       <h3>Sound</h3><p class="quiet" data-kb-sound>${soundFacts()}</p><div data-kb-sound-controls>${soundControls()}</div>
       <p class="quiet" data-doc="keyboard.settings">${scaleSource === 'knowledge' ? 'Scales from the knowledge collection.' : 'Scales: built-in fallback (the knowledge collection was not read).'}</p>
 </div>`;
+  }
+  function inspect(element) {
+    if (inspectorEl === element) return paintInspector();
+    inspectorEl?.removeEventListener('click', onClick); inspectorEl?.removeEventListener('change', onChange); inspectorEl?.removeEventListener('input', onInput);
+    inspectorEl = element;
+    inspectorEl?.addEventListener('click', onClick); inspectorEl?.addEventListener('change', onChange); inspectorEl?.addEventListener('input', onInput);
+    paintInspector();
   }
   function paintInspector() {
     if (!inspectorEl || !container) return;
@@ -1013,9 +1019,11 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     if (action === 'reset-calibration') { forget(profile.layout.id); message = 'Calibration reset to the LYNXgram keymap.'; draw(); return; }
     if (action === 'zoom') { zoom = Math.max(0, Math.min(ZOOMS.length - 1, Number(target.dataset.value))); remember('keyboard-zoom', ZOOMS[zoom]); draw(); return; }
     if (action === 'show-diagnostics') {
-      const box = inspectorEl?.querySelector('[data-kb-diagnostics]');
-      if (box) { box.open = true; box.scrollIntoView({block: 'nearest'}); box.querySelector('summary')?.focus(); }
-      reveal?.();
+      void (async () => {
+        if (!inspectorEl?.isConnected) await revealInspector();
+        const box = inspectorEl?.querySelector('[data-kb-diagnostics]');
+        if (box) { box.open = true; box.scrollIntoView({block: 'nearest'}); box.querySelector('summary')?.focus(); }
+      })();
       return;
     }
     if (action === 'sound') { void chooseSound(target.dataset.value); return; }
@@ -1138,7 +1146,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     // Shows the panel in `element` for the project `next` (a Studio detail). State (capture, settings) is kept
     // across re-renders of the same project; another project discards the capture and prepared notes.
     // `inspector` (optional) is the Studio inspector, which shows the keyboard's own context while it is open.
-    async mount(element, next, {inspector = null, revealInspector = null, dock = false} = {}) {
+    async mount(element, next, {dock = false} = {}) {
       embedded = dock;
       // Each project keeps its own capture (and its edits), prepared notes and placement while the page is open.
       if (detail && detail.project.id !== next.project.id) {
@@ -1161,12 +1169,6 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       }
       container = element; detail = next;
       resetSoundFor(next.project.id);
-      if (inspectorEl !== inspector) {
-        inspectorEl?.removeEventListener('click', onClick); inspectorEl?.removeEventListener('change', onChange); inspectorEl?.removeEventListener('input', onInput);
-        inspectorEl = inspector;
-        inspectorEl?.addEventListener('click', onClick); inspectorEl?.addEventListener('change', onChange); inspectorEl?.addEventListener('input', onInput);
-      }
-      reveal = revealInspector;
       container.addEventListener('click', onClick);
       container.addEventListener('change', onChange);
       container.addEventListener('submit', onSubmit);
@@ -1192,8 +1194,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
       if (enabled) disable(); else release('leave');
       calibrating = null;
       clearInterval(recordingTicker);
-      inspectorEl?.removeEventListener('click', onClick); inspectorEl?.removeEventListener('change', onChange); inspectorEl?.removeEventListener('input', onInput);
-      inspectorEl = null;
+      inspect(null);
       editor.unmount();
       container = null;
       void audition.dispose();
@@ -1274,7 +1275,7 @@ export function createKeyboardPanel({op, notice, refresh, transport}) {
     // Whether a draft of this page would be lost: a capture running or an edited capture not added.
     unsaved: () => recorder.recording || edited(capture) || [...projectTakes.values()].some(item => edited(item.capture)),
     // Repaints the keyboard's inspector (Studio calls this where it would otherwise show the score's inspector).
-    paintInspector,
+    inspect,
     get enabled() { return enabled; },
     probe: Object.freeze({
       held: () => notes.held.map(n => ({key: n.key, velocity: n.velocity})), sustained: () => notes.sustained.map(n => n.key),

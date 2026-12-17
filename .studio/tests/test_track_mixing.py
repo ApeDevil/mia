@@ -56,14 +56,14 @@ def test_the_mixer_opens_in_the_arrangement_and_shares_the_space_under_the_song(
     toggle = between(app, "function togglePanel(key) {", "function studioCentre(){")
     assert "const other={editor:'mixer',mixer:'editor'}[key];" in toggle and "dock.collapse()" in toggle
     assert "if(panels.mixer)togglePanel('mixer');" in app
-    assert "'mixer-open'" in code("composition.js") and "'studio-mode','Mixer'" not in code("composition.js")
+    assert "'mixer-open'" in code("composition.js") and "studio-mode" not in code("composition.js")
     assert "action('mixer.toggle', 'Mixer', 'mixer', 'studio', ['X']" in code("actions.js")
 
 
 def test_the_mixer_panel_repaints_in_place():
     app = code("app.js")
     refresh = between(app, "const refreshStudio=kind=>{", "function repaintMixer(){")
-    assert "kind==='production'&&state.mode==='Arrangement'&&$('mixer-dock')" in refresh
+    assert "kind==='production'&&$('mixer-dock')" in refresh
 
 
 def test_docs_explain_the_header_controls_and_the_mixer():

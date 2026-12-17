@@ -172,15 +172,15 @@ async function main() {
     await page.click('#creative-dock [data-dock=close]');
     await page.waitForFunction(() => !document.getElementById('creative-dock'));
 
-    // ---- The secondary Studio views take their own areas.
-    const viewAreas = {Editor: 'notes', Keyboard: 'lynxtone', Mixer: 'mixer', Review: 'review'};
-    for (const [name, expected] of Object.entries(viewAreas)) {
-      await page.click(`[data-action=studio-mode][data-value=${name}]`);
-      await page.waitForFunction(value => document.getElementById('view').dataset.area === value, expected);
+    // ---- The places of the retired Studio views keep their own areas.
+    const viewAreas = {Editor: ['#detail-dock', 'notes'], Keyboard: ['#keyboard-inspector', 'lynxtone'], Mixer: ['#mixer-dock', 'mixer'], Review: ['#inspector .review-inspector', 'review']};
+    for (const [name, [selector, expected]] of Object.entries(viewAreas)) {
+      await page.evaluate(view => { const project = new URLSearchParams(location.hash.split('?')[1] || '').get('project'); location.hash = `#studio?view=${view}${project ? '&project=' + project : ''}`; }, name);
+      await page.waitForSelector(selector, {state: 'visible'});
       await settle(600);
-      const seen = await examine('#view', expected, `${name} view`);
+      const seen = await examine(selector, expected, `${name} place`);
       if (!tones[expected]) tones[expected] = seen;
-      check(`${name} view: the same area keeps the same tone`, tones[expected] === seen, `${tones[expected]} ${seen}`);
+      check(`${name} place: the same area keeps the same tone`, tones[expected] === seen, `${tones[expected]} ${seen}`);
       await shot(`view-${name}`);
     }
     await page.goto(`${appURL}#library`);
