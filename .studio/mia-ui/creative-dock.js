@@ -29,7 +29,7 @@
 import {escape, icon, preference, remember, resizeHandle} from '/ui.js';
 import {timeMap} from '/musical-time.js';
 import {createTakeRecorder, dbfs, hasUnkeptTake, retainTake, retainedTake} from '/take-recorder.js';
-import {describeTake, encodeWav} from '/mic-capture.js';
+import {TAKE_LIMIT_SECONDS as TAKE_SECONDS, describeTake, encodeWav} from '/mic-capture.js';
 import {createOverdub} from '/overdub.js';
 import {VOICE, defaultVoicePass, voicePasses} from '/overdub-model.js';
 import {timingKey} from '/keyboard-panel.js';
@@ -40,6 +40,9 @@ import {pageContext} from '/page-audio.js';
 import {createBeatMaker} from '/beat-maker.js';
 import {TOOL_AREAS} from '/studio-model.js';
 
+const VOICE_SIDES = Object.freeze(['capture', 'takes']);
+const TRACE_LENGTH = 240;
+const WAVE_BINS = 480;
 export const DOCK_TOOLS = Object.freeze([['keyboard', 'LYNXtone', 'lynx'], ['microphone', 'Voice', 'microphone'], ['beats', 'Beat Maker', 'beats']]);
 const EXPANDS = Object.freeze({keyboard: ['Full Keyboard', 'Open the full Keyboard workspace'], microphone: ['Sample Lab', 'Open Sample Lab']});
 const clock = seconds => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(2).padStart(5, '0')}`;
@@ -87,6 +90,8 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
   let recorder = null, take = null, takeProject = null, peaks = null, listenUrl = null, replaceAsked = false;
   let added = null, unplaced = null, placing = false, micTrack = '', micAudio = 'original', micWhere = 'captured';
   let edited = null;                           // {key, samples} the assembled Audio Editor edit of the take (cached)
+  const voiceSides = new Set([].concat(preference('voice-sides', [])).filter(side => VOICE_SIDES.includes(side)));
+  let trace = [], centreShape = '', centreAsked = false, centrePeaks = null, keptPeaks = null;
 
   const root = document.createElement('section');
   root.className = 'creative-dock';
@@ -108,11 +113,19 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
   // Singing against the song (#67): the page's one AudioContext (#88), the clock the Keyboard, the transport and the
   // monitors share. Releasing the voice strip frees its song and nodes; the context stays open for the page.
   const voiceClock = {context: () => pageContext(), release: () => {}};
-  const voice = createOverdub({op, keyboard, transport, stems, anchor: () => anchor(), onChange: () => paintLane(), input: 'microphone', audioClock: voiceClock,
+  const voice = createOverdub({op, keyboard, transport, stems, anchor: () => anchor(), onChange: () => voiceChanged(), input: 'microphone', audioClock: voiceClock,
     onVoice: result => adoptVoice(result), canRecord: () => mayRecordVoice()});
   // The Beat Maker: a page-local rhythm looped from the insertion point on the shared transport.
   const beats = createBeatMaker({op, transport, anchor: () => anchor(), refresh: async () => { await refresh(); paintLane(); }, onRhythm: () => paintLane()});
   let beatsBegin = null;               // the + menu's choice or a placed rhythm to open, applied once the tool is mounted
+
+  function voiceChanged() {
+    const state = voice.captureState;
+    if (state === 'requesting') trace = [];
+    else if (state === 'recording') traceLevel(voice.live()?.level);
+    paintLane();
+    paintCentre();
+  }
 
   // ---- The insertion point ----------------------------------------------------------------------------------
   function setAnchor(beat, {from = ''} = {}) {
@@ -291,7 +304,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
   // Record against the song never silently replaces an unkept take, nor runs beside a free recording.
   function mayRecordVoice() {
     if (recorder && ['recording', 'requesting', 'saving'].includes(recorder.state)) { message = 'Stop the free recording first.'; paintBar(); return false; }
-    if (micDraft() && !replaceAsked) { replaceAsked = 'voice'; mountMicrophone(); return false; }
+    if (micDraft() && !replaceAsked) { replaceAsked = 'voice'; paintCentre(); return false; }
     return true;
   }
   // A running voice capture stops and its take is collected before the tool or dock goes away.
@@ -439,7 +452,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
         ${recorder?.keepForm({submit: 'Keep and add to the arrangement'}) || ''}`
         : `<p class="quiet">${detail.protected ? 'This reference project is protected: the take can be heard and edited, not added.' : 'Use a v2 composition to add the take.'}</p>`}</div>`;
   }
-  function micMarkup() {
+  function takeBodyMarkup() {
     const current = micDraft();
     let body = '';
     if (take && !current) {
@@ -466,40 +479,182 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
           <p class="quiet" data-dock-mic-plan data-doc="dock.keep-take">Adds the whole take to ${escape(target)} at ${escape(where(span.start))}.</p>
           ${recorder?.keepForm({submit: 'Keep and add to the arrangement'}) || ''}`
           : `<p class="quiet">${detail.protected ? 'This reference project is protected: the take can be heard and edited, not added.' : 'Use a v2 composition to add the take.'}</p>`}</div>`;
-    } else if (!recorder || recorder.state === 'idle') {
-      body = `<p class="quiet dock-empty" data-doc="dock.microphone">Record with the song or a free take, up to 30 s.</p>`;
+    } else if (!added && !unplaced) {
+      body = `<p class="quiet dock-empty">No take yet. Its details, listening, editing and Keep appear here.</p>`;
     }
     if (unplaced) body += `<div class="dock-take surface take-warning" data-dock-unplaced><p>The take was kept as Recording ${escape(unplaced.name)} but not placed: ${escape(unplaced.error)}</p>
       <div class="tools"><button type="button" data-dock="mic-place-again">${icon('send')}<span class="label-text">Place it at ${escape(where(anchor()))}</span></button></div></div>`;
     if (added) body += `<div class="kb-added surface" data-dock-added><p>Added the take as one Audio Clip on ${escape(added.track)} at ${escape(where(added.beat))} (revision ${escape(short(added.revision))}). Recording ${escape(added.name)} stays registered.</p>
       <div class="tools"><button type="button" data-dock="mic-undo">${icon('undo')}<span class="label-text">Undo adding the take</span></button></div></div>`;
-    return `<div class="dock-mic-bar tools"><span class="quiet" title="A take without the song, placed at the insertion point">Free take</span><span class="lab-record-slot" data-dock-recorder></span></div>
-      ${replaceAsked ? `<div class="take-confirm surface" role="alertdialog" aria-label="Replace the take"><p>Record${replaceAsked === 'voice' ? ' against the song' : ' again'} replaces the unkept take. It was not added and cannot be recovered.</p>
-        <div class="tools"><button type="button" data-dock="mic-replace">Replace and record</button><button type="button" data-dock="mic-keep">Keep the take</button></div></div>` : ''}
-      <div data-dock-mic-body>${body}</div>`;
+    return `<div data-dock-mic-body>${body}</div>`;
+  }
+
+  // ---- The Voice desk: capture and input left, the take's waveform centred, the take and its edits right ----------
+  function voiceSideHead(side, glyph, label) {
+    const hidden = voiceSides.has(side);
+    return `<div class="voice-side-head"><h3 class="voice-heading">${icon(glyph)}<span class="label-text">${escape(label)}</span></h3>
+      <button type="button" class="icon-only voice-side-toggle" data-dock="voice-side" data-value="${side}" aria-expanded="${!hidden}" aria-controls="voice-side-${side}"
+        aria-label="${escape(`${hidden ? 'Show' : 'Hide'} ${label.toLowerCase()}`)}" title="${escape(`${hidden ? 'Show' : 'Hide'} ${label.toLowerCase()}`)}">${icon('collapse')}</button></div>`;
+  }
+  function voiceDeskMarkup() {
+    return `<div class="voice-desk" data-voice-desk data-hidden-sides="${[...voiceSides].join(' ')}" ${tool === 'microphone' ? '' : 'hidden'}>
+      <section class="voice-side voice-capture" data-voice-side="capture" aria-label="Capture">${voiceSideHead('capture', 'microphone', 'Capture')}
+        <div class="voice-side-body" id="voice-side-capture"><div data-dock-voice class="overdub"></div><div data-dock-microphone></div></div></section>
+      <div class="voice-centre" data-voice-centre role="group" aria-label="Take"></div>
+      <section class="voice-side voice-takes" data-voice-side="takes" aria-label="Take and edit">${voiceSideHead('takes', 'recording', 'Take and edit')}
+        <div class="voice-side-body" id="voice-side-takes" data-voice-takes></div></section></div>`;
+  }
+  function toggleVoiceSide(side) {
+    if (voiceSides.has(side)) voiceSides.delete(side); else voiceSides.add(side);
+    remember('voice-sides', [...voiceSides]);
+    const desk = root.querySelector('[data-voice-desk]');
+    if (!desk) return;
+    desk.dataset.hiddenSides = [...voiceSides].join(' ');
+    const head = desk.querySelector(`[data-voice-side=${side}] .voice-side-head`);
+    const label = side === 'capture' ? ['microphone', 'Capture'] : ['recording', 'Take and edit'];
+    head.outerHTML = voiceSideHead(side, ...label);
+    desk.querySelector(`[data-dock=voice-side][data-value=${side}]`)?.focus({preventScroll: true});
+    centreShape = '';
+    paintCentre();
+  }
+  function voiceState() {
+    const capture = voice.captureState;
+    if (capture === 'requesting' || recorder?.state === 'requesting') return 'requesting';
+    if (capture === 'count-in') return 'count-in';
+    if (capture || recorder?.state === 'recording') return 'recording';
+    if (recorder?.state === 'saving' || placing) return 'saving';
+    if (micDraft()) return 'ready';
+    if (take) return 'other';
+    if (unplaced?.project === projectId()) return 'unplaced';
+    if (added?.project === projectId()) return 'placed';
+    return 'idle';
+  }
+  function liveText(state) {
+    const live = voice.live();
+    if (state === 'requesting') return 'Allow the microphone in the browser. Nothing is recorded yet.';
+    if (state === 'count-in') return live ? `Recording starts at ${where(live.start)}.` : '';
+    if (state === 'recording' && live) return `${live.seconds.toFixed(1)} s${live.loop ? ` · pass ${live.pass}` : ''} · against the song from ${where(live.start)}${live.device ? ` · ${live.device}` : ''}`;
+    if (state === 'recording') return `${(trace.seconds || 0).toFixed(1)} of ${TAKE_SECONDS} s · free take, placed at ${where(anchor())}`;
+    return '';
+  }
+  function stateText(state) {
+    const current = micDraft(), placed = current?.voice ? voicePlaced(current) : null;
+    if (state === 'idle') return ['No take', 'Record with the song or a free take, up to 30 s. Nothing is kept until you add it.'];
+    if (state === 'requesting') return ['Waiting for the microphone', liveText(state)];
+    if (state === 'count-in') return ['Counting in', liveText(state)];
+    if (state === 'recording') return ['Recording', liveText(state)];
+    if (state === 'saving') return ['Keeping the take', 'Importing the Recording, then placing it as one revision.'];
+    if (state === 'ready' && placed) return ['Take ready, not kept', `Pass ${placed.pass.index + 1} of ${current.voice.split.passes.length} · ${placed.pass.seconds.toFixed(2)} s from ${where(placed.start)}`];
+    if (state === 'ready') return ['Take ready, not kept', `${(current.frames / current.sampleRate).toFixed(2)} s · placed at ${where(anchor())} when added`];
+    if (state === 'other') return ['Take of another project', 'Kept in this page for the project it was recorded in.'];
+    if (state === 'unplaced') return ['Kept, not placed', unplaced.error];
+    return ['Added', `${added.track} at ${where(added.beat)}`];
+  }
+  const STATE_GLYPH = {idle: 'microphone', requesting: 'microphone', 'count-in': 'clock', recording: 'record', saving: 'keep', ready: 'recording', other: 'warn', unplaced: 'warn', placed: 'keep'};
+  function monitorText(state) {
+    const m = voice.monitor;
+    if (state === 'recording' && !voice.captureState) return 'Free take: the song does not play. The microphone is never played back.';
+    const song = m.playing ? `Hearing ${m.source}${m.click ? ' with the click' : ''}` : m.source ? `${m.source} loaded, not playing` : 'The song is not loaded';
+    return `${song}. The microphone is never played back.`;
+  }
+  function waveMarkup(state) {
+    const current = micDraft();
+    if (state === 'recording' || state === 'count-in' || state === 'requesting') {
+      return `<svg class="voice-wave-svg live" viewBox="0 0 ${TRACE_LENGTH} 100" preserveAspectRatio="none" aria-hidden="true"><line class="voice-axis" x1="0" x2="${TRACE_LENGTH}" y1="50" y2="50"/><path data-voice-trace d="${tracePath()}"/></svg>`;
+    }
+    const source = current || (state === 'placed' ? added : null);
+    const peaks = source === current && current ? (centrePeaks?.take === current ? centrePeaks.values : (centrePeaks = {take: current, values: takePeaks(current, WAVE_BINS)}).values) : source?.peaks;
+    if (!peaks) return `<svg class="voice-wave-svg empty" viewBox="0 0 ${WAVE_BINS} 100" preserveAspectRatio="none" aria-hidden="true"><line class="voice-axis" x1="0" x2="${WAVE_BINS}" y1="50" y2="50"/></svg>`;
+    const top = Math.max(...peaks, 1e-9);
+    const path = Array.from(peaks, (v, i) => `M${i + 0.5} ${(50 - 46 * v / top).toFixed(1)}V${(50 + 46 * v / top).toFixed(1)}`).join('');
+    let marks = '';
+    if (current?.voice?.split) {
+      const x = frame => (WAVE_BINS * frame / current.frames).toFixed(2);
+      marks = current.voice.split.passes.map(pass => `<rect class="voice-pass${pass.index === current.voice.chosen ? ' chosen' : ''}" data-voice-pass="${pass.index}" x="${x(pass.start)}" y="0" width="${Math.max(0.5, x(pass.end) - x(pass.start))}" height="100"/>`).join('')
+        + `<line class="voice-zero" data-voice-zero x1="${x(current.voice.split.zero)}" x2="${x(current.voice.split.zero)}" y1="0" y2="100"/>`;
+    }
+    return `<svg class="voice-wave-svg${state === 'placed' ? ' placed' : ''}" viewBox="0 0 ${WAVE_BINS} 100" preserveAspectRatio="none" aria-hidden="true">${marks}<path class="voice-peaks" d="${path}"/></svg>`;
+  }
+  function tracePath() {
+    return trace.map((v, i) => `M${i + 0.5} ${(50 - 48 * v).toFixed(1)}V${(50 + 48 * v).toFixed(1)}`).join('') || 'M0 50';
+  }
+  function waveLabel(state) {
+    const current = micDraft();
+    if (state === 'recording') return 'Live input level of the recording';
+    if (current?.voice?.split) return `Waveform of the take: ${current.voice.split.passes.length} pass${current.voice.split.passes.length === 1 ? '' : 'es'}, pass ${current.voice.chosen + 1} chosen; the line marks the passage start`;
+    if (current) return `Waveform of the free take, ${(current.frames / current.sampleRate).toFixed(2)} s`;
+    if (state === 'placed') return 'Waveform of the added take';
+    return 'No take';
+  }
+  function centreControls(state) {
+    if (state === 'requesting') return `<button type="button" data-dock="voice-stop" data-shortcut="tool.record">${icon('stop')}<span class="label-text">Cancel</span></button>`;
+    if (state === 'recording' || state === 'count-in') return `<button type="button" class="primary" data-dock="voice-stop" data-shortcut="tool.record">${icon('stop')}<span class="label-text">Stop</span></button>`;
+    if (voiceSides.has('capture') && ['idle', 'ready', 'placed', 'unplaced'].includes(state)) return `<button type="button" data-dock="voice-record" data-shortcut="tool.record" title="Open the microphone, count in, then record it against the song">${icon('record')}<span class="label-text">Record</span></button>`;
+    return '';
+  }
+  function confirmMarkup() {
+    if (!replaceAsked) return '';
+    return `<div class="take-confirm surface" role="alertdialog" aria-label="Replace the take" data-voice-confirm><p>Record${replaceAsked === 'voice' ? ' against the song' : ' again'} replaces the unkept take. It was not added and cannot be recovered.</p>
+      <div class="tools"><button type="button" data-dock="mic-replace">Replace and record</button><button type="button" data-dock="mic-keep">Keep the take</button></div></div>`;
+  }
+  function paintCentre() {
+    const box = root.querySelector('[data-voice-centre]');
+    if (!box || tool !== 'microphone' || !detail) return;
+    const state = voiceState(), current = micDraft();
+    const shape = [state, replaceAsked, voiceSides.has('capture'), current?.key, current?.voice?.chosen, current?.voice?.offset, centrePeaks?.take === current, added?.revision, unplaced?.name].join('|');
+    const [label, text] = stateText(state);
+    if (shape === centreShape) {
+      const detailBox = box.querySelector('[data-voice-detail]');
+      if (detailBox && detailBox.textContent !== text) detailBox.textContent = text;
+      const monitor = box.querySelector('[data-voice-monitor]'), says = monitorText(state);
+      if (monitor && monitor.textContent !== says) monitor.textContent = says;
+      const path = box.querySelector('[data-voice-trace]');
+      if (path) { const d = tracePath(); if (path.getAttribute('d') !== d) path.setAttribute('d', d); }
+      return;
+    }
+    const asked = Boolean(replaceAsked) && !centreAsked;
+    centreAsked = Boolean(replaceAsked);
+    centreShape = shape;
+    const focus = box.contains(document.activeElement) ? document.activeElement.dataset.dock : null;
+    box.dataset.voiceState = state;
+    box.innerHTML = `<div class="voice-status" data-voice-status><span class="voice-state ${state}" data-voice-state="${state}" data-doc="dock.voice-take">${icon(STATE_GLYPH[state])}<strong>${escape(label)}</strong></span>
+        <span class="voice-detail" data-voice-detail role="status">${escape(text)}</span>${centreControls(state)}</div>
+      ${confirmMarkup()}
+      <div class="voice-wave" data-voice-wave role="img" aria-label="${escape(waveLabel(state))}">${waveMarkup(state)}</div>
+      <p class="voice-monitor" data-voice-monitor>${escape(monitorText(state))}</p>`;
+    if (asked) box.querySelector('[data-dock=mic-keep]')?.focus({preventScroll: true});
+    else if (focus) (box.querySelector(`[data-dock="${focus}"]`) || box.querySelector('[data-dock=voice-record], [data-dock=voice-stop]'))?.focus({preventScroll: true});
+  }
+  function traceLevel(value, seconds = null) {
+    if (trace.length >= TRACE_LENGTH) trace.shift();
+    trace.push(Math.max(0, Math.min(1, value || 0)));
+    if (seconds != null) trace.seconds = seconds;
   }
   function paintMicrophone() {
     const host = root.querySelector('[data-dock-microphone]');
     if (!host || tool !== 'microphone' || !detail) return;
-    const body = host.querySelector('[data-dock-mic-body]');
+    const body = root.querySelector('[data-dock-mic-body]');
     if (!body) { mountMicrophone(); return; }
+    paintCentre();
     // The keep form keeps what the artist typed: only redraw the body when no field of it is being edited.
     if (body.contains(document.activeElement) && document.activeElement.matches('input,select,textarea')) {
       const plan = body.querySelector('[data-dock-mic-plan]'), spanBox = body.querySelector('[data-dock-mic-span]');
-      if (plan || spanBox) { const fresh = document.createElement('div'); fresh.innerHTML = micMarkup(); const p2 = fresh.querySelector('[data-dock-mic-plan]'), s2 = fresh.querySelector('[data-dock-mic-span]'); if (plan && p2) plan.innerHTML = p2.innerHTML; if (spanBox && s2) spanBox.innerHTML = s2.innerHTML; }
+      if (plan || spanBox) { const fresh = document.createElement('div'); fresh.innerHTML = takeBodyMarkup(); const p2 = fresh.querySelector('[data-dock-mic-plan]'), s2 = fresh.querySelector('[data-dock-mic-span]'); if (plan && p2) plan.innerHTML = p2.innerHTML; if (spanBox && s2) spanBox.innerHTML = s2.innerHTML; }
       return;
     }
+    const focus = body.contains(document.activeElement) ? {dock: document.activeElement.dataset.dock, value: document.activeElement.dataset.value} : null;
     const fresh = document.createElement('div');
-    fresh.innerHTML = micMarkup();
-    body.replaceWith(fresh.querySelector('[data-dock-mic-body]'));
-    const confirm = host.querySelector('.take-confirm');
-    if (replaceAsked && !confirm) mountMicrophone();
-    else if (!replaceAsked && confirm) confirm.remove();
+    fresh.innerHTML = takeBodyMarkup();
+    const next = fresh.querySelector('[data-dock-mic-body]');
+    body.replaceWith(next);
+    if (focus?.dock) next.querySelector(`[data-dock="${focus.dock}"]${focus.value ? `[data-value="${focus.value}"]` : ''}`)?.focus({preventScroll: true});
   }
   function mountMicrophone() {
-    const host = root.querySelector('[data-dock-microphone]');
-    if (!host) return;
-    host.innerHTML = micMarkup();
+    const host = root.querySelector('[data-dock-microphone]'), takes = root.querySelector('[data-voice-takes]');
+    if (!host || !takes) return;
+    host.innerHTML = `<div class="dock-mic-bar tools"><span class="quiet" title="A take without the song, placed at the insertion point">Free take</span><span class="lab-record-slot" data-dock-recorder></span></div>`;
+    takes.innerHTML = takeBodyMarkup();
+    centreShape = '';
     const slot = host.querySelector('[data-dock-recorder]');
     recorder?.dispose();
     recorder = createTakeRecorder(slot, {keep: keepTake, onTake: next => {
@@ -512,8 +667,9 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
       }
     }, onChange: () => {
       if (recorder?.message) { message = recorder.message; recorder.clearMessage(); const box = root.querySelector('[data-dock-message]'); if (box) box.textContent = message; }
+      if (recorder?.state === 'requesting') trace = [];
       paintMicrophone(); paintLane();
-    }});
+    }, onLevel: ({peak, seconds}) => { traceLevel(peak, seconds); paintCentre(); }});
     recorder.setProject({id: projectId(), editable: !detail.protected, reason: 'This reference project is protected: choose another project to record a take.'});
     take = recorder.take;
     if (take && takeProject == null) takeProject = projectId();
@@ -559,6 +715,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     // The take's edits and placement continue on the kept Recording, as Sample Lab's own Keep does.
     if (kept?.key) { moveDraft(kept.key, assetKey); movePlacement(kept.key, assetKey); }
     let asset = record, range = placedVoice ? [placedVoice.pass.start, placedVoice.pass.end] : [0, record.frames];
+    keptPeaks = kept?.samples ? takePeaks({samples: kept.samples.subarray(range[0], range[1])}, WAVE_BINS) : null;
     if (which) {
       try {
         asset = await op('audio_transform', {project_id: projectId(), asset_id: record.id, expected: record.sha256,
@@ -584,7 +741,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
       const result = await op('audio_clip_add', {project_id: projectId(), revision: current.revision, ...(track ? {track} : {new_track: trackName}),
         asset: record.id, sha256: record.sha256, source_rate: record.sample_rate, source_start: range[0], source_end: range[1], start: round(beat), repeats: 1});
       added = {revision: result.revision, beat: round(beat), track: track ? `Audio Track ${trackName}` : `the new Audio Track ${trackName}`, name: recording.name, project: projectId(),
-        asset: record.id, range, edited: record !== recording};
+        asset: record.id, range, edited: record !== recording, peaks: keptPeaks};
       unplaced = null;
       message = `Added the take at ${where(beat)} as one revision.`;
       await refresh();
@@ -609,7 +766,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     root.classList.toggle('collapsed', collapsed);
     root.dataset.area = TOOL_AREAS[tool];
     root.innerHTML = `<div data-dock-bar></div><div class="creative-dock-body" data-dock-body ${collapsed ? 'hidden' : ''}>
-      <div data-dock-keyboard ${tool === 'keyboard' ? '' : 'hidden'}></div><div data-dock-voice class="overdub" ${tool === 'microphone' ? '' : 'hidden'}></div><div data-dock-microphone ${tool === 'microphone' ? '' : 'hidden'}></div><div data-dock-beats ${tool === 'beats' ? '' : 'hidden'}></div></div>`;
+      <div data-dock-keyboard ${tool === 'keyboard' ? '' : 'hidden'}></div>${voiceDeskMarkup()}<div data-dock-beats ${tool === 'beats' ? '' : 'hidden'}></div></div>`;
     keyboardHost = root.querySelector('[data-dock-keyboard]');
     paintBar();
   }
@@ -621,8 +778,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     root.dataset.area = TOOL_AREAS[tool];
     root.querySelector('[data-dock-body]').hidden = collapsed;
     root.querySelector('[data-dock-keyboard]').hidden = tool !== 'keyboard';
-    root.querySelector('[data-dock-microphone]').hidden = tool !== 'microphone';
-    root.querySelector('[data-dock-voice]').hidden = tool !== 'microphone';
+    root.querySelector('[data-voice-desk]').hidden = tool !== 'microphone';
     root.querySelector('[data-dock-beats]').hidden = tool !== 'beats';
     paintBar();
     if (holdsKeyboard()) {
@@ -691,6 +847,9 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     if (action === 'reset-size') { proportions.reset(tool); paintBar(); return; }
     if (action === 'close') { void api.close(); return; }
     if (action === 'mic-listen') { listen(); return; }
+    if (action === 'voice-side') { toggleVoiceSide(target.dataset.value); return; }
+    if (action === 'voice-stop') { if (voice.captureState) voice.stop(); else void recorder?.finish(); return; }
+    if (action === 'voice-record') { root.querySelector('[data-dock-voice] [data-overdub=record]')?.click(); return; }
     if (action === 'mic-discard') { replaceAsked = false; releaseListening(); if (micDraft()?.key) setPlacement(micDraft().key, null); if (recorder) recorder.discard(); else { take = null; takeProject = null; } message = 'Take discarded. Nothing was kept.'; paintMicrophone(); paintLane(); paintBar(); return; }
     if (action === 'mic-replace') {
       const what = replaceAsked; replaceAsked = false;
@@ -701,7 +860,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
       return;
     }
     if (action === 'mic-keep') { replaceAsked = false; message = 'The take is kept in this page.'; paintMicrophone(); paintBar(); return; }
-    if (action === 'mic-place-again') { if (unplaced && !placing) void place(unplaced.record, anchor(), micTrack, unplaced.range); return; }
+    if (action === 'mic-place-again') { if (unplaced && !placing) { keptPeaks = null; void place(unplaced.record, anchor(), micTrack, unplaced.range); } return; }
     if (action === 'voice-pass') { choosePass(Number(target.dataset.value)); return; }
     if (action === 'voice-nudge') { const current = micDraft(); if (current?.voice) setOffset(Number(target.dataset.value) ? current.voice.offset + Number(target.dataset.value) : 0); return; }
     if (action === 'voice-with-song') { void withSong('original'); return; }
@@ -718,7 +877,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     if (!micDraft() || replaceAsked) return;
     event.stopImmediatePropagation(); event.preventDefault();
     replaceAsked = 'free';
-    mountMicrophone();
+    paintCentre();
   }, true);
   root.addEventListener('keydown', event => {
     const layer = event.target.closest('.creative-dock-bar') || tool === 'beats' && event.target.closest('.creative-dock');

@@ -237,7 +237,12 @@ export const DOCS = Object.freeze({
 
   'dock.microphone': {title: 'Voice', text: [
     'Record against the song (up to 30 s from the insertion point, placed where you sang), or a free take of up to 30 s without the song.',
-    'The microphone is never played back while recording. The take appears in the Draft lane.'], see: ['dock.listen', 'dock.keep-take']},
+    'The microphone is never played back while recording. The take appears in the Draft lane.'], see: ['dock.listen', 'dock.keep-take', 'dock.voice-take']},
+  'dock.voice-take': {title: 'The take in the centre', text: [
+    'Capture and input are on the left, the take’s waveform in the centre, the take with listening, editing and Keep on the right.',
+    'The centre always says what the microphone is doing: waiting for permission, counting in, recording with the live level and Stop, a take ready but not kept, or added and where. It also says what you hear; the microphone itself is never played back.',
+    'A take against the song shows its passes, the chosen one highlighted, and a line at the passage start. Recording again asks before it replaces a take you have not added.',
+    'Either side folds to a narrow rail with its arrow button; with Capture folded the centre offers Record.'], see: ['dock.microphone', 'dock.keep-take']},
   'dock.beats': {title: 'Beat Maker', text: [
     'A circle of rhythm in the creative dock. Each Ring divides the same loop of bars into equal steps; the playhead turns over every Ring at once, so straight, triplet and three-against-four rhythms line up where they meet.',
     'The rhythm lives in this page until you add it: playing it writes nothing to the project.'], see: ['beats.circle', 'beats.stroke', 'beats.rings', 'beats.play', 'beats.add']},
@@ -505,6 +510,7 @@ export const TARGETS = Object.freeze([
   ['[data-understanding-form=harmonize], [data-understanding-form=bass]', 'understanding.harmonize-bass'],
   ['.transcribe-form', 'acoustic.transcribe'],
   ['[data-dock=mic-listen]', 'dock.listen'],
+  ['[data-voice-wave], [data-voice-status], [data-dock=voice-side], [data-dock=voice-stop], [data-dock=voice-record]', 'dock.voice-take'],
   ['[data-dock=collapse], [data-dock=close]', 'dock.frame'],
   ['[data-dock=focus], [data-dock=reset-size], [data-resize]', 'dock.layout'],
   ['[data-action=creative-dock][data-value=beats]', 'dock.beats'],
