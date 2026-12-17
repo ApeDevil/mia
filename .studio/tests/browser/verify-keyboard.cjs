@@ -98,6 +98,7 @@ async function main() {
     // ---- The workspace: the artist's LYNX v4 is the only keyboard.
     await page.goto(`${appURL}#studio?view=Keyboard&project=${project}`);
     await page.waitForSelector(`${panel} [data-kb-diagram]`);
+    if (await page.locator(`${panel} [data-kb=side][data-value=sound]`).isVisible() && await page.getAttribute(`${panel} [data-kb=side][data-value=sound]`, 'aria-expanded') !== 'true') await page.click(`${panel} [data-kb=side][data-value=sound]`);
     check('Studio offers a Keyboard workspace', await page.locator('[data-action=studio-mode][data-value=Keyboard][aria-pressed=true]').count() === 1);
     check('musical keys are off by default', (await page.locator(`${panel} [data-kb-mode]`).getAttribute('data-kb-mode')) === 'off');
     check('the LYNX v4 is the keyboard, with no other profile and no layout import', await probe('profile') === 'lynxtone-lynx-v4'
@@ -222,31 +223,30 @@ async function main() {
     await page.check(`${panel} input[name=root][value="0"]`);
     await page.check(`${panel} input[name=scale][value=major]`);
 
-    // ---- Tonal controls on the instrument (#54): a register ladder beside each hand, root and scale below.
+    // ---- Tonal controls on the sound side.
+    const narrow = await page.locator(`${panel} [data-kb=side][data-value=sound]`).isVisible();
+    if (narrow && await page.getAttribute(`${panel} [data-kb=side][data-value=sound]`, 'aria-expanded') !== 'true') await page.click(`${panel} [data-kb=side][data-value=sound]`);
     const geometry = await page.evaluate(() => {
       const box = s => document.querySelector(`#keyboard-panel ${s}`)?.getBoundingClientRect();
       const diagram = box('[data-kb-diagram]'), left = box('[data-kb-register-control=left]'), right = box('[data-kb-register-control=right]'), tonal = box('.kb-tonal');
       return {diagram: diagram && {x: diagram.x, r: diagram.right, y: diagram.y, b: diagram.bottom, w: diagram.width}, left: left && {x: left.x, r: left.right, y: left.y, b: left.bottom},
-        right: right && {x: right.x, r: right.right, y: right.y, b: right.bottom}, tonal: tonal && {y: tonal.y}, panel: box('.kb-play').width};
+        right: right && {x: right.x, r: right.right, y: right.y, b: right.bottom}, tonal: tonal && {x: tonal.x, y: tonal.y, b: tonal.bottom}, panel: box('.kb-play').width};
     });
     measurements.keyboard_geometry = geometry;
-    // The compact layout applies where the keyboard section is 700 px wide or less (a container query).
-    const narrow = await page.locator(`${panel} [data-kb-register-control=left]`).evaluate(n => getComputedStyle(n).flexDirection === 'row');
     check('each hand has its own register control', geometry.left && geometry.right);
-    if (!narrow) check('the register ladders sit at the left and right outer edges of the keyboard', geometry.left.r <= geometry.diagram.x + 2 && geometry.right.x >= geometry.diagram.r - 2
-      && geometry.left.b > geometry.diagram.y && geometry.right.b > geometry.diagram.y, JSON.stringify(geometry));
-    else check('at a narrow width each register sits above its own half and the keyboard keeps the width', geometry.left.b <= geometry.diagram.y + 2 && geometry.right.b <= geometry.diagram.y + 2
-      && geometry.left.x < geometry.right.x && geometry.diagram.w >= geometry.panel * 0.85, JSON.stringify(geometry));
-    check('root and scale sit below the whole keyboard', geometry.tonal.y >= geometry.diagram.b - 1, JSON.stringify(geometry));
+    const beside = b => narrow ? b.b <= geometry.diagram.y + 2 : b.x >= geometry.diagram.r - 2;
+    check(`the registers, left hand first, sit ${narrow ? 'above' : 'right of'} the keys`, beside(geometry.left) && beside(geometry.right) && (geometry.left.b <= geometry.right.y + 2 || geometry.left.r <= geometry.right.x + 2), JSON.stringify(geometry));
+    check(`root and scale sit ${narrow ? 'above' : 'right of'} the keys, after the registers`, beside(geometry.tonal) && (narrow || geometry.tonal.y >= geometry.right.b - 2), JSON.stringify(geometry));
     check('the register range 0–8 is offered as direct steps', await page.locator(`${panel} input[name=register-left]`).count() === 9
       && (await page.locator(`${panel} input[name=register-left]:checked`).getAttribute('value')) === '3' && (await page.locator(`${panel} input[name=register-right]:checked`).getAttribute('value')) === '4');
     check('twelve roots and the seven common modes are one click away', await page.locator(`${panel} input[name=root]`).count() === 12
       && (await page.locator(`${panel} input[name=scale]`).evaluateAll(n => n.map(x => x.value).join())) === 'major,dorian,phrygian,lydian,mixolydian,natural-minor,locrian');
     const moreScales = await page.locator(`${panel} [name=scale-more] option`).evaluateAll(n => n.map(x => x.value).filter(Boolean).join());
     check('More scales offers every other catalog scale and Chromatic', moreScales === 'harmonic-minor,melodic-minor-ascending,chromatic', moreScales);
-    check('the old settings row is gone; performance settings live in the toolbar', await page.locator(`${panel} .kb-settings`).count() === 0
-      && await page.locator(`${panel} .kb-toolbar [name=dynamics]`).count() === 1 && await page.locator(`${panel} .kb-toolbar [data-kb=sustain-latch]`).count() === 1
-      && await page.locator(`${panel} .kb-toolbar [name=gain]`).count() === 1 && await page.locator(`${panel} .kb-toolbar [name=lowerRow]`).count() === 1
+    const sound = `${panel} [data-kb-side=sound]`;
+    check('the old settings row is gone; performance settings live on the sound side', await page.locator(`${panel} .kb-settings`).count() === 0
+      && await page.locator(`${sound} [name=dynamics]`).count() === 1 && await page.locator(`${sound} [data-kb=sustain-latch]`).count() === 1
+      && await page.locator(`${sound} [name=gain]`).count() === 1 && await page.locator(`${sound} [name=lowerRow]`).count() === 1
       && await page.locator(`${panel} select[name=root], ${panel} select[name=scale]`).count() === 0);
     const opsBeforeTonal = requests.filter(r => r.path === '/api/operation').length;
     const label = id => page.locator(`${panel} [data-kb-key=${id}] .kb-note`).textContent();

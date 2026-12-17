@@ -609,7 +609,7 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     root.classList.toggle('collapsed', collapsed);
     root.dataset.area = TOOL_AREAS[tool];
     root.innerHTML = `<div data-dock-bar></div><div class="creative-dock-body" data-dock-body ${collapsed ? 'hidden' : ''}>
-      <div data-dock-overdub class="overdub" ${tool === 'keyboard' ? '' : 'hidden'}></div><div data-dock-keyboard ${tool === 'keyboard' ? '' : 'hidden'}></div><div data-dock-voice class="overdub" ${tool === 'microphone' ? '' : 'hidden'}></div><div data-dock-microphone ${tool === 'microphone' ? '' : 'hidden'}></div><div data-dock-beats ${tool === 'beats' ? '' : 'hidden'}></div></div>`;
+      <div data-dock-keyboard ${tool === 'keyboard' ? '' : 'hidden'}></div><div data-dock-voice class="overdub" ${tool === 'microphone' ? '' : 'hidden'}></div><div data-dock-microphone ${tool === 'microphone' ? '' : 'hidden'}></div><div data-dock-beats ${tool === 'beats' ? '' : 'hidden'}></div></div>`;
     keyboardHost = root.querySelector('[data-dock-keyboard]');
     paintBar();
   }
@@ -621,7 +621,6 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
     root.dataset.area = TOOL_AREAS[tool];
     root.querySelector('[data-dock-body]').hidden = collapsed;
     root.querySelector('[data-dock-keyboard]').hidden = tool !== 'keyboard';
-    root.querySelector('[data-dock-overdub]').hidden = tool !== 'keyboard';
     root.querySelector('[data-dock-microphone]').hidden = tool !== 'microphone';
     root.querySelector('[data-dock-voice]').hidden = tool !== 'microphone';
     root.querySelector('[data-dock-beats]').hidden = tool !== 'beats';
@@ -632,7 +631,10 @@ export function createCreativeDock({op, token, keyboard, transport, playheadBeat
       keyboard.setAnchor(anchor());
       applyKeyboardTarget();
       overdub.setDetail(detail);
-      overdub.mount(root.querySelector('[data-dock-overdub]'));
+      const strip = keyboard.practiceSlot();
+      strip.classList.add('overdub');
+      strip.dataset.dockOverdub = '';
+      overdub.mount(strip);
     } else if (keyboardHeld) { keyboardHeld = false; overdub.release(); overdub.unmount(); keyboard.unmount(); }
     if (!collapsed && tool === 'microphone') {
       if (!recorder) mountMicrophone(); else { recorder.setProject({id: projectId(), editable: !detail.protected, reason: 'This reference project is protected: choose another project to record a take.'}); paintMicrophone(); }
