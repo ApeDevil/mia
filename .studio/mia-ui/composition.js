@@ -129,7 +129,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
         <small>${beatsLabel(c.duration)}${c.repeats>1?' · ×'+c.repeats:''}</small>`,row)).join(''),
         'audio','Recording'));
     }
-    return `<div class="arrangement-scroll" id="arrangement-scroll" tabindex="0" aria-label="Arrangement timeline">
+    return `<div class="arrangement-scroll" id="arrangement-scroll" tabindex="0" aria-label="Timeline">
       <div class="arrangement-grid${regular?'':' meter-lines'}" style="--timeline-width:${pixels?pixels+'px':'0px'};--beat-grid:${percent(4)}%">
         <div class="arrange-row ruler-row"><div class="track-head">${selection.time?'Time':'Bars'}</div>
           <div class="track-lane ruler" id="arrangement-ruler" data-beats="${p.beats}" title="Seek">${marks}${places?.rulerMarkup(detail,percent)||''}${playhead?.markup.handle(p.beats)||''}</div></div>
@@ -240,13 +240,13 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
   function toolbar(detail) {
     const {p}=state(detail);
     const map=timeMap(p), v2=p.schema_version===2;
-    const group=(name,body)=>`<div class="toolbar-group" role="group" aria-label="${name}" data-group="${name.toLowerCase()}">${body}</div>`;
+    const group=(name,body,key=name.toLowerCase())=>`<div class="toolbar-group" role="group" aria-label="${name}" data-group="${key}">${body}</div>`;
     const length=`${clock(map.seconds(p.beats))} · ${map.constant?p.tempo+' BPM':'Tempo Map'} · ${p.meter}${p.time?.meter?.length>1?' …':''}`;
-    return `<div class="arrangement-tools tools" role="toolbar" aria-label="Arrangement">
+    return `<div class="arrangement-tools tools" role="toolbar" aria-label="Timeline toolbar">
       ${group('Transport',`${tool('restart','Go to start','jump_start')}${tool('clock','Go to playhead','jump_playback')}${tool('end','Go to end','jump_end')}
         ${selection.clip?tool('clip','Go to selected Clip','jump_clip'):''}${playhead?.markup.tools()||''}`)}
-      ${group('Timeline',`${tool('fit','Fit the song','fit')}${tool('zoom-out','Zoom out','zoom_out')}${tool('zoom-in','Zoom in','zoom_in')}
-        <button type="button" data-action="composition" data-command="toggle_time" data-value="" title="${selection.time?'Show bars and beats on the ruler':'Show elapsed time on the ruler'}">${icon('timeline')}<span class="label-text">${selection.time?'Bars':'Time'}</span></button>${sectionMenu(detail)}${v2?understanding?.overlayToggle()||'':''}`)}
+      ${group('View',`${tool('fit','Fit the song','fit')}${tool('zoom-out','Zoom out','zoom_out')}${tool('zoom-in','Zoom in','zoom_in')}
+        <button type="button" data-action="composition" data-command="toggle_time" data-value="" title="${selection.time?'Show bars and beats on the ruler':'Show elapsed time on the ruler'}">${icon('timeline')}<span class="label-text">${selection.time?'Bars':'Time'}</span></button>${sectionMenu(detail)}${v2?understanding?.overlayToggle()||'':''}`,'timeline')}
       ${v2?group('Editing',`${tool('undo','Undo','composition_undo',!detail.can_undo,'composition.undo')}${tool('redo','Redo','composition_redo',!detail.can_redo,'composition.redo')}
         ${snapLabel('compose-snap')}`):''}
       ${group('Project',`${v2?`${performance?.toolbar(detail)||''}${production?.toolbar(detail)||''}`:''}<span class="render-control" id="render-control">${renderControl?.(detail)||''}</span>`)}
@@ -392,7 +392,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       trackMix(detail,track,group,fields)+disclose(track);
     // The header values are the first points of a Tempo or Meter Map; say so when the map changes later.
     const tempoPoints=p.time?.tempo?.length||1, meterPoints=p.time?.meter?.length||1;
-    return header(p.title,'Project')+fields([['Tempo',p.tempo+' BPM'+(tempoPoints>1?` at the start · ${tempoPoints} tempo points`:'')],['Key',p.key],
+    return header(p.title,'Song settings')+fields([['Tempo',p.tempo+' BPM'+(tempoPoints>1?` at the start · ${tempoPoints} tempo points`:'')],['Key',p.key],
       ['Meter',p.meter+(meterPoints>1?` at the start · ${meterPoints} meter points`:'')],
       ['Tracks',`${p.tracks.length} instrumental · ${p.vocal_tracks?.length||0} vocal${p.audio_tracks?.length?` · ${p.audio_tracks.length} audio`:''}`],['Creative revision',p.revision],
       ['Render',detail.current_candidate?'Current':detail.rendered_revision==null?'No candidate':`r${detail.rendered_revision}${detail.render_stale?' · outdated':''}`]])+

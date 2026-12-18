@@ -469,7 +469,7 @@ export function arrangePlan({value, beats, anchor, arrangement, repeats = 1, ext
   const times = Math.round(Number(repeats));
   if (!(times >= 1 && times <= ARRANGE_LIMITS.repeats)) throw new RangeError(`Place the loop 1 to ${ARRANGE_LIMITS.repeats} times.`);
   const {start, end, extendBy, songEnd: reached} = placementReach({beats, anchor, arrangement, repeats: times, songEnd});
-  if (extendBy && !extend) throw new RangeError(`The loop would end at beat ${end}, after the end of the arrangement at beat ${micro(arrangement)}: choose Extend, place it earlier or fewer times.`);
+  if (extendBy && !extend) throw new RangeError(`The loop would end at beat ${end}, after the end of the arrangement at beat ${micro(arrangement)}: choose Extend song, place it earlier or fewer times.`);
   const steps = [];
   if (extendBy) steps.push({action: 'section_append', args: {name: name.slice(0, 100), duration: extendBy}});
   const placed = [];

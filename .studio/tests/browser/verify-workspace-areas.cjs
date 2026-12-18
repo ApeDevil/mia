@@ -147,7 +147,7 @@ async function main() {
       return {shadow, ratio: ring && miaAreaProbe.contrast(ring, miaAreaProbe.backdrop(e.closest('.track-lane')))};
     });
     check('a selected Clip keeps its inset outline on the Arrangement tone', selection.ratio >= 3, JSON.stringify(selection));
-    await focusRing('[data-command=zoom_in]', 'Arrangement toolbar');
+    await focusRing('[data-command=zoom_in]', 'Timeline toolbar');
     await focusRing('#resource-panel button:not(:disabled)', 'resource panel');
     await focusRing('#volume', 'transport');
 

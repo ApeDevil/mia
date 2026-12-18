@@ -9,7 +9,7 @@ export const DOCS = Object.freeze({
     'The starting workspace: every project in the creative workspace, with its title, kind and revision. Open one to make it the active project for Studio, Lab and Masters.',
     'The creative workspace lives outside the application; its location is shown under the projects.'], see: ['header.new-project', 'project.select']},
   'destination.studio': {title: 'Studio', text: [
-    'The arrangement of the active project: Sections, Tracks and the Clips placed on them. The detail editor, the creative tools and the Mixer open under the song; Review and the selection open beside it.',
+    'The workspace of the active project. Its Timeline arranges the song: Sections along the ruler, Tracks down the side and the Clips placed on them. The Clip Editor, the creative tools and the Mixer open under the Timeline; Review and the selection open beside it.',
     'Every edit is applied to the exact current revision and validated; undo and redo create new validated revisions.'],
     see: ['studio.arrangement', 'studio.inspector', 'performance.select', 'production.select']},
   'destination.library': {title: 'Library', text: [
@@ -32,7 +32,7 @@ export const DOCS = Object.freeze({
     'Creates an empty project in the creative workspace. Only the title is required; nothing musical is invented to fill it.'],
     see: ['new-project.settings']},
   'new-project.settings': {title: 'Project settings', text: [
-    'Defaults: 96 BPM in 4/4, an empty arrangement and an ID made from the title. You can change the tempo later in Studio.',
+    'Defaults: 96 BPM in 4/4, an empty song and an ID made from the title. You can change the tempo later in Studio, under Song settings.',
     'Score and vocals (v2) is the current format; the legacy sampler setup exists for older projects.']},
   'header.local-status': {title: 'Local status', text: [
     'The dot shows that Mia is running on this machine. The code names the running source commit; an asterisk means the source has local changes. Hover for the branch, environment and workspace.']},
@@ -47,7 +47,7 @@ export const DOCS = Object.freeze({
     'The one monitor for everything Mia plays: renders, auditions, takes and previews share it, so starting one stops the other. Space plays or pauses.'],
     see: ['transport.kind', 'transport.seek', 'transport.volume']},
   'transport.kind': {title: 'Playback kind', text: [
-    'What the transport holds: a project render, an audition of material, a take or a preview. The playhead follows the arrangement only for a render bound to the current revision.']},
+    'What the transport holds: a project render, an audition of material, a take or a preview. The playhead follows the Timeline only for a render bound to the current revision.']},
   'transport.playing': {title: 'Now queued', text: ['The name of the audio on the transport, or Nothing queued. In Studio with nothing loaded it offers the song, played live from its current revision; an older composition, or one whose material plays only in a render, offers its current or newest render instead.']},
   'song.transport': {title: 'Song transport', text: [
     'Above the timeline in every tool: Play or pause the song (Space), Stop (Esc) and Return to the start (Home), with the position as bar.beat, the elapsed time and length, and the tempo and meter at the playhead.',
@@ -83,23 +83,23 @@ export const DOCS = Object.freeze({
   'transport.waveform': {title: 'Audition waveform', text: ['A small waveform of the auditioned audio with the current position.']},
   'transport.volume': {title: 'Monitor volume', text: ['The listening level in this browser. It is temporary monitoring and never changes a render, a mix or a master.']},
 
-  'studio.arrangement': {title: 'Arrangement', text: [
-    'Sections run along the ruler and Tracks down the side; each block is a Clip that places a pinned Pattern revision, an Audio Clip or a vocal phrase.',
+  'studio.arrangement': {title: 'Timeline', text: [
+    'Where the song is arranged: Sections run along the ruler and Tracks down the side; each Clip places a pinned Pattern revision, an Audio Clip or a vocal phrase.',
     'Click to select, drag to move, double-click to open. Arrow keys move between Clips and ? lists every shortcut.'],
     see: ['studio.track', 'studio.ruler', 'studio.inspector']},
   'studio.track': {title: 'Track', text: ['A Track plays its Clips with one Instrument or voice. Its colour lives in the project presentation file, never in the score.']},
   'studio.clip': {title: 'Clip', text: ['A placement of material on a Track. A Clip pins one Pattern revision; existing Clips keep their pinned revision when the Pattern changes.',
-    'Click or Enter selects it and shows its properties in the inspector. Double-click, or Enter on the selected Clip, edits it in place: notes or triggers in the detail editor, a rhythm in the Beat Maker, a vocal phrase or an Audio Clip in the detail editor. Esc closes the editor and returns to the Clip.'],
+    'Click or Enter selects it and shows its properties in the inspector. Double-click, or Enter on the selected Clip, edits it in place: notes or triggers, a vocal phrase or an Audio Clip in the Clip Editor, a rhythm in the Beat Maker. Esc closes the editor and returns to the Clip.'],
     see: ['pattern.revision', 'studio.edit-in-place']},
-  'studio.edit-in-place': {title: 'Editing in place', text: ['The editor opens below the song for the selected Clip, so the arrangement, the transport and any drafts stay as they are.',
+  'studio.edit-in-place': {title: 'Editing in place', text: ['The Clip Editor opens below the Timeline for the selected Clip, so the Timeline, the transport and any drafts stay as they are.',
     'Its heading names what is edited. A Pattern shared by several Clips gets a new revision for each edit; a Clip keeps playing its pinned revision until you apply the new one to it.'], see: ['studio.clip', 'pattern.revision']},
   'studio.section': {title: 'Section', text: ['A named span of the arrangement, such as a verse or chorus. Sections structure the song and never move material by themselves.']},
   'studio.ruler': {title: 'Ruler', text: ['Bars and beats through the Tempo and Meter Map, or elapsed time when Time is chosen. Click to set the position.'], see: ['time.tempo', 'time.meter']},
   'studio.playhead': {title: 'Playhead', text: ['Shown only when the audio on the transport was rendered from this exact composition revision, so its position matches what you hear.',
     'The dot beside Follow is green when it follows the current render and grey while there is nothing to follow; hover it for the exact state. Click the ruler to cue the current render there. An outdated render, one whose timing differs or one whose timing cannot be verified shows its reason as text instead, because the playhead may not match.']},
-  'studio.arrangement-tools': {title: 'Arrangement toolbar', text: [
-    'One row in four groups: Transport (go to the start, the playhead or the end, follow the playhead), Timeline (fit, zoom, time or bars, the song sections and the analysis overlay), Editing (undo, redo and snap) and Project (the Performance and Production that render, the render state and Render).',
-    'The tools, LYNXtone, Voice and the Beat Maker, sit in the row above; the + on a lane opens them at that position.'], see: ['studio.timeline-tools', 'studio.follow', 'studio.undo', 'performance.select', 'production.select']},
+  'studio.arrangement-tools': {title: 'Timeline toolbar', text: [
+    'One row in four groups: Transport (go to the start, the playhead or the end, follow the playhead), View (fit, zoom, time or bars, the song sections and the analysis overlay), Editing (undo, redo and snap) and Project (the Performance and Production that render, the render state and Render).',
+    'The tools, LYNXtone, Voice and the Beat Maker, sit in the row above; the + on a Track opens them at that position.'], see: ['studio.timeline-tools', 'studio.follow', 'studio.undo', 'performance.select', 'production.select']},
   'studio.track-mix': {title: 'Track mix', text: [
     'The saved gain and pan of the Track. Click it to select the Track and edit its gain, pan, bus and effects in the inspector; the change is a new revision and is heard after the next render.',
     'When a named Production renders the song, the Mixer edits its channels instead.'], see: ['studio.inspector', 'production.select']},
@@ -112,7 +112,7 @@ export const DOCS = Object.freeze({
   'studio.track-level': {title: 'Track level', text: [
     'The live peak of the Track\'s stem after its monitor controls, while the Mixer plays the stems of a render. It is empty while nothing is monitored and faint when the loaded render has no stem of the Track.']},
   'studio.mixer': {title: 'Mixer', text: [
-    'The full Mixer opens under the song, so the arrangement, the transport and the selection stay in view. Monitor stems loads the stems of the chosen render on one clock; their Mute, Solo, gain and balance are temporary listening.',
+    'The full Mixer opens under the Timeline, so the song, the transport and the selection stay in view. Monitor stems loads the stems of the chosen render on one clock; their Mute, Solo, gain and balance are temporary listening.',
     'Saved mixing (the Track mix, or the selected Production\'s channels, buses and master) is applied only by its own Apply button as a new revision, and heard after the next render. Expand gives the whole centre to the Mixer; X opens or closes it.'], see: ['studio.track-monitor', 'stems.monitor', 'production.mixer']},
   'studio.review': {title: 'Review', text: [
     'Shows the review of this project in the inspector beside the song: the render state with its checks (validation, loudness, true peak, targets, realizations, charts and files), every render with Play, A and B for comparison and Stems, the render jobs, retained performances, Realization, retained evidence, annotations, preview storage and sessions.',
@@ -124,19 +124,19 @@ export const DOCS = Object.freeze({
     'The keyboard LYNXtone plays: its layout, the selected switch and what it sends and plays, the layout check with calibration and keymap import, the legend of the diagram and the facts of the chosen sound.',
     'Calibration and an imported keymap are kept in this browser; nothing here changes the project.'], see: ['keyboard.calibration', 'dock.full-keyboard']},
   'dock.full-keyboard': {title: 'Full Keyboard', text: [
-    'Gives the whole centre to LYNXtone and shows the keyboard profile in the inspector, as the former Keyboard view did. The song, the transport and any capture stay as they are; Focus again, F or closing the tool shows the arrangement.'],
+    'Gives the whole centre to LYNXtone and shows the keyboard profile in the inspector, as the former Keyboard view did. The song, the transport and any capture stay as they are; Focus again, F or closing the tool shows the Timeline.'],
     see: ['dock.layout', 'keyboard.profile']},
   'studio.render-level': {title: 'Render level', text: [
     'The peak level of the project\'s render, drawn under the song when the analysis overlay is on and lined up with the beats through the Tempo Map.',
     'It is drawn only for audio whose timing is verified against the open composition: the current render, or an outdated one with the same timing (shown faint). A render with different or unverifiable timing says so instead of drawing a level that would not line up.'],
     see: ['understanding.overlay', 'studio.playhead']},
-  'studio.inspector': {title: 'Inspector', text: ['Shows and edits what is selected: the project, a Section, Track, Clip, Pattern, tempo or meter point. With nothing selected it shows the project facts.']},
+  'studio.inspector': {title: 'Inspector', text: ['Shows and edits what is selected: a Section, Track, Clip, Pattern, tempo or meter point. With nothing selected it shows Song settings: the song facts, tempo and meter.']},
   'studio.resources': {title: 'Resources', text: ['The Patterns of this project. Drag or place one to add a Clip; v2 compositions only.']},
   'studio.revision': {title: 'Creative revision', text: [
     'The number of the composition revision you are editing. Every validated edit, undo and redo makes a new revision; renders and analyses name the revision they came from.']},
   'studio.render-state': {title: 'Render state', text: [
     'Whether a render of exactly this revision exists. Outdated means the newest render was made from an earlier revision; Rendering and Render queued show a job in progress; Render failed means the last render of this revision failed, with the reason in its tooltip and in Review.']},
-  'studio.follow': {title: 'Follow', text: ['Scrolls the arrangement with the playhead while audio plays. The dot beside it says whether there is a current render to follow.']},
+  'studio.follow': {title: 'Follow', text: ['Scrolls the Timeline with the playhead while audio plays. The dot beside it says whether there is a current render to follow.']},
   'shortcuts': {title: 'Keyboard shortcuts', text: [
     'Press ? to list every action with its keys. Search by name or key, choose Change and press the new keys, or Reset. Keys the browser or the system keeps, or another action uses in the same place, are refused with the reason; changes stay in this browser.',
     'The innermost place decides: inside the capture editor or Sample Lab their own keys act, and Ctrl+D duplicates a focused selected Clip; elsewhere it turns Docs mode on or off. While musical keys are on, keys without Ctrl or Alt only play notes, and Space plays or pauses. Holding a key never repeats an action.'],
@@ -146,10 +146,10 @@ export const DOCS = Object.freeze({
     see: ['song.record', 'dock.keyboard', 'dock.microphone', 'shortcuts']},
   'studio.undo': {title: 'Undo and redo', text: ['Undo and redo create new validated revisions from the exact current one; nothing is erased from the history.']},
   'studio.snap': {title: 'Snap', text: ['The grid that moves and new events align to, in beats or triplets. Hold Alt while dragging to bypass it.']},
-  'studio.detail-editor': {title: 'Detail editor', text: ['Shows or hides the editor for the selected Pattern, Clip, vocal phrase or Audio Clip below the arrangement; Close in its heading hides it again.'], see: ['studio.edit-in-place']},
-  'studio.sections-index': {title: 'Song sections', text: ['Jumps to a Section of the arrangement. The menu beside the timeline appends a new Section at the end.']},
+  'studio.detail-editor': {title: 'Clip Editor', text: ['Shows or hides the editor for the selected Pattern, Clip, vocal phrase or Audio Clip below the Timeline; Close in its heading hides it again.'], see: ['studio.edit-in-place']},
+  'studio.sections-index': {title: 'Song sections', text: ['Jumps to a Section of the song. The menu in the View group appends a new Section at the end, which extends the song.']},
   'studio.create': {title: 'Add music here', text: [
-    'A + follows the pointer along each Track at the snap grid; click it, or the empty lane, to add music at that position. The Add row starts a new Track. Focus a + and use the arrow keys to move it by a beat (Shift: a bar), then Enter.',
+    'A + follows the pointer along each Track at the snap grid; click it, or the empty Track, to add music at that position. The Add row starts a new Track. Focus a + and use the arrow keys to move it by a beat (Shift: a bar), then Enter.',
     'Choose Voice, LYNXtone or Beat Maker: the creative dock opens with its insertion point there and the Track it will add to. Nothing is written until you add the take, notes or rhythm; Esc closes the choice.'],
     see: ['studio.create-voice', 'studio.create-lynxtone', 'studio.create-beats', 'dock.keyboard', 'dock.microphone', 'dock.beats']},
   'studio.create-voice': {title: 'Voice', text: [
@@ -158,25 +158,25 @@ export const DOCS = Object.freeze({
     'Opens the keyboard in the creative dock at this position. On a pitched Track the notes are added to that Track; elsewhere to a new Track playing a project Instrument. Without a project Instrument you can capture, but adding waits for one.'], see: ['dock.keyboard']},
   'studio.create-beats': {title: 'Beat Maker', text: [
     'Opens the Beat Maker in the creative dock with its loop starting at this position. On a percussion Track the first Part is added to that Track; every other Part gets a new percussion Track playing its sound.'], see: ['dock.beats', 'beats.add']},
-  'dock.keyboard': {title: 'LYNXtone in the Arrangement', text: [
+  'dock.keyboard': {title: 'LYNXtone in Studio', text: [
     'Opens the creative dock with the musical keyboard: play along with the song or a loop, capture what you play and add it as notes at the insertion point.',
     'With a Track or Clip selected, the tool works on that Track. The same button closes it again; so does Esc on the dock’s bar, and the focus returns to where you opened it.']},
   'dock.insertion': {title: 'Insertion point', text: [
-    'Where a draft starts in the arrangement, in quarter-note beats, with its bar, beat and time through the Tempo Map. − and + move it by one bar; Playhead puts it where the arrangement playhead is (only when the render’s timing matches this composition), and Selection at the start of the selected Clip, Audio Clip or Section.',
+    'Where a draft starts on the Timeline, in quarter-note beats, with its bar, beat and time through the Tempo Map. − and + move it by one bar; Playhead puts it where the Timeline playhead is (only when the render’s timing matches this composition), and Selection at the start of the selected Clip, Audio Clip or Section.',
     'Moving it changes nothing in the song until a take, notes or a rhythm is added there.'], see: ['dock.keyboard', 'dock.microphone', 'dock.beats', 'studio.playhead']},
   'dock.frame': {title: 'Collapse and close', text: [
     'Collapse folds the dock to its bar and expands it again; Close closes the tool. Neither changes the song, the transport or the selection, and drafts stay in this page until you add or discard them.'], see: ['dock.keyboard', 'dock.microphone', 'dock.beats']},
   'dock.layout': {title: 'Proportions and focus', text: [
-    'Drag the line between the arrangement and the tool, or focus it and use the arrow keys (Page Up and Page Down for larger steps, Home and End for the limits), to share the height between them. Each tool keeps its own proportion in this browser; double-click the line or press Reset to return to the default.',
-    'Focus gives the whole workspace to the tool and hides the arrangement until you press it again. The inspector and Resources resize the same way; when the window is too narrow, Resources folds first, then the inspector, so the music keeps its room.'], see: ['dock.frame', 'shortcuts']},
+    'Drag the line between the Timeline and the tool, or focus it and use the arrow keys (Page Up and Page Down for larger steps, Home and End for the limits), to share the height between them. Each tool keeps its own proportion in this browser; double-click the line or press Reset to return to the default.',
+    'Focus gives the whole workspace to the tool and hides the Timeline until you press it again. The inspector and Resources resize the same way; when the window is too narrow, Resources folds first, then the inspector, so the music keeps its room.'], see: ['dock.frame', 'shortcuts']},
   'understanding.panel': {title: 'Understanding', text: [
     'Musical analysis of the selection: Observations with their category, status and source revision, and inert Proposals you may apply. Estimates are hypotheses, not facts.'],
     see: ['understanding.analyse', 'understanding.alternatives']},
-  'understanding.overlay': {title: 'Analysis overlay', text: ['Draws analysis under the arrangement: related material found for a Pattern and the render level of the project\'s render. It only shows; it never changes the composition.'], see: ['studio.render-level']},
+  'understanding.overlay': {title: 'Analysis overlay', text: ['Draws analysis on the Timeline: related material found for a Pattern and the render level of the project\'s render. It only shows; it never changes the composition.'], see: ['studio.render-level']},
   'notice': {title: 'Messages', text: ['Short results and problems of the last action appear here, and fade when they are no longer current.']},
   'projects.search': {title: 'Find projects', text: ['Filters the projects by title or ID as you type. It changes nothing.']},
   'projects.sort': {title: 'Sort', text: ['Orders the projects by name or by revision.']},
-  'projects.open-studio': {title: 'Open Studio', text: ['Makes this the active project and opens its arrangement in Studio.']},
+  'projects.open-studio': {title: 'Open Studio', text: ['Makes this the active project and opens it in Studio, on its Timeline.']},
   'projects.details': {title: 'Details', text: ['Shows the project’s facts, notes and history without opening Studio.']},
   'library.search': {title: 'Search', text: ['Finds resources by name, tag or description as you type.']},
   'library.filters': {title: 'Filters', text: ['Narrows the sounds by definition, morphology and the frequency band that holds most of their measured power, and sets the order.']},
@@ -303,7 +303,7 @@ export const DOCS = Object.freeze({
     'Either side folds to a narrow rail with its arrow button; with Capture folded the centre offers Record.'], see: ['dock.microphone', 'dock.keep-take']},
   'dock.beats': {title: 'Beat Maker', text: [
     'A circle of rhythm in the creative dock. Each Part, drawn as a ring, divides the same loop of bars into equal steps; the playhead turns over every Part at once, so straight, triplet and three-against-four rhythms line up where they meet.',
-    'The rhythm lives in this page until you add it: playing it writes nothing to the project. The Arrangement panel says which it is: a Draft (dashed, also in the Draft lane) is only in this page; a Placed rhythm is in the song as Clips.'], see: ['beats.terms', 'beats.circle', 'beats.stroke', 'beats.rings', 'beats.play', 'beats.add']},
+    'The rhythm lives in this page until you add it: playing it writes nothing to the project. The Timeline panel says which it is: a Draft (dashed, also in the Draft lane) is only in this page; a Placed rhythm is in the song as Clips.'], see: ['beats.terms', 'beats.circle', 'beats.stroke', 'beats.rings', 'beats.play', 'beats.add']},
   'beats.circle': {title: 'Beat circle', text: [
     'The loop runs clockwise from the top. The outer scale marks the counted beats of the meter (the bar line is longer); each Part’s steps sit at equal angles. Part 1 is innermost.',
     'A filled dot is struck, a ringed one accented, a hollow one rests; an arc holds the stroke before it. Select: a click on a dot shows its Part and step, unchanged. Draw: it adds or erases.',
@@ -338,7 +338,7 @@ export const DOCS = Object.freeze({
     'Solo is for listening: while any Part is soloed only soloed Parts play in the audition. Mute leaves a Part out of the audition and of Add. Duplicate copies the Part, its steps and sound, outside the others and selects the copy.',
     'When the rhythm is added, each new percussion Track takes its Part’s colour in the project presentation; a Track that already has a colour keeps it.'], see: ['beats.rings', 'beats.sound', 'beats.division', 'beats.stroke']},
   'beats.sound': {title: 'Sound of a Part', text: [
-    'Each choice shows a glyph for what the sound is (kick, snare, tom, hi-hat, cymbal, clap, snap, drop, shaker or click) beside its name; a sound Mia cannot place gets the plain percussion glyph. The same glyph marks the Part in the circle and its percussion Track in the arrangement.',
+    'Each choice shows a glyph for what the sound is (kick, snare, tom, hi-hat, cymbal, clap, snap, drop, shaker or click) beside its name; a sound Mia cannot place gets the plain percussion glyph. The same glyph marks the Part in the circle and its percussion Track on the Timeline.',
     'Open the list with Enter, Space or the arrow keys; move with the arrow keys, Home, End or by typing the name; Enter chooses and Esc closes.'], see: ['beats.rings', 'beats.compare']},
   'beats.compare': {title: 'Compare sounds', text: [
     'Compare beside a Part’s sound, or the centre of the circle, opens a drawer: each sound against Hit, Accent, Hold and Rest. One click plays that stroke once, or, while the loop plays, on the running loop in that Part only, without restarting it.',
@@ -357,16 +357,16 @@ export const DOCS = Object.freeze({
   'beats.song': {title: 'With the song', text: [
     'Plays the loop as a layer over the live song from the insertion point, without rendering: the song starts there and the loop sounds on its bars, through its Loop and selection, edits and seeks. Stop ends both.',
     'While a placed rhythm is open, its Clips from there on are muted in the song, so the beat is heard once, as you edit it. Layering ends when the song stops.']},
-  'beats.add': {title: 'Add to Arrangement', text: [
-    'Each sounding Part becomes one Pattern of percussion triggers on its own Track, placed as Clips from the loop’s start, Times in a row. A new Track plays the Part’s percussion Sound Object as a sampler Instrument, one per sound in the project. Its row under Arrangement can choose an existing percussion Track instead.',
-    'Everything is one revision and one Undo step; a new Instrument is registered just before it. Song end shows whether the loop fits; when it passes the end, Add appends a Section just long enough in the same revision.',
+  'beats.add': {title: 'Add to Studio', text: [
+    'Each sounding Part becomes one Pattern of percussion triggers on its own Track, placed as Clips from the loop’s start, Times in a row. A new Track plays the Part’s percussion Sound Object as a sampler Instrument, one per sound in the project. Its row under Timeline can choose an existing percussion Track instead.',
+    'Everything is one revision and one Undo step; a new Instrument is registered just before it. Song end shows whether the loop fits; when it passes the end, Add extends the song by a Section just long enough in the same revision.',
     'A Part on the Click or an audition-only sound needs a percussion Sound Object or Track first; its row offers one. Muted and silent Parts are left out.'], see: ['beats.edit', 'beats.terms', 'studio.clip']},
   'beats.edit': {title: 'Edit in Beat Maker', text: [
     'Opens a rhythm the Beat Maker placed, with every Part placed at the same position, at its start. Edit it and listen as before.',
     'Update writes the next revision of each Part’s Pattern and moves only this placement to it; tick the other placements to move them too. Every other Clip keeps its revision. A muted Part is left as it is, a removed Part keeps its Clip, a new Part is added at the rhythm’s start.',
     'Stop editing keeps the Parts in the page as a new rhythm.'], see: ['beats.add']},
-  'dock.listen': {title: 'Listen', text: ['Plays the take alone on the transport, not with the arrangement.']},
-  'dock.keep-take': {title: 'Add to Arrangement', text: [
+  'dock.listen': {title: 'Listen', text: ['Plays the take alone on the transport, not with the song.']},
+  'dock.keep-take': {title: 'Add to Studio', text: [
     'One click keeps the complete take as a private project Recording, with a generated name, and places it at the chosen position; the count-in and every pass stay in the Recording.',
     'A take that runs past the song end extends the song to the end of that bar. The Audio Clip and the extension are one revision that one Undo takes back; the Recording stays registered.',
     'Name, attribution and Contains material I did not create are optional. Keeping claims no creator, performance, ownership or permission: credits and permissions stay open until you settle them.']},

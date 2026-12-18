@@ -253,7 +253,7 @@ async function main() {
     const box = await page.locator(`${B} [data-beat=add]`).boundingBox();
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await settle(300);
-    check('Docs mode explains Add to Arrangement and writes nothing', (await page.textContent('#docs-sheet')).includes('Add to Arrangement') && (await inspect(project)).project.revision === p5.revision);
+    check('Docs mode explains Add to Studio and writes nothing', (await page.textContent('#docs-sheet')).includes('Add to Studio') && (await inspect(project)).project.revision === p5.revision);
     await page.click('#docs-toggle');
 
     // ---- 3/4 with a tempo change inside the loop, an existing percussion Track -----------------------------------

@@ -112,7 +112,7 @@ async function main() {
       return {required: f.querySelectorAll('[required]').length, visibleInputs: [...f.querySelectorAll('input')].filter(shown).map(el => el.name),
         button: f.querySelector('button.primary')?.textContent.trim(), folded: !f.querySelector('[data-take-options]').open};
     }, form);
-    check('Add to Arrangement is one button with no prompts in the way', prompts.required === 0 && !prompts.visibleInputs.length && prompts.folded && prompts.button === 'Add to Arrangement', JSON.stringify(prompts));
+    check('Add to Studio is one button with no prompts in the way', prompts.required === 0 && !prompts.visibleInputs.length && prompts.folded && prompts.button === 'Add to Studio', JSON.stringify(prompts));
     check('Listen, Edit in Sample Lab and Discard stay with the take', await page.isVisible(`${T} [data-dock=mic-listen]`) && await page.isVisible(`${T} [data-dock=expand]`) && await page.isVisible(`${T} [data-dock=mic-discard]`));
     const end = fittedEnd(take.seconds);
     const plan = await page.textContent(`${T} [data-dock-mic-plan]`);

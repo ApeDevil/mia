@@ -376,18 +376,18 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
         <h2 class="dock-title" data-dock-title="${tool}">${icon(glyph)}<span>${escape(label)}</span></h2>
         <span class="toolbar-divider"></span>
         <div class="dock-insert" role="group" aria-label="Insertion point">
-          <label title="Where a draft starts in the arrangement, in quarter-note beats">${icon('pin')}<span class="label-text">Insert at</span>
+          <label title="Where a draft starts on the Timeline, in quarter-note beats">${icon('pin')}<span class="label-text">Insert at</span>
             <input type="number" name="dock-insert" min="0" step="any" value="${beat}" aria-label="Insertion point in beats"></label>
           <output data-dock-insert-label title="Bar, beat and time of the insertion point through the Tempo Map">bar ${escape(map.label(beat))} · ${clock(map.seconds(beat))}</output>
           <button type="button" class="icon-only" data-dock="insert-step" data-value="-1" aria-label="Insertion point one bar earlier" title="One bar earlier" ${beat <= 0 ? 'disabled' : ''}>−</button>
           <button type="button" class="icon-only" data-dock="insert-step" data-value="1" aria-label="Insertion point one bar later" title="One bar later">+</button>
-          <button type="button" data-dock="insert-playhead" ${head === undefined ? 'disabled title="The playhead follows only a render whose timing matches this composition"' : 'title="Insert where the arrangement playhead is"'}>${icon('play')}<span class="label-text">Playhead</span></button>
+          <button type="button" data-dock="insert-playhead" ${head === undefined ? 'disabled title="The playhead follows only a render whose timing matches this composition"' : 'title="Insert where the Timeline playhead is"'}>${icon('play')}<span class="label-text">Playhead</span></button>
           <button type="button" data-dock="insert-selection" ${chosen ? `title="${escape(`Insert at the start of ${chosen.label}`)}"` : 'disabled title="Select a Clip, Audio Clip or Section first"'}>${icon('clip')}<span class="label-text">Selection</span></button>
         </div>
         <span class="dock-spacer"></span>
         ${expand ? `<button type="button" data-dock="expand" data-tool="${tool}" title="${escape(expand[1])}; the draft stays">${icon('fit')}<span class="label-text">${escape(expand[0])}</span></button>` : ''}
-        ${collapsed ? '' : `<button type="button" class="icon-only" data-dock="focus" data-shortcut="tool.focus" aria-pressed="${proportions.focused(tool)}" aria-label="Focus the tool" title="${proportions.focused(tool) ? 'Show the arrangement again' : 'Give the whole workspace to the tool'}">${icon('focus')}</button>
-        <button type="button" class="icon-only" data-dock="reset-size" aria-label="Reset the proportions" title="Reset the arrangement and tool proportions">${icon('reset-layout')}</button>`}
+        ${collapsed ? '' : `<button type="button" class="icon-only" data-dock="focus" data-shortcut="tool.focus" aria-pressed="${proportions.focused(tool)}" aria-label="Focus the tool" title="${proportions.focused(tool) ? 'Show the Timeline again' : 'Give the whole workspace to the tool'}">${icon('focus')}</button>
+        <button type="button" class="icon-only" data-dock="reset-size" aria-label="Reset the proportions" title="Reset the Timeline and tool proportions">${icon('reset-layout')}</button>`}
         <button type="button" class="icon-only" data-dock="collapse" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Expand the dock' : 'Collapse the dock'}" title="${collapsed ? 'Expand' : 'Collapse'}">${icon(collapsed ? 'expand-up' : 'collapse')}</button>
         <button type="button" class="icon-only" data-dock="close" aria-label="Close the creative dock" title="Close (drafts stay in this page)">${icon('close')}</button>
       </div>
@@ -448,12 +448,12 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
         <button type="button" data-dock="voice-route" data-value="edit" title="Trim and edit the take with the Audio Editor; the edit appears here at the same position">${icon('audio')}<span class="label-text">Edit in Sample Lab</span></button>
         <button type="button" data-dock="voice-route" data-value="melody" title="Audio to Melody of the chosen pass in Sample Lab; its notes can be added where you sang them">${icon('pattern')}<span class="label-text">Audio to Melody</span></button>
         <button type="button" data-dock="voice-route" data-value="instrument" title="Keep the take and make a sampled Instrument of the chosen pass in Sample Lab; then play it on the Keyboard">${icon('keys')}<span class="label-text">Create Instrument</span></button></div>
-      ${writable() ? `<h3>Add to Arrangement</h3>
+      ${writable() ? `<h3>Add to Studio</h3>
         <div class="tools">${changed ? `<label class="dock-field">Audio <select name="dock-mic-audio"><option value="original" ${micAudio === 'original' ? 'selected' : ''}>Original pass</option><option value="edited" ${micAudio === 'edited' ? 'selected' : ''}>Edited (Audio Editor)</option></select></label>` : ''}
           <label class="dock-field">Place at <select name="dock-mic-where"><option value="captured" ${micWhere === 'captured' ? 'selected' : ''}>Where it was recorded (${escape(`bar ${map.label(placed.start)}`)})</option><option value="insertion" ${micWhere === 'insertion' ? 'selected' : ''}>The insertion point (${escape(`bar ${map.label(anchor())}`)})</option></select></label>
           <label class="dock-field">Place on <select name="dock-mic-track"><option value="">New Audio Track</option>${tracks.map(t => `<option value="${escape(t.id)}" ${t.id === micTrack ? 'selected' : ''}>${escape(t.name)}</option>`).join('')}</select></label></div>
         <p class="quiet" data-dock-mic-plan data-doc="dock.keep-take">Adds ${escape(material)} to ${escape(target)} at ${escape(where(at))}${extension(reach)}.</p>
-        ${recorder?.keepForm({submit: 'Add to Arrangement', discard: false}) || ''}`
+        ${recorder?.keepForm({submit: 'Add to Studio', discard: false}) || ''}`
         : `<p class="quiet">${detail.protected ? 'This reference project is protected: the take can be heard and edited, not added.' : 'Use a v2 composition to add the take.'}</p>`}</div>`;
   }
   const extension = reach => reach.extendBy ? `, extending the song from ${where(detail.project.beats)} to ${where(reach.songEnd)} in the same edit` : '';
@@ -480,10 +480,10 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
           <button type="button" data-dock="mic-listen">${icon('play')}<span class="label-text">Listen</span></button>
           <button type="button" data-dock="expand" title="Trim, edit, turn into notes (Audio to Melody) or a sampled Instrument in Sample Lab; the take stays">${icon('audio')}<span class="label-text">Edit in Sample Lab</span></button>
           <button type="button" data-dock="mic-discard">${icon('delete')}<span class="label-text">Discard</span></button></div>
-        ${writable() ? `<h3>Add to Arrangement</h3>
+        ${writable() ? `<h3>Add to Studio</h3>
           <label class="dock-field">Place on <select name="dock-mic-track"><option value="">New Audio Track</option>${tracks.map(t => `<option value="${escape(t.id)}" ${t.id === micTrack ? 'selected' : ''}>${escape(t.name)}</option>`).join('')}</select></label>
           <p class="quiet" data-dock-mic-plan data-doc="dock.keep-take">Adds the whole take to ${escape(target)} at ${escape(where(span.start))}${extension(reach)}.</p>
-          ${recorder?.keepForm({submit: 'Add to Arrangement', discard: false}) || ''}`
+          ${recorder?.keepForm({submit: 'Add to Studio', discard: false}) || ''}`
           : `<p class="quiet">${detail.protected ? 'This reference project is protected: the take can be heard and edited, not added.' : 'Use a v2 composition to add the take.'}</p>`}</div>`;
     } else if (!added && !unplaced) {
       body = `<p class="quiet dock-empty">No take yet. Its details, listening, editing and Keep appear here.</p>`;
@@ -977,7 +977,7 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
     onLaneKey,
     // Arrangement's action buttons: open the dock on a tool, or close it when that tool is already showing.
     actions: () => DOCK_TOOLS.map(([id, label, glyph]) => `<button type="button" class="dock-action" data-action="creative-dock" data-value="${id}" data-shortcut="tool.${id}" aria-pressed="${open && tool === id}"
-      title="${escape(open && tool === id ? `Close ${label}` : `${label} in the Arrangement`)}">${icon(glyph)}<span class="label-text">${escape(label)}</span></button>`).join(''),
+      title="${escape(open && tool === id ? `Close ${label}` : `${label} in Studio`)}">${icon(glyph)}<span class="label-text">${escape(label)}</span></button>`).join(''),
     async toggle(next) {
       if (open && tool === next && !collapsed) return api.close();
       if (!open) closeEditor();

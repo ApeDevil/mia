@@ -744,18 +744,18 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
       ...instruments.map(i => [`instrument:${i.id}`, `New Track playing ${i.name}`, i.reason])];
     const usable = choices.filter(c => !c[2]);
     if (!usable.some(c => c[0] === placement.target)) placement.target = usable[0]?.[0] || '';
-    if (!usable.length) return `<p class="quiet">This project has no Instrument that can play these notes yet. Create one under Instruments in the detail editor or in Sound Lab, then add the capture. You can keep auditioning meanwhile.</p>
+    if (!usable.length) return `<p class="quiet">This project has no Instrument that can play these notes yet. Create one under Instruments in the Clip Editor or in Sound Lab, then add the capture. You can keep auditioning meanwhile.</p>
       <div class="tools"><button type="button" data-action="open-instruments">${icon('instrument')}<span class="label-text">Open Instruments</span></button></div>`;
     return `<form class="tools kb-place" data-kb-form="prepare">
       <label title="Which notes to add: the edited draft or the notes exactly as played">Notes <select name="source"><option value="edited" ${placement.source !== 'original' ? 'selected' : ''}>${edited(capture) ? 'Edited notes' : 'Notes as played'} (${capture.present.notes.length})</option>${edited(capture) ? `<option value="original" ${placement.source === 'original' ? 'selected' : ''}>Original capture (${capture.original.notes.length})</option>` : ''}</select></label>
       <span class="quiet" data-kb-use="${escape(editor.realization(capture).id || 'capture')}" title="Choose the realization under Realizations in the capture editor">With ${escape((() => { const u = editor.realization(capture); return u.kind === 'variation' ? `${u.name} (${u.row.name}${u.octave ? `, octave ${u.octave > 0 ? '+' : ''}${u.octave}` : ''}${u.velocity ? `, velocity ${u.velocity}` : ''})` : 'the captured sound'; })())}</span>
       <label>Play on <select name="target" required>${choices.map(([value, label, reason]) =>
         `<option value="${escape(value)}" ${value === placement.target ? 'selected' : ''} ${reason ? 'disabled' : ''}>${escape(label)}${reason ? ' — ' + escape(reason) : ''}</option>`).join('')}</select></label>
-      <label ${embedded ? 'title="The insertion point chosen in the Arrangement; changing it here moves the draft there too"' : ''}>${embedded ? 'Insert at beat' : 'At beat'} <input name="anchor" type="number" min="0" step="any" value="${placement.anchor}" required></label>
+      <label ${embedded ? 'title="The insertion point chosen on the Timeline; changing it here moves the draft there too"' : ''}>${embedded ? 'Insert at beat' : 'At beat'} <input name="anchor" type="number" min="0" step="any" value="${placement.anchor}" required></label>
       <label class="glyph-label">${icon('quantize')}Timing <select name="snap">${SNAPS.map(([value, label]) => `<option value="${value}" ${value === placement.snap ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
       <label class="glyph-label">${icon('sustain')}Sustain <select name="sustain"><option value="sounding" ${placement.sustain === 'sounding' ? 'selected' : ''}>Lengthen notes as heard</option><option value="keys" ${placement.sustain === 'keys' ? 'selected' : ''}>Key lengths (pedal not written)</option></select></label>
       <label>Pattern <input name="name" maxlength="80" value="${escape(placement.name || `Keyboard idea ${stamp()}`)}"></label>
-      <label class="choice"><input type="checkbox" name="extend" ${placement.extend ? 'checked' : ''}> Append a Section if the idea passes the end</label>
+      <label class="choice"><input type="checkbox" name="extend" ${placement.extend ? 'checked' : ''}> Extend song if the idea passes its end</label>
       <button>${icon('preview')}<span class="label-text">Prepare notes</span></button></form>`;
   }
   function planView() {

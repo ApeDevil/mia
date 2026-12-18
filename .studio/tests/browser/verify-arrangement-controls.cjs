@@ -13,7 +13,7 @@ const theme = process.env.MIA_THEME || 'dark';
 const chrome = Number(process.env.MIA_CHROME || 87);
 const sizes = (process.env.MIA_SIZES || '1366x768,1920x1080,2048x1152,3440x1440').split(',').map(size => size.split('x').map(Number));
 const screenshots = process.env.MIA_SCREENSHOTS;
-const GROUPS = ['Transport', 'Timeline', 'Editing', 'Project'];
+const GROUPS = ['Transport', 'View', 'Editing', 'Project'];
 const TOOLS = ['keyboard', 'microphone', 'beats'];
 const results = [];
 const check = (name, ok, detail = '') => {

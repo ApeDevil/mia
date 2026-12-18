@@ -118,7 +118,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     else if (route_ === 'instrument') {
       if (active?.kind === 'take') { mode = 'save'; say(`Pass ${value.pass.index + 1} is selected. Keep the take first; then the sampled Instrument is made from the pass.`); }
       else { mode = 'studio'; pendingIntent = null; say(`Pass ${value.pass.index + 1} is selected. Make a sampled Instrument of it below (choose its root key), then play it on the Keyboard.`); }
-    } else { pendingIntent = null; say(`Pass ${value.pass.index + 1} is selected. Edits make an edited sequence; the Arrangement shows it at the same position.`); }
+    } else { pendingIntent = null; say(`Pass ${value.pass.index + 1} is selected. Edits make an edited sequence; the Timeline shows it at the same position.`); }
     drawHeader(); drawInspector();
   }
   const acoustic = createAcousticEvidence({op});

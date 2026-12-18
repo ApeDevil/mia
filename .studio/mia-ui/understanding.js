@@ -192,7 +192,7 @@ export function createUnderstanding({escape, op, redraw, notice, editor}) {
       }
     }
     return `<div class="tools">${btn(entry ? "Find related material again" : "Find related material", "related")}
-      ${entry ? btn(overlay ? "Hide arrangement overlay" : "Show on arrangement", "overlay") : ""}</div>${body}`;
+      ${entry ? btn(overlay ? "Hide the Timeline overlay" : "Show on the Timeline", "overlay") : ""}</div>${body}`;
   }
 
   function staff(events, length) {

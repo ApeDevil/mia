@@ -19,7 +19,7 @@ def code(name):
 def test_the_toolbar_is_one_row_of_four_named_groups():
     composition = code("composition.js")
     toolbar = composition[composition.index("function toolbar(detail) {"):composition.index("function sectionMenu(detail) {")]
-    order = [toolbar.index(f"group('{name}'") for name in ("Transport", "Timeline", "Editing", "Project")]
+    order = [toolbar.index(f"group('{name}'") for name in ("Transport", "View", "Editing", "Project")]
     assert order == sorted(order)
     assert 'role="group"' in toolbar and 'role="toolbar"' in toolbar
     assert "sectionMenu(detail)" in toolbar

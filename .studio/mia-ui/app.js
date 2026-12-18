@@ -689,7 +689,7 @@ function describeSeparators(){
     handle.setAttribute('aria-valuemin',String(Math.min(min,value)));
     handle.setAttribute('aria-valuemax',String(Math.max(max,value)));
     handle.setAttribute('aria-valuenow',String(value));
-    handle.setAttribute('aria-valuetext',key==='creative'?`Arrangement ${value}%, tool ${100-value}%`:`${value} pixels`);
+    handle.setAttribute('aria-valuetext',key==='creative'?`Timeline ${value}%, tool ${100-value}%`:`${value} pixels`);
   }
 }
 function resetSeparator(key){
@@ -1083,7 +1083,7 @@ function studioFrame(projects, detail, production){
   // One compact row: the context bar already names the project, so the title is for assistive technology only.
   const heading=`<h1 class="sr-only">${escape(project.title)}</h1>
     <div class="studio-switcher"><div class="tools studio-panel-actions">
-      <div class="studio-tools" role="group" aria-label="Tools">${dock.actions()}</div><span class="toolbar-divider"></span><button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}" title="Resources">${icon('library')}<span class="label-text">Resources</span></button><button type="button" id="editor-toggle" data-action="panel" data-value="editor" aria-expanded="${panels.editor}" title="Detail editor">${icon('notes')}<span class="label-text">Detail editor</span></button><button type="button" id="mixer-toggle" data-action="panel" data-value="mixer" data-shortcut="mixer.toggle" aria-expanded="${panels.mixer}" title="Mixer">${icon('mixer')}<span class="label-text">Mixer</span></button><button type="button" id="review-toggle" data-action="review-toggle" data-shortcut="review.toggle" aria-pressed="${inspectorShows==='review'&&!panels.inspector}" title="Review">${icon('review')}<span class="label-text">Review</span></button><span class="toolbar-divider"></span>
+      <div class="studio-tools" role="group" aria-label="Tools">${dock.actions()}</div><span class="toolbar-divider"></span><button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}" title="Resources">${icon('library')}<span class="label-text">Resources</span></button><button type="button" id="editor-toggle" data-action="panel" data-value="editor" aria-expanded="${panels.editor}" title="Clip Editor">${icon('notes')}<span class="label-text">Clip Editor</span></button><button type="button" id="mixer-toggle" data-action="panel" data-value="mixer" data-shortcut="mixer.toggle" aria-expanded="${panels.mixer}" title="Mixer">${icon('mixer')}<span class="label-text">Mixer</span></button><button type="button" id="review-toggle" data-action="review-toggle" data-shortcut="review.toggle" aria-pressed="${inspectorShows==='review'&&!panels.inspector}" title="Review">${icon('review')}<span class="label-text">Review</span></button><span class="toolbar-divider"></span>
       ${projectSelect(projects,project.id)}</div></div>`;
   return heading+`<div class="studio-body"><aside class="resource-panel" id="resource-panel" data-area="resources" ${panels.resources?'':'hidden'}>
     ${resizeHandle('resources')}<div class="section-heading"><h2>Resources</h2></div>
@@ -1092,7 +1092,7 @@ function studioFrame(projects, detail, production){
     <div class="studio-center">${songBar(detail)}${composition.toolbar(detail)}
     ${composition.arrange(detail)}
     <section class="detail-dock" id="detail-dock" data-area="notes" ${panels.editor?'':'hidden'}>${resizeHandle('editor')}
-      <div class="section-heading"><h2>Detail editor</h2><span class="detail-subject" id="detail-subject">${escape(detailSubject(detail))}</span>${button('Close','panel','editor')}</div>
+      <div class="section-heading"><h2>Clip Editor</h2><span class="detail-subject" id="detail-subject">${escape(detailSubject(detail))}</span>${button('Close','panel','editor')}</div>
       <div id="detail-content">${detailContent(detail)}</div></section>
     ${panels.mixer&&production?mixerPanel(detail,production):''}
     ${dock.open?'<div id="creative-dock-slot"></div>':''}</div></div>`;
@@ -1133,7 +1133,7 @@ function paintLiveMix(){
 function mixerPanel(detail,production){
   return `<section class="mixer-dock" id="mixer-dock" data-area="mixer" aria-label="Mixer">${resizeHandle('mixer')}
     <div class="section-heading"><h2>${icon('mixer')}Mixer</h2><span class="mixer-dock-status" id="mixer-dock-status">${mixerStatus(detail,production)}</span>
-      <button type="button" class="icon-only" data-action="mixer-expand" data-doc="studio.mixer" aria-pressed="${panels.mixerExpanded}" aria-label="Expand the Mixer" title="${panels.mixerExpanded?'Show the arrangement again':'Give the centre to the Mixer'}">${icon('focus')}</button>
+      <button type="button" class="icon-only" data-action="mixer-expand" data-doc="studio.mixer" aria-pressed="${panels.mixerExpanded}" aria-label="Expand the Mixer" title="${panels.mixerExpanded?'Show the Timeline again':'Give the centre to the Mixer'}">${icon('focus')}</button>
       ${button('Close','panel','mixer')}</div>
     <div class="mixer-dock-body">${fullMixer(detail,production)}</div></section>`;
 }
@@ -1554,7 +1554,7 @@ const actions = {
   'mixer-expand':()=>{
     panels.mixerExpanded=!panels.mixerExpanded;remember('mixer-expanded',panels.mixerExpanded);
     const button=view.querySelector('[data-action=mixer-expand]');
-    if(button){button.setAttribute('aria-pressed',String(panels.mixerExpanded));button.title=panels.mixerExpanded?'Show the arrangement again':'Give the centre to the Mixer';}
+    if(button){button.setAttribute('aria-pressed',String(panels.mixerExpanded));button.title=panels.mixerExpanded?'Show the Timeline again':'Give the centre to the Mixer';}
     renderPanels();
   },
   'arrangement-create':(_,control)=>creator.open(control),
