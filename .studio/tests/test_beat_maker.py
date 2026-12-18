@@ -97,7 +97,7 @@ def test_add_extends_the_song_in_the_same_revision_and_waits_for_placeable_sound
     on the click or an audition-only sound blocks Add with an offer instead of failing after the click."""
     editor = code("beat-maker.js")
     assert "beat-extend" not in editor and "extend = false" not in editor
-    assert "arrangement: current.project.beats, repeats, extend: true, targets:" in editor
+    assert "arrangement: current.project.beats, repeats, extend: true, songEnd: songEndOf(current.project), targets:" in editor
     assert "placementReach({beats: c.beats, anchor: start, arrangement: detail.project.beats" in editor
     for marker in ("data-beat-reach", "data-beat-state", "data-beat-missing", "data-beat-blocked", "data-beat=\"use-sound\"", "data-beat=\"choose-sound\""):
         assert marker in editor

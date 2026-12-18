@@ -257,7 +257,7 @@ check('descriptors are validated', throws(() => validateLayout({format: 'x'}), /
     beats: [[0, 2], [1, 1.5]], anchor: 0, target: {track: 't1'}, arrangement: 8});
   check('overlapping equal keys end where the next starts', restrike.events[0].duration === 1 && restrike.trimmed.length === 1);
   const extend = buildCapturePlan({notes: sounding.notes, beats, anchor: 4, target: {instrument: 'i1', trackName: 'Idea'}, arrangement: 6, extend: true});
-  check('passing the end appends a Section and a Track in the same batch', extend.steps.map(s => s.action).join() === 'section_append,instrument_track_create,pattern_create,clip_place' && extend.extendBy === 4);
+  check('passing the end appends a Section to the bar end and a Track in the same batch', extend.steps.map(s => s.action).join() === 'section_append,instrument_track_create,pattern_create,clip_place' && extend.extendBy === 2, extend.extendBy);
   const cut = buildCapturePlan({notes: sounding.notes, beats, anchor: 4, target: {track: 't1'}, arrangement: 6});
   check('without extension, notes past the end are left out and reported', cut.outside.length === 1 && cut.events.every(e => e.beat + e.duration <= 2 + 1e-9));
   check('an empty capture plans nothing', throws(() => noteRequests([], 0), /no notes/));

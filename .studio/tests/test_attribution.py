@@ -105,7 +105,7 @@ def test_profile_and_project_defaults_suggest_only_for_own_material(material):
 
     with pytest.raises(ValueError, match="states its own creator"):
         call("credit_settings_edit", project_id=PROJECT, revision=1, items={own["id"]: {"creator": "Someone else"}})
-    with pytest.raises(ValueError, match="Unknown project audio asset"):
+    with pytest.raises(ValueError, match="Unknown attribution subject"):
         call("credit_settings_edit", project_id=PROJECT, revision=1, items={"recording-" + "0" * 64: {"composer": "X"}})
     with pytest.raises(ValueError, match="Attribution changed"):
         call("credit_settings_edit", project_id=PROJECT, revision=0, defaults={"producer": "Late"})
@@ -222,3 +222,92 @@ def test_attribution_operations_are_declared_outside_the_score():
     assert get("credits_inspect").effect.value == "read" and get("creator_profile_inspect").effect.value == "read"
     assert "unknown-project" not in [kind["kind"] for kind in get("creator_profile_edit").describe(True)["failures"]]
     assert TRANSPORT.get() == "in-process"
+
+
+def test_mixed_and_broken_lineages_never_take_creator_defaults(material):
+    spec, own, external = material
+    call("creator_profile_edit", revision=0, values={"creator": "Fixture Owner", "performer": "Fixture Owner"})
+    derived_own = mia_core.dispatch("audio_transform", {**resource(own), "name": "Own slice",
+                                                         "recipe": {"start": 0, "end": 6_000, "steps": []}})
+    derived_external = mia_core.dispatch("audio_transform", {**resource(external), "name": "Library slice",
+                                                              "recipe": {"start": 0, "end": 6_000, "steps": []}})
+    registry = paths.project_dir(PROJECT) / "Assets/Audio/registry.json"
+    records = json.loads(registry.read_text())
+    for record in records:
+        if record["id"] == derived_external["id"]:
+            record["rights"] = {**record["rights"], "method": "original", "creator": ""}
+    orphan = {**next(r for r in records if r["id"] == derived_own["id"]), "id": "sample-" + "e" * 64,
+              "source_asset": "recording-" + "d" * 64}
+    registry.write_text(json.dumps([*records, orphan]))
+    state = call("credits_inspect", project_id=PROJECT)
+    assert subject(state, derived_own["id"])["material"] == "original" and subject(state, derived_own["id"])["own"]
+    assert role(state, derived_own["id"], "performer")["origin"] == "profile"
+    mixed = subject(state, derived_external["id"])
+    assert mixed["material"] == "mixed" and not mixed["own"]
+    assert role(state, derived_external["id"], "creator")["status"] == "unresolved"
+    assert role(state, derived_external["id"], "performer")["status"] == "unresolved"
+    assert mixed["provenance"]["lineage"] == [external["id"]]
+    broken = subject(state, orphan["id"])
+    assert broken["material"] == "undeclared" and not broken["own"]
+    assert subject(state, external["id"])["material"] == "external"
+
+
+SHARED_SAMPLE = {"id": "fixture-shared-sample", "name": "Shared hit.wav", "category": "sample",
+                 "creator": "Fixture Library", "source": "Fixture pack", "acquisition_date": "2026-01-02",
+                 "path": "shared:Samples/Fixture/hit.wav", "sha256": "a" * 64, "license": "CC-BY-4.0",
+                 "commercial_use": True, "modification": False, "attribution": "Fixture Library (CC BY)",
+                 "parents": [], "clearance": "verified-license"}
+
+
+def graph_bundle(owner, name):
+    return {"id": f"graph-instrument-{name}", "name": name, "category": "synthesis-graph",
+            "origin_kind": "graph-instrument", "graph_owner": owner, "graph_id": name, "graph_revision": "b" * 64,
+            "rights": "Sound Graph; procedural synthesis. Distribution terms are a human decision.",
+            "clearance": "original-procedural", "license": "original-workspace-use",
+            "path": f"project:Assets/GraphInstruments/graph-instrument-{name}/graph.json", "sha256": "c" * 64}
+
+
+def test_generated_and_shared_material_played_by_instruments_keep_their_sources(material, monkeypatch):
+    spec, own, external = material
+    call("creator_profile_edit", revision=0, values={"creator": "Fixture Owner", "composer": "Fixture Owner"})
+    registry = paths.registry(PROJECT)
+    played = {"shared": SHARED_SAMPLE, "mine": graph_bundle(PROJECT, "mine"), "library": graph_bundle(None, "library"),
+              "unused": graph_bundle(PROJECT, "unused")}
+    monkeypatch.setattr(paths, "registry", lambda project=None: {**registry, **{r["id"]: r for r in played.values()}})
+    value = json.loads(spec.read_text())
+    value["instruments"] = [{"id": "kit", "assets": [SHARED_SAMPLE["id"]]},
+                            {"id": "lead", "assets": [played["mine"]["id"]]},
+                            {"id": "pad", "assets": [played["library"]["id"]]}]
+    spec.write_text(json.dumps(value))
+    state = call("credits_inspect", project_id=PROJECT)
+    ids = {entry["id"] for entry in state["subjects"]}
+    assert played["unused"]["id"] not in ids and SHARED_SAMPLE["id"] in ids
+
+    shared = subject(state, SHARED_SAMPLE["id"])
+    assert shared["material"] == "external" and not shared["own"]
+    assert role(state, SHARED_SAMPLE["id"], "creator") == {**role(state, SHARED_SAMPLE["id"], "creator"),
+                                                           "value": "Fixture Library", "origin": "asset"}
+    assert role(state, SHARED_SAMPLE["id"], "composer")["status"] == "unresolved"
+    assert shared["permissions"] == {"status": "recorded", "license": "CC-BY-4.0", "clearance": "verified-license",
+                                     "restrictions": ["no-modify"]}
+    assert shared["provenance"]["attribution"] == "Fixture Library (CC BY)"
+    assert shared["provenance"]["references"] == [{"kind": "instrument", "instrument": "kit"}]
+
+    mine, library = subject(state, played["mine"]["id"]), subject(state, played["library"]["id"])
+    assert mine["material"] == library["material"] == "generated"
+    assert mine["own"] and role(state, played["mine"]["id"], "creator")["origin"] == "profile"
+    assert not library["own"] and role(state, played["library"]["id"], "creator")["status"] == "unresolved"
+    assert library["provenance"]["source"] == "Sound Graph library (Shared)"
+    assert mine["permissions"]["status"] == library["permissions"]["status"] == "unresolved"
+    assert subject(state, "project")["material"] == "mixed" and subject(state, "project")["own"]
+
+    with pytest.raises(ValueError, match="states its own creator"):
+        call("credit_settings_edit", project_id=PROJECT, revision=0, items={SHARED_SAMPLE["id"]: {"creator": "Me"}})
+    edited = call("credit_settings_edit", project_id=PROJECT, revision=0,
+                  items={played["library"]["id"]: {"creator": "Mia library"}})
+    assert role(edited, played["library"]["id"], "creator")["origin"] == "item"
+    confirmed = call("credits_confirm", project_id=PROJECT, revision=1, decision=HUMAN,
+                     items=[{"subject": SHARED_SAMPLE["id"], "role": "creator", "value": "Fixture Library"}])
+    assert role(confirmed, SHARED_SAMPLE["id"], "creator")["status"] == "confirmed"
+    stored = json.loads((paths.project_dir(PROJECT) / "Attribution/attribution.json").read_text())
+    assert stored["confirmations"][-1]["asset_sha256"] == SHARED_SAMPLE["sha256"]

@@ -9,6 +9,7 @@
 export const MAX_CAPTURE_NOTES = 400;        // time_convert takes 1000 positions: two per note, plus the anchor
 export const MAX_CAPTURE_SECONDS = 600;
 const exact = value => Math.round(value * 1e6) / 1e6;
+const fourFourBarEnd = end => Math.ceil(end / 4 - 1e-9) * 4;
 
 export function createRecorder() {
   let origin = null, stopped = null;
@@ -75,9 +76,10 @@ export function noteRequests(notes, anchorSeconds) {
 
 // notes: captured notes (overlaps and chords allowed); beats: [[start, end], ...] absolute beats from the Core;
 // minimum: the shortest written duration in beats. target: {track} or {instrument, trackName}. Equal keys that
-// overlap (a re-strike while sustained) end where the next one starts. Returns {steps, events, trimmed, outside,
+// overlap (a re-strike while sustained) end where the next one starts. extend appends a Section up to songEnd(beat),
+// the end of the bar that beat falls in (musical-time.js songReach). Returns {steps, events, trimmed, outside,
 // extendBy, first, last}.
-export function buildCapturePlan({notes, beats, anchor, minimum = 1 / 16, target, arrangement, extend = false, name = 'Keyboard idea', description = ''}) {
+export function buildCapturePlan({notes, beats, anchor, minimum = 1 / 16, target, arrangement, extend = false, songEnd = fourFourBarEnd, name = 'Keyboard idea', description = ''}) {
   if (notes.length !== beats.length) throw new Error('Every note needs its converted position');
   if (!target || (!target.track && !target.instrument)) throw new Error('Choose a Track or an Instrument for a new Track');
   let rows = notes.map((note, i) => {
@@ -101,7 +103,7 @@ export function buildCapturePlan({notes, beats, anchor, minimum = 1 / 16, target
   const extent = rows.length ? Math.max(...rows.map(row => row.end)) : 0;
   let extendBy = 0;
   if (extent > room) {
-    if (extend) extendBy = Math.ceil((extent - Math.max(0, room)) / 4 - 1e-9) * 4;
+    if (extend) extendBy = exact(songEnd(anchor + extent) - arrangement);
     else rows = rows.filter(row => {
       if (row.start >= room - 1e-9) { outside.push({note: row.note, reason: `starts after the end of the arrangement (beat ${arrangement})`}); return false; }
       row.end = Math.min(row.end, room);

@@ -7,6 +7,7 @@
 // (one undo step). The source audio is never changed.
 import {escape} from "/ui.js";
 import {timingKey} from "/keyboard-panel.js";
+import {songReach} from "/musical-time.js";
 
 export const LIMIT_SECONDS = 30;
 const SNAPS = [['', 'Performed timing (no snapping)'], ['1/16', 'Snap to 1/16'], ['1/8', 'Snap to 1/8'], ['1/8T', 'Snap to 1/8 triplets'], ['beat', 'Snap to beats']];
@@ -190,7 +191,7 @@ export function createMelodyHandoff({op}) {
       + (settings.snap ? `snapped to ${settings.snap}` : 'performed timing kept') + (settings.transpose ? `; transposed ${settings.transpose > 0 ? '+' : ''}${settings.transpose} octave(s)` : '')
       + (settings.velocity ? `; velocity ${settings.velocity} for every note` : '') + '.';
     const built = planner.buildPlan({notes, beats: pairs, anchor: settings.anchor, minimum: DIVISION_BEATS[settings.snap] || 1 / 16,
-      transpose: settings.transpose, velocity: settings.velocity, arrangement: detail.project.beats, extend: settings.extend, name: settings.name, description,
+      transpose: settings.transpose, velocity: settings.velocity, arrangement: detail.project.beats, extend: settings.extend, songEnd: end => songReach(detail.project, end).songEnd, name: settings.name, description,
       target: kind === 'track' ? {track: id} : {instrument: id, trackName: settings.name}});
     // What was auditioned and what will play (#43): the chosen Instrument, octave and dynamics, stated before Add.
     const plays = kind === 'track' ? track?.instrument : id, playsName = detail.project.instruments.find(i => i.id === plays)?.name || plays;
