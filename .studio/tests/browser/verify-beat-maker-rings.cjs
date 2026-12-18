@@ -114,7 +114,7 @@ async function main() {
         text: button.textContent.replace(/\s+/g, ' ').trim(), weight: Number(getComputedStyle(button).fontWeight), border: getComputedStyle(button).borderTopColor,
         plain: getComputedStyle(document.querySelector(`${B} [data-beat=preset]`)).borderTopColor};
     }, B);
-    check('+ Add Ring stands out in the Rings header and is in view', addRing.inRings && addRing.visible && addRing.text.startsWith('Add Ring') && addRing.weight >= 600 && addRing.border !== addRing.plain, JSON.stringify(addRing));
+    check('+ Add Ring stands out in the Rings header and is in view', addRing.inRings && addRing.visible && addRing.text.startsWith('Add Part') && addRing.weight >= 600 && addRing.border !== addRing.plain, JSON.stringify(addRing));
     await page.click(`${B} [data-beat=play]`);
     await page.waitForFunction(() => globalThis.miaDockProbe.beats.playing(), null, {timeout: 10000});
     check('Play sounds the opening Ring at once: four strokes a bar', (await beats('timing')).events.length === 4);
@@ -127,7 +127,7 @@ async function main() {
     value = await rhythm();
     check('Add Ring adds a Ring and selects it', value.rings.length === 2 && await selected() === 1 && (await beats('cursor')).ring === 1
       && await page.getAttribute(`${B} [data-beat-rhythm] [data-beat=ring][data-ring="1"]`, 'aria-pressed') === 'true'
-      && (await page.textContent(`${B} [data-beat-settings-ring]`)).trim() === 'Ring 2');
+      && (await page.textContent(`${B} [data-beat-settings-ring]`)).trim() === 'Part 2');
     let painted = await colours();
     check('each Ring has its own colour on its path, points, chip, list swatch and list icon', painted[0].name !== painted[1].name
       && painted.every(p => p.path === p.point && p.path === p.chip && p.path === p.row && p.path === p.rowIcon) && painted[0].path !== painted[1].path, JSON.stringify(painted));
@@ -183,7 +183,7 @@ async function main() {
     await settle();
     check('a list row selects by keyboard and keeps the focus', await selected() === 0 && await page.evaluate(() => document.activeElement?.matches('[data-beat-rhythm] [data-beat=ring][data-ring="0"]')));
     await page.focus(`${B} .beat-step[data-ring="0"][data-step="0"]`);
-    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowUp');
     await settle();
     check('moving into another Ring with the arrow keys selects it', await selected() === 1);
 

@@ -91,7 +91,7 @@ async function main() {
     check('each sounding Ring on the click says so and offers a matching percussion Sound Object; Add waits',
       await page.locator(`${B} [data-beat-missing]`).count() === 2 && await page.isDisabled(`${B} [data-beat=add]`)
       && await page.getAttribute(`${B} [data-beat-missing="0"] [data-beat=use-sound]`, 'data-value') === 'graph-low-punch'
-      && (await text(`${B} [data-beat-blocked]`)).includes('Ring 1 and Ring 2'), await text(`${B} [data-beat-arrange]`));
+      && (await text(`${B} [data-beat-blocked]`)).includes('Part 1 and Part 2'), await text(`${B} [data-beat-arrange]`));
     await shot('missing');
     await page.click(`${B} [data-beat-missing="1"] [data-beat=choose-sound]`);
     check('Choose a sound opens that Ring’s sound list', await page.getAttribute(`${B} [data-glyph-select=beat-sound][data-ring="1"] .glyph-select-button`, 'aria-expanded') === 'true');

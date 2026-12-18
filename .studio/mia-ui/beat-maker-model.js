@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Beat Maker's rhythm, without a browser: concentric Rings, each an equal division of one cycle of bars
-// into steps that are struck, accented, held (the stroke before it lasts longer) or rest. Every step position is an
+// The Beat Maker's rhythm, without a browser: Parts drawn as concentric rings, Part 1 innermost and each later Part
+// outside the one before. Each Part is an equal division of one cycle of bars into steps that are struck, accented, held (the stroke before it lasts longer) or rest. Every step position is an
 // exact fraction of the cycle in quarter-note beats; seconds come only from the composition's Tempo Map, and the n-th
 // pass of the loop is placed from the loop origin by n whole cycles, so a long audition never drifts.
 // The struck steps are Pattern Events (onset, gate, trigger key, velocity), so the same rhythm can later become a
@@ -13,8 +13,8 @@ export const VELOCITY = Object.freeze({hit: 92, accent: 124});
 export const TRIGGER_KEYS = Object.freeze([36, 38, 42, 46]);
 const TRIGGER_KINDS = Object.freeze({36: 'kick', 38: 'snare', 42: 'hat', 46: 'hat'});
 
-// The percussion Sound Object to offer a Ring that has none: one of the kind its trigger key names, not yet taken by
-// another Ring, else any free one. sounds: library items {id, graph, kind: {id}}; only graph ones can be placed.
+// The percussion Sound Object to offer a Part that has none: one of the kind its trigger key names, not yet taken by
+// another Part, else any free one. sounds: library items {id, graph, kind: {id}}; only graph ones can be placed.
 export function suggestSound(key, sounds, taken = new Set()) {
   const graph = (sounds || []).filter(item => item.graph);
   return graph.find(item => item.kind?.id === TRIGGER_KINDS[key] && !taken.has(item.id)) || graph.find(item => !taken.has(item.id)) || graph[0] || null;
@@ -24,8 +24,8 @@ const SYLLABLES = {2: ['', '&'], 3: ['', 'trip', 'let'], 4: ['', 'e', '&', 'a']}
 const sounding = cell => cell === 'hit' || cell === 'accent';
 const whole = value => Math.max(BEAT_LIMITS.minSteps, Math.min(BEAT_LIMITS.maxSteps, Math.round(Number(value) || 0)));
 
-// A Ring's colour is a named swatch of the presentation palette, resolved by the theme; these four sit about a
-// quarter of the hue circle apart, so neighbouring Rings never look alike.
+// A Part's colour is a named swatch of the presentation palette, resolved by the theme; these four sit about a
+// quarter of the hue circle apart, so neighbouring Parts never look alike.
 export const RING_COLOURS = Object.freeze(['cyan', 'orange', 'purple', 'lime']);
 
 export function ring({id, steps, hits = [], accents = [], holds = [], sound = 'click', key, muted = false, soloed = false, colour = null}) {
@@ -36,7 +36,7 @@ export function ring({id, steps, hits = [], accents = [], holds = [], sound = 'c
   return {id, steps: n, cells, sound, key: key ?? TRIGGER_KEYS[0], muted: Boolean(muted), soloed: Boolean(soloed), colour};
 }
 
-// The first Ring colour no other Ring wears, else the one after the last Ring's.
+// The first Part colour no other Part wears, else the one after the last Part's.
 export function freeColour(rings) {
   const worn = new Set(rings.map(r => r.colour));
   return RING_COLOURS.find(colour => !worn.has(colour)) || RING_COLOURS[rings.length % RING_COLOURS.length];
@@ -48,26 +48,33 @@ export function rhythm({bars = 1, rings = []} = {}) {
   return {bars: Math.max(1, Math.min(BEAT_LIMITS.maxBars, Math.round(bars))), rings: coloured};
 }
 
-// A new draft: one Ring that strikes every counted beat of one bar, accented on the downbeat (four in 4/4), on the
+// A new draft: one Part that strikes every counted beat of one bar, accented on the downbeat (four in 4/4), on the
 // kick's trigger key, so Play sounds at once.
 export function freshRhythm(countsPerBar = 4) {
   const steps = whole(countsPerBar);
   return rhythm({rings: [ring({id: 'r1', steps, accents: [0], hits: Array.from({length: steps - 1}, (_, i) => i + 1), key: TRIGGER_KEYS[0]})]});
 }
 
-// A copy of a Ring after it, with the next free id and colour; refused at the Ring limit.
+// A copy of a Part appended outermost, with the next free id and colour, so every existing Part keeps its number;
+// refused at the Part limit.
 export function duplicateRing(value, index) {
   const source = value.rings[index];
   if (!source || value.rings.length >= BEAT_LIMITS.rings) return null;
-  const used = new Set(value.rings.map(r => r.id));
-  let n = 1; while (used.has(`r${n}`)) n++;
-  const copy = {...source, id: `r${n}`, cells: source.cells.slice(), soloed: false, colour: freeColour(value.rings)};
-  const rings = value.rings.slice();
-  rings.splice(index + 1, 0, copy);
-  return {value: {...value, rings}, index: index + 1};
+  const copy = {...source, id: freeRingId(value.rings), cells: source.cells.slice(), soloed: false, colour: freeColour(value.rings)};
+  return {value: {...value, rings: [...value.rings, copy]}, index: value.rings.length};
 }
 
-// The Rings heard in the audition: with any Ring soloed only the soloed ones, and never a muted one. Solo is for
+export function freeRingId(rings) {
+  const used = new Set(rings.map(r => r.id));
+  let n = 1; while (used.has(`r${n}`)) n++;
+  return `r${n}`;
+}
+
+// Part n is numbered n everywhere and sits on the n-th ring from the centre; the outermost ring keeps the circle's
+// full radius, so a single Part is drawn as large as the circle allows.
+export const ringRadius = (index, count, {outer, gap}) => outer - (count - 1 - index) * gap;
+
+// The Parts heard in the audition: with any Part soloed only the soloed ones, and never a muted one. Solo is for
 // listening only; what is added to the arrangement follows mute alone.
 export function heardRings(value) {
   const soloing = value.rings.some(r => r.soloed && !r.muted);
@@ -93,10 +100,10 @@ export const PRESETS = Object.freeze({
   ]})},
 });
 
-// ---- Ring patterns -------------------------------------------------------------------------------------------
-// A starting pattern for one Ring, made for the meter at the loop's start: one bar of it, repeated for every bar of
+// ---- Part patterns -------------------------------------------------------------------------------------------
+// A starting pattern for one Part, made for the meter at the loop's start: one bar of it, repeated for every bar of
 // the loop. Straight, Offbeat, Syncopated and Euclidean sit on halves of the counted beat (Euclidean on quarters
-// where the Ring has room), Triplet and Shuffle on thirds, Four-on-the-floor on the counts; Empty keeps the Ring's
+// where the Part has room), Triplet and Shuffle on thirds, Four-on-the-floor on the counts; Empty keeps the Part's
 // steps and rests them all. A pattern the meter cannot hold says why instead of being made.
 const groupsOfThree = halves => {
   const groups = [];
@@ -137,7 +144,7 @@ export const RING_PATTERNS = Object.freeze({
   empty: {label: 'Empty', hint: 'Every step a rest; the steps stay', per: 0, bar: () => ({hits: []})},
 });
 
-// The pattern for `current` in the loop's cycle ({bars, countsPerBar, meter}): {ring} keeping the Ring's identity,
+// The pattern for `current` in the loop's cycle ({bars, countsPerBar, meter}): {ring} keeping the Part's identity,
 // sound, key, colour, mute and solo, or {refused} with the reason.
 export function ringPattern(id, current, cycle) {
   const pattern = RING_PATTERNS[id];
@@ -147,7 +154,7 @@ export function ringPattern(id, current, cycle) {
   const options = [pattern.per].flat(), per = options.find(p => counts * p * bars <= BEAT_LIMITS.maxSteps) ?? options.at(-1);
   const n = counts * per, total = n * bars;
   if (total > BEAT_LIMITS.maxSteps) {
-    return {refused: `${pattern.label} needs ${total} steps for ${bars} bar${bars === 1 ? '' : 's'} of ${cycle.meter.numerator}/${cycle.meter.denominator}; a Ring holds at most ${BEAT_LIMITS.maxSteps}: choose fewer bars.`};
+    return {refused: `${pattern.label} needs ${total} steps for ${bars} bar${bars === 1 ? '' : 's'} of ${cycle.meter.numerator}/${cycle.meter.denominator}; a Part holds at most ${BEAT_LIMITS.maxSteps}: choose fewer bars.`};
   }
   const made = pattern.bar(n, cycle.meter);
   if (made.refused) return {refused: `${pattern.label}: ${made.refused}.`};
@@ -174,7 +181,7 @@ export function resize(current, steps) {
 // A hold continues the stroke before it; one with nothing to continue is a rest.
 const divisor = (a, b) => b ? divisor(b, a % b) : a;
 
-// Triplet when the Ring's steps per counted beat, as a reduced fraction, have a factor of three.
+// Triplet when the Part's steps per counted beat, as a reduced fraction, have a factor of three.
 export function divisionOf(steps, counts) {
   return (steps / divisor(steps, Math.max(1, counts))) % 3 === 0 ? 'triplet' : 'straight';
 }
@@ -205,9 +212,9 @@ export function strike(current, index, stroke) {
 }
 
 // ---- Comparing sounds and strokes --------------------------------------------------------------------------------
-// While a Ring's sounds are compared, the running loop plays the Ring as if every stroke on it were the candidate
+// While a Part's sounds are compared, the running loop plays the Part as if every stroke on it were the candidate
 // stroke: Hit and Accent set every struck step's loudness, Hold lets each stroke last until the next is due (on a
-// Ring struck on every step, every second stroke holds the one before), and Rest silences the Ring. The Ring itself
+// Part struck on every step, every second stroke holds the one before), and Rest silences the Part. The Part itself
 // is unchanged; only Apply writes its sound.
 export function previewRing(current, stroke) {
   if (stroke === 'rest') return {...current, cells: current.cells.map(() => 'rest')};
@@ -249,7 +256,7 @@ export function cycleOf(map, origin, bars) {
     label: map.label(start), signature: `${bar.meter.numerator}/${bar.meter.denominator}`};
 }
 
-// The struck steps of one Ring: onset and gate in beats within the cycle. A gate covers the step and every hold after it.
+// The struck steps of one Part: onset and gate in beats within the cycle. A gate covers the step and every hold after it.
 export function ringEvents(current, beats, ringIndex = 0) {
   const events = [], step = beats / current.steps;
   current.cells.forEach((cell, i) => {
@@ -262,7 +269,7 @@ export function ringEvents(current, beats, ringIndex = 0) {
   return events;
 }
 
-// The rhythm as Pattern material: an extent of one cycle and its Events in onset order (Ring order at equal onsets).
+// The rhythm as Pattern material: an extent of one cycle and its Events in onset order (Part order at equal onsets).
 export function patternOf(value, beats) {
   const events = value.rings.flatMap((r, i) => r.muted ? [] : ringEvents(r, beats, i));
   events.sort((a, b) => a.onset - b.onset || a.ring - b.ring);
@@ -329,18 +336,18 @@ export function countMarks(cycle) {
     bar: i % cycle.countsPerBar === 0}));
 }
 
-// The step of a Ring sounding at a fraction of the cycle.
+// The step of a Part sounding at a fraction of the cycle.
 export const stepAt = (steps, fraction) => Math.min(steps - 1, Math.floor(fraction * steps + 1e-9));
 
-// A short text of a Ring for its accessible name: "4 steps: hit, rest, …".
+// A short text of a Part for its accessible name: "4 steps: hit, rest, …".
 export function describeRing(current) {
   const struck = current.cells.filter(sounding).length, held = current.cells.filter(c => c === 'hold').length;
   return `${current.steps} step${current.steps === 1 ? '' : 's'}, ${struck} struck${held ? `, ${held} held` : ''}`;
 }
 
 // ---- The rhythm in the arrangement ---------------------------------------------------------------------------
-// Each sounding Ring becomes one Pattern of trigger Events on its own percussion Track, placed as Clips from the
-// insertion point. The Pattern's description carries the Ring in a line the Beat Maker reads back, so a placed
+// Each sounding Part becomes one Pattern of trigger Events on its own percussion Track, placed as Clips from the
+// insertion point. The Pattern's description carries the Part in a line the Beat Maker reads back, so a placed
 // rhythm can be opened again; the Events stay the authority for what sounds.
 
 export const ARRANGE_LIMITS = Object.freeze({repeats: 8});
@@ -356,7 +363,7 @@ export function ringLine(current, {index, bars, sound = ''}) {
   return `${RHYTHM_MARK} · ring ${index + 1} · ${bars} bar${bars === 1 ? '' : 's'} · ${current.steps} step${current.steps === 1 ? '' : 's'} · ${cells} · key ${current.key}${sound ? ` · sound ${sound}` : ''}`;
 }
 
-// The Ring a Pattern description carries, or null when the Pattern was not made by the Beat Maker.
+// The Part a Pattern description carries, or null when the Pattern was not made by the Beat Maker.
 export function readRingLine(text) {
   const found = RING_LINE.exec(text || '');
   if (!found) return null;
@@ -366,7 +373,7 @@ export function readRingLine(text) {
   return {index: Number(index) - 1, bars: Number(bars), steps: Number(steps), cells, key: Number(key), sound: sound || ''};
 }
 
-// A Ring's struck steps as trigger Events in quarter-note beats of one cycle, rounded to a millionth of a beat so a
+// A Part's struck steps as trigger Events in quarter-note beats of one cycle, rounded to a millionth of a beat so a
 // gate that ends where the next stroke starts meets it exactly.
 export function ringTriggers(current, beats) {
   const at = step => micro(step * beats / current.steps);
@@ -384,12 +391,12 @@ export function placementReach({beats, anchor, arrangement, repeats = 1}) {
   return {start, end, extendBy: end > arrangement + 1e-9 ? micro(end - arrangement) : 0};
 }
 
-// One revision that adds the rhythm: per sounding Ring a new percussion Track (or the chosen Track), its Pattern and
+// One revision that adds the rhythm: per sounding Part a new percussion Track (or the chosen Track), its Pattern and
 // `repeats` Clips one cycle apart from `anchor`. targets[index]: {track} or {instrument, trackName}. A loop that passes
 // the arrangement's end is refused unless `extend`, which appends one Section exactly long enough.
 export function arrangePlan({value, beats, anchor, arrangement, repeats = 1, extend = false, targets, sounds: soundOf = () => '', name = 'Beat'}) {
   const rings = soundingRings(value);
-  if (!rings.length) throw new RangeError('Every Ring is silent or muted: strike a step first.');
+  if (!rings.length) throw new RangeError('Every Part is silent or muted: strike a step first.');
   const times = Math.round(Number(repeats));
   if (!(times >= 1 && times <= ARRANGE_LIMITS.repeats)) throw new RangeError(`Place the loop 1 to ${ARRANGE_LIMITS.repeats} times.`);
   const {start, end, extendBy} = placementReach({beats, anchor, arrangement, repeats: times});
@@ -399,14 +406,14 @@ export function arrangePlan({value, beats, anchor, arrangement, repeats = 1, ext
   const placed = [];
   for (const {ring: r, index} of rings) {
     const target = targets[index];
-    if (!target || (!target.track && !target.instrument)) throw new RangeError(`Ring ${index + 1} has no Track to play on.`);
+    if (!target || (!target.track && !target.instrument)) throw new RangeError(`Part ${index + 1} has no Track to play on.`);
     let track = target.track;
     if (!track) {
       steps.push({action: 'instrument_track_create', args: {instrument_id: target.instrument, changes: {name: (target.trackName || `${name} ${index + 1}`).slice(0, 80)}}});
       track = {$ref: [steps.length - 1, 'id']};
       steps.push({action: 'track_context_set', args: {track_id: track, roles: ['percussion'], pitchedness: 'unpitched'}});
     }
-    steps.push({action: 'pattern_create', args: {name: `${name} · Ring ${index + 1}`.slice(0, 100), duration: micro(beats),
+    steps.push({action: 'pattern_create', args: {name: `${name} · Part ${index + 1}`.slice(0, 100), duration: micro(beats),
       description: ringLine(r, {index, bars: value.bars, sound: soundOf(index)}), events: ringTriggers(r, beats)}});
     const pattern = steps.length - 1;
     for (let pass = 0; pass < times; pass++)
@@ -416,10 +423,10 @@ export function arrangePlan({value, beats, anchor, arrangement, repeats = 1, ext
   return {steps, extendBy, rings: placed, first: start, last: end};
 }
 
-// One revision that writes the edited Rings of a placed rhythm. origins[index]: {clip, pattern, revision, others}
-// for a Ring opened from the arrangement (`others`: the other Clips of that Pattern, updated only when `everywhere`).
-// An opened Ring becomes the next revision of its Pattern, keeping the identity of every Event that is unchanged in
-// onset and key; a Ring without an origin is added at `anchor` like a new rhythm; a muted or unchanged Ring is left as
+// One revision that writes the edited Parts of a placed rhythm. origins[index]: {clip, pattern, revision, others}
+// for a Part opened from the arrangement (`others`: the other Clips of that Pattern, updated only when `everywhere`).
+// An opened Part becomes the next revision of its Pattern, keeping the identity of every Event that is unchanged in
+// onset and key; a Part without an origin is added at `anchor` like a new rhythm; a muted or unchanged Part is left as
 // it is (`kept`).
 export function revisePlan({value, beats, anchor, origins, sources, targets = [], everywhere = false, sounds: soundOf = () => '', name = 'Beat'}) {
   const steps = [], revised = [], added = [], kept = [];
@@ -429,14 +436,14 @@ export function revisePlan({value, beats, anchor, origins, sources, targets = []
     if (!origin) {
       if (!r.cells.some(sounding)) return;
       const target = targets[index];
-      if (!target || (!target.track && !target.instrument)) throw new RangeError(`Ring ${index + 1} has no Track to play on.`);
+      if (!target || (!target.track && !target.instrument)) throw new RangeError(`Part ${index + 1} has no Track to play on.`);
       let track = target.track;
       if (!track) {
         steps.push({action: 'instrument_track_create', args: {instrument_id: target.instrument, changes: {name: (target.trackName || `${name} ${index + 1}`).slice(0, 80)}}});
         track = {$ref: [steps.length - 1, 'id']};
         steps.push({action: 'track_context_set', args: {track_id: track, roles: ['percussion'], pitchedness: 'unpitched'}});
       }
-      steps.push({action: 'pattern_create', args: {name: `${name} · Ring ${index + 1}`.slice(0, 100), duration: micro(beats),
+      steps.push({action: 'pattern_create', args: {name: `${name} · Part ${index + 1}`.slice(0, 100), duration: micro(beats),
         description: ringLine(r, {index, bars: value.bars, sound: soundOf(index)}), events: ringTriggers(r, beats)}});
       steps.push({action: 'clip_place', args: {pattern: {$ref: [steps.length - 1, 'id']}, pattern_revision: 1, track, start: micro(anchor)}});
       added.push(index);
@@ -458,12 +465,12 @@ export function revisePlan({value, beats, anchor, origins, sources, targets = []
       : {action: 'clip_update', args: {clip_id: origin.clip, pattern_revision: derived}});
     revised.push({ring: index, clips: clips.length});
   });
-  if (!steps.length) throw new RangeError('Nothing to update: no Ring changed.');
+  if (!steps.length) throw new RangeError('Nothing to update: no Part changed.');
   return {steps, revised, added, kept};
 }
 
 // The Clips of a rhythm placed together: the Beat Maker Patterns whose Clips start where `clip` starts and last as
-// long, one per Ring, in Ring order. Each carries its Ring, its pinned Pattern revision and the other Clips of it.
+// long, one per Part, in Part order. Each carries its Part, its pinned Pattern revision and the other Clips of it.
 export function placedRhythm(project, clipId) {
   const clip = (project.clips || []).find(item => item.id === clipId);
   if (!clip) return null;
@@ -482,7 +489,7 @@ export function placedRhythm(project, clipId) {
   return {start: clip.start, bars: own.bars, beats: clip.duration, rings};
 }
 
-// The editable rhythm of a placed rhythm: one Ring per member, in Ring order, with its origin.
+// The editable rhythm of a placed rhythm: one Part per member, in Part order, with its origin.
 export function rhythmOfPlaced(placed) {
   const rings = placed.rings.slice(0, BEAT_LIMITS.rings).map((member, i) => ({
     ...ring({id: `r${i + 1}`, steps: member.line.steps, key: member.line.key}), cells: member.line.cells,

@@ -8,7 +8,7 @@
 // sounding stroke over BEAT_LIMITS.release and stops it, so nothing sounds or stays scheduled afterwards.
 //
 // A stroke sounds from its step until the end of its gate (the step and its holds), then fades: a rest is silence.
-// A Sound Object stroke plays the object's checksummed preview; the click is Mia's metronome tone, one pitch per Ring.
+// A Sound Object stroke plays the object's checksummed preview; the click is Mia's metronome tone, one pitch per Part.
 //
 // With the song, the loop is not this player: song-player.js schedules the same strokes (strokeVoice) as a layer of
 // the live song.
@@ -116,7 +116,7 @@ export function createBeatPlayer({context, timing, sounds, map, onState = () => 
     horizon = now;
     tick();
   }
-  // Strokes of one Ring scheduled twice for the same moment, which an edit must never leave behind.
+  // Strokes of one Part scheduled twice for the same moment, which an edit must never leave behind.
   function doubled() {
     const live = voices.filter(v => !v.done && v.when > ctx.currentTime).map(v => `${v.event.ring}@${v.when.toFixed(6)}`);
     return live.length - new Set(live).size;

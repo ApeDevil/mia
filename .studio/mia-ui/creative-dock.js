@@ -249,7 +249,7 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
     if (!draft) return '';
     const rows = [...others.matchAll(/grid-row:(\d+)/g)].map(match => Number(match[1]));
     return blockMarkup({kind: 'beats', start: draft.start, end: draft.end, label: 'Beat Maker loop', active: tool === 'beats', state: 'ready', row: Math.max(0, ...rows) + 1,
-      detailText: `${draft.rings} Ring${draft.rings === 1 ? '' : 's'} · ${draft.bars} bar${draft.bars === 1 ? '' : 's'} of ${draft.signature}${draft.repeats > 1 ? ` × ${draft.repeats}` : ''} · draft, not in the song`,
+      detailText: `${draft.rings} Part${draft.rings === 1 ? '' : 's'} · ${draft.bars} bar${draft.bars === 1 ? '' : 's'} of ${draft.signature}${draft.repeats > 1 ? ` × ${draft.repeats}` : ''} · draft, not in the song`,
       past: ` · Add extends the song by ${round(draft.extendBy)} beats to ${draft.endLabel}`});
   }
 

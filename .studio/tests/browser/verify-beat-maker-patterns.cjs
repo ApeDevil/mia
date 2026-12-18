@@ -110,7 +110,7 @@ async function main() {
     await settle();
     const four = await beats('patterns');
     check('over four bars of 4/4 the patterns that need more than 24 steps are listed with the reason', four.options.filter(o => o.refused).map(o => o.id).join() === 'straight,offbeat,triplet,syncopated,shuffle,euclidean'
-      && four.options.find(o => o.id === 'four').steps === 16 && /needs 32 steps for 4 bars of 4\/4; a Ring holds at most 24: choose fewer bars/.test(await page.textContent(`${item('straight')} .beat-pattern-note`)), JSON.stringify(four.options));
+      && four.options.find(o => o.id === 'four').steps === 16 && /needs 32 steps for 4 bars of 4\/4; a Part holds at most 24: choose fewer bars/.test(await page.textContent(`${item('straight')} .beat-pattern-note`)), JSON.stringify(four.options));
     await page.click(item('triplet'), {force: true});
     await settle();
     check('choosing one that does not fit plays nothing, changes nothing and says why', !(await beats('playing')) && !(await beats('patterns')).pattern && same(await beats('rhythm'), {...one, bars: 4})
@@ -131,7 +131,7 @@ async function main() {
     check('a pattern chosen while stopped starts the loop and is heard on the Ring', (await beats('patterns')).started && await heard(0) === '.x.x.x.x' && await written(0) === 'Xxxx');
     check('the circle draws the tried pattern, marked as a trial', await page.locator(`${B} .beat-ring.trial .beat-step`).count() === 8 && await page.getAttribute(`${B} .beat-ring.trial`, 'data-trial') === 'offbeat');
     check('the list says choices now play in the running loop', await page.getAttribute(`${P} [data-patterns-mode]`, 'data-patterns-mode') === 'loop'
-      && (await page.textContent(`${P} [data-patterns-status]`)).includes('Offbeat on Ring 1: 8 steps'));
+      && (await page.textContent(`${P} [data-patterns-status]`)).includes('Offbeat on Part 1: 8 steps'));
     await page.click(`${P} [data-beat=patterns-cancel]:not(.beat-compare-close)`);
     await settle();
     check('Cancel keeps the Ring, stops the loop it started and returns the focus to Patterns', !(await beats('patterns')) && same(await beats('rhythm'), one) && !(await beats('playing'))
@@ -163,7 +163,7 @@ async function main() {
     await page.click(`${B} .beat-step[data-ring="1"][data-step="1"]`);
     await settle();
     check('drawing on the tried Ring waits for Apply or Cancel', same(await beats('rhythm'), two) && /Apply or cancel it to draw on it/.test(await message()));
-    check('Add waits while a pattern is on trial', await page.isDisabled(`${B} [data-beat=add]`) && /Apply or cancel the pattern of Ring 2/.test(await page.textContent(`${B} [data-beat-blocked]`)));
+    check('Add waits while a pattern is on trial', await page.isDisabled(`${B} [data-beat=add]`) && /Apply or cancel the pattern of Part 2/.test(await page.textContent(`${B} [data-beat-blocked]`)));
 
     // ---- Apply and Undo ------------------------------------------------------------------------------------------------
     await page.click(`${P} [data-beat=patterns-apply]`);
@@ -208,7 +208,7 @@ async function main() {
     await page.waitForFunction(() => /Added|not changed|registered/.test(document.querySelector('#creative-dock [data-beat-message]')?.textContent || ''), null, {timeout: 180000});
     await settle(400);
     const placed = (await inspect(project)).project;
-    const snaps = placed.patterns.find(p => p.name === 'Beat · Ring 2');
+    const snaps = placed.patterns.find(p => p.name === 'Beat · Part 2');
     check('Add places the applied pattern as Ring 2’s Pattern', placed.revision > before.project.revision && snaps && snaps.events.map(e => e.beat).join() === '0,1.5,3' && snaps.description.includes('8 steps · X..x..x.'), JSON.stringify(snaps?.events));
     await page.click(`${B} [data-beat=edit-stop]`);
     await settle();
@@ -245,10 +245,10 @@ async function main() {
     await page.click(`${B} [data-beat=update]`);
     await page.waitForFunction(() => /Updated|not changed|Nothing to update/.test(document.querySelector('#creative-dock [data-beat-message]')?.textContent || ''), null, {timeout: 120000});
     await settle(400);
-    const updated = (await inspect(project)).project, kick = placed.patterns.find(p => p.name === 'Beat · Ring 1');
+    const updated = (await inspect(project)).project, kick = placed.patterns.find(p => p.name === 'Beat · Part 1');
     const kickNow = updated.patterns.filter(p => p.id === kick.id).sort((a, b) => a.revision - b.revision).at(-1);
     check('Update writes the applied pattern as the next revision of Ring 1 only', updated.revision === opened.project.revision + 1 && kickNow.revision > kick.revision && updated.patterns.filter(p => p.id === kick.id).length === 2
-      && kickNow.events.length === 8 && updated.patterns.filter(p => p.id === snaps.id).length === 1 && /Ring 2 unchanged/.test(await message()), JSON.stringify({rev: [opened.project.revision, updated.revision], kick: [kick.revision, kickNow.revision, kickNow.events.length]}));
+      && kickNow.events.length === 8 && updated.patterns.filter(p => p.id === snaps.id).length === 1 && /Part 2 unchanged/.test(await message()), JSON.stringify({rev: [opened.project.revision, updated.revision], kick: [kick.revision, kickNow.revision, kickNow.events.length]}));
 
     // ---- Docs mode ------------------------------------------------------------------------------------------------------
     await page.click('#docs-toggle');
@@ -256,7 +256,7 @@ async function main() {
     const opener = await page.locator(`${B} [data-beat=patterns][data-ring="0"]`).boundingBox();
     await page.mouse.click(opener.x + opener.width / 2, opener.y + opener.height / 2);
     await settle(300);
-    check('Docs mode explains Ring patterns and writes nothing', (await page.textContent('#docs-sheet')).includes('Ring patterns') && (await inspect(project)).project.revision === updated.revision);
+    check('Docs mode explains Ring patterns and writes nothing', (await page.textContent('#docs-sheet')).includes('Part patterns') && (await inspect(project)).project.revision === updated.revision);
     await page.click('#docs-toggle');
     check('no page errors', errors.length === 0, errors.join(' | '));
     console.log(JSON.stringify({ok: true, viewport: `${width}x${height}`, theme, checks: results.length, project}, null, 1));
