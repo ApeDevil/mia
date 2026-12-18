@@ -167,7 +167,7 @@ function sessionsMarkup(detail) {
   return detail.sessions.length?detail.sessions.map(session=>`<p>${escape(session)}</p>`).join('')+'<code>.studio/tools/open-ardour '+escape(detail.project.id)+'</code>':'<p class="quiet">No exported session.</p>';
 }
 
-export function reviewInspector({detail, production, jobs, jobRows, understanding='', ab=null, state, open={}}) {
+export function reviewInspector({detail, production, jobs, jobRows, understanding='', credits=null, ab=null, state, open={}}) {
   const p=detail.project;
   const section=(key,title,body,extra='')=>`<details class="review-section" data-review-section="${key}" ${open[key]??key==='render'?'open':''}>
     <summary><span>${title}</span>${extra}</summary><div class="review-section-body">${body}</div></details>`;
@@ -188,6 +188,7 @@ export function reviewInspector({detail, production, jobs, jobRows, understandin
     ${section('render','Render',renderBody)}
     ${ab&&(ab.slots[0]||ab.slots[1])?abMarkup(ab):''}
     ${section('renders','Renders',list,`<small class="quiet">${entries.length}</small>`)}
+    ${credits?section('credits','Credits',credits(shown?.render.run??null)):''}
     ${section('activity','Production activity',`<div id="jobs">${jobRows(jobs,[{id:p.id,title:p.title}])}</div>`)}
     ${section('performances','Retained performances',retainedTakes(detail,production),`<small class="quiet">${retainedCount}</small>`)}
     ${section('analysis','Realization and evidence',understanding)}

@@ -5,7 +5,8 @@ Three sources are kept apart (see .studio/docs/architecture/attribution.md):
 
 * the creator profile, private to this machine in the state folder and reused by every project;
 * the project's attribution file, Attribution/attribution.json beside Composition, holding project defaults,
-  per-item exceptions and an append-only list of confirmed credits;
+  per-item exceptions, the subjects the person marked as external material and an append-only list of confirmed
+  credits;
 * the explicit data of each registered asset, which is immutable and always wins.
 
 Subjects are the project, its own audio and every asset the score plays: generated graph bundles and Shared samples
@@ -19,7 +20,7 @@ import hashlib
 import json
 import os
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -82,6 +83,46 @@ class SettingsEditArguments(_Strict):
                                                description="Project defaults that override the profile; null clears.")
     items: dict[str, dict[Role, SettingValue]] = Field(default_factory=dict, max_length=512,
                                                        description="Asset id to per-item exceptions; null clears.")
+
+
+class Selection(_Strict):
+    clips: list[str] = Field(default_factory=list, max_length=512, description="Audio Clip ids: the asset each plays.")
+    tracks: list[str] = Field(default_factory=list, max_length=128,
+                              description="Track ids: the assets of every Audio Clip on it, or of its Instrument.")
+    assets: list[str] = Field(default_factory=list, max_length=512, description="Attribution subject ids.")
+
+
+class ExceptionsEditArguments(_Strict):
+    project_id: str = Field(min_length=1, max_length=128)
+    revision: StrictInt = Field(ge=0, description="The attribution revision this edit was based on.")
+    selection: Selection
+    action: Literal["external", "attribute", "revert"] = Field(
+        description="external marks the material as not the person's own; attribute sets per-item credits; revert "
+                    "clears per-item credits and the mark, so the applicable defaults apply again.")
+    values: dict[Role, str] = Field(default_factory=dict, description="Role to value, for attribute only.")
+    preview: StrictBool = Field(default=False, description="Describe the outcome without writing.")
+
+
+class Outcome(_Strict):
+    subject: str
+    name: str
+    via: list[str] = Field(description="What in the selection named the subject: asset, clip:<id> or track:<id>.")
+    changes: list[str] = Field(description="Roles set or cleared, and external when the mark changes.")
+    kept: list[str] = Field(description="Roles the asset states itself; its recorded data wins and stays unchanged.")
+
+
+class ExceptionsEditResult(_Strict):
+    preview: StrictBool
+    action: str
+    written: StrictBool
+    outcomes: list[Outcome]
+    credits: "CreditsState"
+
+
+class OutputCreditsArguments(_Strict):
+    project_id: str = Field(min_length=1, max_length=128)
+    run: str | None = Field(default=None, max_length=128, description="A render run; omitted means the render Review "
+                                                                        "shows by default.")
 
 
 class Decision(_Strict):
@@ -148,7 +189,9 @@ class Subject(_Strict):
     material: Material = Field(description="Where the material comes from along its whole lineage; for the project, "
                                            "whether the score plays anything that is not the person's own.")
     own: StrictBool = Field(description="Profile and project defaults apply: the project itself, original material or "
-                                        "a graph of this project.")
+                                        "a graph of this project, unless the person marked it as external material.")
+    marked_external: StrictBool = Field(description="The person marked this subject as material they did not create; "
+                                                    "its asset record and lineage are unchanged.")
     items: list[CreditItem]
     permissions: Permissions | None
     provenance: Provenance | None
@@ -161,10 +204,28 @@ class CreditsState(_Strict):
     profile_revision: StrictInt
     defaults: dict[str, str]
     exceptions: dict[str, dict[str, str]]
+    external: list[str] = Field(description="Subjects the person marked as external material.")
     subjects: list[Subject]
     summary: dict[str, int]
     historical: list[dict] = Field(description="Confirmed credits whose subject is no longer registered; kept as stored.")
     protected: StrictBool
+
+
+class RenderReference(_Strict):
+    run: str | None
+    revision: StrictInt | None
+    current: StrictBool
+
+
+class OutputCredits(CreditsState):
+    render: RenderReference | None = Field(description="The render whose sources were read; null for the current score.")
+    groups: dict[Literal["unresolved", "inherited", "confirmed"], list[str]] = Field(
+        description="Subject ids: unresolved resolves no credit, inherited still has suggested credits to confirm, "
+                    "confirmed has every resolved credit confirmed.")
+    pending: StrictInt = Field(description="Subjects whose credits are unresolved or inherited; never a render blocker.")
+
+
+ExceptionsEditResult.model_rebuild()
 
 
 def now():
@@ -247,7 +308,7 @@ def _file(project_id):
 
 def _settings(project_id):
     return _read(_file(project_id), SCHEMA,
-                 {"schema": SCHEMA, "revision": 0, "defaults": {}, "items": {}, "confirmations": []})
+                 {"schema": SCHEMA, "revision": 0, "defaults": {}, "items": {}, "external": [], "confirmations": []})
 
 
 def _project(project_id):
@@ -270,10 +331,10 @@ def _project_audio(record):
     return record.get("path", "").startswith("project:") and record.get("origin_kind") in OWNED_KINDS
 
 
-def _subject_records(project_id, manifest):
+def _subject_records(project_id, manifest, include=()):
     referenced = _references(manifest)
     return {key: record for key, record in paths.registry(project_id).items()
-            if _project_audio(record) or key in referenced}
+            if _project_audio(record) or key in referenced or key in include}
 
 
 def _explicit(record):
@@ -409,12 +470,13 @@ def _items(subject, explicit, item, defaults, profile, own, confirmed):
     return result
 
 
-def _resolve(project_id, settings=None):
+def _resolve(project_id, settings=None, include=()):
     _, manifest, _ = _project(project_id)
     identity = manifest.get("id", project_id)
     settings = settings or _settings(project_id)
+    external = set(settings.get("external") or [])
     profile = _profile()
-    records = _subject_records(project_id, manifest)
+    records = _subject_records(project_id, manifest, include)
     references = _references(manifest)
     confirmed = _latest(settings["confirmations"])
     defaults = settings["defaults"]
@@ -422,9 +484,10 @@ def _resolve(project_id, settings=None):
     for key in sorted(records):
         record = records[key]
         material = _material(records, record)
-        own = _own(identity, record, material)
+        own = _own(identity, record, material) and key not in external
         subjects.append({"id": key, "kind": record.get("origin_kind") or record.get("category") or "asset",
                          "name": record.get("name") or key, "material": material, "own": own,
+                         "marked_external": key in external,
                          "items": _items(key, _explicit(record), settings["items"].get(key, {}), defaults,
                                          profile["values"], own, confirmed),
                          "permissions": _permissions(record),
@@ -432,6 +495,7 @@ def _resolve(project_id, settings=None):
     played = [subject for subject in subjects if subject["provenance"]["references"]]
     subjects.insert(0, {"id": PROJECT_SUBJECT, "kind": "project", "name": manifest.get("title") or identity,
                         "material": "original" if all(subject["own"] for subject in played) else "mixed", "own": True,
+                        "marked_external": False,
                         "items": _items(PROJECT_SUBJECT, {}, {}, defaults, profile["values"], True, confirmed),
                         "permissions": None, "provenance": None})
     known = {subject["id"] for subject in subjects}
@@ -443,6 +507,7 @@ def _resolve(project_id, settings=None):
     return {"project_id": identity, "schema": SCHEMA, "revision": settings["revision"],
             "profile_revision": profile["revision"], "defaults": dict(defaults),
             "exceptions": {key: dict(value) for key, value in settings["items"].items()},
+            "external": sorted(external),
             "subjects": subjects, "summary": summary,
             "historical": [entry for entry in settings["confirmations"] if entry["subject"] not in known],
             "protected": identity in PROTECTED}
@@ -483,6 +548,133 @@ def credit_settings_edit(project_id, revision, defaults=None, items=None):
                 "items": dict(sorted(stored_items.items()))}
         _write(file, data)
     return _resolve(project_id, data)
+
+
+def _selected(manifest, records, selection):
+    """Subject id to what named it. A clip names the asset it plays; a track names the assets of its Audio Clips and
+    of its Instrument. Repeated uses of one asset name one subject."""
+    clips = {clip["id"]: clip for clip in manifest.get("audio_clips") or []}
+    instruments = {item["id"]: item for item in manifest.get("instruments") or []}
+    tracks = {track["id"]: [instruments[track["instrument"]]["assets"] if track.get("instrument") in instruments else []]
+              for track in manifest.get("tracks") or []}
+    for track in manifest.get("audio_tracks") or []:
+        tracks[track["id"]] = []
+    for clip in clips.values():
+        tracks.setdefault(clip["track"], []).append([clip["asset"]])
+    named = {}
+
+    def name(asset, via):
+        if asset in records:
+            named.setdefault(asset, [])
+            if via not in named[asset]:
+                named[asset].append(via)
+
+    for identity in selection.get("assets") or []:
+        if identity not in records:
+            raise ValueError(f"Unknown attribution subject: {identity}")
+        name(identity, "asset")
+    for identity in selection.get("clips") or []:
+        if identity not in clips:
+            raise ValueError(f"Unknown Audio Clip: {identity}")
+        name(clips[identity]["asset"], f"clip:{identity}")
+    for identity in selection.get("tracks") or []:
+        if identity not in tracks:
+            raise ValueError(f"Unknown track: {identity}")
+        for assets in tracks[identity]:
+            for asset in assets:
+                name(asset, f"track:{identity}")
+    if not named:
+        raise ValueError("The selection names no material with credits; choose clips, tracks or assets that play material")
+    return named
+
+
+def _group(subject):
+    statuses = {item["status"] for item in subject["items"]}
+    if "suggested" in statuses:
+        return "inherited"
+    return "confirmed" if "confirmed" in statuses else "unresolved"
+
+
+def output_credits(project_id, run=None):
+    """Credits of the material one render actually used: the project and every registered asset whose exact bytes the
+    render recorded among its sources. Without a render, the material the current score plays. Pending credits never
+    block a private render; only a record that does not permit use does, when the render reads it."""
+    from . import mia_review, studio
+    spec = paths.locate(project_id)
+    project = studio.read_project(spec.read_bytes())
+    run = mia_review.default_run(project, run)
+    record = mia_review.manifest(project, run)
+    registry = paths.registry(project_id)
+    if record:
+        sources = record.get("relocated_source_checksums") or record.get("source_checksums") or {}
+        used = {key for key, entry in registry.items() if entry.get("path") and sources.get(entry["path"]) == entry.get("sha256")}
+        state = _resolve(project_id, include=used)
+        current, _ = mia_review.render_dependency_current(record, project)
+        render = {"run": run, "revision": record.get("project_revision"), "current": bool(current)}
+    else:
+        state = _resolve(project_id)
+        used = {subject["id"] for subject in state["subjects"] if subject["provenance"] and subject["provenance"]["references"]}
+        render = None
+    subjects = [subject for subject in state["subjects"] if subject["id"] == PROJECT_SUBJECT or subject["id"] in used]
+    groups = {name: [] for name in ("unresolved", "inherited", "confirmed")}
+    for subject in subjects:
+        groups[_group(subject)].append(subject["id"])
+    summary = {status: sum(1 for subject in subjects for item in subject["items"] if item["status"] == status)
+               for status in ("confirmed", "suggested", "unresolved")}
+    summary["unresolved_permissions"] = sum(1 for s in subjects if s["permissions"] and s["permissions"]["status"] == "unresolved")
+    return {**state, "subjects": subjects, "summary": summary, "render": render, "groups": groups,
+            "pending": len(groups["unresolved"]) + len(groups["inherited"])}
+
+
+def credit_exceptions_edit(project_id, revision, selection, action, values=None, preview=False):
+    """One revision for every subject a selection of clips, tracks and assets names. Roles the asset states itself are
+    kept and reported, never overwritten; the mark changes only whether defaults apply, never the asset record, its
+    lineage or its permissions."""
+    values = _bounded(dict(values or {}))
+    if (action == "attribute") != bool(values):
+        raise ValueError("Give credit values with attribute, and none with external or revert")
+    file = _file(project_id)
+    with nullcontext() if preview else _locked(file):
+        data = _settings(project_id)
+        _editable(project_id, revision, data)
+        _, manifest, _ = _project(project_id)
+        records = _subject_records(project_id, manifest)
+        named = _selected(manifest, records, selection)
+        items = {key: dict(value) for key, value in data["items"].items()}
+        external = set(data.get("external") or [])
+        outcomes = []
+        for key, via in named.items():
+            stated = _explicit(records[key])
+            stored = items.get(key, {})
+            changes, kept = [], []
+            if action == "attribute":
+                kept = [role for role in ROLES if role in values and role in stated]
+                wanted = {role: value.strip() for role, value in values.items() if role not in stated}
+                changes = [role for role in ROLES if role in wanted and stored.get(role) != wanted[role]]
+                stored = _merge(stored, wanted)
+            elif action == "revert":
+                changes = [role for role in ROLES if role in stored] + (["external"] if key in external else [])
+                stored = {}
+                external.discard(key)
+            elif key not in external:
+                changes = ["external"]
+                external.add(key)
+            if stored:
+                items[key] = stored
+            else:
+                items.pop(key, None)
+            outcomes.append({"subject": key, "name": records[key].get("name") or key, "via": via,
+                             "changes": changes, "kept": kept})
+        changed = any(outcome["changes"] for outcome in outcomes)
+        if changed and not preview:
+            data = {**data, "revision": data["revision"] + 1, "items": dict(sorted(items.items())),
+                    "external": sorted(external)}
+            _write(file, data)
+            state = _resolve(project_id, data)
+        else:
+            state = _resolve(project_id, {**data, "items": items, "external": sorted(external)} if preview else data)
+    return {"preview": bool(preview), "action": action, "written": changed and not preview, "outcomes": outcomes,
+            "credits": state}
 
 
 def credits_confirm(project_id, revision, items, decision):

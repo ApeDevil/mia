@@ -7,7 +7,7 @@ Mia records work first and settles credits later. Credits come from three source
 | Source | Location | Scope |
 |---|---|---|
 | Creator Profile | `creator-profile.json` in the machine state folder (`mia.creator-profile/1`) | Private to this machine and reused by every project. It is never copied into a project except through a confirmation, and it is not part of a workspace export. |
-| Project attribution | `Projects/<project>/Attribution/attribution.json` (`mia.attribution/1`) | Lives beside Composition and travels with the project. It holds `defaults`, per-asset exceptions (`items`) and the append-only `confirmations`. |
+| Project attribution | `Projects/<project>/Attribution/attribution.json` (`mia.attribution/1`) | Lives beside Composition and travels with the project. It holds `defaults`, per-asset exceptions (`items`), the subjects the person marked as external material (`external`, optional and empty when absent) and the append-only `confirmations`. |
 | Asset data | The project's audio registry (recordings, derived samples, sampled Instrument bundles), the generated graph bundles of its Instruments and the Shared samples its Instruments play | Immutable. `rights.creator`, a Shared sample's `creator` and any `credits` fields of the record are explicit asset data. |
 
 Each source can state the same roles: `creator`, `composer`, `performer`, `producer`, `material_description` and `language`. Both files are optional and each has its own revision for optimistic concurrency. A missing file reads as revision 0 with no values. Reading never creates a file.
@@ -19,7 +19,7 @@ The project itself is one subject. Every project-owned recording, `audio-recipe`
 1. The latest confirmation for that subject and role (status `confirmed`).
 2. Explicit asset data (origin `asset`). This data always wins over defaults and exceptions. An exception that would contradict it is refused.
 3. A per-item exception in the project file (origin `item`).
-4. The project default (origin `project`), then the Creator Profile (origin `profile`). These two apply only to the project and to the person's own material (`own`): audio whose material is `original`, and a graph bundle whose Sound Graph or Sound Object belongs to this project. Defaults never claim imported, external, Shared or mixed material.
+4. The project default (origin `project`), then the Creator Profile (origin `profile`). These two apply only to the project and to the person's own material (`own`): audio whose material is `original`, and a graph bundle whose Sound Graph or Sound Object belongs to this project, unless the person marked it as external material (`marked_external`). Defaults never claim imported, external, Shared or mixed material.
 
 Each subject states its `material` along its whole lineage:
 
@@ -44,6 +44,18 @@ Steps 2 to 4 give a `suggested` credit. A role that none of the sources resolves
 - Confirming a new value appends a record. Earlier confirmations stay in the history and are never rewritten.
 - A confirmation whose subject is no longer registered is listed as `historical`.
 
+## Review
+
+Review shows the credits of the material one render actually used (`output_credits`): the project and every registered asset whose exact bytes the render recorded among its sources, whether or not the current score still plays it. Without a render it shows what the current score plays. Each subject is in one group: `unresolved` when no source resolves a credit, `inherited` while a suggested credit is not yet confirmed, and `confirmed` when every resolved credit was confirmed by a person. Pending credits never block a private preview or render; only a rights record that does not permit use does, when the render reads it.
+
+A selection of Audio Clips, tracks and assets is edited together with `credit_exceptions_edit`. A clip names the asset it plays and a track names the assets of its Audio Clips and its Instrument, so repeated uses of one asset are one subject edited once. The actions are:
+
+- `external` marks the material as not the person's own, so defaults stop applying; the asset record, its `material`, lineage and permissions stay as recorded.
+- `attribute` sets per-item credits. A role the asset states itself is kept and reported as `kept`; the other roles of the same selection apply.
+- `revert` clears the per-item credits and the mark, so the applicable defaults apply again. Explicit asset data and confirmations are never reverted.
+
+Each call is one attribution revision and reports every subject's outcome. With `preview` it describes the same outcome and writes nothing; Studio previews every change before Apply, and Cancel writes nothing.
+
 ## Provenance and permissions
 
 Each asset subject carries its provenance as recorded: source, acquisition date (the recording date where known), method and attribution text. It also carries the lineage of source assets, the transformations along that lineage (recipe steps), and current references from Audio Clips and Instruments. When a score edit removes a placement, the reference disappears, while the asset, its lineage and its confirmed credits remain. A generated bundle names its Sound Graph or Sound Object and its owner (method `generated`); a Shared sample names its source, acquisition date, parents and attribution text (method `external`). Generated bundles and Shared samples are subjects only while the score plays them; once no Instrument or Audio Clip does, their confirmed credits are listed as `historical`, as stored.
@@ -59,7 +71,9 @@ Each asset subject carries its provenance as recorded: source, acquisition date 
 | `credits_inspect` | read | Resolve every subject's credits, provenance and permissions. |
 | `credit_settings_edit` | attribution | Set or clear project defaults and per-subject exceptions. Takes the attribution revision. |
 | `credits_confirm` | attribution | Append a person's confirmation of current values. Takes the attribution revision. |
+| `output_credits` | read | Group the credits of the material one render used. |
+| `credit_exceptions_edit` | attribution | Mark, attribute or revert a selection of clips, tracks and assets, or preview that. Takes the attribution revision. |
 
 MP-001 and MP-002 are read-only.
 
-Placement follows [issue #196](https://github.com/ApeDevil/mia/issues/196): every way of adding material extends the song to the same bar end in one revision ([creative workspace](creative-workspace.md)). Review of exceptions and final confirmation for a rendered output are covered by later pieces of program [#193](https://github.com/ApeDevil/mia/issues/193).
+Placement follows [issue #196](https://github.com/ApeDevil/mia/issues/196): every way of adding material extends the song to the same bar end in one revision ([creative workspace](creative-workspace.md)). Review of exceptions follows [issue #197](https://github.com/ApeDevil/mia/issues/197); final confirmation for a rendered output is covered by a later piece of program [#193](https://github.com/ApeDevil/mia/issues/193).
