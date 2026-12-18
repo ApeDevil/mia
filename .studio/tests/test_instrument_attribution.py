@@ -5,7 +5,8 @@ Material that passes the song end extends the song to the end of the bar it ends
 Undo takes both back; this holds for the Keyboard, the transcribed melody, the Beat Maker, Sample Lab and the Voice
 take, whose plans all ask musical-time.js songReach. Imported, generated and derived material keeps its own source,
 restrictions and lineage through Sample Lab, reuse and placement, and creator defaults reach only material that is
-the person's own along its whole lineage. The pure song-end rule is checked by tests/browser/verify-song-reach.mjs.
+the person's own along its whole lineage. The pure song-end rule is checked by tests/browser/verify-song-reach.mjs and
+Sample Lab's placement in the browser by tests/browser/verify-sample-lab-place.cjs.
 """
 import io
 import json
@@ -126,4 +127,5 @@ def test_every_placement_surface_extends_to_the_same_bar_end():
     assert "composition_apply" in place and "section_append" in place and "'audio_clip_add', {" not in place
     for name in ("keyboard-capture.js", "melody-plan.js"):
         assert "extendBy = exact(songEnd(anchor + extent) - arrangement)" in code(name), name
-    assert (studio.STUDIO / "tests/browser/verify-song-reach.mjs").is_file()
+    for name in ("verify-song-reach.mjs", "verify-sample-lab-place.cjs"):
+        assert (studio.STUDIO / "tests/browser" / name).is_file()
