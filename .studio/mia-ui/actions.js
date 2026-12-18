@@ -104,6 +104,7 @@ export const FIXED = Object.freeze([
   {keys: ['←', '→'], scope: 'studio', text: 'Playhead, Track + and dock draft: one beat; with Shift, one bar'},
   {keys: ['Esc'], scope: 'page', text: 'Innermost first: cancel a drag or scrub, close a sheet or menu, leave musical keys, close the Clip Editor or the dock tool and return to the Clip, clear the selection'},
   {keys: ['Home'], scope: 'studio', text: 'Song transport: return to the start, outside the timeline, editors, sliders and the dock'},
+  {keys: ['Backspace'], scope: 'studio', text: 'Song transport: return to the start, also while playing and from the timeline or a Clip; not in text, sliders, menus or the dock'},
   {keys: ['Esc'], scope: 'studio', text: 'Song transport: stop playback when nothing else takes Esc first'},
   {keys: ['Enter'], scope: 'studio', text: 'Song transport: while the song plays, mark the insertion point where the focus is on no control'},
   {keys: ['Shift', 'drag'], scope: 'arrangement', text: 'On the ruler: select a passage on the Snap grid; drag the insertion point’s flag or a selection edge to move it'},

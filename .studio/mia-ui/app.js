@@ -991,7 +991,7 @@ function songBar(detail){
   const render=detail.current_candidate||detail.newest_render;
   const songControl=(id,glyph,label,shortcut,extra='')=>`<button type="button" id="${id}" data-action="${id}" ${shortcut?`data-shortcut="${shortcut}"`:''} title="${label}" aria-label="${label}" ${extra}>${icon(glyph)}</button>`;
   return `<div class="song-transport" id="song-transport" role="toolbar" aria-label="Song transport" data-area="monitor">
-    <div class="song-transport-controls">${songControl('song-start','restart','Return to the start (Home)','','aria-keyshortcuts="Home"')}${songControl('song-play','play','Play the song','transport.play','class="song-play"')}${songControl('song-stop','stop','Stop and return to the start (Esc)','','aria-keyshortcuts="Escape"')}</div>
+    <div class="song-transport-controls">${songControl('song-start','restart','Return to the start (Home or Backspace)','','aria-keyshortcuts="Home Backspace"')}${songControl('song-play','play','Play the song','transport.play','class="song-play"')}${songControl('song-stop','stop','Stop and return to the start (Esc)','','aria-keyshortcuts="Escape"')}</div>
     <div class="song-readout num" aria-live="off"><output id="song-position" class="song-position" title="Position: bar and beat">1.1</output><output id="song-clock" class="song-clock" title="Elapsed time and length">0:00.0</output></div>
     <div class="song-meta num"><span id="song-tempo" class="song-tempo" title="Tempo at the playhead; edit it in the Tempo lane">${escape(tempoText(detail.project.tempo))}</span><span id="song-meter" class="song-meter" title="Meter at the playhead">${escape(detail.project.meter)}</span></div>
     <div class="song-places" role="group" aria-label="Insertion point">${songControl('song-mark','pin','Mark the insertion point where the song is heard, on the Snap grid (Shift: exactly)','transport.mark')}
@@ -2210,6 +2210,16 @@ registerAction('tool.loop',{available:()=>state.tab==='Studio'&&Boolean(state.de
 const transportKeyFree=event=>state.tab==='Studio'&&Boolean(state.detail)&&!event.defaultPrevented&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey
   &&!event.target.closest?.('input,textarea,select,[contenteditable],.music-block,.section-marker,[role=slider],[role=separator],[role=menu],details[open],dialog,.creative-dock,#detail-dock,.arrangement-scroll,.piano-scroll,[data-beat-maker],[data-take-scroll]')
   &&!document.querySelector('dialog[open],[aria-modal=true],.shell.nav-open,details.toolbar-menu[open]')&&!document.body.classList.contains('musical-keys')&&!transport.scrubbing();
+// Backspace returns to the start from anywhere in the Studio, the timeline and Clips included, where it edits nothing:
+// never in text, sliders, menus, dialogs, the dock tools or curve points, whose Backspace removes.
+const startKeyFree=event=>state.tab==='Studio'&&Boolean(state.detail)&&!event.defaultPrevented&&!event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey
+  &&!event.target.closest?.('input,textarea,select,[contenteditable],[role=slider],[role=separator],[role=menu],[role=listbox],details[open],dialog,.creative-dock,[data-beat-maker],[data-take-scroll],.curve-point')
+  &&!document.querySelector('dialog[open],[aria-modal=true],.shell.nav-open,details.toolbar-menu[open]')&&!document.body.classList.contains('musical-keys')&&!transport.scrubbing();
+document.addEventListener('keydown',event=>{
+  if(event.key!=='Backspace'||!startKeyFree(event))return;
+  event.preventDefault();
+  if(!event.repeat)songToStart();
+});
 // Enter marks the insertion point while the song plays, where the focus is on no control that Enter would press.
 const ENTER_PRESSES='button,a[href],summary,[role=button],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=switch],[role=radio],[tabindex]:not(#view)';
 document.addEventListener('keydown',event=>{

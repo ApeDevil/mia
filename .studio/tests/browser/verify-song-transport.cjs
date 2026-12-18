@@ -115,7 +115,7 @@ async function main() {
     check('it offers Play, Stop, Return to start, position, length, tempo and meter',
       await page.isVisible('#song-play') && await page.isVisible('#song-stop') && await page.isVisible('#song-start')
       && await text('#song-clock') === '0:00.0 / 0:20.0' && await text('#song-source') === 'Song · live' && /no render needed/.test(await text('#song-state')));
-    check('the controls are labelled with their keys', await page.getAttribute('#song-start', 'aria-keyshortcuts') === 'Home'
+    check('the controls are labelled with their keys', await page.getAttribute('#song-start', 'aria-keyshortcuts') === 'Home Backspace'
       && await page.getAttribute('#song-stop', 'aria-keyshortcuts') === 'Escape' && await page.getAttribute('#song-play', 'aria-keyshortcuts') === 'Space');
     check('the idle playhead invites Play', /Press Play/.test(await text('#playhead-status')));
     await shot('ready');
@@ -187,6 +187,14 @@ async function main() {
     await settle(300);
     const home = await page.evaluate(() => ({time: globalThis.miaPlaybackProbe.time(), playing: globalThis.miaSongProbe.report().playing}));
     check('Home returns to the start and keeps playing', home.playing && home.time < .6, JSON.stringify(home));
+    await settle(1200);
+    const clipsBefore = await page.$$eval('.music-block[data-command=clip]', nodes => nodes.length);
+    await page.focus('#arrangement-scroll');
+    await page.keyboard.press('Backspace');
+    await settle(300);
+    const back = await page.evaluate(() => ({time: globalThis.miaPlaybackProbe.time(), playing: globalThis.miaSongProbe.report().playing, clips: document.querySelectorAll('.music-block[data-command=clip]').length}));
+    check('Backspace in the timeline returns to the start, keeps playing and removes nothing', back.playing && back.time < .6 && back.clips === clipsBefore, JSON.stringify(back));
+    await blur();
     await page.keyboard.press('Escape');
     await settle(300);
     const stopped = await report();
