@@ -131,7 +131,7 @@ export const DOCS = Object.freeze({
     'It is drawn only for audio whose timing is verified against the open composition: the current render, or an outdated one with the same timing (shown faint). A render with different or unverifiable timing says so instead of drawing a level that would not line up.'],
     see: ['understanding.overlay', 'studio.playhead']},
   'studio.inspector': {title: 'Inspector', text: ['Shows and edits what is selected: a Section, Track, Clip, Pattern, tempo or meter point. With nothing selected it shows Song settings: the song facts, tempo and meter.']},
-  'studio.resources': {title: 'Resources', text: ['The Patterns of this project. Drag or place one to add a Clip; v2 compositions only.']},
+  'studio.resources': {title: 'Resources', text: ['The song’s Instruments, the project’s recordings and Samples, and its Patterns, beside the Timeline on the left. Drag one onto a Track that accepts it (dashed while dragging): a Pattern places a Clip, a Sample adds an Audio Clip, an Instrument plays on that Track. Each row’s + does the same at the insertion point on the selected Track, or makes a new Track. Esc or a drop elsewhere changes nothing; every placement is one revision and one Undo.', 'Shared opens the reusable resources of the Library. v2 compositions only.']},
   'studio.revision': {title: 'Creative revision', text: [
     'The number of the composition revision you are editing. Every validated edit, undo and redo makes a new revision; renders and analyses name the revision they came from.']},
   'studio.render-state': {title: 'Render state', text: [

@@ -41,7 +41,7 @@ const assetRef = asset => ({id: asset.id, sha256: asset.sha256, frames: asset.fr
 
 // intent (#67): a voice take recorded against the song opens for one route ('edit', 'melody' or 'instrument'), with
 // its chosen pass selected. playOnKeyboard(instrumentId): plays a sampled Instrument made here on the Keyboard.
-export async function mountSampleLab(root, {op, token, projects, project, assetId, chooseProject, audition, openStudio, chart, transport, inspector, revealInspector = () => {},
+export async function mountSampleLab(root, {op, token, projects, project, assetId, chooseProject, audition, openStudio, chart, transport, inspector, revealInspector = () => {}, inspectorViews = () => '',
   intent = null, playOnKeyboard = null}) {
   guardUnload();
   inspectorListeners?.abort();
@@ -753,7 +753,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       else if (lane?.kind === 'melody') body = melodyPanel(lane);
       else if (lane?.kind === 'evidence') body = evidencePanel(lane);
     }
-    inspector.innerHTML = `${resizeHandle('inspector')}
+    inspector.innerHTML = `${resizeHandle('inspector')}${inspectorViews()}
       <div class="lab-inspector" data-lab-inspector><div class="inspector-label">Sample Lab</div>${body}
       <p role="status" class="muted" data-inspector-message></p></div>`;
     if (focus) inspector.querySelector(focus)?.focus({preventScroll: true});

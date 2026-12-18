@@ -31,6 +31,7 @@ import {installShortcuts, registerAction} from "/shortcuts.js";
 import {createSongPlayer} from "/song-player.js";
 import {barSpan, barsFrom, positionOf, rangeOf, rangeText, sourceOf, tempoText} from "/song-model.js";
 import {createSongPlaces} from "/song-places.js";
+import {resourceItems, resourcePlacement, resourcesMarkup} from "/studio-resources.js";
 // SPDX-License-Identifier: GPL-3.0-or-later
 const view=$('view'), inspector=$('inspector');
 // Projects is the starting workspace; the former Home route resolves to it.
@@ -194,7 +195,7 @@ function syncSong(detail){
 // The insertion point, the timeline selection and what Play covers: page-local places per project. The dock's
 // drafts start at the same insertion point; the song player follows the selection and Loop at once.
 const places=createSongPlaces({detail:()=>state.tab==='Studio'?state.detail:null,snap:()=>composition.selection.snap,shown:()=>dock.open,
-  onChange:project=>{if(project!==state.detail?.project.id)return;dock.markMoved();songPlayer.setRange(places.of(project));paintSongBar();}});
+  onChange:project=>{if(project!==state.detail?.project.id)return;dock.markMoved();songPlayer.setRange(places.of(project));paintSongBar();paintResources(state.detail);}});
 globalThis.miaPlacesProbe=Object.freeze({of:project=>places.of(project??state.detail?.project.id),gesture:()=>places.gesture()});
 // The arrangement beat being heard: the playhead's while it follows this revision, else the song's paused position.
 function heardBeat(){
@@ -512,7 +513,8 @@ const creator=createArrangementCreator({currentDetail:()=>state.tab==='Studio'?s
 const composition=createCompositionEditor({creation:creator,escape,op,notice,redraw:refreshStudio,understanding,performance:performanceUI,production:productionUI,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,
   playhead,places,playbackBeat:detail=>playhead.beat(detail),draftLane:(detail,percent)=>dock.laneMarkup(detail,percent),
   renderControl:detail=>renderControl(detail),renderLevel:detail=>renderLevelRow(detail)});
-setupStudioGestures({composition,currentDetail:()=>state.tab==='Studio'?state.detail:null,notice});
+setupStudioGestures({composition,currentDetail:()=>state.tab==='Studio'?state.detail:null,notice,
+  samples:()=>studioSamples.project===state.detail?.project.id?studioSamples.rows||[]:[],placeResource:(kind,id,at)=>placeResource(kind,id,at)});
 let instrumentSelection={};
 function studioInstruments(detail){
   if(detail.project.schema_version===1)return samplerForm(detail);
@@ -937,7 +939,8 @@ async function mountStudioSampleLab(){
   await mountSampleLab(host,{op,token:session,projects:state.projects||[],project:state.project,assetId:asset,chooseProject,
     audition:(name,args)=>audition(name,audioURL(args)),openStudio:()=>refreshStudio(),chart,transport,
     playOnKeyboard:async id=>{await openToolTab('keyboard');await keyboardPanel.chooseInstrument(id);},
-    inspector:sampleClaims?inspector:document.createElement('aside'),revealInspector:()=>{if(panels.inspector)togglePanel('inspector');}});
+    inspector:sampleClaims?inspector:document.createElement('aside'),revealInspector:()=>{if(panels.inspector)togglePanel('inspector');},
+    inspectorViews:()=>`<div class="inspector-views">${viewTabs([['selection','Selection','inspect'],['review','Review','review'],['sample','Sample Lab','audio']],'sample','inspector-view','Inspector')}</div>`});
 }
 document.addEventListener('change',event=>{
   if(!event.target.matches?.('#sample-dock [data-lab-source]'))return;
@@ -1190,8 +1193,58 @@ function renderStudioSelection(){
     const value=composition.selection[key];
     node.setAttribute('aria-pressed',String(value!=null&&String(value)===node.dataset.value&&key===composition.selection.context));
   }
-  if($('resource-content')&&state.detail.project.schema_version===2)$('resource-content').innerHTML=composition.patterns(state.detail);
+  paintResources(state.detail);
   dock.update(state.detail);   // Selection and Playhead follow the arrangement (#65)
+}
+const studioSamples={project:null,revision:null,rows:null,request:null};
+function samplesOf(detail){
+  const id=detail.project.id;
+  if(studioSamples.project===id&&studioSamples.revision===detail.revision)return studioSamples.rows;
+  const known=studioSamples.project===id?studioSamples.rows:null;
+  if(studioSamples.request?.project===id&&studioSamples.request.revision===detail.revision)return known;
+  const request={project:id,revision:detail.revision};
+  studioSamples.request=request;
+  op('audio_list',{project_id:id}).then(rows=>{
+    if(studioSamples.request!==request)return;
+    Object.assign(studioSamples,{project:id,revision:request.revision,rows,request:null});
+    if(state.tab==='Studio'&&state.detail?.project.id===id)paintResources(state.detail);
+  },error=>{if(studioSamples.request===request)Object.assign(studioSamples,{project:id,revision:request.revision,rows:[],request:null});notice(error.message,true);});
+  return known;
+}
+const resourceBeat=detail=>places.mark(detail.project.id)??arrangementSelectionStart(detail)?.beat??0;
+function resourceContent(detail){
+  const p=detail.project;
+  if(p.schema_version!==2)return '<p class="quiet">Resources need a v2 composition.</p>';
+  const samples=samplesOf(detail);
+  return resourcesMarkup(p,resourceItems(p,samples||[]),{escape,icon,track:composition.selection.project===p.id?composition.selection.track:null,
+    beat:resourceBeat(detail),editable:!detail.protected,samplesLoaded:Boolean(samples),patternForm:detail.protected?'':composition.patternForm()});
+}
+function paintResources(detail){
+  const host=$('resource-content');
+  if(!host||!detail)return;
+  const next=resourceContent(detail);
+  if(host.dataset.painted===next)return;
+  const open=Object.fromEntries([...host.querySelectorAll('[data-resource-section]')].map(node=>[node.dataset.resourceSection,node.open]));
+  const focused=document.activeElement&&host.contains(document.activeElement)?document.activeElement:null;
+  const key=focused&&[focused.dataset.action,focused.dataset.kind,focused.dataset.command,focused.dataset.value].join('|');
+  host.innerHTML=next;host.dataset.painted=next;
+  for(const node of host.querySelectorAll('[data-resource-section]'))if(node.dataset.resourceSection in open)node.open=open[node.dataset.resourceSection];
+  if(key)[...host.querySelectorAll('button')].find(node=>[node.dataset.action,node.dataset.kind,node.dataset.command,node.dataset.value].join('|')===key)?.focus({preventScroll:true});
+}
+async function placeResource(kind,id,{track,beat}){
+  const detail=state.detail;
+  if(!detail||detail.protected)return;
+  const plan=resourcePlacement(kind,id,detail.project,{track,beat,samples:studioSamples.project===detail.project.id?studioSamples.rows||[]:[]});
+  if(plan.refused)throw new Error(plan.refused);
+  const result=await op(plan.operation,{project_id:detail.project.id,revision:detail.revision,...plan.args});
+  if(plan.operation==='instrument_track_create'||plan.operation==='instrument_track_assign')
+    Object.assign(composition.selection,{track:result.changed.id,context:'track',clip:null});
+  if(plan.operation==='clip_place')
+    Object.assign(composition.selection,{clip:result.changed.id,track:result.changed.track,pattern:result.changed.pattern,revision:result.changed.pattern_revision,context:'clip'});
+  const focused=document.activeElement?.closest?.('#resource-panel [data-action=resource-place]');
+  await refreshStudio();
+  if(focused)$('resource-content')?.querySelector(`[data-action=resource-place][data-kind="${kind}"][data-value="${CSS.escape(id)}"]`)?.focus({preventScroll:true});
+  notice(`Added ${plan.label}${plan.extendBy?', extending the song':''} as one revision.`);
 }
 function detailContent(detail){
   return composition.editor(detail)+studioInstruments(detail)+vocalWorkbench(detail,state.vocalVoices,composition.selection);
@@ -1205,8 +1258,7 @@ function studioFrame(projects, detail, production){
       ${projectSelect(projects,project.id)}</div></div>`;
   return heading+`<div class="studio-body"><aside class="resource-panel" id="resource-panel" data-area="resources" ${panels.resources?'':'hidden'}>
     ${resizeHandle('resources')}<div class="section-heading"><h2>Resources</h2></div>
-    <div id="resource-content">${project.schema_version===2?composition.patterns(detail):'<p class="quiet">Pattern placements require a v2 composition.</p>'}</div>
-    <div class="tools">${iconButton('library','Open Library','nav','Library')}${iconButton('sung','Open voices','voices')}${iconButton('microphone','Vocal authoring','open-vocal-editor')}</div></aside>
+    <div id="resource-content">${resourceContent(detail)}</div></aside>
     <div class="studio-center">${songBar(detail)}${composition.toolbar(detail)}
     ${composition.arrange(detail)}
     <div class="tool-row" id="tool-row" role="toolbar" aria-label="Tools">${toolRowMarkup()}</div>
@@ -1597,7 +1649,7 @@ const actions = {
     if(inspectorShows!=='selection'&&selects(button.dataset.command)){inspectorShows='selection';remember('inspector-view','selection');$('review-toggle')?.setAttribute('aria-pressed','false');}
     return composition.command(button,state.detail);
   },
-  'inspector-view':value=>showStudioInspector(value),
+  'inspector-view':value=>value==='sample'?undefined:showStudioInspector(value),
   'review-toggle':()=>showStudioInspector(inspectorShows==='review'&&!inspector.hidden?'selection':'review'),
   'follow-playhead':()=>playhead.toggleFollow(),
   'song-play':()=>playSong(),
@@ -1683,8 +1735,12 @@ const actions = {
   'studio-open':arrival=>navigate('Studio').then(()=>arrive(arrival)),
   'sample-source':id=>{state.sampleSource=id;return navigate('Sample');},
   'resource-kind':kind=>{state.kind=kind;return navigate('Library');},
+  'resource-place':(id,control)=>{
+    if(control.getAttribute('aria-disabled')==='true')throw new Error(control.title+'.');
+    const detail=state.detail, selected=composition.selection.project===detail.project.id?composition.selection.track:null;
+    return placeResource(control.dataset.kind,id,{track:selected,beat:resourceBeat(detail)});
+  },
   'sound-view':mode=>{state.libraryView=mode==='List'?'List':'Grid';return navigate(['Atlas','Matrix'].includes(mode)?mode:'Library');},
-  voices:()=>{state.kind='voice';return navigate('Library');},
   'browse-sounds':()=>{state.kind='sound-object';return navigate('Library');},
   'project-format':format=>{state.directoryFormat=format;remember('project-format',format);return renderWorkspace('Projects');},
   'open-project':id=>{chooseProject(id);state.scrollToProject=true;return navigate('Projects');},

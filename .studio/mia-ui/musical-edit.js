@@ -52,7 +52,7 @@ export function roll(events, length, {selected, vocal=false, editable=false, zoo
 }
 
 // Pointer coordinates and previews never become score data until the caller commits.
-export function musicalDrag({begin, propose, commit, rejected}) {
+export function musicalDrag({begin, propose, commit, rejected, started=()=>{}, ended=()=>{}, missed=()=>{}}) {
   let drag=null, ignoreClick=false;
   const ghost=document.createElement('div');
   ghost.className='musical-ghost';
@@ -63,7 +63,7 @@ export function musicalDrag({begin, propose, commit, rejected}) {
     const current=drag;
     drag=null;
     ghost.hidden=true;
-    if(current?.moved)ignoreClick=true;
+    if(current?.moved){ignoreClick=true;ended(current);}
     return current;
   }
   document.addEventListener('pointerdown',event=>{
@@ -75,7 +75,7 @@ export function musicalDrag({begin, propose, commit, rejected}) {
   document.addEventListener('pointermove',event=>{
     if(drag?.id!==event.pointerId)return;
     if(!drag.moved && Math.abs(event.clientX-drag.x)+Math.abs(event.clientY-drag.y)<5)return;
-    drag.moved=true;
+    if(!drag.moved){drag.moved=true;started(drag);}
     const proposal=propose(drag,event);
     ghost.hidden=!proposal;
     if(!proposal)return;
@@ -90,7 +90,7 @@ export function musicalDrag({begin, propose, commit, rejected}) {
     const current=finish();
     if(!current.moved)return;
     const proposal=propose(current,event);
-    if(!proposal)return;
+    if(!proposal){missed(current,event);return;}
     try{await commit(current,proposal,event);}catch(error){rejected(error);}
   });
   document.addEventListener('pointercancel',event=>{if(drag?.id===event.pointerId)finish();});
