@@ -4,8 +4,8 @@
 // what it touches without touching the ruler's time selection, Ctrl+A selects everything in the Timeline, Group
 // (Ctrl+G) and Ungroup (Ctrl+Shift+G) write only the presentation file, a grouped Clip selects its group, a group drag
 // moves every member by one distance on its own Track in one revision that one Undo takes back, Shift+Right nudges the
-// group, the group survives a reload, Alt-click picks one member that then moves and opens alone, and Delete refuses
-// a multi-selection. Run against a disposable workspace:
+// group, the group survives a reload, and Alt-click picks one member that then moves and opens alone (Delete of a
+// selection is checked by verify-clip-clipboard.cjs). Run against a disposable workspace:
 //   MIA_UI_URL=http://127.0.0.1:8791/ MIA_THEME=dark node verify-clip-selection.cjs
 // MIA_SIZES (default 1366x768,1920x1080), MIA_CHROME (87). MIA_SCREENSHOTS names a directory outside the repository.
 // It creates one project per size titled "Select <size> <time>" and writes nothing else.
@@ -234,13 +234,9 @@ async function main() {
       await page.keyboard.press('Escape');
       await settle();
 
-      // ---- Delete refuses a multi-selection; Ungroup frees every member.
+      // ---- Ungroup frees every member.
       await click(kick);
-      mark = requests.length;
       await page.locator(block(kick)).focus();
-      await page.keyboard.press('Delete');
-      await settle();
-      check(`${label}: Delete on several selected Clips removes nothing`, !writesSince(mark).length && (await inspect()).project.clips.length === 4);
       mark = requests.length;
       await page.keyboard.press('Control+Shift+g');
       await page.waitForFunction(() => !document.querySelector('#arrangement-scroll .music-block[data-group]'), null, {timeout: 5000});

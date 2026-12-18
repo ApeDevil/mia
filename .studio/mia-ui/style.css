@@ -1304,6 +1304,10 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .create-menu [role=menuitem] { display:grid; grid-template-columns:18px minmax(0,1fr); align-items:start; gap:8px; justify-content:stretch; text-align:left; padding:6px 8px; border:0; background:transparent; box-shadow:none }
 .create-menu [role=menuitem]:hover, .create-menu [role=menuitem]:focus-visible { background:var(--surface-hover) }
 .create-menu [role=menuitem] > span { display:grid; gap:1px; min-width:0 }
+.clip-menu { min-width:220px }
+.clip-menu [role=menuitem] { align-items:center }
+.clip-menu [role=menuitem][aria-disabled=true] { opacity:.5; cursor:default }
+.clipboard-tools { flex-wrap:wrap }
 .create-menu [role=menuitem] small { color:var(--text-3); font-size:var(--text-xs) }
 .create-menu [data-create-tool=microphone] > .icon { color:var(--audio-mark) }
 .create-menu [data-create-tool=keyboard] > .icon { color:var(--intent-mark) }

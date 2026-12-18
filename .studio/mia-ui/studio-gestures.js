@@ -82,11 +82,11 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
     const lead=movedStart(p,item,beatAt(origin,event.clientX,p.beats)-initial,along(detail,event),drag.end);
     const delta=selectionDelta(members,lead-item.start,drag.end);
     const box=origin.getBoundingClientRect();
-    drag.grid?.style.setProperty('--group-shift',`${box.width*delta/p.beats}px`);
+    drag.grid?.style.setProperty('--group-shift',`${event.shiftKey?0:box.width*delta/p.beats}px`);
     const keys=members.map(member=>keyOf(member.kind,member.item.id));
     const reach=songReach(p,Math.max(...members.map(member=>member.item.start+member.item.duration))+delta);
     const grows=reach.extendBy?` · song end bar ${timeMap(p).label(p.beats)} → ${timeMap(p).label(reach.songEnd)}`:'';
-    return position(origin,p.beats,item.start+delta,item.duration,`Move ${describe(keys)} · ${movePlace(p,item.start+delta,item.duration).at}${grows}`,{delta});
+    return position(origin,p.beats,item.start+delta,item.duration,`${event.shiftKey?'Copy':'Move'} ${describe(keys)} · ${movePlace(p,item.start+delta,item.duration).at}${grows}`,{delta});
   }
 
   // A rectangle drawn from empty space in a Track selects the material it touches; the ruler's Shift-drag selects time.
@@ -201,6 +201,7 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
       if(!stillCurrent(detail))throw new Error('The score changed during the gesture. Reload the current selection.');
       if(type==='resource')return placeResource(drag.kind,drag.resource,change);
       if(type==='marquee')return composition.selectMany(detail,change.hits,{add:drag.additive});
+      if(drag.members&&modifier.shiftKey)return Math.abs(change.delta)>1e-9?composition.copyBy(detail,drag.members,change.delta):undefined;
       if(drag.members)return moveTogether(detail,drag.members,change.delta);
       const copy=modifier.shiftKey&&!edge;
       if(drag.item&&!edge&&!copy)return move(detail,type,drag.item,change.start,drag.track?.id);

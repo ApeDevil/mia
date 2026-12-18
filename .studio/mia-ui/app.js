@@ -4,6 +4,7 @@ import {createSoundLab} from "/sound-lab.js";
 import {loadStemSet, monitorMarkup} from "/stem-monitor.js";
 import {vocalPayload, vocalPhrase, vocalWorkbench} from "/vocal-editor.js";
 import {setupStudioGestures} from "/studio-gestures.js";
+import {createClipMenu} from "/clip-menu.js";
 import {createCompositionEditor} from "/composition.js";
 import {createUnderstanding} from "/understanding.js";
 import {createPerformanceUI} from "/performance-ui.js";
@@ -511,9 +512,10 @@ const productionUI=createProductionUI({escape,op,notice,redraw:refreshStudio,lis
 const ab={slots:[null,null],active:0,match:true,matchable:null,graph:null,context:null,buffers:[null,null],held:[]};
 const creator=createArrangementCreator({currentDetail:()=>state.tab==='Studio'?state.detail:null,
   snap:()=>composition.selection.snap,begin:choice=>{toolOpener=creator.control;return dock.begin(choice);}});
-const composition=createCompositionEditor({creation:creator,escape,op,notice,redraw:refreshStudio,understanding,performance:performanceUI,production:productionUI,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,
+const composition=createCompositionEditor({creation:creator,escape,op,notice,redraw:refreshStudio,current:()=>state.tab==='Studio'?state.detail:null,understanding,performance:performanceUI,production:productionUI,voices:()=>state.vocalVoices,vocalAudition:()=>state.vocalAudition,
   playhead,places,playbackBeat:detail=>playhead.beat(detail),draftLane:(detail,percent)=>dock.laneMarkup(detail,percent),
   renderControl:detail=>renderControl(detail),renderLevel:detail=>renderLevelRow(detail)});
+createClipMenu({composition,currentDetail:()=>state.tab==='Studio'?state.detail:null,notice});
 setupStudioGestures({composition,currentDetail:()=>state.tab==='Studio'?state.detail:null,notice,
   samples:()=>studioSamples.project===state.detail?.project.id?studioSamples.rows||[]:[],placeResource:(kind,id,at)=>placeResource(kind,id,at)});
 let instrumentSelection={};
@@ -2171,17 +2173,22 @@ document.addEventListener('keydown',async event=>{
     if(keys.length)notice(`Selected ${describeSelection(keys)}.`);
     return;
   }
-  if(event.key!=='Delete'||!editableStudio()||event.target.closest?.('.creative-dock'))return;
-  const selected=composition.selection;
-  if(composition.selectedKeys(state.detail).length>1&&event.target.closest('.arrangement-scroll')){
-    event.preventDefault();notice('Delete removes one Clip at a time: Alt-click the Clip to remove, then press Delete. Nothing was removed.',true);return;
+  // Ctrl+C, X and V belong to the Timeline only with the focus in it and no text selected; everywhere else they stay native.
+  const clipboardKey=(event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&{c:'copy',x:'cut',v:'paste'}[event.key.toLowerCase()];
+  if(clipboardKey&&state.tab==='Studio'&&state.detail?.project.schema_version===2&&event.target.closest?.('.arrangement-scroll')&&!getSelection()?.toString()){
+    event.preventDefault();
+    try{await composition[clipboardKey](state.detail);}catch(error){notice(error.message,true);}
+    return;
   }
-  let command;
-  if(selected.context==='clip'&&selected.clip&&event.target.closest('.arrangement-scroll'))command='clip_remove';
-  if(selected.context==='event'&&selected.event&&event.target.closest('.piano-scroll'))command='event_remove';
-  if(!command)return;
+  if(event.key!=='Delete'||!editableStudio()||event.target.closest?.('.creative-dock'))return;
+  if(event.target.closest('.arrangement-scroll')&&composition.selectedKeys(state.detail).length){
+    event.preventDefault();
+    try{await composition.removeSelection(state.detail);}catch(error){notice(error.message,true);}
+    return;
+  }
+  if(!(composition.selection.context==='event'&&composition.selection.event&&event.target.closest('.piano-scroll')))return;
   event.preventDefault();
-  try{await composition.command({dataset:{command}},state.detail);}catch(error){notice(error.message,true);}
+  try{await composition.command({dataset:{command:'event_remove'}},state.detail);}catch(error){notice(error.message,true);}
 });
 const editableStudio=()=>state.tab==='Studio'&&state.detail&&!state.detail.protected;
 const outsideDock=event=>!event.target.closest?.('.creative-dock');
@@ -2219,7 +2226,7 @@ document.addEventListener('keydown',event=>{
 registerAction('composition.undo',{available:event=>editableStudio()&&outsideDock(event)&&state.detail.can_undo,run:()=>runCommand('composition_undo')});
 registerAction('composition.redo',{available:event=>editableStudio()&&outsideDock(event)&&state.detail.can_redo,run:()=>runCommand('composition_redo')});
 registerAction('clip.duplicate',{available:event=>editableStudio()&&state.detail.project.schema_version===2&&
-  Boolean(event.target.closest?.('.arrangement-scroll .music-block[aria-pressed=true]:is([data-command=clip],[data-command=audioClip])')),
+  Boolean(event.target.closest?.('.arrangement-scroll'))&&composition.selectedKeys(state.detail).length>0,
   run:()=>composition.duplicate(state.detail).catch(error=>notice(error.message,true))});
 registerAction('clip.group',{available:event=>editableStudio()&&state.detail.project.schema_version===2&&Boolean(event.target.closest?.('.arrangement-scroll'))&&composition.canGroup(state.detail),
   run:()=>composition.group(state.detail).catch(error=>notice(error.message,true))});

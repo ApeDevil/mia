@@ -9,13 +9,17 @@ import {percussionTracks} from "/beat-maker-model.js";
 import {trackSoundKind} from "/sound-identity.js";
 import {timelineEnd} from "/clip-movement.js";
 import {COMMAND_OF_KIND, KIND_OF_COMMAND, describe, expand, groupEdit, groupOf, isOneGroup, keyOf, materialOf, parseKey, range, toggle, ungroupEdit} from "/clip-selection.js";
+import {afterPaste, copyOf, createdKeys, duplicateEdit, independentEdit, linkState, linkedClips, pasteEdit, pastedGroups, removeEdit, updateAllEdit} from "/clip-clipboard.js";
 
 // UI selection is ephemeral. Every edit is sent to the shared Core.
-export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, playhead, places, voices, vocalAudition, understanding, performance, production, draftLane, creation, renderControl, renderLevel}) {
+// The clipboard lives in this browser tab only (it survives a reload, never the system clipboard).
+const CLIPBOARD='mia:clip-clipboard';
+function storedClipboard(){try{return JSON.parse(sessionStorage.getItem(CLIPBOARD))||null;}catch{return null;}}
+export function createCompositionEditor({escape, op, redraw, notice, current, playbackBeat, playhead, places, voices, vocalAudition, understanding, performance, production, draftLane, creation, renderControl, renderLevel}) {
   const selection = {project:null, audioClip:null, clip:null, pattern:null, revision:null, event:null, track:null, context:"track", snap:preference("snap","0"), zoom:0, rollZoom:48, pitchOffset:0, time:false, phrase:null, vocalNote:null, section:null, many:[], anchor:null};
   const fresh={many:[],anchor:null,audioClip:null,clip:null,pattern:null,revision:null,event:null,track:null,context:"track",phrase:null,vocalNote:null,section:null,zoom:0,rollZoom:48,pitchOffset:0};
   const viewOfProject=new Map();
-  let preview, saving=false;
+  let preview, saving=false, clipboard=storedClipboard();
 
   function btn(label, action, value="") {
     return `<button type="button" data-action="composition" data-command="${action}" data-value="${escape(value)}">${label}</button>`;
@@ -324,6 +328,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     const preserve=choose('Keep','preserve',[["position","Musical positions"],["time","Elapsed times (ripple)"]],"position");
     const chosen=selectedKeys(detail);
     if(chosen.length>1)return selectionPanel(detail,chosen,header,fields,editable);
+    const placing=chosen.length?`<div class="tools clipboard-tools" role="group" aria-label="Copy and paste">${clipboardTools(detail,editable)}</div>`:'';
     if(selection.context==='tempoPoint') {
       const map=timeMap(p), point=map.tempoPoints.find(item=>(item.id||null)===selection.tempoPoint)||map.tempoPoints[0];
       const index=map.tempoPoints.indexOf(point), last=index===map.tempoPoints.length-1;
@@ -353,7 +358,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       const {phrase,voice}=phraseSelection(detail);
       if(phrase)return header(phrase.delivery==='sung'?'Singing phrase':'Spoken phrase','Vocal material')+
         fields([['Voice',voice?.name],['Length',phrase.duration+' beats'],['Language',phrase.language],
-          ['Retained take',phrase.retained_take?.slice(0,12)||'None selected']])+button('Open phrase editor','open-detail')+expression+
+          ['Retained take',phrase.retained_take?.slice(0,12)||'None selected']])+button('Open phrase editor','open-detail')+placing+expression+
         disclose({id:phrase.id,take:phrase.retained_take,voice:voice?.id});
     }
     const audio=p.audio_clips?.find(c=>c.id===selection.audioClip);
@@ -361,17 +366,18 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       return header(track?.name||'Audio Clip','Audio Clip')+
         fields([['Placement',`${audio.anchor==='time'?audio.start_seconds+' s':'Beat '+audio.start} · ${audio.repeats>1?audio.repeats+' repeats':'once'}`],['Gain',audio.gain_db+' dB'],
           ['Source rate',audio.source_rate+' Hz'],['Pinned checksum',audio.sha256.slice(0,12)]])+
-        `<div class="tools">${button(detail.protected?'Show Audio Clip':'Edit Audio Clip','open-detail','','primary')}${button('Open source in Sample Lab','sample-source',audio.asset)}</div>`+disclose(audio);
+        `<div class="tools">${button(detail.protected?'Show Audio Clip':'Edit Audio Clip','open-detail','','primary')}${button('Open source in Sample Lab','sample-source',audio.asset)}</div>`+placing+disclose(audio);
     }
     if(selection.context==='clip'&&clip) {
       return header(source.name,'Pattern clip')+fields([['Placement',`Beat ${clip.start} · ${clip.duration} beats`],['Track',track?.name],
         ['Instrument',instrument?.name||instrument?.id],['Source revision',`r${clip.pattern_revision}${latest>clip.pattern_revision?` · r${latest} available`:''}`],
-        ['Other placements',p.clips.filter(c=>c.id!==clip.id&&c.pattern===clip.pattern).length]])+
-        button('Edit source Pattern','open-detail','', 'primary')+expression+
+        ['Linked',linkText(p,clip)]])+
+        button('Edit source Pattern','open-detail','', 'primary')+placing+expression+
         `<div class="clip-forms">${form("clip_move",trackSelect(p,clip.track)+field("At beat","start",clip.start),"Move Clip")}
         ${form("clip_duplicate",trackSelect(p,clip.track)+field("Copy at beat","start",clip.start+clip.duration),"Duplicate Clip")}
         <details><summary>Clip boundaries</summary>${form("clip_resize",field("At beat","start",clip.start)+field("Source start","source_start",clip.source_start)+field("Length","duration",clip.duration,.001),"Apply boundaries")}</details></div>
-        <div class="tools">${creation?.rhythmMarkup?.(detail,clip.id)||''}${btn("Create independent variation","clip_unique")}${btn("Remove Clip","clip_remove")}
+        <div class="tools">${creation?.rhythmMarkup?.(detail,clip.id)||''}${linkedClips(p,clip).length?btn("Make independent","clip_unique"):''}${btn("Remove Clip","clip_remove")}
+        ${updateAllButton(p,clip)}
         ${latest>clip.pattern_revision?btn("Use latest revision on Clip","clip_latest"):""}
         ${pattern?.id===clip.pattern&&pattern.revision!==clip.pattern_revision?btn("Use viewed revision on Clip","clip_update"):""}</div>`+
         `<details><summary>Apply a revision to selected Clips</summary>
@@ -403,6 +409,17 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
         ${form('pickup_set',field('Pickup (quarter notes before bar 1)','pickup',p.time?.pickup||0,0),'Set pickup')}</details>`:'');
   }
 
+  function linkText(p,clip) {
+    const link=linkState(p,clip);
+    if(!link.others)return 'Not linked: its Pattern is placed only here';
+    return `With ${link.others} other Clip${link.others>1?'s':''} of this Pattern${link.behind?` · ${link.behind} not on r${link.latest}`:''}`;
+  }
+  function updateAllButton(p,clip) {
+    const plan=updateAllEdit(p,clip);
+    if(!plan||plan.refused||!linkedClips(p,clip).length)return '';
+    return `<button type="button" data-action="composition" data-command="clip_update_all" title="Every linked Clip of this Pattern plays revision r${plan.revision}">${icon('link')}<span class="label-text">Update all ${plan.count} linked to r${plan.revision}</span></button>`;
+  }
+
   function selectionPanel(detail,keys,header,fields,editable) {
     const p=detail.project, map=timeMap(p), groups=groupsOf(detail), present=presentKeys(detail);
     const items=material(detail).filter(item=>keys.includes(item.key));
@@ -412,10 +429,13 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     const grouping=whole?'One group':!ids.length?'Not grouped':`${ids.length} group${ids.length>1?'s':''}${keys.every(key=>groupOf(groups,key))?'':' and single Clips'}`;
     const tool=(glyph,label,command,shortcut,enabled)=>`<button type="button" data-action="composition" data-command="${command}" data-shortcut="${shortcut}" ${enabled?'':'disabled'}>${icon(glyph)}<span class="label-text">${label}</span></button>`;
     const writable=editable&&detail.presentation&&!detail.presentation.protected;
+    const score=editable&&!detail.protected, linked=independentMembers(detail,keys).length;
     return header(describe(keys),whole?'Group':'Selection')+
       fields([['Tracks',new Set(items.map(item=>item.track)).size],['Span',`bar ${map.label(start)} – bar ${map.label(end)}`],['Grouping',grouping]])+
       `<div class="tools selection-tools">${tool('group','Group','group','clip.group',writable&&!whole)}${tool('split','Ungroup','ungroup','clip.ungroup',writable&&ids.length>0)}</div>
-      <p class="quiet">Drag one of them, or press Shift+Left or Shift+Right, to move them together on their own Tracks. Alt-click picks one Clip of a group; double-click edits one in place.</p>
+      <div class="tools clipboard-tools" role="group" aria-label="Copy and paste">${clipboardTools(detail,score)}
+        ${linked?`<button type="button" data-action="composition" data-command="selection_independent" ${score?'':'disabled'}>${icon('branch')}<span class="label-text">Make ${linked} independent</span></button>`:''}</div>
+      <p class="quiet">Drag one of them, or press Shift+Left or Shift+Right, to move them together on their own Tracks; Shift-drag copies them. Alt-click picks one Clip of a group; double-click edits one in place.</p>
       ${detail.presentation?.unresolved_members?.length?`<p class="quiet">${detail.presentation.unresolved_members.length} grouped item(s) are not in this revision; their group keeps them.</p>`:''}
       <small>Groups are organizational, kept in the project presentation file, not the score.</small>`;
   }
@@ -455,6 +475,10 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       }
     }else if(["pattern","track","section","jump_section","tempoPoint","meterPoint"].includes(action)){
       selection.many=[];
+    }
+    if(action in CLIP_COMMANDS){
+      await CLIP_COMMANDS[action](detail);
+      return;
     }
     if(action==="group"||action==="ungroup"){
       await (action==="group"?group:ungroup)(detail);
@@ -573,17 +597,6 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       else Object.assign(selection,{clip:changed.id,track:changed.track,pattern:changed.pattern,revision:changed.pattern_revision,context:"clip"});
     }
     return result;
-  }
-
-  async function duplicate(detail) {
-    const {p,clip}=state(detail);
-    const audio=selection.context==='audioClip'&&p.audio_clips?.find(item=>item.id===selection.audioClip);
-    if(selection.context==='clip'&&clip)
-      await mutation('clip_duplicate',{clip_id:clip.id,changes:{track:clip.track,start:clip.start+clip.duration}},detail);
-    else if(audio)await mutation('audio_clip_duplicate',{clip_id:audio.id,start:audio.start+audioClipBeats(audio,p)},detail);
-    else return false;
-    await redraw();
-    document.querySelector('.arrangement-scroll .music-block[aria-pressed=true]')?.focus({preventScroll:true});
   }
 
   async function submit(formElement,detail) {
@@ -728,6 +741,7 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     if(!edit)throw new Error('Select two or more Clips to group them.');
     await regroup(detail,edit);
     selection.many=keys;
+    refocus();
     notice(`Grouped ${describe(keys)}. They select and move together; Ctrl+Shift+G ungroups.`);
     return keys;
   }
@@ -736,13 +750,139 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     const edit=ungroupEdit(keys,groupsOf(detail));
     if(!edit)throw new Error('Nothing selected is grouped.');
     await regroup(detail,edit);
+    refocus();
     notice(`Ungrouped ${Object.keys(edit).length===1?'the group':Object.keys(edit).length+' groups'}; each Clip now moves on its own.`);
     return keys;
   }
+  function keep(board){clipboard=board;try{sessionStorage.setItem(CLIPBOARD,JSON.stringify(board));}catch{}}
+  const refocus=()=>document.querySelector('.arrangement-scroll .music-block[aria-pressed=true]')?.focus({preventScroll:true});
+  function membersOf(detail,keys) {
+    const p=detail.project;
+    return keys.map(key=>{
+      const {kind,id}=parseKey(key);
+      if(kind==='clip'){const clip=p.clips.find(item=>item.id===id);return clip&&{kind,item:clip,track:clip.track};}
+      if(kind==='audio'){
+        const audio=p.audio_clips?.find(item=>item.id===id);
+        return audio&&{kind,item:{...audio,start:audioClipPlacement(audio,p).start,duration:audioClipBeats(audio,p)},track:audio.track};
+      }
+      const track=p.vocal_tracks?.find(item=>item.phrases.some(phrase=>phrase.id===id));
+      return track&&{kind,item:track.phrases.find(phrase=>phrase.id===id),track:track.id};
+    }).filter(Boolean);
+  }
+  const selectedMembers=detail=>membersOf(detail,selectedKeys(detail));
+  const independentMembers=(detail,keys)=>membersOf(detail,keys).filter(member=>member.kind==='clip'&&linkedClips(detail.project,member.item).length);
+  const canEditScore=detail=>detail&&!detail.protected&&detail.project.schema_version===2;
+  const pasteBeat=(detail,board)=>places?.mark?.(detail.project.id)??board.origin+board.span;
+  const newGroupId=()=>'g'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+
+  function clipboardTools(detail,enabled) {
+    const has=selectedKeys(detail).length>0, pasteable=enabled&&clipboard?.project===detail.project.id;
+    const item=(glyph,label,command,keys,on)=>`<button type="button" data-action="composition" data-command="${command}" title="${label} (${keys})" ${on?'':'disabled'}>${icon(glyph)}<span class="label-text">${label}</span></button>`;
+    return item('cut','Cut','clipboard_cut','Ctrl+X',enabled&&has)+item('copy','Copy','clipboard_copy','Ctrl+C',has)+
+      item('paste','Paste','clipboard_paste','Ctrl+V',pasteable)+item('duplicate','Duplicate','selection_duplicate','Ctrl+D',enabled&&has)+
+      item('delete','Delete','selection_remove','Delete',enabled&&has);
+  }
+
+  // Copy keeps the selection in this page only; nothing is written and the system clipboard is left alone.
+  async function copy(detail) {
+    const keys=selectedKeys(detail);
+    if(!keys.length)throw new Error('Select a Clip to copy.');
+    keep(copyOf(detail.project,membersOf(detail,keys),groupsOf(detail)));
+    const focused=document.activeElement;
+    await redraw("selection");
+    if(focused?.isConnected)focused.focus({preventScroll:true});
+    notice(`Copied ${describe(keys)}. Ctrl+V pastes at the insertion point.`);
+    return clipboard;
+  }
+  async function cut(detail) {
+    if(!canEditScore(detail))throw new Error('This song is read-only. Nothing was cut.');
+    const keys=selectedKeys(detail), members=membersOf(detail,keys);
+    const plan=removeEdit(members);
+    if(!plan)throw new Error('Select a Clip to cut.');
+    if(plan.refused)throw new Error(`${plan.refused}. Nothing was cut.`);
+    const board=copyOf(detail.project,members,groupsOf(detail));
+    const result=await mutation(plan.operation,plan.args,detail);
+    keep(board);
+    clearSelection();
+    await redraw();
+    notice(`Cut ${describe(keys)}. Ctrl+V pastes them at the insertion point; Undo puts them back.`);
+    return result;
+  }
+  // Places `board` with its earliest item at `at`, selects the copies and groups the copies of every copied group.
+  async function place(detail,board,at,verb) {
+    if(!canEditScore(detail))throw new Error(`This song is read-only. Nothing was ${verb}.`);
+    const plan=pasteEdit(detail.project,board,at,{name:'Extension'});
+    if(plan.refused)throw new Error(`${plan.refused}. Nothing was ${verb}.`);
+    const result=await mutation(plan.operation,plan.args,detail);
+    const keys=createdKeys(plan,result);
+    if(board===clipboard)keep(afterPaste(board,plan,keys));
+    clearSelection();
+    await redraw();
+    const groups=pastedGroups(board,keys,newGroupId);
+    if(groups)await regroup(current?.()||detail,groups).catch(error=>notice(`${error.message} The copies were placed without their group.`,true));
+    const fresh=current?.()||detail, made=keys.filter(Boolean);
+    await selectMany(fresh,made);
+    refocus();
+    const map=timeMap(fresh.project);
+    notice(`${verb[0].toUpperCase()+verb.slice(1)} ${describe(made)} at bar ${map.label(plan.at)}${plan.extendBy?`; the song end moved to bar ${map.label(plan.songEnd)}`:''}.`);
+    if(result.invalidated_takes?.length)notice('A copied phrase has no selected take yet. Earlier takes remain in History.');
+    return {result,keys:made,plan};
+  }
+  async function paste(detail,at) {
+    if(!clipboard)throw new Error('Copy or cut Clips first. Nothing was pasted.');
+    return place(detail,clipboard,at??pasteBeat(detail,clipboard),'pasted');
+  }
+  async function duplicateSelection(detail) {
+    const members=selectedMembers(detail);
+    if(!members.length)return false;
+    const plan=duplicateEdit(detail.project,members,groupsOf(detail));
+    if(plan.refused)throw new Error(`${plan.refused}. Nothing was duplicated.`);
+    return place(detail,plan.clipboard,plan.at,'duplicated');
+  }
+  // A Shift-drag of a multi-selection: copies `delta` beats away, each on its own Track.
+  async function copyBy(detail,members,delta) {
+    const board=copyOf(detail.project,members,groupsOf(detail));
+    return place(detail,board,board.origin+delta,'copied');
+  }
+  async function removeSelection(detail) {
+    if(!canEditScore(detail))return false;
+    const keys=selectedKeys(detail), plan=removeEdit(membersOf(detail,keys));
+    if(!plan)return false;
+    if(plan.refused)throw new Error(`${plan.refused}. Nothing was removed.`);
+    await mutation(plan.operation,plan.args,detail);
+    clearSelection();
+    await redraw();
+    notice(`Removed ${describe(keys)}. Undo puts ${keys.length>1?'them':'it'} back.`);
+    return true;
+  }
+  async function makeIndependent(detail,keys=selectedKeys(detail)) {
+    const plan=independentEdit(independentMembers(detail,keys));
+    if(!plan)throw new Error('No selected Clip shares its Pattern. Nothing changed.');
+    if(plan.refused)throw new Error(`${plan.refused}. Nothing changed.`);
+    await mutation(plan.operation,plan.args,detail);
+    await redraw();
+    const fresh=current?.()||detail;
+    await selectMany(fresh,keys.filter(key=>presentKeys(fresh).has(key)));
+    notice(`Made ${plan.count} Clip${plan.count>1?'s':''} independent: each now plays its own copy of its Pattern, so editing it changes that Clip alone.`);
+  }
+  async function updateAllLinked(detail) {
+    const {clip}=state(detail);
+    const plan=clip&&updateAllEdit(detail.project,clip);
+    if(!plan)throw new Error('Every linked Clip already plays the newest revision. Nothing changed.');
+    if(plan.refused)throw new Error(`${plan.refused}. Nothing changed.`);
+    await mutation(plan.operation,plan.args,detail);
+    selection.revision=plan.revision;
+    await redraw();
+    notice(`Updated ${plan.count} linked Clip${plan.count>1?'s':''} to r${plan.revision}. Undo returns each to its previous revision.`);
+  }
+  const CLIP_COMMANDS={clipboard_copy:copy,clipboard_cut:cut,clipboard_paste:detail=>paste(detail),selection_duplicate:duplicateSelection,
+    selection_remove:removeSelection,selection_independent:detail=>makeIndependent(detail),clip_update_all:updateAllLinked};
+
   const patternForm=()=>`<details class="resource-new-pattern"><summary>${icon('add')}<span>New Pattern</span></summary>
       ${form("pattern_create",'<label>Name <input name="name" required maxlength="100"></label>'+field("Length","duration",4,.001),"Create Pattern")}</details>`;
-  return {clearSelection,selectedKeys,selectMany,group,ungroup,material,groupsOf,
+  return {clearSelection,selectedKeys,selectMany,group,ungroup,material,groupsOf,membersOf,copy,cut,paste,duplicateSelection,copyBy,removeSelection,makeIndependent,updateAllLinked,
+    clipboard:()=>clipboard,canPaste:detail=>clipboard?.project===detail?.project.id,independentMembers,
     canGroup:detail=>selectedKeys(detail).length>1&&!isOneGroup(selectedKeys(detail),groupsOf(detail),presentKeys(detail)),
     canUngroup:detail=>selectedKeys(detail).some(key=>groupOf(groupsOf(detail),key)),arrange,toolbar,editor,patternForm,
-    inspector:detail=>inspector(detail)+(understanding?.inspector(detail)||''),command,duplicate,submit,change,gesture,apply,saving:()=>saving,state,selection,vocalMutation};
+    inspector:detail=>inspector(detail)+(understanding?.inspector(detail)||''),command,duplicate:duplicateSelection,submit,change,gesture,apply,saving:()=>saving,state,selection,vocalMutation};
 }
