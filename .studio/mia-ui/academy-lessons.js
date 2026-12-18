@@ -24,6 +24,9 @@ const pair = (a, b, at = 0, velocity) => [{notes: [a], at, beats: 1, ...(velocit
 const both = (a, b, at = 0) => [{notes: [a, b], at, beats: 2}];
 const left = degree => ({degree, hand: 'left'});
 const right = degree => ({degree, hand: 'right'});
+// Counting: a low beat on home (one per beat from `at`) and high strokes on 5 at given beats.
+const pulse = (beats, at = 0, velocity = 64) => Array.from({length: beats}, (_, i) => ({notes: [1], at: at + i, beats: .4, velocity}));
+const strokes = (beats, velocity = 112) => beats.map(at => ({notes: [5], at, beats: .2, velocity}));
 // Chords: each list of notes sounds together for `beats`, one after another.
 const chords = (list, beats = 2, at = 0) => list.map((notes, i) => ({notes, at: at + i * beats, beats}));
 const b3 = {degree: 3, altered: -1};
@@ -396,6 +399,34 @@ export const LESSONS = Object.freeze([
       'which.ear': 'After home, Mia plays one chord of G major: find it in any position. Ask yourself first whether it sounds like home, near home or far away.',
       'explore': 'Make your own chord orders in G: start and end on the home chord and wander in between; the held chord is named below. Escape or All notes off silences everything at once.',
       'complete': 'You played two of the most common chord progressions in two keys, and from memory. Come back on another day: playing them again after a break is what makes it stay.',
+    },
+  },
+  {
+    format: 'mia-academy-lesson/1', id: 'counting-a-bar', version: 1, title: 'Counting a bar', concept: 'musical-position', requires: ['sound-and-keys'],
+    summary: 'Count the beats of a bar, split each beat into steps and say where a step falls, as the Beat Maker\'s Step inspector does.',
+    tonal: {root: 0, scale: 'major', hands: ['right'], lowerRow: 'off', left: 3, right: 4},
+    tempo: 72,
+    steps: [
+      {kind: 'listen', id: 'the-beat', title: 'Four beats in a bar', grid: {steps: 4}, play: [...pulse(4, 0, 96), ...pulse(4, 4, 96)], explain: 'beat.listen'},
+      {kind: 'listen', id: 'sixteen-steps', title: 'Sixteen steps', grid: {steps: 16, show: [5, 7]},
+        play: [...pulse(4), ...strokes([0, 1, 1.5, 2, 3])], explain: 'steps.listen'},
+      {kind: 'listen', id: 'triplet-steps', title: 'Three steps in a beat', grid: {steps: 12, show: [4, 5, 6]},
+        play: [...pulse(4), ...strokes([0, 1, 4 / 3, 5 / 3, 2, 3])], explain: 'triplets.listen'},
+      {kind: 'listen', id: 'two-bars', title: 'Two bars', grid: {steps: 16, bars: 2, show: [11, 12]},
+        play: [...pulse(8), ...strokes([0, 2, 4, 5, 5.5, 6])], explain: 'bars.listen'},
+      {kind: 'choose', id: 'which-count', title: 'Where did it fall?', grid: {steps: 16},
+        options: [{id: 'two', label: '2'}, {id: 'e-of-two', label: 'e of 2'}, {id: 'and-of-two', label: '& of 2'}, {id: 'a-of-two', label: 'a of 2'}],
+        pool: [{play: [...pulse(4), ...strokes([1])], answer: 'two'}, {play: [...pulse(4), ...strokes([1.25])], answer: 'e-of-two'},
+          {play: [...pulse(4), ...strokes([1.5])], answer: 'and-of-two'}, {play: [...pulse(4), ...strokes([1.75])], answer: 'a-of-two'}],
+        count: 6, explain: 'count.choose'},
+    ],
+    texts: {
+      'beat.listen': 'The low note is the beat, the pulse you would tap your foot to. A bar of 4/4 holds four beats, counted 1 2 3 4, and the first beat of each bar is the strongest. A Part of 4 steps in the Beat Maker strikes exactly these beats.',
+      'steps.listen': 'Now each beat is split into four equal steps, sixteen in the bar, counted 1 e & a 2 e & a. The high note plays steps 1, 5, 7, 9 and 13. Step 5 is beat 2, and step 7, halfway through beat 2, is the & of 2. The Step inspector names every step the same way: bar, beat, subdivision and count.',
+      'triplets.listen': 'Split a beat into three instead and you get triplets, counted 1 trip let 2 trip let, twelve steps in the bar. Step 4 is beat 2, step 5 the trip of 2 and step 6 the let of 2. A step between counts gets no syllable of its own: a grid of 5 steps across 4 beats is shown as a fraction of the way between two beats.',
+      'bars.listen': 'With two bars the counting starts again at 1 in the second bar, so a position names its bar as well. Here sixteen steps are eighth notes over two bars of 4/4: step 11 is beat 2 of bar 2 and step 12 the & of 2 in bar 2.',
+      'count.choose': 'Mia plays one bar with the beat low and one high note: was it on 2, the e of 2, the & of 2 or the a of 2? Count 1 e & a 2 e & a quietly along with the low note.',
+      'complete': 'You can count beats, split them into steps and say where a step falls, the way the Beat Maker\'s Step inspector shows it. Come back on another day: counting along again after a break is what makes it stay.',
     },
   },
 ]);

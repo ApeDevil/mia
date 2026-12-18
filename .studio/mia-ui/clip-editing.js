@@ -4,7 +4,7 @@ export const CLIP_COMMANDS = Object.freeze({clip: 'clip', phrase: 'phrase', audi
 export const EDITOR_SURFACES = Object.freeze({
   notes: {surface: 'detail', area: 'notes', name: 'Notes'},
   triggers: {surface: 'detail', area: 'notes', name: 'Triggers'},
-  rhythm: {surface: 'beats', area: 'beats', name: 'Rhythm rings'},
+  rhythm: {surface: 'beats', area: 'beats', name: 'Beat Maker rhythm'},
   sung: {surface: 'detail', area: 'voice', name: 'Sung phrase'},
   spoken: {surface: 'detail', area: 'voice', name: 'Spoken phrase'},
   audio: {surface: 'detail', area: 'audio', name: 'Audio Clip'},

@@ -30,6 +30,7 @@ import {createAudition} from '/keyboard-audition.js';
 import {validateLesson, lessonSettings, startLesson, remapLesson, step as advance, currentStep, expected, unreachable, demonstration,
   targetDemonstration, question, replayShows, readProgress, recordStep, recordComplete, resumeIndex, today, placeText} from '/academy-model.js';
 import {LESSONS} from '/academy-lessons.js';
+import {gridOf, positionOf} from '/musical-time.js';
 import {SKILLS, SKILL_LABELS, catalogue, itemId, readSkills, recordGuided, recordCheck, outcomeOf, status, isDue, summary, weakest,
   planSession, helpSession, sessionLesson, exportProgress, importProgress, PRACTICE_ID} from '/academy-practice.js';
 
@@ -181,7 +182,8 @@ export function createAcademy({op}) {
         for (const note of started) { audition.on(note); current.sounding.set(note.id, note); }
         if (show) for (const id of event.switches) current.lit.set(id, (current.lit.get(id) || 0) + 1);
         current.log.push({at: audition.context.currentTime, keys: event.keys, switches: show ? event.switches : [], lit: show ? [...current.lit.keys()] : []});
-        paintKeys();
+        current.step = gridStepAt(event.at);
+        paintKeys(); paintGrid();
         current.timers.push(setTimeout(() => {
           if (demo !== current) return;
           for (const note of started) { audition.off(note); current.sounding.delete(note.id); }
@@ -198,6 +200,7 @@ export function createAcademy({op}) {
     if (!demo) return;
     const current = demo;
     demo = null;
+    paintGrid();
     for (const timer of current.timers) clearTimeout(timer);
     for (const note of current.sounding.values()) audition.off(note);
     current.lit.clear();
@@ -542,6 +545,7 @@ export function createAcademy({op}) {
       ${practice ? practiceLine(practice.planned[run.index]) : ''}
       ${s.tonal ? `<p class="quiet" data-ac-key>${icon('keys')} This step plays in ${escape(mapped.scale.name)} from ${escape(noteName(12 + settings.root, mapped.flats).replace(/\d+$/, ''))}.</p>` : ''}
       <p class="ac-explain" data-ac-explain>${escape(text)}</p>
+      ${s.grid ? gridMarkup(s) : ''}
       ${blocked.length ? `<p class="take-warning" data-ac-unreachable>${icon('warn')} This step cannot be played on this keyboard: ${escape(blocked.join('; '))}. Nothing else is played in its place.</p>` : ''}
       ${unbound.length ? `<p class="take-warning" data-ac-unbound>The outlined key sends no key this browser can read: click it in the diagram, or calibrate it in Studio → Keyboard.</p>` : ''}
       ${status}
@@ -552,6 +556,37 @@ export function createAcademy({op}) {
       ${voice ? '' : '<p class="quiet" data-ac-speech="unavailable">Reading aloud is not available: this browser offers no voice that runs on this device, and Mia does not send text elsewhere. The text above is the whole explanation.</p>'}
       <p role="status" aria-live="polite" class="ac-feedback ${escape(feedback.tone)}" data-ac-feedback>${escape(feedback.text)}</p></section>`;
   }
+  // ---- Step grid: Steps counted as the Beat Maker's Step inspector counts them --------------------------------
+  const gridSpec = step => ({steps: step.grid.steps, bars: step.grid.bars, countsPerBar: step.grid.meter[0], denominator: step.grid.meter[1]});
+  const quarterBeatsPerStep = step => step.grid.bars * step.grid.meter[0] * (4 / step.grid.meter[1]) / step.grid.steps;
+  function gridStepAt(seconds) {
+    const s = run && currentStep(run);
+    if (!s?.grid) return -1;
+    const at = seconds / (60 / lesson.tempo) / quarterBeatsPerStep(s), index = Math.round(at);
+    return Math.abs(at - index) < 1e-6 && index < s.grid.steps ? index : -1;
+  }
+  function gridMarkup(s) {
+    const g = gridOf(gridSpec(s)), per = quarterBeatsPerStep(s);
+    const sounding = s.kind === 'listen' ? new Set(s.play.map(e => e.at / per).filter(at => Math.abs(at - Math.round(at)) < 1e-6).map(Math.round)) : new Set();
+    const cells = Array.from({length: g.steps}, (_, i) => {
+      const p = positionOf(g, i), barStart = p.onBeat && p.beat === 1;
+      return `<li class="ac-grid-step${p.onBeat ? ' on-beat' : ''}${barStart ? ' bar-start' : ''}${sounding.has(i) ? ' sounding' : ''}${s.grid.show.includes(i + 1) ? ' shown' : ''}" data-ac-grid-step="${i + 1}" data-spoken="${escape(p.spoken || '')}" aria-label="${escape(`Step ${i + 1}: ${p.text.toLowerCase()}`)}">
+        <span class="ac-grid-number">${i + 1}</span><span class="ac-grid-count">${escape(p.label)}</span></li>`;
+    }).join('');
+    const shown = s.grid.show.map(n => {
+      const p = positionOf(g, n - 1);
+      return `<li data-ac-grid-show="${n}"><strong>Step ${n}</strong>: ${escape(`bar ${p.bar}, beat ${p.beat}. ${p.detail}.`)} ${p.spoken ? `Say “${escape(p.spoken)}”.` : 'No spoken count.'}</li>`;
+    }).join('');
+    const meter = `${s.grid.meter[0]}/${s.grid.meter[1]}`;
+    return `<figure class="ac-grid" data-ac-grid data-steps="${g.steps}">
+      <figcaption class="quiet">${escape(`${g.steps} steps over ${g.bars} bar${g.bars === 1 ? '' : 's'} of ${meter}${g.name ? `: ${g.name}` : ''}`)}</figcaption>
+      <ol class="ac-grid-steps" style="--steps:${g.steps}" role="list">${cells}</ol>
+      ${shown ? `<ul class="ac-grid-shown">${shown}</ul>` : ''}</figure>`;
+  }
+  function paintGrid() {
+    const lit = demo?.show !== false ? demo?.step ?? -1 : -1;
+    container?.querySelectorAll('[data-ac-grid-step]').forEach(node => node.classList.toggle('now', Number(node.dataset.acGridStep) === lit + 1));
+  }
   function paintRunner() {
     const host = container?.querySelector('[data-ac-runner]');
     if (!host) return;
@@ -559,6 +594,7 @@ export function createAcademy({op}) {
     host.innerHTML = run ? runnerView() : overview();
     if (focus) host.querySelector(`[data-ac="${CSS.escape(focus)}"]:not([disabled])`)?.focus({preventScroll: true});
     paintKeys();
+    paintGrid();
   }
   function draw() {
     if (!container) return;

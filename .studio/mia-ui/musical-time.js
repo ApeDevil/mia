@@ -114,3 +114,63 @@ export function audioClipPlacement(clip, project) {
   const end = map.beats(map.seconds(start) + frames / project.sample_rate);
   return {start, duration: end - start};
 }
+
+// ---- Position of a Step ------------------------------------------------------------------------------------
+// Where one Step of an even grid falls in musical time, as a musician counts it: bar, Beat (the counted pulse of the
+// meter, numerator per bar), the subdivision of that Beat and the spoken count ("2", "e of 2", "& of 2", "a of 2",
+// "trip of 2", "let of 2"). Exact integer arithmetic, shared by the Beat Maker's Step inspector and the
+// Academy's counting lesson so both say the same thing about the same Step.
+//
+// A grid is {steps, bars, countsPerBar, denominator}: `steps` equal Steps over `bars` bars of countsPerBar/denominator.
+// It is one of:
+//   beats        one Step per Beat
+//   coarse       a Step lasts a whole number of Beats; every Step starts on a Beat
+//   subdivided   a whole number of Steps per Beat (eighths, sixteenths, triplets...); off-beat Steps get a syllable
+//   uneven       the Steps do not divide the Beats evenly (5 across 4): no syllable is invented, the exact fraction of
+//                the way from one Beat to the next is given instead
+
+const gcd = (a, b) => (b ? gcd(b, a % b) : Math.abs(a));
+const SYLLABLES = Object.freeze({'1/2': '&', '1/4': 'e', '3/4': 'a', '1/3': 'trip', '2/3': 'let'});
+const COUNTING = Object.freeze({2: ['', '&'], 3: ['', 'trip', 'let'], 4: ['', 'e', '&', 'a']});
+const NOTE_VALUES = Object.freeze({1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: 'sixteenth', 32: 'thirty-second', 64: 'sixty-fourth'});
+const ordinal = n => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
+const powerOfTwo = n => n > 0 && (n & (n - 1)) === 0;
+
+// The name of `per` equal Steps in a Beat whose note value is 1/denominator: "sixteenths", "eighth-note triplets".
+export function subdivisionName(per, denominator) {
+  if (powerOfTwo(per) && NOTE_VALUES[denominator * per]) return `${NOTE_VALUES[denominator * per]}s`;
+  if (per % 3 === 0 && powerOfTwo(per / 3) && NOTE_VALUES[denominator * per / 3 * 2]) return `${NOTE_VALUES[denominator * per / 3 * 2]}-note triplets`;
+  if (per === 5) return 'quintuplets';
+  return `${per} equal steps`;
+}
+
+export function gridOf({steps, bars = 1, countsPerBar, denominator = 4}) {
+  const counts = bars * countsPerBar;
+  const kind = steps === counts ? 'beats' : steps % counts === 0 ? 'subdivided' : counts % steps === 0 ? 'coarse' : 'uneven';
+  return {steps, bars, countsPerBar, denominator, counts, kind, per: kind === 'subdivided' ? steps / counts : kind === 'beats' ? 1 : null,
+    beatsPerStep: kind === 'coarse' ? counts / steps : null,
+    name: kind === 'subdivided' ? subdivisionName(steps / counts, denominator) : kind === 'beats' ? `${NOTE_VALUES[denominator] || `1/${denominator}`}s` : null};
+}
+
+// The position of Step `index` (from 0) of the grid.
+export function positionOf(grid, index) {
+  const g = grid.kind ? grid : gridOf(grid);
+  const ticks = index * g.counts, beatIndex = Math.floor(ticks / g.steps), rest = ticks % g.steps;
+  const common = gcd(rest, g.steps), offset = rest ? [rest / common, g.steps / common] : [0, 1];
+  const bar = Math.floor(beatIndex / g.countsPerBar) + 1, beat = (beatIndex % g.countsPerBar) + 1;
+  const onBeat = rest === 0;
+  const syllable = onBeat ? '' : g.kind === 'subdivided' ? SYLLABLES[`${offset[0]}/${offset[1]}`] || null : null;
+  const spoken = onBeat ? String(beat) : syllable ? `${syllable} of ${beat}` : null;
+  const subdivision = g.kind === 'subdivided' ? {index: (index % g.per) + 1, of: g.per, name: g.name} : null;
+  const next = beat === g.countsPerBar ? (bar < g.bars ? `beat 1 of bar ${bar + 1}` : 'the end of the loop') : `beat ${beat + 1}`;
+  let detail;
+  if (g.kind === 'subdivided') detail = `${ordinal(subdivision.index)} of ${g.per} ${g.name} in beat ${beat}`;
+  else if (g.kind === 'beats') detail = 'On the beat: one step per beat';
+  else if (g.kind === 'coarse') detail = `On the beat: one step every ${g.beatsPerStep} beats`;
+  else detail = `${g.steps} steps across ${g.counts} beats do not divide them evenly; ${onBeat ? `this step starts on beat ${beat}` : `${offset[0]}/${offset[1]} of the way from beat ${beat} to ${next}`}`;
+  const counting = COUNTING[g.per] ? COUNTING[g.per].map((s, i) => (i ? s : String(beat))) : null;
+  return {step: index + 1, bar, bars: g.bars, beat, beats: g.countsPerBar, onBeat, offset, syllable, spoken, subdivision, detail,
+    counting, countingAt: counting ? index % g.per : -1, grid: g.kind,
+    label: onBeat ? String(beat) : syllable || '·',
+    text: `Bar ${bar} · beat ${beat}${onBeat ? '' : spoken ? ` · ${spoken}` : ` + ${offset[0]}/${offset[1]}`}`};
+}

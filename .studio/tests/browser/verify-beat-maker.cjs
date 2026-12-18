@@ -121,8 +121,8 @@ async function main() {
       && (await page.locator(`${B} .beat-mark-label`).allTextContents()).join() === '1,2,3,4');
     check('the loop states its tempo, meter and start from the Tempo Map', (await page.textContent(`${B} [data-beat-where]`)).includes('♩ 120 · 4/4 · bar 1.1'));
     check('the dock bar offers no full workspace for the Beat Maker', !(await page.$('#creative-dock [data-dock=expand]')));
-    check('steps name their Ring and its sound, position, count and stroke', (await page.getAttribute(step(1, 1), 'aria-label')) === 'Part 2 (Click), step 2 of 8, count &: hit'
-      && (await page.getAttribute(step(0, 0), 'aria-label')).endsWith('count 1: accented hit'));
+    check('steps name their Ring and its sound, position, count and stroke', (await page.getAttribute(step(1, 1), 'aria-label')) === 'Part 2 (Click), step 2 of 8, bar 1 · beat 1 · & of 1: hit'
+      && (await page.getAttribute(step(0, 0), 'aria-label')).endsWith('bar 1 · beat 1: accented hit'));
     const geometry = await page.evaluate(sel => [...document.querySelectorAll(sel)].map(n => { const c = n.querySelector('.beat-dot'); return [Number(c.getAttribute('cx')), Number(c.getAttribute('cy'))]; }), `${B} .beat-step[data-ring="1"]`);
     check('steps sit at equal angles, the first at the top', geometry.every(([x, y], i) => Math.abs(Math.atan2(x, -y) - (2 * Math.PI * i / 8 > Math.PI ? 2 * Math.PI * i / 8 - 2 * Math.PI : 2 * Math.PI * i / 8)) < 0.02), JSON.stringify(geometry));
     await shot('straight');

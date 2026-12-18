@@ -77,7 +77,7 @@ async function main() {
     await page.waitForSelector(`${root} [data-ac-lesson="chord-progressions"]`);
     await page.waitForFunction(() => globalThis.miaAcademyProbe.scales() === 'knowledge');
     const listed = await page.locator(`${root} [data-ac-lesson]`).evaluateAll(nodes => nodes.map(n => n.dataset.acLesson));
-    check('the combinations lessons follow the orientation lessons', listed.slice(5).join() === COMBINATIONS.join(), listed);
+    check('the combinations lessons follow the orientation lessons', listed.slice(5, 5 + COMBINATIONS.length).join() === COMBINATIONS.join(), listed);
     check('every lesson validates', (await probe('lessons')).every(l => !l.error), JSON.stringify(await probe('lessons')));
     check('the scales lesson says it builds on First intervals', /After First intervals/.test(await page.locator(`${root} [data-ac-lesson="major-and-minor-scales"] [data-ac-requires]`).textContent()));
     await shot('overview');

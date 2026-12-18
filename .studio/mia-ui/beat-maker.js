@@ -13,12 +13,12 @@
 import {escape, icon} from '/ui.js';
 import {attachGlyphSelects, glyphSelectMarkup} from '/glyph-select.js';
 import {CLICK_KIND, soundKind, trackSoundKind} from '/sound-identity.js';
-import {timeMap} from '/musical-time.js';
+import {positionOf, timeMap} from '/musical-time.js';
 import {fetchDecoded, pageContext} from '/page-audio.js';
 import {ARRANGE_LIMITS, BEAT_LIMITS, PRESETS, STROKES, arrangePlan, countMarks, countOf, cycleOf, describeRing, divisionOf, duplicateRing, freeColour, freeRingId, freshRhythm,
   percussionTracks, phaseAt, placedRhythm, placementReach, previewRing, readRingLine, resize, revisePlan, rhythmOfPlaced, ring, ringPattern, ringPatterns, ringRadius, RING_PATTERNS, scheduleWindow, soundInstrument, soundingRings,
   stepAt, strike, strokeDemo, strokeFit, suggestSound, swapDivision, timingOf, TRIGGER_KEYS,
-  cellChanges, drawAction, drawCell, revertCells, setCell, setLength, stepFacts} from '/beat-maker-model.js';
+  cellChanges, drawAction, drawCell, revertCells, setCell, setLength, stepFacts, stepGrid} from '/beat-maker-model.js';
 import {CLICK_SECONDS, createBeatPlayer, strokeVoice} from '/beat-maker-audio.js';
 
 const STROKE_LABELS = Object.freeze({hit: 'Hit', accent: 'Accent', hold: 'Hold', rest: 'Rest'});
@@ -902,10 +902,10 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
         const [x1, y1] = polar(radius, (s - 1) / r.steps), [x2, y2] = polar(radius, s / r.steps);
         holds.push(`<path class="beat-hold" d="M${fixed(x1)} ${fixed(y1)} A${radius} ${radius} 0 0 1 ${fixed(x2)} ${fixed(y2)}"/>`);
       });
-      const kind = ringKind(r), current = cursor.ring === i;
+      const kind = ringKind(r), current = cursor.ring === i, grid = stepGrid(r.steps, c);
       const steps = r.cells.map((cell, s) => {
-        const [x, y] = polar(radius, s / r.steps), count = countOf(r.steps, c, s), shown = looked?.index === i && looked.step === s;
-        const label = `Part ${i + 1} (${kind.label}), step ${s + 1} of ${r.steps}, count ${count.label}: ${CELL_TEXT[cell]}${shown ? ' (selected)' : ''}`;
+        const [x, y] = polar(radius, s / r.steps), count = countOf(r.steps, c, s), shown = looked?.index === i && looked.step === s, at = positionOf(grid, s);
+        const label = `Part ${i + 1} (${kind.label}), step ${s + 1} of ${r.steps}, ${at.text.toLowerCase()}: ${CELL_TEXT[cell]}${shown ? ' (selected)' : ''}`;
         const focus = current && cursor.step === s;
         return `<g class="beat-step${shown ? ' inspected' : ''}" data-cell="${cell}" data-ring="${i}" data-step="${s}" role="button" tabindex="${focus ? 0 : -1}" aria-pressed="${cell !== 'rest'}" aria-label="${escape(label)}">
           <title>${escape(label)}</title><circle class="beat-hit-area" cx="${fixed(x)}" cy="${fixed(y)}" r="${fixed(Math.max(size + 4, 11))}"/>
@@ -947,7 +947,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
         <button type="button" class="icon-only" data-beat="step-length" ${at} data-value="1" aria-label="Longer by one step" title="${escape(f.length >= f.room ? 'The next stroke or the end of the Part comes next' : 'Longer by one step')}" ${f.length >= f.room ? 'disabled' : ''}>${icon('add')}</button></span>` : '<span class="beat-part-text">Silent</span>';
     return `<section class="beat-settings beat-step-inspector ${tone(r)}" data-beat-step-inspector data-ring="${i}" data-step="${s}" aria-labelledby="beat-step-title">
       <h3 class="beat-heading beat-settings-title" id="beat-step-title"><i class="beat-swatch" aria-hidden="true"></i><span data-beat-step-name>Part ${i + 1} · Step ${s + 1} of ${r.steps}</span><span class="beat-settings-kind">${icon(kind.glyph)}${escape(kind.label)}</span></h3>
-      <p class="beat-setting" data-beat-step-position><span class="beat-setting-name">Position</span><span class="beat-part-text">${escape(`Bar ${f.bar}, count ${f.counted} · ${beats(f.beatInBar)} into the bar`)}</span></p>
+      ${positionMarkup(f.position, c)}
       <div class="beat-setting"><span class="beat-setting-name">Listen</span><button type="button" data-beat="step-audition" ${at} ${struck ? '' : 'disabled title="A rest is silent"'}>${icon('preview')}<span class="label-text">Audition</span></button></div>
       <div class="beat-setting"><span class="beat-setting-name">Step</span><span class="beat-step-cells workspace-tabs" role="group" aria-label="${escape(`Step ${s + 1} of Part ${i + 1}`)}">
         ${base('hit', 'Hit', 'Strike this step')}${base('hold', 'Hold', f.holdable ? 'Let the stroke before it last through this step' : s === 0 ? 'The first step has no stroke before it to hold' : 'Hold continues the stroke before it; that step is a rest', f.holdable || held)}${base('rest', 'Rest', 'Silence on this step')}</span></div>
@@ -957,6 +957,15 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
         ${held ? `<button type="button" data-beat="step" data-ring="${i}" data-at="${f.stroke}" title="${escape(`Select step ${f.stroke + 1}, whose stroke this step holds`)}">${icon('hold')}<span class="label-text">Step ${f.stroke + 1}</span></button>` : ''}</div>
       <p class="beat-setting muted beat-step-note">${escape('Velocity follows the stroke: Hit 92, Accent 124, as Add writes it. Length is the stroke and its holds, up to the next stroke.')}</p>
       <div class="beat-ring-actions"><button type="button" data-beat="ring" data-ring="${i}" aria-label="${escape(`Back to Part ${i + 1}`)}" title="${escape(`Show the Part inspector of Part ${i + 1}`)}">${icon('collapse')}<span class="label-text">Part ${i + 1}</span></button></div></section>`;
+  }
+  // Where the step falls, as it is counted: bar, beat of the meter, the beat's subdivision and the spoken count.
+  function positionMarkup(p, c) {
+    const counting = p.counting ? `<span class="beat-counting" aria-hidden="true">${p.counting.map((word, k) => `<span${k === p.countingAt ? ' class="now"' : ''}>${escape(word)}</span>`).join('')}</span>` : '';
+    return `<div class="beat-step-position" data-beat-step-position data-bar="${p.bar}" data-beat-in-bar="${p.beat}" data-spoken="${escape(p.spoken || '')}">
+      <p class="beat-setting"><span class="beat-setting-name">Bar</span><span class="beat-part-text" data-beat-step-bar>${p.bar} of ${p.bars}</span></p>
+      <p class="beat-setting"><span class="beat-setting-name">Beat</span><span class="beat-part-text" data-beat-step-beat>${p.beat} of ${p.beats} (${escape(c.signature)})</span></p>
+      <p class="beat-setting"><span class="beat-setting-name">Subdivision</span><span class="beat-part-text" data-beat-step-subdivision>${escape(p.detail)}</span></p>
+      <p class="beat-setting"><span class="beat-setting-name">Count</span><span class="beat-part-text" data-beat-step-count>${p.spoken ? `Say “${escape(p.spoken)}”` : 'No spoken count: it falls between the beat’s counts'}${counting}</span></p></div>`;
   }
   const soundOption = item => ({value: item.id, label: item.name, glyph: item.kind.glyph, kind: item.kind.id, detail: [item.kind.label, item.owner ? 'project' : ''].filter(Boolean).join(' · ')});
   function soundSelect(r, index) {

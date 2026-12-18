@@ -50,7 +50,7 @@ def test_undo_writes_back_only_the_changed_steps():
 
 def test_velocity_and_length_are_what_playback_and_add_write():
     model = code("beat-maker-model.js")
-    facts = section(model, "export function stepFacts(", "function countedLabel(")
+    facts = section(model, "export function stepFacts(", "export const stepGrid")
     assert "VELOCITY[current.cells[stroke]]" in facts and "gate: length * step" in facts
     length = section(model, "export function setLength(", "export const drawAction")
     assert "k < n ? 'hold' : 'rest'" in length and "roomOf(current, index)" in length

@@ -128,7 +128,8 @@ async function main() {
       && await text(`${S} [data-beat-step-name]`) === 'Part 2 · Step 4 of 16', await text(`${S} [data-beat-step-name]`));
     check('every view agrees: the list row, the ring and the inspected dot', (await page.getAttribute(`${B} .beat-ring-row[data-ring-row="1"]`, 'class')).includes('current')
       && (await page.getAttribute(step(1, 3), 'class')).includes('inspected') && await page.locator(`${B} .beat-step.inspected`).count() === 1);
-    check('a rest shows its position, no velocity and no length, and cannot be auditioned', /Bar 1, count 1 a · 0\.75 beats into the bar/.test(await text(`${S} [data-beat-step-position]`))
+    check('a rest shows its position, no velocity and no length, and cannot be auditioned', await text(`${S} [data-beat-step-bar]`) === '1 of 1' && await text(`${S} [data-beat-step-beat]`) === '1 of 4 (4/4)'
+      && /Say “a of 1”/.test(await text(`${S} [data-beat-step-count]`)) && /4th of 4 sixteenths in beat 1/.test(await text(`${S} [data-beat-step-subdivision]`))
       && /None/.test(await text(`${S} [data-beat-step-velocity]`)) && /Silent/.test(await text(`${S} [data-beat-step-duration]`)) && await page.isDisabled(`${S} [data-beat=step-audition]`)
       && await page.getAttribute(`${S} [data-beat=step-cell][data-value=rest]`, 'aria-pressed') === 'true' && await page.isDisabled(`${S} [data-beat=step-accent]`), await text(S));
     await shot('step-rest');

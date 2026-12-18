@@ -40,7 +40,7 @@ const transpose = (lesson, shift) => validateLesson({...JSON.parse(JSON.stringif
 
 // ---- The path ----------------------------------------------------------------------------------------------------
 const ids = LESSONS.map(l => l.id);
-check('the combinations lessons follow the orientation lessons in order', ids.slice(ids.indexOf(ORIENTATION_END) + 1).join() === COMBINATIONS.join(), ids);
+check('the combinations lessons follow the orientation lessons in order', ids.slice(ids.indexOf(ORIENTATION_END) + 1, ids.indexOf(ORIENTATION_END) + 1 + COMBINATIONS.length).join() === COMBINATIONS.join(), ids);
 check('each lesson builds on the one before it', COMBINATIONS.every((id, i) => byId[id].requires.join() === (i ? COMBINATIONS[i - 1] : ORIENTATION_END)));
 check('the lessons are plain data that round-trips through JSON', JSON.stringify(JSON.parse(JSON.stringify(LESSONS))) === JSON.stringify(LESSONS));
 check('every lesson has its own concept', new Set(LESSONS.map(l => byId[l.id].concept)).size === LESSONS.length);

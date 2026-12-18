@@ -26,6 +26,7 @@
 //   pitch          exactly these pitches (default); keys that sound the same pitch are the same answer
 //   chord          the same pitch classes in any octave, order, hand or inversion, each at least once, nothing else
 //   root-position  as chord, and the lowest held note is the chord's root (the first note listed)
+// A listen or choose step can show a step grid (`grid`), each Step counted as the Beat Maker's Step inspector counts it.
 // Nothing is timed. A step waits for the learner.
 
 export const LESSON_FORMAT = 'mia-academy-lesson/1';
@@ -38,7 +39,7 @@ export const HINTS = Object.freeze(['all', 'first', 'hand', 'none']);
 // from memory (no hint) and, like fade, brings one layer back after a slip.
 export const HINT_MODES = Object.freeze(['full', 'fade', 'recall']);
 export const MATCHES = Object.freeze(['pitch', 'chord', 'root-position']);
-export const LIMITS = Object.freeze({steps: 40, events: 64, notes: 8, pool: 12, options: 6, sequence: 16, repeat: 12, count: 24, beats: 64, text: 600});
+export const LIMITS = Object.freeze({steps: 40, events: 64, notes: 8, pool: 12, options: 6, sequence: 16, repeat: 12, count: 24, beats: 64, text: 600, gridSteps: 32});
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 // ---- Validation ------------------------------------------------------------------------------------------------
@@ -183,6 +184,10 @@ export function validateLesson(value) {
       }
     }
     for (const hand of handsNamed(out)) if (!hands.includes(hand)) fail(where, `the ${hand} hand is not one of the lesson's hands (${hands.join(', ')})`);
+    if (step.grid != null) {
+      if (!['listen', 'choose'].includes(step.kind)) fail(where, 'only a listen or choose step shows a step grid');
+      out.grid = stepGrid(step.grid, where);
+    }
     return out;
   });
   const requires = value.requires ?? [];
@@ -191,6 +196,16 @@ export function validateLesson(value) {
     concept: value.concept || value.id, requires, tempo,
     tonal: {root: tonal.root, scale: tonal.scale, hands, lowerRow: tonal.lowerRow || 'off', left: tonal.left ?? 3, right: tonal.right ?? 4},
     steps, texts: {...texts}});
+}
+// A step grid: `steps` equal Steps over `bars` bars of `meter`, counted as the Beat Maker counts them, with the Steps
+// `show` names (from 1) described in words.
+function stepGrid(value, where) {
+  const steps = value?.steps, bars = value?.bars ?? 1, [numerator, denominator] = value?.meter ?? [4, 4], show = value?.show ?? [];
+  if (!Number.isInteger(steps) || steps < 1 || steps > LIMITS.gridSteps) fail(where, `a grid has 1 to ${LIMITS.gridSteps} steps`);
+  if (!Number.isInteger(bars) || bars < 1 || bars > 4) fail(where, 'a grid has 1 to 4 bars');
+  if (!Number.isInteger(numerator) || numerator < 1 || numerator > 12 || ![2, 4, 8, 16].includes(denominator)) fail(where, 'a grid meter is [1–12, 2|4|8|16]');
+  if (!Array.isArray(show) || show.some(n => !Number.isInteger(n) || n < 1 || n > steps)) fail(where, 'show lists step numbers of the grid');
+  return {steps, bars, meter: [numerator, denominator], show: [...new Set(show)]};
 }
 function deepFreeze(value) {
   if (value && typeof value === 'object') { for (const v of Object.values(value)) deepFreeze(v); Object.freeze(value); }
