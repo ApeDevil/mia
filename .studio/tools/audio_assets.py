@@ -10,7 +10,7 @@ import tempfile
 from typing import Literal
 
 import numpy as np
-from pydantic import Field
+from pydantic import Field, model_validator
 import soundfile as sf
 
 from . import paths, studio
@@ -22,6 +22,7 @@ MAX_SECONDS = 120
 MAX_VALUES = 12_000_000
 BLOCK = 65536
 AUDIO_KIND = {"recording", "audio-recipe"}
+NOT_DECLARED = "Not declared"
 
 
 class AudioRights(Strict):
@@ -39,6 +40,37 @@ class AudioRights(Strict):
     modify: bool = Field(strict=True)
     commercial: bool = Field(strict=True)
     redistribute: bool = Field(strict=True)
+
+
+class DeferredTakeRights(Strict):
+    """A microphone take kept without declarations: it claims no authorship, performance, ownership or permission
+    beyond use in its own project, so its credits and permissions stay unresolved until a person settles them.
+    ``external`` marks material the person did not create, which creator defaults never claim."""
+    review_status: Literal["deferred"]
+    creator: Literal[""] = ""
+    source: str = Field(min_length=1, max_length=500)
+    acquired: date
+    method: Literal["original", "external"]
+    evidence: str = Field(min_length=3, max_length=1000)
+    license: Literal[NOT_DECLARED] = NOT_DECLARED
+    recording_rights: Literal[NOT_DECLARED] = NOT_DECLARED
+    composition_rights: Literal[NOT_DECLARED] = NOT_DECLARED
+    attribution: str = Field(default="", max_length=300)
+    use: bool = Field(default=True, strict=True)
+    modify: bool = Field(default=True, strict=True)
+    commercial: bool = Field(default=False, strict=True)
+    redistribute: bool = Field(default=False, strict=True)
+
+    @model_validator(mode="after")
+    def claims_nothing(self):
+        if not (self.use and self.modify) or self.commercial or self.redistribute:
+            raise ValueError("A take kept without declarations allows use and modification in its project, nothing more")
+        return self
+
+
+def declared_rights(rights):
+    model = DeferredTakeRights if isinstance(rights, dict) and rights.get("review_status") == "deferred" else AudioRights
+    return model.model_validate(rights).model_dump(mode="json")
 
 
 def owned_project(project_id, *, editable=False):
@@ -87,7 +119,7 @@ def import_recording(project_id, filename, stream, size, rights, name=None):
         raise ValueError("Supply a local filename and a name of at most 120 characters")
     if type(size) is not int or not 0 < size <= MAX_FILE_BYTES:
         raise ValueError("Audio import accepts files of at most 48 MiB")
-    permission = AudioRights.model_validate(rights).model_dump(mode="json")
+    permission = declared_rights(rights)
     folder = audio_folder(project)
     folder.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(folder).free < size + 72*1024**2:

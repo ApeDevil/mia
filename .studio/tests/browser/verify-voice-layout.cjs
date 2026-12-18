@@ -218,8 +218,6 @@ async function interact(page, call, song, size) {
 
   // Keep places it; the centre shows the added take and where.
   const form = `${D} [data-voice-side=takes] [data-take-form=keep]`;
-  await page.fill(`${form} [name=creator]`, 'Synthetic test');
-  await page.check(`${form} [name=attest]`);
   await page.click(`${form} button.primary`);
   await page.waitForFunction(sel => document.querySelector(sel)?.dataset.voiceState === 'placed', `${C} [data-voice-state]`, {timeout: 60000});
   const inspected = await call(page, 'composition_inspect', {project_id: song});

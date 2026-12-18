@@ -36,7 +36,7 @@ Steps 2 to 4 give a `suggested` credit. A role that none of the sources resolves
 
 Each asset subject carries its provenance as recorded: source, acquisition date (the recording date where known), method and attribution text. It also carries the lineage of source assets, the transformations along that lineage (recipe steps), and current references from Audio Clips and Instruments. When a score edit removes a placement, the reference disappears, while the asset, its lineage and its confirmed credits remain.
 
-`permissions` reports the license, the clearance and every permission the rights record does not grant (`no-commercial`, `no-redistribute`, and so on). A record without a complete, attested rights declaration is `unresolved`. Attribution operations cannot change permissions, so an unresolved permission cannot be cleared through credits.
+`permissions` reports the license, the clearance and every permission the rights record does not grant (`no-commercial`, `no-redistribute`, and so on). A record without a complete, attested rights declaration is `unresolved`. A microphone take kept in one action has such a record: review status `deferred`, no creator, method `original` or `external`, and no license, rights or commercial and redistribution permission claimed. Defaults suggest credits only for its `original` takes. Attribution operations cannot change permissions, so an unresolved permission cannot be cleared through credits.
 
 ## Operations
 

@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A browser microphone take reaches Sample Lab through the existing recording import (issue #29).
 
-The browser encodes a take as mono PCM 24-bit WAV (mia-ui/mic-capture.js encodeWav) and declares it self-recorded
-(mia-ui/take-recorder.js). These tests build the same bytes from a synthetic hum, so no microphone is needed.
+The browser encodes a take as mono PCM 24-bit WAV (mia-ui/mic-capture.js encodeWav). These tests build the same bytes
+from a synthetic hum, so no microphone is needed. They import it with a full attested declaration; the browser's own
+keep declares nothing and is checked by test_voice_add.py.
 """
 import io
 import json
@@ -16,7 +17,7 @@ from tools import audio_assets, mia_core, paths, studio
 from test_recorded_audio import PROJECT, project  # noqa: F401  (fixture)
 
 DATE = "2026-12-06"
-# Exactly the declaration take-recorder.js sends when the artist keeps a take.
+# A full attested self-recorded declaration.
 TAKE_RIGHTS = {
     "creator": "Fixture artist", "source": "Microphone take recorded in Mia from Fake microphone",
     "acquired": DATE, "method": "original",

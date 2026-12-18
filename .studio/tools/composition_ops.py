@@ -744,7 +744,8 @@ def apply_batch(project_id, revision, steps, identity_seed=None, *, dry_run=Fals
                 args = resolve_references(step.get("args", {}), results, index)
                 if not isinstance(args, dict) or {"project_id", "revision"} & set(args):
                     raise ValueError("Step arguments are an object without project_id or revision")
-                ARGUMENTS[action].model_validate({"project_id": project_id, "revision": revision, **args})
+                if action in ARGUMENTS:
+                    ARGUMENTS[action].model_validate({"project_id": project_id, "revision": revision, **args})
                 results.append(edit(value, action, args))
             except ValidationError as error:
                 raise ValueError(f"{label}: invalid arguments {error.errors(include_url=False)}") from None

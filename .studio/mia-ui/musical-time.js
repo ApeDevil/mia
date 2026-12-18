@@ -115,6 +115,19 @@ export function audioClipPlacement(clip, project) {
   return {start, duration: end - start};
 }
 
+// How far audio of `seconds` placed at `start` reaches, and the song end that holds it: the arrangement end when it
+// already does, else the end of the bar the audio ends in. `margin` frames at `sampleRate` absorb the render's
+// frame rounding at the boundary. extendBy is the length of the Section to append, rounded up to a microbeat.
+export function audioReach(project, start, seconds, {sampleRate = project.sample_rate || 48000, margin = 4} = {}) {
+  const map = timeMap(project);
+  const end = map.beats(map.seconds(start) + seconds + margin / sampleRate);
+  if (end <= project.beats) return {start, end, songEnd: project.beats, extendBy: 0};
+  const bar = map.barOf(end);
+  const songEnd = bar.offset > 1e-9 ? bar.start + bar.length : bar.start;
+  const extendBy = Math.ceil((songEnd - project.beats) * 1e6 - 1e-6) / 1e6;
+  return {start, end, songEnd: project.beats + extendBy, extendBy};
+}
+
 // ---- Position of a Step ------------------------------------------------------------------------------------
 // Where one Step of an even grid falls in musical time, as a musician counts it: bar, Beat (the counted pulse of the
 // meter, numerator per bar), the subdivision of that Beat and the spoken count ("2", "e of 2", "& of 2", "a of 2",

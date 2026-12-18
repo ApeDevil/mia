@@ -301,9 +301,7 @@ async function main() {
     await page.click(`${D} [data-dock=mic-keep]`);
     check('keeping the take leaves it in place', (await dock()).microphone?.seconds === state.microphone.seconds && !(await page.$(`${D} .take-confirm`)));
     await shot('microphone');
-    // Keep and add: the Recording import, then one audio_clip_add at the insertion point.
-    await page.fill(`${D} [data-take-form=keep] input[name=creator]`, 'Mia engineering fixture');
-    await page.check(`${D} [data-take-form=keep] input[name=attest]`);
+    // Add to Arrangement: the Recording import, then one composition_apply at the insertion point.
     check('the add plan names the target and position, and its documentation the registration', /new Audio Track/.test(await page.textContent(`${D} [data-dock-mic-plan]`))
       && await page.getAttribute(`${D} [data-dock-mic-plan]`, 'data-doc') === 'dock.keep-take');
     mark = requests.length;
@@ -313,9 +311,9 @@ async function main() {
     const micAfter = await inspect();
     const recordings = await call('audio_list', {project_id: song});
     const placed = micAfter.project.audio_clips.find(c => Math.abs(c.start - 20) < 1e-9);
-    check('Keep and add registers the take and places one Audio Clip as one revision', placed && micAfter.project.revision === micBefore.project.revision + 1
+    check('Add to Arrangement registers the take and places one Audio Clip as one revision', placed && micAfter.project.revision === micBefore.project.revision + 1
       && recordings.some(r => r.id === placed.asset) && requests.slice(mark).filter(r => r.path === '/api/audio-import').length === 1
-      && opsSince(mark).filter(op => op === 'audio_clip_add').length === 1, JSON.stringify(micAfter.project.audio_clips));
+      && opsSince(mark).filter(op => op === 'composition_apply').length === 1, JSON.stringify(micAfter.project.audio_clips));
     check('the draft lane no longer shows the kept take', !(await page.$('#draft-lane [data-draft=microphone]')) && !(await dock()).unkept);
     await page.click(`${D} [data-dock=mic-undo]`);
     await page.waitForFunction(() => !document.querySelector('#creative-dock [data-dock-added]'));

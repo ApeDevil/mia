@@ -11,7 +11,7 @@
 //     millisecond, and the onsets keep the Tempo Map's spacing;
 //   - a one-bar loop gives bounded separate passes of the one original, each placed at the loop start; a pass is
 //     chosen, heard alone and with the song, edited in Sample Lab's Audio Editor and shown edited at the same place;
-//     Keep as Audio keeps the complete take and places one Audio Clip of the edited pass (a derived Sample), Undo
+//     Add to Arrangement keeps the complete take and places one Audio Clip of the edited pass (a derived Sample), Undo
 //     removes it and the Recording stays;
 //   - Audio to Melody of a take places its notes where they were sung (on the song's beats); Create Instrument keeps
 //     the take, makes a sampled Instrument of the pass and plays it on the Keyboard;
@@ -156,8 +156,6 @@ async function main() {
     return {lag: median(pairs), pairs, found: found.length, rate};
   };
   const keep = async (submit = true) => {
-    await page.fill(`${D} [data-take-form=keep] input[name=creator]`, 'Mia engineering fixture');
-    await page.check(`${D} [data-take-form=keep] input[name=attest]`);
     if (submit) await page.click(`${D} [data-take-form=keep] button.primary`);
   };
   // reload: a fresh page; without it the page (and its unkept take) stays, as when the musician returns to Studio.
@@ -330,7 +328,7 @@ async function main() {
     await page.waitForFunction(() => globalThis.miaDockProbe.voice.state().preview?.state === 'playing', null, {timeout: 10000});
     await page.click(`${V} [data-overdub=stop]`);
 
-    // ---- Keep as Audio: the complete take kept, one Audio Clip of the edited pass where it was recorded; Undo.
+    // ---- Add to Arrangement: the complete take kept, one Audio Clip of the edited pass where it was recorded; Undo.
     await page.selectOption(`${D} [name=dock-mic-audio]`, 'edited');
     mark = requests.length;
     const revisionBefore = (await inspect()).revision;
@@ -345,7 +343,7 @@ async function main() {
     check('the complete take is kept as a Recording (count-in and every pass)', recording && recording.frames === Math.round(take.microphone.seconds * recording.sample_rate), JSON.stringify([recording?.frames, take.microphone.seconds]));
     check('the clip is the edited pass: a derived Sample of the Recording with the sequence recipe', derived && derived.source_asset === recording.id && derived.recipe?.steps?.[0]?.op === 'sequence', JSON.stringify(derived?.recipe));
     check('one Audio Clip at beat 4 covering the pass frames', clip && Math.abs(clip.start - 4) < 1e-6 && clip.source_start === p0.start && clip.source_end === p0.end, JSON.stringify(clip));
-    check('Keep as Audio is one composition revision', afterKeep.revision !== revisionBefore && opsSince(mark).filter(op => op === 'audio_clip_add').length === 1, JSON.stringify(opsSince(mark)));
+    check('Add to Arrangement is one composition revision', afterKeep.revision !== revisionBefore && opsSince(mark).filter(op => op === 'composition_apply').length === 1, JSON.stringify(opsSince(mark)));
     await page.click(`${D} [data-dock=mic-undo]`);
     await page.waitForFunction(() => !globalThis.miaDockProbe.state().added);
     const undone = await inspect();
@@ -391,8 +389,6 @@ async function main() {
     await page.waitForSelector(`${D} [data-dock-take=voice]`);
     await page.click(`${D} [data-dock=voice-route][data-value=instrument]`);
     await page.waitForSelector('#inspector [data-take-form=keep]', {timeout: 15000});
-    await page.fill('#inspector [data-take-form=keep] input[name=creator]', 'Mia engineering fixture');
-    await page.check('#inspector [data-take-form=keep] input[name=attest]');
     await page.click('#inspector [data-take-form=keep] button.primary');
     await page.waitForSelector('#inspector [data-sample-form=instrument]', {timeout: 20000});
     const region = await page.$$eval('#inspector [data-sample-form=instrument] input[type=hidden]', nodes => Object.fromEntries(nodes.map(n => [n.name, n.value])));

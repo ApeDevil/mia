@@ -373,9 +373,8 @@ async function main() {
     await page.click(`${lab} [data-edit=play]`);
     const previewURL = await page.evaluate(() => document.getElementById('player').src);
     await page.click(`${header} [data-lab=save]`);
+    await page.click(`${inspector} [data-take-options] summary`);
     await page.fill(`${inspector} [data-take-form=keep] [name=name]`, 'Whistle take');
-    await page.fill(`${inspector} [data-take-form=keep] [name=creator]`, 'Fixture artist');
-    await page.check(`${inspector} [data-take-form=keep] [name=attest]`);
     check('the Keep form offers the edited sequence', await page.locator(`${inspector} [data-take-sequence]`).isVisible());
     await page.fill(`${inspector} [name=sequence_name]`, 'Whistle · edited');
     await shot('keep');

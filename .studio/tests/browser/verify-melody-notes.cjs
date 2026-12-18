@@ -342,9 +342,8 @@ async function main() {
     // ---- Keep the take, then transcribe the kept Recording (its PCM24 working audio).
     await page.click(`${lab} [data-lab-lane=source]`);
     await page.click(`${header} [data-lab=save]`);
+    await page.click(`${inspector} [data-take-options] summary`);
     await page.fill(`${inspector} [data-take-form=keep] [name=name]`, 'Whistle take');
-    await page.fill(`${inspector} [data-take-form=keep] [name=creator]`, 'Browser fixture');
-    await page.check(`${inspector} [data-take-form=keep] [name=attest]`);
     if (await page.locator(`${inspector} [name=sequence_name]`).count()) await page.fill(`${inspector} [name=sequence_name]`, '');
     await page.click(`${inspector} [data-take-form=keep] button.primary`);
     await waitMessage(/Take kept|not kept/);

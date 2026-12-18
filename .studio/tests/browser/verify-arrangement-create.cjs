@@ -258,15 +258,13 @@ async function main() {
     await page.waitForSelector(`${D} [data-dock-take=ready]`);
     check('the keep form already targets the Vox Audio Track', await page.inputValue(`${D} select[name=dock-mic-track]`) === vox
       && /Audio Track Vox/.test(await page.textContent(`${D} [data-dock-mic-plan]`)));
-    await page.fill(`${D} [data-take-form=keep] input[name=creator]`, 'Mia engineering fixture');
-    await page.check(`${D} [data-take-form=keep] input[name=attest]`);
     mark = requests.length;
     await page.click(`${D} [data-take-form=keep] button.primary`);
     await page.waitForSelector(`${D} [data-dock-added]`, {timeout: 30000});
     const kept = await inspect();
-    check('Keep and add places one Audio Clip on Vox at beat 20 as one revision', kept.project.revision === songBefore.project.revision + 1
+    check('Add to Arrangement places one Audio Clip on Vox at beat 20 as one revision', kept.project.revision === songBefore.project.revision + 1
       && kept.project.audio_clips.some(c => c.track === vox && Math.abs(c.start - 20) < 1e-9) && kept.project.audio_tracks.length === 1
-      && opsSince(mark).filter(op => op === 'audio_clip_add').length === 1, JSON.stringify(kept.project.audio_clips));
+      && opsSince(mark).filter(op => op === 'composition_apply').length === 1, JSON.stringify(kept.project.audio_clips));
     await page.click(`${D} [data-dock=mic-undo]`);
     await page.waitForFunction(() => !document.querySelector('#creative-dock [data-dock-added]'));
     check('Undo removes that Audio Clip', (await inspect()).project.audio_clips.length === 1);
