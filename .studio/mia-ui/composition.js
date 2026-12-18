@@ -8,11 +8,12 @@ import {mixForm} from "/workspace.js";
 import {percussionTracks} from "/beat-maker-model.js";
 import {trackSoundKind} from "/sound-identity.js";
 import {timelineEnd} from "/clip-movement.js";
+import {COMMAND_OF_KIND, KIND_OF_COMMAND, describe, expand, groupEdit, groupOf, isOneGroup, keyOf, materialOf, parseKey, range, toggle, ungroupEdit} from "/clip-selection.js";
 
 // UI selection is ephemeral. Every edit is sent to the shared Core.
 export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, playhead, places, voices, vocalAudition, understanding, performance, production, draftLane, creation, renderControl, renderLevel}) {
-  const selection = {project:null, audioClip:null, clip:null, pattern:null, revision:null, event:null, track:null, context:"track", snap:preference("snap","0"), zoom:0, rollZoom:48, pitchOffset:0, time:false, phrase:null, vocalNote:null, section:null};
-  const fresh={audioClip:null,clip:null,pattern:null,revision:null,event:null,track:null,context:"track",phrase:null,vocalNote:null,section:null,zoom:0,rollZoom:48,pitchOffset:0};
+  const selection = {project:null, audioClip:null, clip:null, pattern:null, revision:null, event:null, track:null, context:"track", snap:preference("snap","0"), zoom:0, rollZoom:48, pitchOffset:0, time:false, phrase:null, vocalNote:null, section:null, many:[], anchor:null};
+  const fresh={many:[],anchor:null,audioClip:null,clip:null,pattern:null,revision:null,event:null,track:null,context:"track",phrase:null,vocalNote:null,section:null,zoom:0,rollZoom:48,pitchOffset:0};
   const viewOfProject=new Map();
   let preview, saving=false;
 
@@ -89,11 +90,14 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       ${trackHeaderMarkup({track,glyph:trackGlyph(track,kind),source:[source,track.bus].filter(Boolean).join(' · '),pressed:selection.context==='track'&&selection.track===track.id,tag})}
       <div class="track-lane" data-track="${escape(track.id)}" data-track-kind="${kind}">${creation?.controlMarkup(detail,track.id)||''}${material}</div>${after()}</div>`;
     };
+    const many=new Set(selectedKeys(detail)), groups=detail.presentation?.groups||{};
     function block(item,kind,label,content,row=0,extra='') {
       const glyphs={pattern:'pattern',rhythmic:'trigger',vocal:'sung',audio:'audio'};
-      return `<button type="button" class="music-block ${kind} ${familyClass(kind)} ${extra}" data-action="composition" data-command="${kind==='vocal'?'phrase':kind==='audio'?'audioClip':'clip'}" data-value="${escape(item.id)}"
-        aria-pressed="${item.id===(kind==='vocal'?selection.phrase:kind==='audio'?selection.audioClip:clip?.id)}" title="${escape(label)}" style="--at:${percent(item.start)}%;--length:${percent(item.duration)}%;grid-row:${row+1}">
-        <span>${icon(kind==='vocal'&&item.delivery==='spoken'?'spoken':glyphs[kind])}${escape(label)}</span>${content}${!['vocal','audio'].includes(kind)&&!detail.protected?
+      const command=kind==='vocal'?'phrase':kind==='audio'?'audioClip':'clip', key=keyOf(KIND_OF_COMMAND[command],item.id), group=groupOf(groups,key);
+      return `<button type="button" class="music-block ${kind} ${familyClass(kind)} ${extra}${group?' grouped':''}" data-action="composition" data-command="${command}" data-value="${escape(item.id)}"
+        ${group?`data-group="${escape(group)}"`:''} data-selected="${many.size>1&&many.has(key)}"
+        aria-pressed="${item.id===(kind==='vocal'?selection.phrase:kind==='audio'?selection.audioClip:clip?.id)}" title="${escape(label)}${group?' · grouped':''}" style="--at:${percent(item.start)}%;--length:${percent(item.duration)}%;grid-row:${row+1}">
+        <span>${icon(kind==='vocal'&&item.delivery==='spoken'?'spoken':glyphs[kind])}${group?icon('group'):''}${escape(label)}</span>${content}${!['vocal','audio'].includes(kind)&&!detail.protected?
           '<span class="musical-edge start" data-edge="start" aria-hidden="true"></span><span class="musical-edge end" data-edge="end" aria-hidden="true"></span>':''}</button>`;
     }
     const newest=new Map(), uses=new Map();
@@ -318,6 +322,8 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     const units=[["1/4","Quarter"],["3/8","Dotted quarter"],["1/8","Eighth"],["1/2","Half"],["3/4","Dotted half"],["3/16","Dotted eighth"],["1/16","Sixteenth"]];
     const choose=(label,name,list,value)=>`<label>${label} <select name="${name}">${list.map(([v,l])=>option(v,l,value)).join('')}</select></label>`;
     const preserve=choose('Keep','preserve',[["position","Musical positions"],["time","Elapsed times (ripple)"]],"position");
+    const chosen=selectedKeys(detail);
+    if(chosen.length>1)return selectionPanel(detail,chosen,header,fields,editable);
     if(selection.context==='tempoPoint') {
       const map=timeMap(p), point=map.tempoPoints.find(item=>(item.id||null)===selection.tempoPoint)||map.tempoPoints[0];
       const index=map.tempoPoints.indexOf(point), last=index===map.tempoPoints.length-1;
@@ -397,6 +403,23 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
         ${form('pickup_set',field('Pickup (quarter notes before bar 1)','pickup',p.time?.pickup||0,0),'Set pickup')}</details>`:'');
   }
 
+  function selectionPanel(detail,keys,header,fields,editable) {
+    const p=detail.project, map=timeMap(p), groups=groupsOf(detail), present=presentKeys(detail);
+    const items=material(detail).filter(item=>keys.includes(item.key));
+    const start=Math.min(...items.map(item=>item.start)), end=Math.max(...items.map(item=>item.start+item.duration));
+    const ids=[...new Set(keys.map(key=>groupOf(groups,key)).filter(Boolean))];
+    const whole=isOneGroup(keys,groups,present);
+    const grouping=whole?'One group':!ids.length?'Not grouped':`${ids.length} group${ids.length>1?'s':''}${keys.every(key=>groupOf(groups,key))?'':' and single Clips'}`;
+    const tool=(glyph,label,command,shortcut,enabled)=>`<button type="button" data-action="composition" data-command="${command}" data-shortcut="${shortcut}" ${enabled?'':'disabled'}>${icon(glyph)}<span class="label-text">${label}</span></button>`;
+    const writable=editable&&detail.presentation&&!detail.presentation.protected;
+    return header(describe(keys),whole?'Group':'Selection')+
+      fields([['Tracks',new Set(items.map(item=>item.track)).size],['Span',`bar ${map.label(start)} – bar ${map.label(end)}`],['Grouping',grouping]])+
+      `<div class="tools selection-tools">${tool('group','Group','group','clip.group',writable&&!whole)}${tool('split','Ungroup','ungroup','clip.ungroup',writable&&ids.length>0)}</div>
+      <p class="quiet">Drag one of them, or press Shift+Left or Shift+Right, to move them together on their own Tracks. Alt-click picks one Clip of a group; double-click edits one in place.</p>
+      ${detail.presentation?.unresolved_members?.length?`<p class="quiet">${detail.presentation.unresolved_members.length} grouped item(s) are not in this revision; their group keeps them.</p>`:''}
+      <small>Groups are organizational, kept in the project presentation file, not the score.</small>`;
+  }
+
   // Organizational colour lives in the project presentation file: no composition revision, no undo entry, no render change.
   function trackColour(detail,track) {
     const state=detail.presentation;
@@ -409,10 +432,34 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       ${state.palette.map(swatch).join('')}</div><small>Organizational only. Kept in the project presentation file, not the score.</small></div>`;
   }
 
-  async function command(button,detail) {
+  async function command(button,detail,pointer=null) {
     let action=button.dataset.command;
     const value=button.dataset.value;
     const {p,pattern,clip,event}=state(detail);
+    if(action in KIND_OF_COMMAND&&value){
+      const key=keyOf(KIND_OF_COMMAND[action],value), groups=groupsOf(detail), present=presentKeys(detail);
+      const current=selectedKeys(detail);
+      if(pointer&&(pointer.ctrlKey||pointer.metaKey)){
+        const next=toggle(current,key,groups,present);
+        selection.many=next;selection.anchor=next.includes(key)?key:next.at(-1)??null;
+        if(!next.includes(key)){
+          if(next.length)selectKey(detail,next.at(-1));else clearSelection();
+          await redraw("selection");
+          return;
+        }
+      }else if(pointer?.shiftKey&&selection.anchor&&present.has(selection.anchor)){
+        selection.many=expand(range(material(detail),selection.anchor,key),groups,present);
+      }else{
+        selection.many=pointer?.altKey?[key]:expand([key],groups,present);
+        selection.anchor=key;
+      }
+    }else if(["pattern","track","section","jump_section","tempoPoint","meterPoint"].includes(action)){
+      selection.many=[];
+    }
+    if(action==="group"||action==="ungroup"){
+      await (action==="group"?group:ungroup)(detail);
+      return;
+    }
     if(action==="track_color"){
       if(!detail.presentation||!selection.track)return;
       try{
@@ -633,9 +680,69 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     if(result.invalidated_takes?.length)notice("The previous take no longer matches the edited phrase. Its audio remains in History.");
     if(action.startsWith("vocal_note_"))document.querySelector('.piano-event[aria-pressed=true]')?.focus({preventScroll:true});
   }
-  function clearSelection(){Object.assign(selection,{clip:null,audioClip:null,phrase:null,section:null,event:null,track:null,context:'track'});}
+  function clearSelection(){Object.assign(selection,{clip:null,audioClip:null,phrase:null,section:null,event:null,track:null,context:'track',many:[],anchor:null});}
+
+  const groupsOf=detail=>detail.presentation?.groups||{};
+  const material=detail=>detail.project.schema_version===2?materialOf(detail.project,clip=>({...audioClipPlacement(clip,detail.project),duration:audioClipBeats(clip,detail.project)})):[];
+  const presentKeys=detail=>new Set(material(detail).map(item=>item.key));
+  function selectedKeys(detail) {
+    const present=presentKeys(detail);
+    const many=selection.many.filter(key=>present.has(key));
+    if(many.length)return many;
+    const single=selection.context==='clip'?selection.clip&&keyOf('clip',selection.clip):selection.context==='audioClip'?selection.audioClip&&keyOf('audio',selection.audioClip)
+      :selection.context==='phrase'?selection.phrase&&keyOf('phrase',selection.phrase):null;
+    return single&&present.has(single)?[single]:[];
+  }
+  function selectKey(detail,key) {
+    const {kind,id}=parseKey(key), p=detail.project;
+    selection.context=COMMAND_OF_KIND[kind];
+    if(kind==='clip'){const chosen=p.clips.find(c=>c.id===id);Object.assign(selection,{clip:id,track:chosen.track,pattern:chosen.pattern,revision:chosen.pattern_revision,event:null});}
+    if(kind==='audio')Object.assign(selection,{audioClip:id,track:p.audio_clips.find(c=>c.id===id)?.track});
+    if(kind==='phrase')Object.assign(selection,{phrase:id,vocalNote:null,track:p.vocal_tracks.find(track=>track.phrases.some(item=>item.id===id))?.id});
+  }
+  async function selectMany(detail,keys,{add=false}={}) {
+    const present=presentKeys(detail), groups=groupsOf(detail);
+    const next=expand([...(add?selectedKeys(detail):[]),...keys],groups,present);
+    if(!next.length){if(!add)clearSelection();await redraw("selection");return [];}
+    const primary=next.find(key=>key===selectedKeys(detail)[0])||next[0];
+    selectKey(detail,primary);
+    selection.many=next;selection.anchor=primary;
+    await redraw("selection");
+    return next;
+  }
+  async function regroup(detail,groups) {
+    if(!detail.presentation)throw new Error("This project's presentation file cannot be read, so grouping is unavailable.");
+    if(detail.presentation.protected)throw new Error("This reference project is protected; its groups are read-only.");
+    try{
+      detail.presentation=await op('presentation_edit',{project_id:detail.project.id,revision:detail.presentation.revision,groups});
+    }catch(error){
+      detail.presentation=await op('presentation_inspect',{project_id:detail.project.id}).catch(()=>detail.presentation);
+      await redraw();
+      throw new Error(error.message+' Groups were reloaded.');
+    }
+    await redraw();
+  }
+  async function group(detail) {
+    const keys=selectedKeys(detail);
+    const edit=groupEdit(keys,'g'+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
+    if(!edit)throw new Error('Select two or more Clips to group them.');
+    await regroup(detail,edit);
+    selection.many=keys;
+    notice(`Grouped ${describe(keys)}. They select and move together; Ctrl+Shift+G ungroups.`);
+    return keys;
+  }
+  async function ungroup(detail) {
+    const keys=selectedKeys(detail);
+    const edit=ungroupEdit(keys,groupsOf(detail));
+    if(!edit)throw new Error('Nothing selected is grouped.');
+    await regroup(detail,edit);
+    notice(`Ungrouped ${Object.keys(edit).length===1?'the group':Object.keys(edit).length+' groups'}; each Clip now moves on its own.`);
+    return keys;
+  }
   const patternForm=()=>`<details class="resource-new-pattern"><summary>${icon('add')}<span>New Pattern</span></summary>
       ${form("pattern_create",'<label>Name <input name="name" required maxlength="100"></label>'+field("Length","duration",4,.001),"Create Pattern")}</details>`;
-  return {clearSelection,arrange,toolbar,editor,patternForm,
+  return {clearSelection,selectedKeys,selectMany,group,ungroup,material,groupsOf,
+    canGroup:detail=>selectedKeys(detail).length>1&&!isOneGroup(selectedKeys(detail),groupsOf(detail),presentKeys(detail)),
+    canUngroup:detail=>selectedKeys(detail).some(key=>groupOf(groupsOf(detail),key)),arrange,toolbar,editor,patternForm,
     inspector:detail=>inspector(detail)+(understanding?.inspector(detail)||''),command,duplicate,submit,change,gesture,apply,saving:()=>saving,state,selection,vocalMutation};
 }

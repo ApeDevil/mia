@@ -22,6 +22,7 @@ import {createArrangementCreator, creationTargets} from "/arrangement-create.js"
 import {PANEL_TABS, STUDIO_TOOLS, TAB_SEPARATOR, TOOL_TABS, heldTool, maximizedTool, readStudioRoute, shownTool, studioRouteParams, toolForSelection} from "/studio-model.js";
 import {placedRhythm} from "/beat-maker-model.js";
 import {clipEditor, clipSelector, clipTarget, editorSubject, selectedClip} from "/clip-editing.js";
+import {KIND_OF_COMMAND, describe as describeSelection, keyOf} from "/clip-selection.js";
 import {continueStrip,projectDirectory,projectDetails,projectSelect,mixer,reviewInspector} from "/workspace.js";
 import {createReviewCredits} from "/review-credits.js";
 import {beatLevels, inspectorView, levelPath, levelRow, renderState, selects, transportCue} from "/review-model.js";
@@ -1188,10 +1189,12 @@ function renderStudioSelection(){
     if(offset&&replacement)[replacement.scrollLeft,replacement.scrollTop]=offset;
   }
   if($('detail-subject'))$('detail-subject').textContent=detailSubject(state.detail);
+  const many=new Set(composition.selectedKeys(state.detail));
   for(const node of view.querySelectorAll('.music-block[data-command],.track-head[data-command]')){
     const key=node.dataset.command;
     const value=composition.selection[key];
     node.setAttribute('aria-pressed',String(value!=null&&String(value)===node.dataset.value&&key===composition.selection.context));
+    if(node.classList.contains('music-block')&&KIND_OF_COMMAND[key])node.dataset.selected=String(many.size>1&&many.has(keyOf(KIND_OF_COMMAND[key],node.dataset.value)));
   }
   paintResources(state.detail);
   dock.update(state.detail);   // Selection and Playhead follow the arrangement (#65)
@@ -1645,9 +1648,9 @@ async function loadMonitor(selected){
 const formValues = form => Object.fromEntries(new FormData(form));
 function changes(){return Object.fromEntries(Object.entries(formValues($('parameters'))).map(([k,v])=>[k,Number(v)]));}
 const actions = {
-  composition:(_,button)=>{
+  composition:(_,button,event)=>{
     if(inspectorShows!=='selection'&&selects(button.dataset.command)){inspectorShows='selection';remember('inspector-view','selection');$('review-toggle')?.setAttribute('aria-pressed','false');}
-    return composition.command(button,state.detail);
+    return composition.command(button,state.detail,event);
   },
   'inspector-view':value=>value==='sample'?undefined:showStudioInspector(value),
   'review-toggle':()=>showStudioInspector(inspectorShows==='review'&&!inspector.hidden?'selection':'review'),
@@ -2161,8 +2164,18 @@ document.addEventListener('keydown',async event=>{
   if(event.key==='Escape'&&state.tab==='Studio'&&event.target.closest('.arrangement-scroll')){
     composition.clearSelection?.();renderStudioSelection();return;
   }
+  if(state.tab==='Studio'&&state.detail?.project.schema_version===2&&(event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey
+    &&event.key.toLowerCase()==='a'&&event.target.closest?.('.arrangement-scroll')){
+    event.preventDefault();
+    const keys=await composition.selectMany(state.detail,composition.material(state.detail).map(item=>item.key));
+    if(keys.length)notice(`Selected ${describeSelection(keys)}.`);
+    return;
+  }
   if(event.key!=='Delete'||!editableStudio()||event.target.closest?.('.creative-dock'))return;
   const selected=composition.selection;
+  if(composition.selectedKeys(state.detail).length>1&&event.target.closest('.arrangement-scroll')){
+    event.preventDefault();notice('Delete removes one Clip at a time: Alt-click the Clip to remove, then press Delete. Nothing was removed.',true);return;
+  }
   let command;
   if(selected.context==='clip'&&selected.clip&&event.target.closest('.arrangement-scroll'))command='clip_remove';
   if(selected.context==='event'&&selected.event&&event.target.closest('.piano-scroll'))command='event_remove';
@@ -2208,6 +2221,10 @@ registerAction('composition.redo',{available:event=>editableStudio()&&outsideDoc
 registerAction('clip.duplicate',{available:event=>editableStudio()&&state.detail.project.schema_version===2&&
   Boolean(event.target.closest?.('.arrangement-scroll .music-block[aria-pressed=true]:is([data-command=clip],[data-command=audioClip])')),
   run:()=>composition.duplicate(state.detail).catch(error=>notice(error.message,true))});
+registerAction('clip.group',{available:event=>editableStudio()&&state.detail.project.schema_version===2&&Boolean(event.target.closest?.('.arrangement-scroll'))&&composition.canGroup(state.detail),
+  run:()=>composition.group(state.detail).catch(error=>notice(error.message,true))});
+registerAction('clip.ungroup',{available:event=>editableStudio()&&state.detail.project.schema_version===2&&Boolean(event.target.closest?.('.arrangement-scroll'))&&composition.canUngroup(state.detail),
+  run:()=>composition.ungroup(state.detail).catch(error=>notice(error.message,true))});
 registerAction('review.toggle',{available:()=>state.tab==='Studio'&&Boolean($('arrangement-scroll')),run:()=>showStudioInspector(inspectorShows==='review'&&!inspector.hidden?'selection':'review')});
 registerAction('mixer.toggle',{available:()=>state.tab==='Studio'&&Boolean($('arrangement-scroll')),run:()=>togglePanel('mixer')});
 registerAction('focus.arrangement',{available:()=>state.tab==='Studio'&&Boolean($('arrangement-scroll')),
