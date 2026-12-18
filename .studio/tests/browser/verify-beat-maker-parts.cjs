@@ -190,6 +190,40 @@ async function main() {
     check('Delete of Part 2 renumbers the Parts outside it in every view and selects Part 1', same(identities(value), [before[0], before[2], before[3]]) && consistent(v, 0), JSON.stringify({v, ids: identities(value)}));
     await shot('after-delete');
 
+    // ---- Each list row deletes its own Part; Restore puts the last deleted one back -------------------------------------
+    before = identities(await rhythm());
+    const cellsBefore = (await rhythm()).rings.map(r => r.cells);
+    await page.click(`${B} [data-beat-rhythm] .beat-ring-remove[data-ring="2"]`);
+    await settle();
+    value = await rhythm();
+    check('the bin on the row of Part 3 deletes Part 3 without selecting it first', same(identities(value), before.slice(0, 2)), JSON.stringify(identities(value)));
+    check('Restore names the deleted Part', /Restore Part 3/.test(await page.textContent(`${B} [data-beat=restore-ring]`)));
+    await page.click(`${B} [data-beat=restore-ring]`);
+    await settle();
+    value = await rhythm();
+    v = await views();
+    check('Restore puts Part 3 back with its identity, colour and steps, selected, and leaves no Restore behind',
+      same(identities(value), before) && same(value.rings.map(r => r.cells), cellsBefore) && consistent(v, 2) && !(await page.$(`${B} [data-beat=restore-ring]`)), JSON.stringify({v, ids: identities(value)}));
+    await page.focus(`${B} [data-beat-rhythm] [data-beat=ring][data-ring="1"]`);
+    await page.keyboard.press('Delete');
+    await settle();
+    value = await rhythm();
+    check('Delete on a focused Part row deletes that Part and keeps the focus in the list', same(identities(value), [before[0], before[2]])
+      && await page.evaluate(B => Boolean(document.activeElement?.closest(`${B} .beat-ring-row`)), B), JSON.stringify(identities(value)));
+    await page.click(`${B} [data-beat=restore-ring]`);
+    await settle();
+    check('Restore returns it to its own number', same(identities(await rhythm()), before));
+    await page.click(`${B} [data-beat=add-ring]`);
+    await settle();
+    const deleteAll = async () => { while ((await rhythm()).rings.length > 1) { await page.click(`${B} [data-beat-rhythm] .beat-ring-remove[data-ring="0"]`); await settle(); } };
+    await deleteAll();
+    check('the last Part stays: its row bin is disabled', await page.isDisabled(`${B} [data-beat-rhythm] .beat-ring-remove[data-ring="0"]`));
+    await page.click(`${B} [data-beat=restore-ring]`);
+    await settle();
+    check('only the last deleted Part comes back', (await rhythm()).rings.length === 2 && !(await page.$(`${B} [data-beat=restore-ring]`)));
+    await page.click(`${B} [data-beat=add-ring]`);
+    await settle();
+
     // ---- Placement and reopening name the same Parts ----------------------------------------------------------------------
     for (const [i, sound] of [[0, 'graph-low-punch'], [1, 'graph-paper-snap'], [2, 'graph-low-punch']]) await pick(i, sound);
     const placedValue = await rhythm();

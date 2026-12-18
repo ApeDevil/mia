@@ -48,3 +48,13 @@ def test_the_check_exists_and_is_documented():
     assert (studio.STUDIO / "tests" / "browser" / "verify-beat-maker-parts.cjs").is_file()
     catalog = (UI / "docs-catalog.js").read_text()
     assert "'beats.settings': {title: 'Part inspector'" in catalog and "Part 1 is innermost" in catalog
+
+
+def test_each_part_row_deletes_its_part_and_restore_brings_the_last_one_back():
+    editor = code("beat-maker.js")
+    rows = section(editor, "function ringsMarkup()", "function settingsMarkup()")
+    assert 'class="beat-ring-remove icon-only" data-beat="remove" data-ring="${i}"' in rows
+    assert 'data-beat="restore-ring"' in rows
+    restore = section(editor, "function restoreRing()", "function select(index)")
+    assert "deleted = null" in restore and "origins.set(back.id, origin)" in restore
+    assert "event.target.matches?.('.beat-ring-pick')" in editor

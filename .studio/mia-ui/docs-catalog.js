@@ -330,9 +330,9 @@ export const DOCS = Object.freeze({
     'Keys 1 to 4 choose Hit, Accent, Hold or Rest while the focus is in the Beat Maker; Shift+R adds a Part and T switches the current Part between straight and triplet.']},
   'beats.rings': {title: 'Parts', text: [
     'A new rhythm starts with Part 1 striking each counted beat of a bar (four in 4/4). Add Part adds one outside the others, up to four, and selects it; the others keep their numbers and colours. The last Part stays.',
-    'The list shows each Part’s number, colour and sound, with S or M when soloed or muted; a row selects its Part.',
-    'Steps (1 to 24) divide the loop: 4 in 4/4 are quarters, 8 eighths, 12 eighth-note triplets, 3 three even strokes. Changing them keeps strokes that still fall on a step.',
-    'Percussion Sound Objects can become the Part’s Instrument in the project. The click and Audition only sounds are for listening: give such a Part a percussion Sound Object or Track before adding it.']},
+    'Each row shows a Part’s number, colour and sound (S soloed, M muted) and selects it; its bin or Delete deletes it, Restore brings it back.',
+    'Steps (1 to 24) divide the loop: 4 in 4/4 are quarters, 8 eighths, 12 eighth-note triplets, 3 three even strokes. Changing them keeps strokes that fit.',
+    'Percussion Sound Objects can become the Part’s Instrument in the project. The click and Audition only sounds are for listening: give such a Part a percussion Sound Object or Track before Add.']},
   'beats.settings': {title: 'Part inspector', text: [
     'One panel for the selected Part: its rhythm, the Track it plays on, sound, steps, straight or triplet, Patterns, Solo, Mute, Duplicate and Delete. Level and pan belong to its Track. Every control names its Part, so selecting another never edits the previous one.',
     'Solo is for listening: while any Part is soloed only soloed Parts play in the audition. Mute leaves a Part out of the audition and of Add. Duplicate copies the Part, its steps and sound, outside the others and selects the copy.',

@@ -95,7 +95,7 @@ export const FIXED = Object.freeze([
   {keys: ['↑', '↓'], scope: 'rhythm', text: 'The Part outside or inside, at the nearest step'},
   {keys: ['Home', 'End'], scope: 'rhythm', text: 'First or last step on the Part'},
   {keys: ['Enter', 'Space'], scope: 'rhythm', text: 'Select: show the focused step. Draw: apply the stroke to it; the same stroke again rests it'},
-  {keys: ['Delete'], scope: 'rhythm', text: 'Rest the focused step'},
+  {keys: ['Delete'], scope: 'rhythm', text: 'Rest the focused step; on a Part in the list, delete that Part'},
   {keys: ['Esc'], scope: 'rhythm', text: 'Cancel a drawing drag; otherwise from a step back to its Part'},
   {keys: ['Shift', 'Alt'], scope: 'rhythm', text: 'Draw, with a click or drag: Hold or Accent'},
   {keys: ['Ctrl', 'A'], scope: 'capture', text: 'Select every note'},

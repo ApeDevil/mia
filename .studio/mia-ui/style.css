@@ -1436,7 +1436,11 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .beat-rings-head { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); margin-top:2px }
 .beat-rings-head .beat-heading { margin:0 }
 .beat-rings { list-style:none; margin:0; padding:0; display:grid; gap:2px }
-.beat-ring-row { margin:0 }
+.beat-ring-row { margin:0; display:flex; align-items:center; gap:2px }
+.beat-ring-row > .beat-ring-pick { flex:1 1 auto }
+.beat-panel button.beat-ring-remove { flex:none; padding:3px; border-color:transparent; background:transparent; color:var(--text-3) }
+.beat-panel button.beat-ring-remove:hover:not(:disabled), .beat-panel button.beat-ring-remove:focus-visible { color:var(--text); background:var(--surface-hover) }
+.beat-panel button.beat-ring-restore { display:inline-flex; align-items:center; gap:var(--space-1); margin-top:var(--space-1) }
 .beat-panel button.beat-ring-pick { display:flex; align-items:center; gap:6px; width:100%; min-width:0; padding:3px 6px; border:1px solid transparent; border-inline-start:3px solid var(--tag); background:transparent; text-align:start }
 .beat-ring-pick:hover { background:var(--surface-hover) }
 .beat-ring-row.current .beat-ring-pick { background:var(--surface-hover); border-color:var(--tag); border-inline-start-width:3px; color:var(--text); font-weight:600 }

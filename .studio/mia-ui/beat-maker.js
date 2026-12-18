@@ -59,6 +59,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   // with the drawing stroke, a click or a drag along one Part. inspected: the step the Step inspector shows
   // ({ring: id, step}). gesture: the drag in progress, cancelled by Esc. stepEdits/redone: the step edits, for Undo and Redo.
   let tool = 'select', inspected = null, gesture = null, stepEdits = [], redone = [];
+  // deleted: the last deleted Part with its sound, Track and placement, until Restore or the next change of Parts.
+  let deleted = null;
 
   const map = () => timeMap(detail.project);
   const origin = () => editing ? editing.start : anchor();
@@ -667,6 +669,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   function addRing() {
     if (value.rings.length >= BEAT_LIMITS.rings) return;
     cancelCompare(''); cancelPatterns('');
+    deleted = null;
     value = {...value, rings: [...value.rings, ring({id: freeRingId(value.rings), steps: 4, hits: [0], key: TRIGGER_KEYS[value.rings.length % TRIGGER_KEYS.length], colour: freeColour(value.rings)})]};
     cursor = {ring: value.rings.length - 1, step: 0};
     changed(`Part ${value.rings.length} added outside the others with 4 steps and selected.`);
@@ -675,6 +678,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     const copied = duplicateRing(value, index);
     if (!copied) return;
     cancelCompare(''); cancelPatterns('');
+    deleted = null;
     value = copied.value;
     const copy = value.rings[copied.index], sound = choices.get(value.rings[index].id);
     if (sound) choices.set(copy.id, sound);
@@ -686,12 +690,25 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     cancelCompare(''); cancelPatterns('');
     const [gone] = value.rings.splice(index, 1);
     value = {...value, rings: [...value.rings]};
+    deleted = {index, ring: gone, choice: choices.get(gone.id), origin: origins.get(gone.id), track: trackChoice.get(gone.id)};
     choices.delete(gone.id);
     origins.delete(gone.id);
     trackChoice.delete(gone.id);
     releaseUnused();
     cursor = {ring: Math.max(0, Math.min(index - 1, value.rings.length - 1)), step: 0};
-    changed(`Part ${index + 1} deleted; Part ${cursor.ring + 1} is selected.`);
+    changed(`Part ${index + 1} deleted; Part ${cursor.ring + 1} is selected. Restore brings it back.`);
+  }
+  function restoreRing() {
+    if (!deleted || value.rings.length >= BEAT_LIMITS.rings) return;
+    cancelCompare(''); cancelPatterns('');
+    const {index, ring: back, choice, origin, track} = deleted, at = Math.min(index, value.rings.length);
+    deleted = null;
+    value = {...value, rings: [...value.rings.slice(0, at), back, ...value.rings.slice(at)]};
+    if (choice !== undefined) choices.set(back.id, choice);
+    if (origin) origins.set(back.id, origin);
+    if (track !== undefined) trackChoice.set(back.id, track);
+    cursor = {ring: at, step: 0};
+    changed(`Part ${at + 1} restored and selected.`);
   }
   function select(index) {
     if (!value.rings[index]) return;
@@ -714,7 +731,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     value.rings.forEach((r, i) => { if (kept[i]) choices.set(r.id, kept[i]); if (placed[i]) origins.set(r.id, placed[i]); });
     releaseUnused();
     cursor = {ring: 0, step: 0};
-    stepEdits = []; redone = []; inspected = null;
+    stepEdits = []; redone = []; inspected = null; deleted = null;
     changed(`${preset.label} loaded.`);
     fresh = false;
   }
@@ -847,7 +864,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     cancelCompare('');
     cancelPatterns('');
     patternUndo = null;
-    stepEdits = []; redone = []; inspected = null;
+    stepEdits = []; redone = []; inspected = null; deleted = null;
     const kept = value.rings.map(r => choices.get(r.id));
     value = opened.value;
     origins.clear();
@@ -990,18 +1007,20 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       <p class="dock-message muted" role="status" data-beat-message>${escape(message)}</p></section>`;
   }
   function ringsMarkup() {
-    const full = value.rings.length >= BEAT_LIMITS.rings;
+    const full = value.rings.length >= BEAT_LIMITS.rings, only = value.rings.length <= 1;
     const rows = value.rings.map((r, i) => {
       const kind = ringKind(r), current = cursor.ring === i, flags = [r.soloed ? 'S' : '', r.muted ? 'M' : ''].filter(Boolean).join(' ');
       const name = `Part ${i + 1}, ${soundName(r)}, ${r.steps} step${r.steps === 1 ? '' : 's'}${r.soloed ? ', soloed' : ''}${r.muted ? ', muted' : ''}`;
       return `<li class="beat-ring-row ${tone(r)}${current ? ' current' : ''}${r.muted ? ' muted' : ''}" data-ring-row="${i}" data-sound-kind="${kind.id}">
         <button type="button" class="beat-ring-pick" data-beat="ring" data-ring="${i}" aria-pressed="${current}" aria-label="${escape(name)}" title="${escape(`Select Part ${i + 1}`)}">
           <i class="beat-swatch" aria-hidden="true"></i><span class="beat-ring-number">${i + 1}</span>${icon(kind.glyph)}<span class="beat-ring-sound">${escape(soundName(r))}</span>
-          <span class="beat-ring-flags" aria-hidden="true">${flags}</span></button></li>`;
+          <span class="beat-ring-flags" aria-hidden="true">${flags}</span></button>
+        <button type="button" class="beat-ring-remove icon-only" data-beat="remove" data-ring="${i}" aria-label="${escape(`Delete Part ${i + 1}`)}" title="${only ? 'The last Part stays' : `Delete Part ${i + 1} (Delete on its row)`}" ${only ? 'disabled' : ''}>${icon('delete')}</button></li>`;
     }).join('');
+    const restore = deleted && !full ? `<button type="button" class="beat-ring-restore" data-beat="restore-ring" title="${escape(`Put the deleted Part back as Part ${Math.min(deleted.index, value.rings.length) + 1}, with its steps and sound`)}">${icon('undo')}<span class="label-text">Restore Part ${Math.min(deleted.index, value.rings.length) + 1}</span></button>` : '';
     return `<div class="beat-rings-head"><h3 class="beat-heading" id="beat-rings-heading">Parts</h3>
       <button type="button" class="beat-add-ring" data-beat="add-ring" data-shortcut="rhythm.ring-add" ${full ? `disabled title="${BEAT_LIMITS.rings} Parts at most"` : 'title="Add a Part of 4 steps and select it"'}>${icon('add')}<span class="label-text">Add Part</span>${keycap('rhythm.ring-add')}</button></div>
-      <ol class="beat-rings" aria-labelledby="beat-rings-heading">${rows}</ol>`;
+      <ol class="beat-rings" aria-labelledby="beat-rings-heading">${rows}</ol>${restore}`;
   }
   // Right: one panel for the selected Part. Every control in it names that Part and carries its index, so a choice
   // made here can only change the Part the panel shows.
@@ -1269,6 +1288,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     else if (action === 'add-ring') addRing();
     else if (action === 'duplicate') duplicate(index);
     else if (action === 'remove') removeRing(index);
+    else if (action === 'restore-ring') restoreRing();
     else if (action === 'mute') { setRing(index, {...value.rings[index], muted: !value.rings[index].muted}); changed(`Part ${index + 1} ${value.rings[index].muted ? 'muted' : 'sounds again'}.`); }
     else if (action === 'solo') { setRing(index, {...value.rings[index], soloed: !value.rings[index].soloed}); changed(`Part ${index + 1} ${value.rings[index].soloed ? 'soloed: only soloed Parts play in the audition' : 'no longer soloed'}.`); }
     else if (action === 'steps') { setRing(index, resize(value.rings[index], value.rings[index].steps + Number(target.dataset.value))); changed(`Part ${index + 1} has ${value.rings[index].steps} steps.`); }
@@ -1344,6 +1364,13 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     if (compare && (event.key === 'Escape' || event.target.closest?.('[data-beat-compare]'))) { onCompareKey(event); return; }
     if (trial && (event.key === 'Escape' || event.target.closest?.('[data-beat-patterns]'))) { onPatternsKey(event); return; }
     if (event.target.matches?.('.beat-compare-hit') && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.stopPropagation(); openCompare(Number(event.target.dataset.ring), 'centre'); return; }
+    if ((event.key === 'Delete' || event.key === 'Backspace') && event.target.matches?.('.beat-ring-pick') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault(); event.stopPropagation();
+      if (value.rings.length <= 1) { message = 'The last Part stays.'; paint(); return; }
+      removeRing(Number(event.target.dataset.ring));
+      host.querySelector(`[data-beat=ring][data-ring="${cursor.ring}"]`)?.focus({preventScroll: true});
+      return;
+    }
     const node = event.target.closest?.('.beat-step');
     if (!node || !host.contains(node) || event.ctrlKey || event.metaKey) return;
     const rings = shownRings(), i = Number(node.dataset.ring), s = Number(node.dataset.step), r = rings[i];
