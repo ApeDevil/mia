@@ -32,6 +32,7 @@ class Effect(str, Enum):
     RENDER = "render"        # Produces audio through the production or preview engines.
     CACHE = "cache"          # Removes disposable derived files on explicit request; never project state or evidence.
     PRESENT = "presentation"  # Changes project presentation metadata only; never the score, renders or analysis.
+    ATTRIBUTE = "attribution"  # Changes credit defaults or confirmed credits only; never the score, assets or their rights.
 
 
 class Availability(str, Enum):
@@ -113,9 +114,9 @@ def _composition(name, purpose, effect=Effect.MUTATE):
 def _declarations():
     from . import composition_contracts as contracts
     from . import intelligence_contracts as mi
-    from . import presentation
+    from . import attribution, presentation
     R, D, M, C, X, K = Effect.READ, Effect.DERIVE, Effect.MUTATE, Effect.CREATE, Effect.RENDER, Effect.CACHE
-    P = Effect.PRESENT
+    P, A = Effect.PRESENT, Effect.ATTRIBUTE
     o = Operation
     yield from [
         # Catalogue and discovery
@@ -157,6 +158,16 @@ def _declarations():
           arguments=presentation.PresentationArguments, result=presentation.PresentationState),
         o("presentation_edit", "presentation:presentation_edit", "Change organizational Track colours outside the score, without a composition revision.", P,
           arguments=presentation.PresentationEditArguments, result=presentation.PresentationState),
+        o("creator_profile_inspect", "attribution:creator_profile_inspect", "Read the optional private creator profile whose values every project may suggest as credits.", R,
+          arguments=attribution.EmptyArguments, result=attribution.ProfileState),
+        o("creator_profile_edit", "attribution:creator_profile_edit", "Set or clear creator profile values on this machine; confirmed credits never change.", A,
+          arguments=attribution.ProfileEditArguments, result=attribution.ProfileState),
+        o("credits_inspect", "attribution:credits_inspect", "Resolve a project's suggested, confirmed and unresolved credits with each asset's provenance and permissions.", R,
+          arguments=attribution.AttributionArguments, result=attribution.CreditsState),
+        o("credit_settings_edit", "attribution:credit_settings_edit", "Set project credit defaults or per-asset exceptions outside the score; explicit asset data still wins.", A,
+          arguments=attribution.SettingsEditArguments, result=attribution.CreditsState),
+        o("credits_confirm", "attribution:credits_confirm", "Record a person's confirmation of current credit values, appended to the project's credit history.", A,
+          arguments=attribution.ConfirmArguments, result=attribution.CreditsState),
         o("playback_timing", "mia_review:playback_timing", "Tell whether audio rendered from one composition source shares the open composition's timing, for the Arrangement playhead.", R,
           arguments=contracts.PlaybackTimingArguments, result=contracts.PlaybackTiming),
         o("stem_monitor_manifest", "stem_monitor:manifest", "Describe verified, frame-aligned track stems of one render for monitoring.", R),
@@ -409,6 +420,7 @@ RESOURCE_CLASS = {
     Effect.RENDER: {"execution": "worker", "cost": "large", "bound": "proportional to rendered duration"},
     Effect.CACHE: {"execution": "inline", "cost": "small", "bound": "removes disposable files only"},
     Effect.PRESENT: {"execution": "inline", "cost": "small", "bound": "presentation metadata only"},
+    Effect.ATTRIBUTE: {"execution": "inline", "cost": "small", "bound": "one revision-checked attribution file"},
 }
 RESOURCES = {
     "analysis_run": {"cost": "bounded", "bound": "score methods: proportional to the scope; audio methods: at most the "
@@ -443,9 +455,10 @@ def resources(operation):
 
 def failures(operation):
     kinds = ["invalid-arguments"] if operation.arguments else []
-    if operation.effect in {Effect.MUTATE, Effect.CREATE, Effect.PRESENT, Effect.RENDER, Effect.DERIVE}:
+    if operation.effect in {Effect.MUTATE, Effect.CREATE, Effect.PRESENT, Effect.RENDER, Effect.DERIVE} or (
+            operation.effect is Effect.ATTRIBUTE and "project_id" in operation.arguments.model_fields):
         kinds.append("unknown-project")
-    if operation.effect in {Effect.MUTATE, Effect.PRESENT}:
+    if operation.effect in {Effect.MUTATE, Effect.PRESENT, Effect.ATTRIBUTE}:
         kinds += ["stale-revision", "read-only-project", "validation"]
     if operation.name.endswith("proposal_generate") or operation.name.endswith("proposal_apply"):
         kinds += ["stale-revision", "not-applicable"]
