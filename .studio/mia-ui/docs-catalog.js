@@ -91,6 +91,10 @@ export const DOCS = Object.freeze({
   'studio.clip': {title: 'Clip', text: ['A placement of material on a Track. A Clip pins one Pattern revision; existing Clips keep their pinned revision when the Pattern changes.',
     'Click or Enter selects it and shows its properties in the inspector. Double-click, or Enter on the selected Clip, edits it in place: notes or triggers, a vocal phrase or an Audio Clip in the Clip Editor, a rhythm in the Beat Maker. Esc closes the editor and returns to the Clip.'],
     see: ['pattern.revision', 'studio.edit-in-place']},
+  'studio.select': {title: 'Selecting and grouping Clips', text: [
+    'Ctrl-click (⌘-click) adds a Clip to the selection or takes it out; Shift-click selects every Clip from the last one chosen to this one, on the Tracks between them; dragging from empty space in a Track draws a rectangle that selects the Clips it touches. Ctrl+A in the Timeline selects everything. A rectangle in the Tracks selects Clips; Shift-dragging on the ruler selects a passage of time to play or loop.',
+    'Group (Ctrl+G) keeps the selected Clips together: a click on one selects them all and they move together, each on its own Track at the same distance from the others. Ungroup (Ctrl+Shift+G) frees them. Alt-click picks one Clip of a group, and double-click edits one in place. Groups are organizational and live in the project presentation file, not the score; a move is one revision and one Undo.'],
+    see: ['studio.clip', 'studio.track']},
   'studio.edit-in-place': {title: 'Editing in place', text: ['The Clip Editor opens below the Timeline for the selected Clip, so the Timeline, the transport and any drafts stay as they are.',
     'Its heading names what is edited. A Pattern shared by several Clips gets a new revision for each edit; a Clip keeps playing its pinned revision until you apply the new one to it.'], see: ['studio.clip', 'pattern.revision']},
   'studio.section': {title: 'Section', text: ['A named span of the arrangement, such as a verse or chorus. Sections structure the song and never move material by themselves.']},
@@ -577,6 +581,7 @@ export const TARGETS = Object.freeze([
   ['.tempo-point', 'time.tempo'],
   ['.meter-point', 'time.meter'],
   ['.time-row .track-head', 'time.tempo'],
+  ['.selection-tools, .music-block[data-group]', 'studio.select'],
   ['.music-block', 'studio.clip'],
   ['.section-index > summary, .section-append > summary', 'studio.sections-index'],
   ['#follow-playhead', 'studio.follow'],

@@ -93,12 +93,12 @@ An estimate never looks more authoritative than an authored fact. The related-ma
 
 ## Track presentation file
 
-Organizational Track colours live in `Projects/<project>/Presentation/presentation.json` (`mia.presentation/1`). This file sits beside Composition and travels with the project. It is read and written only through `presentation_inspect` and `presentation_edit`, whose effect is `presentation`. The file has the following properties:
+Organizational Track colours and Clip groups ([Selecting and grouping Clips](creative-workspace.md#selecting-and-grouping-clips)) live in `Projects/<project>/Presentation/presentation.json` (`mia.presentation/1`). This file sits beside Composition and travels with the project. It is read and written only through `presentation_inspect` and `presentation_edit`, whose effect is `presentation`. The file has the following properties:
 
-- It is keyed by stable Track identity.
+- It is keyed by stable Track identity; groups name their members by stable material identity (`clip:`, `audio:` or `phrase:` and the id).
 - It holds named swatches (`red` … `grey`) that each theme resolves, not raw colours.
 - Optimistic concurrency uses its own revision counter.
-- An unknown Track identity is rejected on edit. A stored identity whose Track no longer exists is kept and reported as `unresolved`, never retargeted.
+- An unknown Track or material identity is rejected on edit. A stored identity whose Track or material no longer exists is kept and reported as `unresolved` (`unresolved_members` for groups), never retargeted.
 - MP-001 and MP-002 are read-only.
 
 Writing the file never changes the composition bytes or digest. It also never adds an undo entry or changes render inputs or the musical view, which `tests/test_presentation.py` verifies. A custom colour replaces only the Track stripe and the top stripe of its Clips. The family fill, glyph and wording stay, so identity is never lost.

@@ -1928,3 +1928,9 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .studio-center.editor-maximized > .detail-dock, .studio-center.sample-maximized > .sample-dock { flex:1 1 auto }
 .studio-center:has(> :is(.detail-dock,.sample-dock):not([hidden]), > .mixer-dock) > .creative-dock.collapsed { display:none }
 @media (max-width:880px) { .tool-tab .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0) } }
+.music-block[data-selected=true],.music-block[data-selected=true]:hover:not(:disabled) { background:var(--fam-fill-hi); box-shadow:inset 0 0 0 2px var(--select); z-index:3 }
+.music-block.grouped > span:first-child .icon + .icon { opacity:.75 }
+.music-block.marquee-hit { box-shadow:inset 0 0 0 2px var(--select) }
+body.marquee-selecting, body.marquee-selecting .track-lane { cursor:crosshair; user-select:none }
+body.marquee-selecting .musical-ghost { border-style:solid; border-width:1px; background:color-mix(in oklab,var(--select) 12%,transparent); color:var(--text-2); padding:1px 4px }
+body.clip-dragging .music-block.moving-together:not(.moving) { transform:translateX(var(--group-shift, 0px)); opacity:.6 }

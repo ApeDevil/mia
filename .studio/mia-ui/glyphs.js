@@ -75,6 +75,7 @@ export const GLYPHS = Object.freeze({
   rhythm: line('M4 6h4v4H4z m6 0h4v4h-4z m6 0h4v4h-4z M4 14h4v4H4z m6 0h4v4h-4z m6 0h4v4h-4z'),
   trigger: line('M4 7h3v3H4zm6 0h3v3h-3zm6 0h3v3h-3zM4 14h3v3H4zm12 0h3v3h-3z'),
   clip: line('M5 5h11l3 3v11H5z M16 5v4h3'),
+  group: line('M3 4h9v7H3z M12 13h9v7h-9z M7.5 11v5.5H12 M16.5 13V7.5H12'),
   structure: line('M4 5h6v4H4z M12 5h8v4h-8z M4 15h16'),
   keys: line('M2 7h20v10h-20z M6 11h1m3 0h1m3 0h1m3 0h1M7 14h10'),
   instrument: line('M3 5h18v14H3z M7 5v8m5-8v8m5-8v8M9 13v6m6-6v6'),

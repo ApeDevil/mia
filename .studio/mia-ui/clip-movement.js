@@ -75,12 +75,35 @@ const KINDS = {
 // when it passes the song end, a Section appended up to the end of that bar and the move, as one composition_apply
 // (one revision, one Undo). Returns null when nothing changes.
 export function moveEdit(project, kind, item, start, {duration, track, name}) {
+  if (Math.abs(start - item.start) < 1e-9) return null;
+  const step = moveStep(project, kind, item, start, track);
+  const {extendBy, songEnd} = songReach(project, start + duration);
+  if (!extendBy) return {operation: step.action, args: step.args, extendBy: 0, songEnd: project.beats};
+  const section = {action: 'section_append', args: {name: (name || 'Extension').slice(0, 100), duration: extendBy}};
+  return {operation: 'composition_apply', args: {steps: [section, step]}, extendBy, songEnd};
+}
+
+function moveStep(project, kind, item, start, track) {
   const spec = KINDS[kind];
   if (!spec) throw new Error(`Cannot move ${kind}`);
-  if (Math.abs(start - item.start) < 1e-9) return null;
-  const args = spec.args(project, item, start, track);
-  const {extendBy, songEnd} = songReach(project, start + duration);
-  if (!extendBy) return {operation: spec.action, args, extendBy: 0, songEnd: project.beats};
-  const section = {action: 'section_append', args: {name: (name || 'Extension').slice(0, 100), duration: extendBy}};
-  return {operation: 'composition_apply', args: {steps: [section, {action: spec.action, args}]}, extendBy, songEnd};
+  return {action: spec.action, args: spec.args(project, item, start, track)};
+}
+
+// How far a selection moves when its lead item is dragged or nudged by `delta`: the same distance for every member,
+// limited so that all of them stay inside [0, the Timeline's end]. Members are {kind, item: {start, duration}, track}.
+export function selectionDelta(members, delta, end) {
+  const earliest = Math.min(...members.map(({item}) => item.start));
+  const latest = Math.max(...members.map(({item}) => item.start + item.duration));
+  return round(Math.min(end - latest, Math.max(-earliest, delta)));
+}
+
+// The one edit that moves every member by `delta`, keeping their Tracks and the distances between them: a
+// composition_apply of the moves, after a Section that makes room when the last member passes the song end (one
+// revision, one Undo). Returns null when nothing moves.
+export function selectionMoveEdit(project, members, delta, {name} = {}) {
+  if (!members.length || Math.abs(delta) < 1e-9) return null;
+  const steps = members.map(({kind, item, track}) => moveStep(project, kind, item, round(item.start + delta), track));
+  const {extendBy, songEnd} = songReach(project, Math.max(...members.map(({item}) => item.start + item.duration + delta)));
+  if (extendBy) steps.unshift({action: 'section_append', args: {name: (name || 'Extension').slice(0, 100), duration: extendBy}});
+  return {operation: 'composition_apply', args: {steps}, extendBy, songEnd: extendBy ? songEnd : project.beats};
 }

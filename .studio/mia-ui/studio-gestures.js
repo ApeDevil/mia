@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {audioClipBeats, beatAt, clamp, musicalDrag, pitchName, snapBeat} from '/musical-edit.js';
-import {audioClipPlacement, timeMap} from '/musical-time.js';
+import {audioClipPlacement, songReach, timeMap} from '/musical-time.js';
 import {vocalPhrase} from '/vocal-editor.js';
 import {RESOURCE_SECTIONS, acceptsDrop, resourcePlacement} from '/studio-resources.js';
-import {moveEdit, movePlace, movedStart, nudgedStart, timelineEnd} from '/clip-movement.js';
+import {moveEdit, movePlace, movedStart, nudgedStart, selectionDelta, selectionMoveEdit, timelineEnd} from '/clip-movement.js';
+import {KIND_OF_COMMAND, describe, keyOf, marqueeHits, parseKey, rectangle} from '/clip-selection.js';
 
 export function setupStudioGestures({composition, currentDetail, notice, samples, placeResource}) {
   // Inside a Pattern a bar is four quarter notes; on the arrangement "bar" snaps to the Meter Map's bar lines.
@@ -31,6 +32,7 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
       return position(edge?origin:lane,length,onset,duration,label,
         {beat:snapBeat(onset,0),duration:snapBeat(duration,0),[type==='event'?'key':'pitch']:key});
     }
+    if(type==='marquee')return marquee(drag,event);
     if(type==='phrase'||type==='audio'||(type==='clip'&&!edge))return moving(drag,event);
     const lane=edge?origin:target?.closest('.track-lane[data-track]');
     if(type==='resource'){
@@ -66,6 +68,7 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
   // bars after it (the song grows when it lands); a Shift copy stays inside the song.
   const NAMES={clip:'Clip',audio:'Audio Clip',phrase:'Vocal phrase'};
   function moving(drag,event) {
+    if(drag.members)return movingTogether(drag,event);
     const {detail,origin,initial,item}=drag, p=detail.project, copy=event.shiftKey;
     const end=copy?p.beats:drag.end;
     const start=movedStart(p,item,beatAt(origin,event.clientX,p.beats)-initial,along(detail,event),end);
@@ -73,9 +76,48 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
     return position(origin,p.beats,start,item.duration,`${copy?'Copy':'Move'} ${NAMES[drag.type]} · ${place.text}`,{start});
   }
 
+  // Several selected items move by one distance, each on its own Track; the dragged one lands on the grid.
+  function movingTogether(drag,event) {
+    const {detail,origin,initial,item,members}=drag, p=detail.project;
+    const lead=movedStart(p,item,beatAt(origin,event.clientX,p.beats)-initial,along(detail,event),drag.end);
+    const delta=selectionDelta(members,lead-item.start,drag.end);
+    const box=origin.getBoundingClientRect();
+    drag.grid?.style.setProperty('--group-shift',`${box.width*delta/p.beats}px`);
+    const keys=members.map(member=>keyOf(member.kind,member.item.id));
+    const reach=songReach(p,Math.max(...members.map(member=>member.item.start+member.item.duration))+delta);
+    const grows=reach.extendBy?` · song end bar ${timeMap(p).label(p.beats)} → ${timeMap(p).label(reach.songEnd)}`:'';
+    return position(origin,p.beats,item.start+delta,item.duration,`Move ${describe(keys)} · ${movePlace(p,item.start+delta,item.duration).at}${grows}`,{delta});
+  }
+
+  // A rectangle drawn from empty space in a Track selects the material it touches; the ruler's Shift-drag selects time.
+  function marquee(drag,event) {
+    const rect=rectangle(drag.x,drag.y,event.clientX,event.clientY);
+    const hits=marqueeHits(blocks(),rect);
+    for(const node of document.querySelectorAll('#arrangement-scroll .music-block[data-command]'))
+      node.classList.toggle('marquee-hit',hits.includes(keyOf(KIND_OF_COMMAND[node.dataset.command],node.dataset.value)));
+    return {left:rect.left,top:rect.top,width:rect.right-rect.left,height:Math.max(2,rect.bottom-rect.top),
+      label:hits.length?`Select ${describe(hits)}`:'Select Clips',change:{hits}};
+  }
+  const blocks=()=>[...document.querySelectorAll('#arrangement-scroll .music-block[data-command]')].filter(node=>KIND_OF_COMMAND[node.dataset.command])
+    .map(node=>{const box=node.getBoundingClientRect();return {key:keyOf(KIND_OF_COMMAND[node.dataset.command],node.dataset.value),left:box.left,top:box.top,right:box.right,bottom:box.bottom};});
+
+  function membersOf(detail,key) {
+    const keys=composition.selectedKeys(detail);
+    if(keys.length<2||!keys.includes(key))return null;
+    const members=keys.map(item=>{
+      const {kind,id}=parseKey(item);
+      const node=document.querySelector(`#arrangement-scroll .music-block[data-command="${{clip:'clip',audio:'audioClip',phrase:'phrase'}[kind]}"][data-value="${CSS.escape(id)}"]`);
+      return node&&itemOf(detail,node);
+    });
+    return members.every(Boolean)?members.map(({type,item,track})=>({kind:type,item,track:type==='phrase'?track.id:item.track})):null;
+  }
+
   function begin(event) {
     const detail=currentDetail();
     if(!detail||detail.protected||detail.project.schema_version!==2)return;
+    const row=event.target.closest?.('#arrangement-scroll .lane-row');
+    if(row&&(event.target.matches('.track-lane[data-track]')||event.target.closest('.lane-beyond')))
+      return {type:'marquee',detail,additive:event.ctrlKey||event.metaKey||event.shiftKey};
     const resource=event.target.closest('#resource-panel [data-resource][data-draggable]');
     if(resource&&!event.target.closest('.resource-place'))return {type:'resource',detail,kind:resource.dataset.resource,resource:resource.dataset.value};
     const node=event.target.closest('[data-command="event"].piano-event,[data-command="vocal_note"].piano-event,[data-command="phrase"].music-block,[data-command="clip"].music-block,[data-command="audioClip"].music-block');
@@ -100,7 +142,7 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
     if(node.dataset.command==='phrase'){
       const {track,authored}=vocalPhrase(detail,id);
       const origin=node.closest('.track-lane');
-      if(authored)return {type:'phrase',detail,origin,node,track,phrase:authored,item:authored,end:timelineEnd(p),initial:beatAt(origin,event.clientX,p.beats)};
+      if(authored)return {type:'phrase',detail,origin,node,track,phrase:authored,item:authored,end:timelineEnd(p),initial:beatAt(origin,event.clientX,p.beats),...together(detail,'phrase',id,node)};
       return;
     }
     if(node.dataset.command==='audioClip'){
@@ -108,11 +150,16 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
       if(!authored)return;
       const origin=node.closest('.track-lane');
       const clip={...authored,start:audioClipPlacement(authored,p).start,duration:audioClipBeats(authored,p)};
-      return {type:'audio',detail,origin,node,initial:beatAt(origin,event.clientX,p.beats),clip,item:clip,end:timelineEnd(p)};
+      return {type:'audio',detail,origin,node,initial:beatAt(origin,event.clientX,p.beats),clip,item:clip,end:timelineEnd(p),...together(detail,'audio',id,node)};
     }
     const clip=p.clips.find(item=>item.id===id);
     const origin=node.closest('.track-lane');
-    if(clip)return {type:'clip',detail,edge,origin,node,clip,item:clip,end:timelineEnd(p),initial:beatAt(origin,event.clientX,p.beats)};
+    if(clip)return {type:'clip',detail,edge,origin,node,clip,item:clip,end:timelineEnd(p),initial:beatAt(origin,event.clientX,p.beats),...(edge?{}:together(detail,'clip',id,node))};
+  }
+  function together(detail,kind,id,node) {
+    if(node.getAttribute('aria-pressed')!=='true'&&node.dataset.selected!=='true')return {};
+    const members=membersOf(detail,keyOf(kind,id));
+    return members?{members,grid:node.closest('.arrangement-grid')}:{};
   }
 
   const stillCurrent=detail=>currentDetail()?.project.id===detail.project.id&&currentDetail()?.revision===detail.revision;
@@ -127,14 +174,18 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
   musicalDrag({begin,propose:proposal,rejected:error=>notice(error.message,true),
     scrollArea:drag=>['clip','audio','phrase','resource'].includes(drag.type)&&!drag.edge?scrollArea():null,
     started:drag=>{
+      if(drag.type==='marquee'){document.body.classList.add('marquee-selecting');getSelection()?.removeAllRanges();return;}
       if(drag.item&&!drag.edge){document.body.classList.add('clip-dragging');drag.node.classList.add('moving');}
+      if(drag.members)for(const node of document.querySelectorAll('#arrangement-scroll .music-block[data-selected=true]'))node.classList.add('moving-together');
       if(drag.type!=='resource')return;
       document.body.classList.add('resource-dragging');
       for(const lane of lanes())lane.dataset.drop=acceptsDrop(drag.kind,drag.detail.project,lane.dataset.track)?'valid':'invalid';
     },
     ended:drag=>{
-      document.body.classList.remove('clip-dragging');
+      document.body.classList.remove('clip-dragging','marquee-selecting');
       drag.node?.classList.remove('moving');
+      for(const node of document.querySelectorAll('#arrangement-scroll .moving-together,#arrangement-scroll .marquee-hit'))node.classList.remove('moving-together','marquee-hit');
+      drag.grid?.style.removeProperty('--group-shift');
       if(drag.type!=='resource')return;
       document.body.classList.remove('resource-dragging');
       for(const lane of lanes())delete lane.dataset.drop;
@@ -149,6 +200,8 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
       const {detail,type,clip,event:note,edge}=drag;
       if(!stillCurrent(detail))throw new Error('The score changed during the gesture. Reload the current selection.');
       if(type==='resource')return placeResource(drag.kind,drag.resource,change);
+      if(type==='marquee')return composition.selectMany(detail,change.hits,{add:drag.additive});
+      if(drag.members)return moveTogether(detail,drag.members,change.delta);
       const copy=modifier.shiftKey&&!edge;
       if(drag.item&&!edge&&!copy)return move(detail,type,drag.item,change.start,drag.track?.id);
       if(type==='phrase')return composition.vocalMutation(detail,'vocal_phrase_duplicate',{track_id:drag.track.id,phrase_id:drag.phrase.id,...change});
@@ -182,6 +235,18 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
     if(result?.invalidated_takes?.length)notice('The previous take no longer matches the moved phrase. Its audio remains in History.');
     return result;
   }
+  async function moveTogether(detail,members,delta) {
+    const p=detail.project;
+    const plan=selectionMoveEdit(p,members,delta,{name:'Extension'});
+    if(!plan)return;
+    const keys=composition.selectedKeys(detail);
+    const result=await composition.apply(detail,plan,{});
+    await composition.selectMany(currentDetail(),keys);
+    const lead=Math.min(...members.map(({item})=>item.start))+delta;
+    notice(`Moved ${describe(keys)} by ${delta>0?'+':''}${Number(delta.toFixed(3))} beats (from bar ${timeMap(p).label(lead)})${plan.extendBy?`; the song end moved to bar ${timeMap(p).label(plan.songEnd)}`:''}.`);
+    if(result?.invalidated_takes?.length)notice('The previous take no longer matches a moved phrase. Its audio remains in History.');
+    return result;
+  }
   const movable='.arrangement-scroll .music-block:is([data-command=clip],[data-command=audioClip],[data-command=phrase])';
   function itemOf(detail,node) {
     const p=detail.project, id=node.dataset.value;
@@ -205,7 +270,11 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
     if(event.repeat&&composition.saving())return;
     const unit=composition.selection.snap==='bar'?'bar':Number(composition.selection.snap);
     const start=nudgedStart(detail.project,found.item,event.key==='ArrowLeft'?-1:1,unit);
-    try{await move(detail,found.type,found.item,start,found.track?.id);}
+    const members=membersOf(detail,keyOf(found.type,found.item.id));
+    try{
+      if(members)await moveTogether(detail,members,selectionDelta(members,start-found.item.start,timelineEnd(detail.project)));
+      else await move(detail,found.type,found.item,start,found.track?.id);
+    }
     catch(error){notice(error.message,true);}
     document.querySelector(`.arrangement-scroll .music-block[data-command="${node.dataset.command}"][data-value="${CSS.escape(node.dataset.value)}"]`)?.focus({preventScroll:false});
   });
