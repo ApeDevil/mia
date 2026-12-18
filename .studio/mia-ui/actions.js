@@ -80,6 +80,7 @@ export const FIXED = Object.freeze([
   {keys: ['←', '→'], scope: 'arrangement', text: 'Previous or next Clip in the Track'},
   {keys: ['↑', '↓'], scope: 'arrangement', text: 'Nearest Clip in the Track above or below'},
   {keys: ['Home', 'End'], scope: 'arrangement', text: 'First or last Clip in the Track'},
+  {keys: ['Shift', '←', '→'], scope: 'arrangement', text: 'Move the focused Clip along its Track by one Snap step (a beat with Snap off); past the song end the song grows'},
   {keys: ['Enter'], scope: 'arrangement', text: 'Select the focused Clip; on the selected Clip, edit it in place'},
   {keys: ['Delete'], scope: 'arrangement', text: 'Remove the selected Clip, or the selected note in the piano roll'},
   {keys: ['←', '→', '↑', '↓'], scope: 'studio', text: 'Pattern editor: move the focused note in time or pitch; with Shift, its length or velocity'},

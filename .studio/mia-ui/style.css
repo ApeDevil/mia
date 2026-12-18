@@ -270,7 +270,7 @@ body.resource-dragging .track-lane[data-drop=invalid] { opacity:.55 }
 .section-index summary { min-height:26px; font-size:var(--text-sm) }
 .arrangement-scroll { min-width:0; min-height:68px; flex:1; overflow:auto; scrollbar-color:var(--border-strong) var(--surface-lane); background:var(--surface-lane); scroll-padding-top:30px }
 .arrangement-grid { position:relative; isolation:isolate; display:grid; align-content:start; width:max(100%,calc(var(--timeline-width) + var(--track-width))); min-height:100%; --track-width:var(--track-head) }
-.arrange-row { display:grid; grid-template-columns:var(--track-width) minmax(0,1fr); border-bottom:1px solid var(--border-subtle); min-height:50px }
+.arrange-row { display:grid; grid-template-columns:var(--track-width) minmax(0,var(--song-fr,1fr)) minmax(0,var(--after-fr,0fr)); border-bottom:1px solid var(--border-subtle); min-height:50px }
 .arrange-row.ruler-row { min-height:26px; position:sticky; top:0; z-index:8; background:var(--surface-header); border-bottom-color:var(--border) }
 .arrange-row.section-row { min-height:30px; background:var(--surface-lane) }
 /* Track header: identity stripe (family, or the project's organizational colour), family glyph, name, source. */
@@ -313,9 +313,9 @@ body.resource-dragging .track-lane[data-drop=invalid] { opacity:.55 }
 .event-miniature path { stroke:currentColor; stroke-width:2.6; fill:none }
 .legacy-events .event-miniature { height:36px }
 .meter-lines .track-lane { background-image:none }
-.bar-line-layer { position:absolute; left:var(--track-width); inset-block:0; width:calc(100% - var(--track-width)); pointer-events:none; z-index:1 }
+.bar-line-layer { position:absolute; left:var(--track-width); inset-block:0; width:calc((100% - var(--track-width)) * var(--song-share,1)); pointer-events:none; z-index:1 }
 .bar-line-layer i { position:absolute; inset-block:0; width:1px; background:var(--grid-bar) }
-.playhead-layer { position:absolute; left:var(--track-width); inset-block:0; width:calc(100% - var(--track-width)); pointer-events:none; z-index:4 }
+.playhead-layer { position:absolute; left:var(--track-width); inset-block:0; width:calc((100% - var(--track-width)) * var(--song-share,1)); pointer-events:none; z-index:4 }
 #arrangement-playhead { position:absolute; inset-block:0; width:2px; background:var(--playhead) }
 .detail-dock { flex:0 1 min(var(--editor-height,260px),55%); min-height:100px; overflow:auto; position:relative; padding:var(--panel-pad); border-top:1px solid var(--border-strong); background:var(--area-base) }
 .piano-scroll { max-height:240px; overflow:auto; border:1px solid var(--border); border-radius:var(--radius-sm); margin:8px 0; background:var(--surface-lane) }
@@ -411,9 +411,21 @@ body.resource-dragging .track-lane[data-drop=invalid] { opacity:.55 }
 .mix-form label { display:grid; grid-template-columns:1fr minmax(0,74px); gap:5px; align-items:center; font-size:var(--text-sm); color:var(--text-2) }
 .mix-form details label { margin-bottom:4px }
 
+/* After the song end: empty bars to move or place material into; the song grows only when something lands there. */
+.lane-beyond { position:relative; min-width:0; overflow:hidden; border-left:2px solid var(--border-strong); background:repeating-linear-gradient(135deg,transparent 0 9px,var(--grid-bar) 9px 10px) }
+.lane-beyond i { position:absolute; inset-block:0; width:1px; background:var(--grid-bar) }
+.lane-beyond span { position:absolute; top:4px; padding-left:4px; color:var(--text-3); opacity:.7; font:var(--type-figure); white-space:nowrap }
+.ruler-row .lane-beyond { background:none }
+.arrangement-scroll .music-block[data-command]:not(.protected,.section-marker) { cursor:grab }
+body.clip-dragging, body.clip-dragging .music-block[data-command] { cursor:grabbing }
+body.clip-dragging .music-block.moving { opacity:.45 }
 /* Gestures: a preview is dashed until a Core transaction applies it. */
 .musical-ghost { position:fixed; z-index:200; pointer-events:none; overflow:hidden; padding:2px 6px; border:1.5px dashed var(--select); border-radius:var(--radius-sm); background:var(--surface-overlay); color:var(--text); font-size:var(--text-xs) }
 .music-block>.musical-edge,.piano-event>.musical-edge { position:absolute; top:0; bottom:0; width:min(8px,20%); cursor:ew-resize }
+.music-block>.musical-edge::after { content:''; position:absolute; top:30%; bottom:30%; width:2px; border-radius:1px; background:currentColor; opacity:0 }
+.musical-edge.start::after { left:2px }
+.musical-edge.end::after { right:2px }
+.music-block:is(:hover,[aria-pressed=true]) > .musical-edge::after { opacity:.6 }
 .musical-edge.start { left:0; border-left:2px solid transparent }
 .musical-edge.end { right:0; border-right:2px solid transparent }
 /* Resize handles appear on hover or selection only, so resting Clips stay quiet. */
@@ -1274,7 +1286,8 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .insertion-layer { position:absolute; left:var(--track-width); inset-block:0; width:calc(100% - var(--track-width)); pointer-events:none; z-index:3 }
 #insertion-marker { position:absolute; inset-block:0; width:0; border-left:2px dashed var(--intent-mark) }
 /* Creating in the Arrangement (issue 133): a + at a lane position or the Add row opens Voice or LYNXtone there. */
-.lane-create { position:absolute; z-index:2; inset-block:4px; left:var(--at); width:22px; min-height:0; margin-left:-11px; padding:0; display:grid; place-items:center; border:1px dashed var(--intent-mark); border-radius:var(--radius-sm); color:var(--intent-mark); background:var(--surface-panel); opacity:0; transition:opacity .12s }
+/* Before the Clips in the lane, so a Clip stays above it and keeps its press. */
+.lane-create { position:absolute; inset-block:4px; left:var(--at); width:22px; min-height:0; margin-left:-11px; padding:0; display:grid; place-items:center; border:1px dashed var(--intent-mark); border-radius:var(--radius-sm); color:var(--intent-mark); background:var(--surface-panel); opacity:0; transition:opacity .12s }
 .lane-create .icon { width:var(--icon-size-compact); height:var(--icon-size-compact) }
 .track-lane:hover > .lane-create, .lane-create:focus-visible, .create-lane > .lane-create { opacity:1 }
 .track-lane:has(> .music-block:hover) > .lane-create { opacity:0 }

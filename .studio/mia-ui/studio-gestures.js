@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {audioClipBeats, beatAt, clamp, musicalDrag, pitchName, snapBeat} from '/musical-edit.js';
-import {timeMap} from '/musical-time.js';
+import {audioClipPlacement, timeMap} from '/musical-time.js';
 import {vocalPhrase} from '/vocal-editor.js';
 import {RESOURCE_SECTIONS, acceptsDrop, resourcePlacement} from '/studio-resources.js';
+import {moveEdit, movePlace, movedStart, nudgedStart, timelineEnd} from '/clip-movement.js';
 
 export function setupStudioGestures({composition, currentDetail, notice, samples, placeResource}) {
   // Inside a Pattern a bar is four quarter notes; on the arrangement "bar" snaps to the Meter Map's bar lines.
@@ -30,20 +31,8 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
       return position(edge?origin:lane,length,onset,duration,label,
         {beat:snapBeat(onset,0),duration:snapBeat(duration,0),[type==='event'?'key':'pitch']:key});
     }
-    if(type==='phrase'){
-      const lane=target?.closest('.track-lane[data-track]');
-      if(lane!==origin)return;
-      const start=clamp(snapBeat(drag.phrase.start+beatAt(origin,event.clientX,p.beats)-initial,along(detail,event),p),0,p.beats-drag.phrase.duration);
-      return position(lane,p.beats,start,drag.phrase.duration,'Vocal phrase',{start});
-    }
+    if(type==='phrase'||type==='audio'||(type==='clip'&&!edge))return moving(drag,event);
     const lane=edge?origin:target?.closest('.track-lane[data-track]');
-    if(type==='audio'){
-      if(!lane||!p.audio_tracks?.some(track=>track.id===lane.dataset.track))return;
-      const {clip}=drag, delta=beatAt(origin,event.clientX,p.beats)-initial;
-      const start=clamp(snapBeat(clip.start+delta,along(detail,event),p),0,p.beats-clip.duration);
-      return position(lane,p.beats,start,clip.duration,event.shiftKey?'Copy Audio Clip':'Move Audio Clip',
-        {start,track:lane.dataset.track});
-    }
     if(type==='resource'){
       const track=lane?.dataset.track;
       if(!lane||!acceptsDrop(drag.kind,p,track))return;
@@ -59,7 +48,7 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
     if(!lane||!p.tracks.some(track=>track.id===lane.dataset.track))return;
     const {clip}=drag, delta=beatAt(origin,event.clientX,p.beats)-initial;
     const at=snapBeat(clip.start+delta,along(detail,event),p);
-    let change,label='Clip';
+    let change;
     if(edge==='start'){
       const start=clamp(at,Math.max(0,clip.start-clip.source_start),clip.start+clip.duration-.001);
       const shift=start-clip.start;
@@ -69,11 +58,19 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
       const end=clamp(snapBeat(clip.start+clip.duration+delta,along(detail,event),p),clip.start+.001,
         Math.min(p.beats,clip.start+source.duration-clip.source_start));
       change={duration:snapBeat(end-clip.start,0)};
-    }else{
-      change={start:clamp(at,0,p.beats-clip.duration),track:lane.dataset.track};
-      label=event.shiftKey?'Copy Clip':'Move Clip';
     }
-    return position(lane,p.beats,change.start??clip.start,change.duration??clip.duration,label,change);
+    return position(lane,p.beats,change.start??clip.start,change.duration??clip.duration,'Clip',change);
+  }
+
+  // A Clip, Audio Clip or vocal phrase moves along its own Track only. A move may pass the song end into the empty
+  // bars after it (the song grows when it lands); a Shift copy stays inside the song.
+  const NAMES={clip:'Clip',audio:'Audio Clip',phrase:'Vocal phrase'};
+  function moving(drag,event) {
+    const {detail,origin,initial,item}=drag, p=detail.project, copy=event.shiftKey;
+    const end=copy?p.beats:drag.end;
+    const start=movedStart(p,item,beatAt(origin,event.clientX,p.beats)-initial,along(detail,event),end);
+    const place=movePlace(p,start,item.duration);
+    return position(origin,p.beats,start,item.duration,`${copy?'Copy':'Move'} ${NAMES[drag.type]} · ${place.text}`,{start});
   }
 
   function begin(event) {
@@ -103,31 +100,41 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
     if(node.dataset.command==='phrase'){
       const {track,authored}=vocalPhrase(detail,id);
       const origin=node.closest('.track-lane');
-      if(authored)return {type:'phrase',detail,origin,track,phrase:authored,initial:beatAt(origin,event.clientX,p.beats)};
+      if(authored)return {type:'phrase',detail,origin,node,track,phrase:authored,item:authored,end:timelineEnd(p),initial:beatAt(origin,event.clientX,p.beats)};
       return;
     }
     if(node.dataset.command==='audioClip'){
       const authored=p.audio_clips?.find(item=>item.id===id);
       if(!authored)return;
       const origin=node.closest('.track-lane');
-      return {type:'audio',detail,origin,initial:beatAt(origin,event.clientX,p.beats),clip:{...authored,
-        duration:audioClipBeats(authored,p)}};
+      const clip={...authored,start:audioClipPlacement(authored,p).start,duration:audioClipBeats(authored,p)};
+      return {type:'audio',detail,origin,node,initial:beatAt(origin,event.clientX,p.beats),clip,item:clip,end:timelineEnd(p)};
     }
     const clip=p.clips.find(item=>item.id===id);
     const origin=node.closest('.track-lane');
-    if(clip)return {type:'clip',detail,edge,origin,clip,initial:beatAt(origin,event.clientX,p.beats)};
+    if(clip)return {type:'clip',detail,edge,origin,node,clip,item:clip,end:timelineEnd(p),initial:beatAt(origin,event.clientX,p.beats)};
   }
 
   const stillCurrent=detail=>currentDetail()?.project.id===detail.project.id&&currentDetail()?.revision===detail.revision;
   const lanes=()=>document.querySelectorAll('#arrangement-scroll .track-lane[data-track]');
   const destination=kind=>RESOURCE_SECTIONS.find(section=>section.kind===kind).destination;
+  const scrollArea=()=>{
+    const scroll=document.getElementById('arrangement-scroll'), head=scroll?.querySelector('.ruler-row > .track-head');
+    if(!scroll||!head)return null;
+    const box=scroll.getBoundingClientRect();
+    return {element:scroll,left:Math.max(box.left,head.getBoundingClientRect().right),right:box.right};
+  };
   musicalDrag({begin,propose:proposal,rejected:error=>notice(error.message,true),
+    scrollArea:drag=>['clip','audio','phrase','resource'].includes(drag.type)&&!drag.edge?scrollArea():null,
     started:drag=>{
+      if(drag.item&&!drag.edge){document.body.classList.add('clip-dragging');drag.node.classList.add('moving');}
       if(drag.type!=='resource')return;
       document.body.classList.add('resource-dragging');
       for(const lane of lanes())lane.dataset.drop=acceptsDrop(drag.kind,drag.detail.project,lane.dataset.track)?'valid':'invalid';
     },
     ended:drag=>{
+      document.body.classList.remove('clip-dragging');
+      drag.node?.classList.remove('moving');
       if(drag.type!=='resource')return;
       document.body.classList.remove('resource-dragging');
       for(const lane of lanes())delete lane.dataset.drop;
@@ -143,11 +150,8 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
       if(!stillCurrent(detail))throw new Error('The score changed during the gesture. Reload the current selection.');
       if(type==='resource')return placeResource(drag.kind,drag.resource,change);
       const copy=modifier.shiftKey&&!edge;
-      if(type==='phrase'){
-        if(!copy&&change.start===drag.phrase.start)return;
-        return composition.vocalMutation(detail,copy?'vocal_phrase_duplicate':'vocal_phrase_edit',{
-          track_id:drag.track.id,phrase_id:drag.phrase.id,...(copy?change:{changes:change})});
-      }
+      if(drag.item&&!edge&&!copy)return move(detail,type,drag.item,change.start,drag.track?.id);
+      if(type==='phrase')return composition.vocalMutation(detail,'vocal_phrase_duplicate',{track_id:drag.track.id,phrase_id:drag.phrase.id,...change});
       if(type==='vocal_note'){
         if(Object.entries(change).every(([key,value])=>note[key]===value))return;
         return composition.vocalMutation(detail,'vocal_note_edit',{track_id:drag.track.id,phrase_id:drag.phrase.id,
@@ -158,10 +162,53 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
         return composition.gesture(detail,copy?'event_duplicate':'event_edit',{changes:change},note.id);
       }
       if(!copy&&Object.entries(change).every(([key,value])=>clip[key]===value))return;
-      if(type==='audio')return composition.gesture(detail,copy?'audio_clip_duplicate':'audio_clip_edit',
-        {clip_id:clip.id,...(copy?change:{changes:change})});
-      return composition.gesture(detail,edge?'clip_resize':copy?'clip_duplicate':'clip_move',{clip_id:clip.id,changes:change});
+      if(type==='audio')return composition.gesture(detail,'audio_clip_duplicate',
+        {clip_id:clip.id,...(clip.anchor==='time'?{start_seconds:timeMap(detail.project).seconds(change.start)}:change)});
+      return composition.gesture(detail,edge?'clip_resize':'clip_duplicate',{clip_id:clip.id,changes:{...change,track:clip.track}});
     }});
+
+  // One exact-revision edit: the move alone, or the Section that makes room after the song end and the move together.
+  async function move(detail,type,item,start,track) {
+    const p=detail.project;
+    const owner=type==='phrase'?track:item.track;
+    const name=type==='clip'?p.patterns.find(pattern=>pattern.id===item.pattern)?.name:NAMES[type];
+    const plan=moveEdit(p,type,item,start,{duration:item.duration,track:owner,name});
+    if(!plan)return;
+    const selected={clip:{clip:item.id,track:item.track,pattern:item.pattern,revision:item.pattern_revision,context:'clip'},
+      audio:{audioClip:item.id,context:'audioClip'},phrase:{phrase:item.id,track:owner,context:'phrase'}}[type];
+    const result=await composition.apply(detail,plan,selected);
+    const where=timeMap(detail.project).label(start);
+    notice(`Moved the ${NAMES[type]} to bar ${where}${plan.extendBy?`; the song end moved to bar ${timeMap(detail.project).label(plan.songEnd)}`:''}.`);
+    if(result?.invalidated_takes?.length)notice('The previous take no longer matches the moved phrase. Its audio remains in History.');
+    return result;
+  }
+  const movable='.arrangement-scroll .music-block:is([data-command=clip],[data-command=audioClip],[data-command=phrase])';
+  function itemOf(detail,node) {
+    const p=detail.project, id=node.dataset.value;
+    if(node.dataset.command==='clip'){const clip=p.clips.find(item=>item.id===id);return clip&&{type:'clip',item:clip};}
+    if(node.dataset.command==='audioClip'){
+      const authored=p.audio_clips?.find(item=>item.id===id);
+      return authored&&{type:'audio',item:{...authored,start:audioClipPlacement(authored,p).start,duration:audioClipBeats(authored,p)}};
+    }
+    const {track,authored}=vocalPhrase(detail,id);
+    return authored&&{type:'phrase',item:authored,track};
+  }
+  // Shift+Left/Right nudges the focused Clip, Audio Clip or phrase by one Snap step (a beat with Snap off) on its Track.
+  document.addEventListener('keydown',async event=>{
+    const node=event.target.closest?.(movable);
+    if(!node||!event.shiftKey||event.altKey||event.ctrlKey||event.metaKey||!['ArrowLeft','ArrowRight'].includes(event.key))return;
+    const detail=currentDetail();
+    if(!detail||detail.protected||detail.project.schema_version!==2)return;
+    const found=itemOf(detail,node);
+    if(!found)return;
+    event.preventDefault();
+    if(event.repeat&&composition.saving())return;
+    const unit=composition.selection.snap==='bar'?'bar':Number(composition.selection.snap);
+    const start=nudgedStart(detail.project,found.item,event.key==='ArrowLeft'?-1:1,unit);
+    try{await move(detail,found.type,found.item,start,found.track?.id);}
+    catch(error){notice(error.message,true);}
+    document.querySelector(`.arrangement-scroll .music-block[data-command="${node.dataset.command}"][data-value="${CSS.escape(node.dataset.value)}"]`)?.focus({preventScroll:false});
+  });
 
   document.addEventListener('dblclick',async event=>{
     const lane=event.target.closest('.piano-lane[data-key]');
