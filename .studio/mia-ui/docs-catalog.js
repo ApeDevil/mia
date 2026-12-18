@@ -98,7 +98,11 @@ export const DOCS = Object.freeze({
   'studio.copy': {title: 'Copying, pasting and varying Clips', text: [
     'In the Timeline, Ctrl+C copies the selection, Ctrl+X cuts it, Ctrl+V pastes it at the insertion point and Ctrl+D places a copy right after it; Shift-drag copies, Delete removes. Copies keep their Tracks and spacing, and a copied group pastes as a new group. The right-click menu (Shift+F10) and the inspector offer the same. Each is one Undo; a paste that cannot land changes nothing.',
     'A copied Clip stays linked to its Pattern revision. Update all linked moves every linked Clip to the newest revision; Make independent gives a Clip its own Pattern, so a variation changes it alone.'],
-    see: ['studio.select', 'pattern.revision']},
+    see: ['studio.select', 'studio.repeat', 'pattern.revision']},
+  'studio.repeat': {title: 'Repeating and trimming Clips', text: [
+    'Drag the upper-right handle of a Clip, or of the selection it belongs to, to repeat it at its own tempo and spacing; the ghost shows the repetitions, bars and seconds. A shorter last repetition keeps what fits. Past the end the Timeline scrolls and the song grows when you let go. Alt+Shift+→ repeats once more, Alt+Shift+← removes the last repetition.',
+    'The lower-right handle sets a Pattern Clip’s end, the left handle its start (Ctrl+←/→, with Shift the start). Its Pattern stays whole and a sounding note is never cut. Each gesture is one Undo.'],
+    see: ['studio.copy', 'studio.select']},
   'studio.edit-in-place': {title: 'Editing in place', text: ['The Clip Editor opens below the Timeline for the selected Clip, so the Timeline, the transport and any drafts stay as they are.',
     'Its heading names what is edited. A Pattern shared by several Clips gets a new revision for each edit; a Clip keeps playing its pinned revision until you apply the new one to it.'], see: ['studio.clip', 'pattern.revision']},
   'studio.section': {title: 'Section', text: ['A named span of the arrangement, such as a verse or chorus. Sections structure the song and never move material by themselves.']},
@@ -587,6 +591,7 @@ export const TARGETS = Object.freeze([
   ['.time-row .track-head', 'time.tempo'],
   ['.clipboard-tools, .clip-menu', 'studio.copy'],
   ['.selection-tools, .music-block[data-group]', 'studio.select'],
+  ['.music-block > .musical-edge', 'studio.repeat'],
   ['.music-block', 'studio.clip'],
   ['.section-index > summary, .section-append > summary', 'studio.sections-index'],
   ['#follow-playhead', 'studio.follow'],

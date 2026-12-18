@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The Timeline's context menu: right-click, the Menu key or Shift+F10 on a Clip offers what its keys do (cut, copy,
-// paste, duplicate, delete, group, linked reuse); on empty Track space it offers Paste here. Each entry runs the same
+// paste, duplicate, repeat, trim, delete, group, linked reuse); on empty Track space it offers Paste here. Each entry runs the same
 // command as its key or inspector button.
 import {escape, icon} from '/ui.js';
 import {clamp} from '/musical-edit.js';
@@ -21,7 +21,10 @@ export function createClipMenu({composition, currentDetail, notice}) {
     if (has) list.push(['clipboard_cut', 'cut', 'Cut', 'Ctrl+X', editable], ['clipboard_copy', 'copy', 'Copy', 'Ctrl+C', true]);
     list.push(['clipboard_paste', 'paste', here == null ? 'Paste at the insertion point' : 'Paste here', 'Ctrl+V', editable && composition.canPaste(detail)]);
     if (!has) return list;
-    list.push(['selection_duplicate', 'duplicate', 'Duplicate', 'Ctrl+D', editable], ['selection_remove', 'delete', 'Delete', 'Delete', editable]);
+    list.push(['selection_duplicate', 'duplicate', 'Duplicate', 'Ctrl+D', editable], ['clip_repeat', 'loop', 'Repeat once more', 'Alt+Shift+→', editable]);
+    if (composition.canRepeatFewer(detail)) list.push(['clip_repeat_fewer', 'minus', 'One repetition fewer', 'Alt+Shift+←', editable]);
+    if (composition.canRestoreFull(detail)) list.push(['clip_full_length', 'pattern', 'Restore the whole Pattern', '', editable]);
+    list.push(['selection_remove', 'delete', 'Delete', 'Delete', editable]);
     if (composition.canGroup(detail)) list.push(['group', 'group', 'Group', 'Ctrl+G', editable]);
     if (composition.canUngroup(detail)) list.push(['ungroup', 'split', 'Ungroup', 'Ctrl+Shift+G', editable]);
     const linked = composition.independentMembers(detail, keys).length;

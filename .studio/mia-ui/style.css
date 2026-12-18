@@ -430,6 +430,14 @@ body.clip-dragging .music-block.moving { opacity:.45 }
 .musical-edge.end { right:0; border-right:2px solid transparent }
 /* Resize handles appear on hover or selection only, so resting Clips stay quiet. */
 :is(.music-block,.piano-event):is(:hover,[aria-pressed=true]) > .musical-edge { border-color:currentColor }
+/* The right side of a placed block carries two handles: repeat above, the boundary below. */
+.music-block>.musical-edge.end { top:50% }
+.music-block>.musical-edge.end::after { top:15%; bottom:35% }
+.music-block>.musical-edge.repeat { right:0; bottom:50%; width:min(12px,30%); border:0; cursor:copy }
+.music-block>.musical-edge.repeat::after { top:2px; right:2px; width:0; height:0; border-radius:0; background:none; border-top:6px solid currentColor; border-left:6px solid transparent }
+.music-block[data-selected=true] > .musical-edge::after { opacity:.6 }
+.music-block[data-selected=true] > .musical-edge:not(.repeat) { border-color:currentColor }
+body.clip-dragging .music-block.repeating { outline:1.5px dashed var(--select); outline-offset:-1px }
 .piano-ruler { position:sticky; top:0; z-index:3; background:var(--surface-header) }
 .piano-ruler .piano-lane span { position:absolute; font-size:var(--text-xs); margin-left:3px; color:var(--text-3) }
 .piano-lane[data-key] { cursor:crosshair }

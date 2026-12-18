@@ -5,6 +5,7 @@ import {vocalPhrase} from '/vocal-editor.js';
 import {RESOURCE_SECTIONS, acceptsDrop, resourcePlacement} from '/studio-resources.js';
 import {moveEdit, movePlace, movedStart, nudgedStart, selectionDelta, selectionMoveEdit, timelineEnd} from '/clip-movement.js';
 import {KIND_OF_COMMAND, describe, keyOf, marqueeHits, parseKey, rectangle} from '/clip-selection.js';
+import {fewerEdit, repeatEdit, repeatTarget, repeatText, spanText, steppedBoundary, trimmedEnd, trimmedStart} from '/clip-repetition.js';
 
 export function setupStudioGestures({composition, currentDetail, notice, samples, placeResource}) {
   // Inside a Pattern a bar is four quarter notes; on the arrangement "bar" snaps to the Meter Map's bar lines.
@@ -33,6 +34,7 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
         {beat:snapBeat(onset,0),duration:snapBeat(duration,0),[type==='event'?'key':'pitch']:key});
     }
     if(type==='marquee')return marquee(drag,event);
+    if(type==='repeat')return repeating(drag,event);
     if(type==='phrase'||type==='audio'||(type==='clip'&&!edge))return moving(drag,event);
     const lane=edge?origin:target?.closest('.track-lane[data-track]');
     if(type==='resource'){
@@ -49,19 +51,32 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
     }
     if(!lane||!p.tracks.some(track=>track.id===lane.dataset.track))return;
     const {clip}=drag, delta=beatAt(origin,event.clientX,p.beats)-initial;
-    const at=snapBeat(clip.start+delta,along(detail,event),p);
-    let change;
-    if(edge==='start'){
-      const start=clamp(at,Math.max(0,clip.start-clip.source_start),clip.start+clip.duration-.001);
-      const shift=start-clip.start;
-      change={start:snapBeat(start,0),source_start:snapBeat(clip.source_start+shift,0),duration:snapBeat(clip.duration-shift,0)};
-    }else if(edge==='end'){
-      const source=p.patterns.find(item=>item.id===clip.pattern&&item.revision===clip.pattern_revision);
-      const end=clamp(snapBeat(clip.start+clip.duration+delta,along(detail,event),p),clip.start+.001,
-        Math.min(p.beats,clip.start+source.duration-clip.source_start));
-      change={duration:snapBeat(end-clip.start,0)};
-    }
-    return position(lane,p.beats,change.start??clip.start,change.duration??clip.duration,'Clip',change);
+    if(edge==='start'||edge==='end')return trimming(drag,delta,event);
+  }
+
+  // The left trim and the lower-right boundary handle of a Pattern Clip: the clipWindow snaps to the grid inside its Pattern
+  // and never cuts a sounding note; the end may pass the song end (the song grows when it lands).
+  function trimming(drag,delta,event) {
+    const {detail,origin,clip,edge}=drag, p=detail.project, unit=along(detail,event);
+    const clipWindow=edge==='start'?trimmedStart(p,clip,clip.start+delta,unit):trimmedEnd(p,clip,clip.start+clip.duration+delta,unit,drag.end);
+    const end=clipWindow.start+clipWindow.duration, full=clipWindow.source_start===0&&Math.abs(clipWindow.duration-drag.pattern.duration)<1e-6;
+    const reach=songReach(p,end), map=timeMap(p);
+    const text=[`${edge==='start'?'Start':'End'} bar ${map.label(edge==='start'?clipWindow.start:end)}`,spanText(p,clipWindow.start,end),
+      full?'whole Pattern':`${Number(clipWindow.duration.toFixed(3))} of ${drag.pattern.duration} beats`,clipWindow.adjusted?'kept a sounding note whole':'',
+      reach.extendBy?`song end bar ${map.label(p.beats)} → ${map.label(reach.songEnd)}`:''].filter(Boolean).join(' · ');
+    return position(origin,p.beats,clipWindow.start,clipWindow.duration,text,{clipWindow});
+  }
+
+  // The upper-right repeat handle: copies of the Clip, or of the selection it belongs to, one length after another.
+  function repeating(drag,event) {
+    const {detail,origin,initial,members}=drag, p=detail.project;
+    const until=repeatTarget(p,members,drag.from+beatAt(origin,event.clientX,p.beats)-initial,along(detail,event),drag.end);
+    const plan=repeatEdit(p,members,until,{name:'Extension'});
+    const box=origin.getBoundingClientRect(), rows=drag.rows.map(lane=>lane.getBoundingClientRect());
+    const top=Math.min(...rows.map(row=>row.top))+2, bottom=Math.max(...rows.map(row=>row.bottom))-1;
+    const reach=plan&&!plan.refused?plan.reach:until;
+    return {left:box.left+box.width*drag.from/p.beats,top,width:Math.max(2,box.width*(reach-drag.from)/p.beats),height:Math.max(18,bottom-top),
+      label:repeatText(p,plan),change:{plan}};
   }
 
   // A Clip, Audio Clip or vocal phrase moves along its own Track only. A move may pass the song end into the empty
@@ -124,6 +139,7 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
     if(!node)return;
     const edge=event.target.closest('[data-edge]')?.dataset.edge;
     const id=node.dataset.value, p=detail.project;
+    if(edge==='repeat')return repeatBegin(detail,node,event);
     if(node.dataset.command==='event'){
       const {pattern}=composition.state(detail);
       const note=pattern?.events.find(item=>item.id===id);
@@ -154,8 +170,22 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
     }
     const clip=p.clips.find(item=>item.id===id);
     const origin=node.closest('.track-lane');
-    if(clip)return {type:'clip',detail,edge,origin,node,clip,item:clip,end:timelineEnd(p),initial:beatAt(origin,event.clientX,p.beats),...(edge?{}:together(detail,'clip',id,node))};
+    if(clip)return {type:'clip',detail,edge,origin,node,clip,item:clip,end:timelineEnd(p),initial:beatAt(origin,event.clientX,p.beats),
+      pattern:p.patterns.find(item=>item.id===clip.pattern&&item.revision===clip.pattern_revision),...(edge?{}:together(detail,'clip',id,node))};
   }
+  function repeatBegin(detail,node,event) {
+    const found=itemOf(detail,node);
+    if(!found)return;
+    const p=detail.project, key=keyOf(found.type,found.item.id);
+    const selected=node.getAttribute('aria-pressed')==='true'||node.dataset.selected==='true';
+    const members=(selected&&membersOf(detail,key))||[{kind:found.type,item:found.item,track:found.type==='phrase'?found.track.id:found.item.track}];
+    const origin=node.closest('.track-lane');
+    const nodes=members.map(member=>blockOf(member.kind,member.item.id)).filter(Boolean);
+    const from=Math.max(...members.map(({item})=>item.start+item.duration));
+    return {type:'repeat',detail,origin,node,nodes,members,from,end:timelineEnd(p),initial:beatAt(origin,event.clientX,p.beats),
+      rows:[...new Set(nodes.map(item=>item.closest('.track-lane')))]};
+  }
+  const blockOf=(kind,id)=>document.querySelector(`#arrangement-scroll .music-block[data-command="${{clip:'clip',audio:'audioClip',phrase:'phrase'}[kind]}"][data-value="${CSS.escape(id)}"]`);
   function together(detail,kind,id,node) {
     if(node.getAttribute('aria-pressed')!=='true'&&node.dataset.selected!=='true')return {};
     const members=membersOf(detail,keyOf(kind,id));
@@ -172,9 +202,10 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
     return {element:scroll,left:Math.max(box.left,head.getBoundingClientRect().right),right:box.right};
   };
   musicalDrag({begin,propose:proposal,rejected:error=>notice(error.message,true),
-    scrollArea:drag=>['clip','audio','phrase','resource'].includes(drag.type)&&!drag.edge?scrollArea():null,
+    scrollArea:drag=>['clip','audio','phrase','resource','repeat'].includes(drag.type)?scrollArea():null,
     started:drag=>{
       if(drag.type==='marquee'){document.body.classList.add('marquee-selecting');getSelection()?.removeAllRanges();return;}
+      if(drag.type==='repeat'){for(const node of drag.nodes)node.classList.add('repeating');return;}
       if(drag.item&&!drag.edge){document.body.classList.add('clip-dragging');drag.node.classList.add('moving');}
       if(drag.members)for(const node of document.querySelectorAll('#arrangement-scroll .music-block[data-selected=true]'))node.classList.add('moving-together');
       if(drag.type!=='resource')return;
@@ -184,7 +215,7 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
     ended:drag=>{
       document.body.classList.remove('clip-dragging','marquee-selecting');
       drag.node?.classList.remove('moving');
-      for(const node of document.querySelectorAll('#arrangement-scroll .moving-together,#arrangement-scroll .marquee-hit'))node.classList.remove('moving-together','marquee-hit');
+      for(const node of document.querySelectorAll('#arrangement-scroll .moving-together,#arrangement-scroll .marquee-hit,#arrangement-scroll .repeating'))node.classList.remove('moving-together','marquee-hit','repeating');
       drag.grid?.style.removeProperty('--group-shift');
       if(drag.type!=='resource')return;
       document.body.classList.remove('resource-dragging');
@@ -201,6 +232,8 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
       if(!stillCurrent(detail))throw new Error('The score changed during the gesture. Reload the current selection.');
       if(type==='resource')return placeResource(drag.kind,drag.resource,change);
       if(type==='marquee')return composition.selectMany(detail,change.hits,{add:drag.additive});
+      if(type==='repeat')return composition.repeat(detail,drag.members,change.plan);
+      if(type==='clip'&&edge)return composition.trim(detail,clip,change.clipWindow,edge);
       if(drag.members&&modifier.shiftKey)return Math.abs(change.delta)>1e-9?composition.copyBy(detail,drag.members,change.delta):undefined;
       if(drag.members)return moveTogether(detail,drag.members,change.delta);
       const copy=modifier.shiftKey&&!edge;
@@ -278,6 +311,35 @@ export function setupStudioGestures({composition, currentDetail, notice, samples
     }
     catch(error){notice(error.message,true);}
     document.querySelector(`.arrangement-scroll .music-block[data-command="${node.dataset.command}"][data-value="${CSS.escape(node.dataset.value)}"]`)?.focus({preventScroll:false});
+  });
+
+  // Keys for the handles on the focused Clip: Alt+Shift+Right repeats it (or its selection) once more and Alt+Shift+Left
+  // removes its last repetition; Ctrl+Left/Right moves a Pattern Clip's end by one Snap step, with Shift its start.
+  document.addEventListener('keydown',async event=>{
+    const node=event.target.closest?.(movable);
+    if(!node||event.metaKey||!['ArrowLeft','ArrowRight'].includes(event.key))return;
+    const repeat=event.altKey&&event.shiftKey&&!event.ctrlKey, boundary=event.ctrlKey&&!event.altKey;
+    if(!repeat&&!boundary)return;
+    const detail=currentDetail();
+    if(!detail||detail.protected||detail.project.schema_version!==2)return;
+    const found=itemOf(detail,node);
+    if(!found||(boundary&&found.type!=='clip'))return;
+    event.preventDefault();
+    if(event.repeat&&composition.saving())return;
+    const p=detail.project, later=event.key==='ArrowRight';
+    try{
+      if(repeat&&later)await composition.repeatOnce(detail,membersOf(detail,keyOf(found.type,found.item.id))||[{kind:found.type,item:found.item,track:found.type==='phrase'?found.track.id:found.item.track}]);
+      else if(repeat){
+        const plan=found.type==='clip'&&fewerEdit(p,found.item);
+        if(!plan){notice('This Clip has no repetition after it on its Track. Nothing was removed.',true);return;}
+        await composition.apply(detail,plan,{clip:found.item.id,track:found.item.track,pattern:found.item.pattern,revision:found.item.pattern_revision,context:'clip'});
+        notice(`Removed the last repetition: the run now plays ${plan.left} time${plan.left===1?'':'s'}. Undo puts it back.`);
+      }else{
+        const edge=event.shiftKey?'start':'end', unit=composition.selection.snap==='bar'?'bar':Number(composition.selection.snap);
+        await composition.trim(detail,found.item,steppedBoundary(p,found.item,edge,later?1:-1,unit),edge);
+      }
+    }catch(error){notice(error.message,true);}
+    blockOf(found.type,found.item.id)?.focus({preventScroll:false});
   });
 
   document.addEventListener('dblclick',async event=>{
