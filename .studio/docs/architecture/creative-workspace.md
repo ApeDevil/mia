@@ -122,10 +122,10 @@ Every action that has keys is declared once in [`mia-ui/actions.js`](../../mia-u
 | V | Show Review in the inspector, or the selection again | Studio | Paused while musical keys are on; Alt+V stays Voice; V is not a browser shortcut |
 | ? | The keyboard reference | Everywhere | |
 | 1, 2, 3, 4 | Stroke: Hit, Accent, Hold, Rest | Beat Maker | Only with the focus inside the Beat Maker and outside a field; elsewhere the digits stay free (LYNX musical keys never reach them, the Beat Maker has no musical mode) |
-| Shift+R | Add a Ring | Beat Maker | R stays Record in Studio; Ctrl+Shift+R is the browser's hard reload |
-| T | Switch the current Ring between straight and triplet steps | Beat Maker | Shift+T keeps adding a Track in every Studio scope |
+| Shift+R | Add a Part | Beat Maker | R stays Record in Studio; Ctrl+Shift+R is the browser's hard reload |
+| T | Switch the current Part between straight and triplet steps | Beat Maker | Shift+T keeps adding a Track in every Studio scope |
 
-Arrow keys, Home, End, Enter, Tab, Delete and Esc keep their focus-dependent meanings and are listed in the reference as fixed. In the Beat Maker the arrows move between steps and Rings, Enter or Space applies the stroke and Delete rests the focused step.
+Arrow keys, Home, End, Enter, Tab, Delete and Esc keep their focus-dependent meanings and are listed in the reference as fixed. In the Beat Maker the arrows move between steps and Parts (Up outward, Down inward), Enter or Space applies the stroke and Delete rests the focused step.
 
 **Reference and remap.** `?` opens the searchable reference: every action by scope with its keys, availability and the fixed keys. *Change* takes the next chord; Esc cancels and Backspace removes the keys. A chord the browser or system keeps (tabs, windows, reload, find, zoom, clipboard, focus keys) is refused with the reason, as is one another action uses in the same scope; an overlap with an inner or outer scope is accepted and named. *Reset* and *Reset all* restore the defaults. Bindings are a browser preference (`mia:shortcuts`, only the differences); conflicting stored bindings are reported at the top of the reference. Checks: `tests/browser/verify-actions.mjs` (the registry), `tests/browser/verify-shortcuts.cjs` (the running Studio) and `tests/test_actions.py`.
 
@@ -258,6 +258,20 @@ A Ring's sound is chosen by ear ([issue #179](https://github.com/ApeDevil/mia/is
 **Deciding.** **Use** gives only that Ring the pattern's steps and keeps the loop running; **Undo *pattern*** beside Patterns gives the Ring its earlier steps back until the Ring is edited again. **Cancel**, the close button, Esc and selecting another Ring leave the Ring as it was, and stop the loop if the list started it. Add and Update wait while a pattern is on trial. Arrow keys, Home and End move along the list and Enter or Space chooses.
 
 `mia-ui/beat-maker-model.js` (`RING_PATTERNS`, `ringPattern`, `ringPatterns`) and `mia-ui/beat-maker.js`. Checks: `tests/browser/verify-beat-maker-model.mjs`, `tests/browser/verify-beat-maker-patterns.cjs` (the program 177 workflow on a synthetic 100 BPM project with a 3/4 bar: one Ring and its sound, the list and its refusals in 4/4 over four bars and in 3/4, a pattern from a stopped loop and Cancel, a second Ring, patterns on the running loop under rapid changes without restart or doubled strokes, drawing and Add waiting, Apply and Undo, the keyboard and Esc, a pattern over the live song on its clock, Add, reopen and Update, Docs mode) and `tests/test_beat_maker_patterns.py`.
+
+## Beat Maker Parts
+
+[Issue #190](https://github.com/ApeDevil/mia/issues/190), piece 1 of program [#189](https://github.com/ApeDevil/mia/issues/189). The Beat Maker calls each musical layer a **Part**; the circle draws it as a ring. This section supersedes the numbering, order and keyboard direction described under [Beat Maker Rings](#beat-maker-rings).
+
+**From the centre outward.** Part 1 is the innermost ring; every later Part lies one gap outside the one before, and the last Part takes the circle's full radius (`ringRadius`), so a single Part is drawn as large as the circle allows. **Add Part** and **Duplicate** append the new Part outermost with the next free id and colour, so every existing Part keeps its identity, number and colour. Delete renumbers the Parts outside the deleted one. Up moves the keyboard focus to the Part outside, Down to the Part inside.
+
+**One numbering everywhere.** Part *n* is *n* on its ring chip, its list row, the centre, the inspector title, its Pattern (`Beat · Part n`, and `ring n` in the description line the Beat Maker reads back) and its row under Arrangement, also after Duplicate, Delete and reopening a placed rhythm. Placed rhythms written before keep their stored format and reopen with the same numbers, now drawn inside-out.
+
+**Selecting.** A Part's ring between its dots, its number chip or its list row selects it and highlights it in the circle and the list. Selecting changes neither the rhythm nor playback: the loop keeps playing from the same origin with the same Events; a pattern on trial or a sound comparison on another Part ends as Cancel does, without stopping the loop.
+
+**Part inspector.** The right column shows only the selected Part: its rhythm (the steps drawn small, with steps, struck and held counts), the Track it plays on (its placed Track, a chosen percussion Track, or the new Track Add would make), sound and Compare, steps, Patterns, straight or triplet, the drawing stroke, Solo, Mute, Duplicate and Delete. The rhythm has no level or pan of its own: loudness is each stroke's velocity, and level and pan belong to the Part's Track (its header and the Mixer), which the inspector says.
+
+`mia-ui/beat-maker-model.js` (`ringRadius`, `duplicateRing`, `freeRingId`) and `mia-ui/beat-maker.js`. Checks: `tests/browser/verify-beat-maker-model.mjs`, `tests/browser/verify-beat-maker-parts.cjs` (a synthetic one-bar 100 BPM project: three Parts added outward with identities, numbers and colours kept, the inspector, selection by ring and list stopped and while playing with the loop unchanged, a trial ended by selection without stopping, Duplicate and Delete, placement and reopening under the same numbers) and `tests/test_beat_maker_parts.py`.
 
 ## Editing and playback
 

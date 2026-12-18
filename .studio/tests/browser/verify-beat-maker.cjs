@@ -116,12 +116,12 @@ async function main() {
     check('it opens on one playable Ring of 4 steps (issue 178)', rhythm.rings.length === 1 && rhythm.rings[0].steps === 4 && rhythm.rings[0].cells.join() === 'accent,hit,hit,hit' && rhythm.bars === 1, JSON.stringify(rhythm));
     await page.click(`${B} [data-beat=preset][data-value=straight]`);
     rhythm = await beats('rhythm');
-    check('Straight gives an outer Ring of 4 and an inner Ring of 8', rhythm.rings.map(r => r.steps).join() === '4,8', JSON.stringify(rhythm));
+    check('Straight gives Part 1 of 4 inside and Part 2 of 8 outside', rhythm.rings.map(r => r.steps).join() === '4,8', JSON.stringify(rhythm));
     check('the circle draws every step and the four counted beats', await page.locator(`${B} .beat-step`).count() === 12 && await page.locator(`${B} .beat-mark`).count() === 4
       && (await page.locator(`${B} .beat-mark-label`).allTextContents()).join() === '1,2,3,4');
     check('the loop states its tempo, meter and start from the Tempo Map', (await page.textContent(`${B} [data-beat-where]`)).includes('♩ 120 · 4/4 · bar 1.1'));
     check('the dock bar offers no full workspace for the Beat Maker', !(await page.$('#creative-dock [data-dock=expand]')));
-    check('steps name their Ring and its sound, position, count and stroke', (await page.getAttribute(step(1, 1), 'aria-label')) === 'Ring 2 (Click), step 2 of 8, count &: hit'
+    check('steps name their Ring and its sound, position, count and stroke', (await page.getAttribute(step(1, 1), 'aria-label')) === 'Part 2 (Click), step 2 of 8, count &: hit'
       && (await page.getAttribute(step(0, 0), 'aria-label')).endsWith('count 1: accented hit'));
     const geometry = await page.evaluate(sel => [...document.querySelectorAll(sel)].map(n => { const c = n.querySelector('.beat-dot'); return [Number(c.getAttribute('cx')), Number(c.getAttribute('cy'))]; }), `${B} .beat-step[data-ring="1"]`);
     check('steps sit at equal angles, the first at the top', geometry.every(([x, y], i) => Math.abs(Math.atan2(x, -y) - (2 * Math.PI * i / 8 > Math.PI ? 2 * Math.PI * i / 8 - 2 * Math.PI : 2 * Math.PI * i / 8)) < 0.02), JSON.stringify(geometry));
@@ -149,8 +149,8 @@ async function main() {
     check('Delete rests the focused step', (await cells(0))[1] === 'rest' && await page.evaluate(() => document.activeElement.dataset.step) === '1');
     await page.keyboard.press('Enter');
     check('Enter applies the stroke and keeps the focus', (await cells(0))[1] === 'hit' && await page.evaluate(() => document.activeElement.dataset.step) === '1');
-    await page.keyboard.press('ArrowDown');
-    check('Down moves to the same place on the inner Ring', await page.evaluate(() => [document.activeElement.dataset.ring, document.activeElement.dataset.step].join()) === '1,2');
+    await page.keyboard.press('ArrowUp');
+    check('Up moves to the same place on the Part outside', await page.evaluate(() => [document.activeElement.dataset.ring, document.activeElement.dataset.step].join()) === '1,2');
     check('one step per Ring is in the tab order', await page.locator(`${B} .beat-step[tabindex="0"]`).count() === 1);
     await page.click(`${B} [data-beat=steps][data-ring="1"][data-value="1"]`);
     check('More steps changes the division and keeps nothing off its steps', (await beats('rhythm')).rings[1].steps === 9 && (await cells(1)).filter(c => c !== 'rest').length === 1);

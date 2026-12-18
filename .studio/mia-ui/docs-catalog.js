@@ -157,7 +157,7 @@ export const DOCS = Object.freeze({
   'studio.create-lynxtone': {title: 'LYNXtone', text: [
     'Opens the keyboard in the creative dock at this position. On a pitched Track the notes are added to that Track; elsewhere to a new Track playing a project Instrument. Without a project Instrument you can capture, but adding waits for one.'], see: ['dock.keyboard']},
   'studio.create-beats': {title: 'Beat Maker', text: [
-    'Opens the Beat Maker in the creative dock with its loop starting at this position. On a percussion Track the first Ring is added to that Track; every other Ring gets a new percussion Track playing its sound.'], see: ['dock.beats', 'beats.add']},
+    'Opens the Beat Maker in the creative dock with its loop starting at this position. On a percussion Track the first Part is added to that Track; every other Part gets a new percussion Track playing its sound.'], see: ['dock.beats', 'beats.add']},
   'dock.keyboard': {title: 'LYNXtone in the Arrangement', text: [
     'Opens the creative dock with the musical keyboard: play along with the song or a loop, capture what you play and add it as notes at the insertion point.',
     'With a Track or Clip selected, the tool works on that Track. The same button closes it again; so does Esc on the dock’s bar, and the focus returns to where you opened it.']},
@@ -302,39 +302,39 @@ export const DOCS = Object.freeze({
     'A take against the song shows its passes, the chosen one highlighted, and a line at the passage start. Recording again asks before it replaces a take you have not added.',
     'Either side folds to a narrow rail with its arrow button; with Capture folded the centre offers Record.'], see: ['dock.microphone', 'dock.keep-take']},
   'dock.beats': {title: 'Beat Maker', text: [
-    'A circle of rhythm in the creative dock. Each Ring divides the same loop of bars into equal steps; the playhead turns over every Ring at once, so straight, triplet and three-against-four rhythms line up where they meet.',
+    'A circle of rhythm in the creative dock. Each Part, drawn as a ring, divides the same loop of bars into equal steps; the playhead turns over every Part at once, so straight, triplet and three-against-four rhythms line up where they meet.',
     'The rhythm lives in this page until you add it: playing it writes nothing to the project. The Arrangement panel says which it is: a Draft (dashed, also in the Draft lane) is only in this page; a Placed rhythm is in the song as Clips.'], see: ['beats.circle', 'beats.stroke', 'beats.rings', 'beats.play', 'beats.add']},
   'beats.circle': {title: 'Beat circle', text: [
-    'The loop runs clockwise from the top. The outer scale marks the counted beats of the meter (the bar line is longer); each Ring’s steps sit at equal angles.',
-    'A filled dot is struck, a ringed one accented, a hollow one rests, and an arc holds the stroke before it for longer. Click a step to apply the chosen stroke (Shift: Hold, Alt: Accent); click it again to rest.',
-    'Keyboard: Left and Right move along a Ring, Up and Down to the Ring outside or inside, Enter or Space applies the stroke and Delete rests.',
-    'Each Ring has its own colour; the selected one is drawn strongest, its sound in the centre while stopped. Click a Ring’s path or number to select it.'], see: ['beats.stroke', 'beats.division', 'beats.settings']},
+    'The loop runs clockwise from the top. The outer scale marks the counted beats of the meter (the bar line is longer); each Part’s steps sit at equal angles. Part 1 is innermost.',
+    'A filled dot is struck, a ringed one accented, a hollow one rests; an arc holds the stroke before it. Click a step to apply the chosen stroke (Shift: Hold, Alt: Accent); click it again to rest.',
+    'Keyboard: Left and Right move along a Part, Up and Down to the Part outside or inside, Enter or Space applies the stroke and Delete rests.',
+    'The selected Part is drawn strongest, its number and sound in the centre. Click a ring between its dots or its number to select it; this never changes the rhythm or playback.'], see: ['beats.stroke', 'beats.division', 'beats.settings']},
   'beats.stroke': {title: 'Stroke', text: [
     'What a click on a step does: Hit, Accent (louder), Hold (the stroke before it lasts through this step) or Rest (silence).',
     'A struck step sounds until its step and its holds end, so a rest is always silent.',
-    'Keys 1 to 4 choose Hit, Accent, Hold or Rest while the focus is in the Beat Maker; Shift+R adds a Ring and T switches the current Ring between straight and triplet.']},
-  'beats.rings': {title: 'Rings', text: [
-    'A new rhythm starts with one Ring striking each counted beat of a bar (four in 4/4). Add Ring adds one, up to four, and selects it; the last Ring stays.',
-    'The list shows each Ring’s number, colour and sound, with S or M when soloed or muted; a row selects its Ring.',
-    'Steps (1 to 24) divide the loop: 4 in 4/4 are quarters, 8 eighths, 12 eighth-note triplets, 3 three even strokes. Changing the steps keeps the strokes that still fall on a step.',
-    'Percussion Sound Objects can become the Ring’s Instrument in the project. The click and the sounds under Audition only are for listening: give such a Ring a percussion Sound Object or a percussion Track before adding it.']},
-  'beats.settings': {title: 'Selected Ring', text: [
-    'One panel for the selected Ring: its sound, steps, straight or triplet, the stroke a click applies, Solo, Mute, Duplicate and Delete. Every control names the Ring it changes, so selecting another Ring never edits the previous one.',
-    'Solo is for listening: while any Ring is soloed only soloed Rings play in the audition. Mute leaves a Ring out of the audition and of Add. Duplicate copies the Ring, its steps and sound, after it and selects the copy.',
-    'When the rhythm is added, each new percussion Track takes its Ring’s colour in the project presentation; a Track that already has a colour keeps it.'], see: ['beats.rings', 'beats.sound', 'beats.division', 'beats.stroke']},
-  'beats.sound': {title: 'Sound of a Ring', text: [
-    'Each choice shows a glyph for what the sound is (kick, snare, tom, hi-hat, cymbal, clap, snap, drop, shaker or click) beside its name; a sound Mia cannot place gets the plain percussion glyph. The same glyph marks the Ring in the circle and its percussion Track in the arrangement.',
+    'Keys 1 to 4 choose Hit, Accent, Hold or Rest while the focus is in the Beat Maker; Shift+R adds a Part and T switches the current Part between straight and triplet.']},
+  'beats.rings': {title: 'Parts', text: [
+    'A new rhythm starts with Part 1 striking each counted beat of a bar (four in 4/4). Add Part adds one outside the others, up to four, and selects it; the others keep their numbers and colours. The last Part stays.',
+    'The list shows each Part’s number, colour and sound, with S or M when soloed or muted; a row selects its Part.',
+    'Steps (1 to 24) divide the loop: 4 in 4/4 are quarters, 8 eighths, 12 eighth-note triplets, 3 three even strokes. Changing them keeps strokes that still fall on a step.',
+    'Percussion Sound Objects can become the Part’s Instrument in the project. The click and Audition only sounds are for listening: give such a Part a percussion Sound Object or Track before adding it.']},
+  'beats.settings': {title: 'Part inspector', text: [
+    'One panel for the selected Part: its rhythm, the Track it plays on, sound, steps, straight or triplet, Patterns, Solo, Mute, Duplicate and Delete. Level and pan belong to its Track. Every control names its Part, so selecting another never edits the previous one.',
+    'Solo is for listening: while any Part is soloed only soloed Parts play in the audition. Mute leaves a Part out of the audition and of Add. Duplicate copies the Part, its steps and sound, outside the others and selects the copy.',
+    'When the rhythm is added, each new percussion Track takes its Part’s colour in the project presentation; a Track that already has a colour keeps it.'], see: ['beats.rings', 'beats.sound', 'beats.division', 'beats.stroke']},
+  'beats.sound': {title: 'Sound of a Part', text: [
+    'Each choice shows a glyph for what the sound is (kick, snare, tom, hi-hat, cymbal, clap, snap, drop, shaker or click) beside its name; a sound Mia cannot place gets the plain percussion glyph. The same glyph marks the Part in the circle and its percussion Track in the arrangement.',
     'Open the list with Enter, Space or the arrow keys; move with the arrow keys, Home, End or by typing the name; Enter chooses and Esc closes.'], see: ['beats.rings', 'beats.compare']},
   'beats.compare': {title: 'Compare sounds', text: [
-    'Compare beside a Ring’s sound, or the centre of the circle, opens a drawer: each sound against Hit, Accent, Hold and Rest. One click plays that stroke once, or, while the loop plays, on the running loop in that Ring only, without restarting it.',
+    'Compare beside a Part’s sound, or the centre of the circle, opens a drawer: each sound against Hit, Accent, Hold and Rest. One click plays that stroke once, or, while the loop plays, on the running loop in that Part only, without restarting it.',
     'Hold is heard in context; = marks a sound too short for Hold to differ from Hit, and Rest is silence. Audition only sounds cannot become a Track.',
-    'Apply gives the Ring the sound; Cancel or Esc keeps the old one. The drawing stroke stays your own. Add waits until you decide.'], see: ['beats.sound', 'beats.stroke']},
-  'beats.patterns': {title: 'Ring patterns', text: [
-    'Patterns beside a Ring’s steps lists Straight, Offbeat, Triplet, Syncopated, Four-on-the-floor, Shuffle, Euclidean and Empty, each made for the meter and bars of the loop. One that does not fit says why, such as Four-on-the-floor in 3/4 or more than 24 steps.',
-    'Choosing one plays it at once on that Ring with the other Rings at the song’s tempo, starting the loop if needed. Use gives the Ring the pattern, and Undo beside Patterns takes it back; Cancel or Esc keeps the steps. Add waits until you decide.'], see: ['beats.settings', 'beats.presets']},
+    'Apply gives the Part the sound; Cancel or Esc keeps the old one. The drawing stroke stays your own. Add waits until you decide.'], see: ['beats.sound', 'beats.stroke']},
+  'beats.patterns': {title: 'Part patterns', text: [
+    'Patterns beside a Part’s steps lists Straight, Offbeat, Triplet, Syncopated, Four-on-the-floor, Shuffle, Euclidean and Empty, each made for the meter and bars of the loop. One that does not fit says why, such as Four-on-the-floor in 3/4 or more than 24 steps.',
+    'Choosing one plays it at once on that Part with the other Parts at the song’s tempo, starting the loop if needed. Use gives the Part the pattern, and Undo beside Patterns takes it back; Cancel or Esc keeps the steps. Add waits until you decide.'], see: ['beats.settings', 'beats.presets']},
   'beats.division': {title: 'Straight or triplet', text: [
-    'Switches the current Ring between straight steps and triplet steps of the same span: 8 eighths become 12 eighth-note triplets and back. Strokes on steps both divisions share stay. A step count without a counterpart between 1 and 24 cannot switch.']},
-  'beats.presets': {title: 'Start from', text: ['Replaces every Ring with a straight, a shuffled triplet or a three-against-four rhythm; the sounds chosen for the first Rings stay. To change one Ring only, use its Patterns.'], see: ['beats.patterns']},
+    'Switches the current Part between straight steps and triplet steps of the same span: 8 eighths become 12 eighth-note triplets and back. Strokes on steps both divisions share stay. A step count without a counterpart between 1 and 24 cannot switch.']},
+  'beats.presets': {title: 'Start from', text: ['Replaces every Part with a straight, a shuffled triplet or a three-against-four rhythm; the sounds chosen for the first Parts stay. To change one Part only, use its Patterns.'], see: ['beats.patterns']},
   'beats.play': {title: 'Play the loop', text: [
     'Loops the rhythm from the dock’s insertion point, at the tempo and meter the composition’s Tempo Map gives there. Edits are heard from the next step; Stop silences every stroke at once.',
     'While the song plays, Play joins it as a layer on its bars and the song keeps playing; Stop takes the loop out again. With the song stopped and With the song off, the loop plays alone on the shared transport, whose Play, Stop and volume control it too.'], see: ['beats.song', 'transport', 'beats.bars']},

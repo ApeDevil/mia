@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Beat Maker: a circular rhythm editor in the creative dock. Each concentric Ring divides the same cycle of
-// bars into equal steps; one playhead turns over all of them. The rhythm is page-local until Add: auditioning it, alone
+// The Beat Maker: a circular rhythm editor in the creative dock. Each Part, drawn as a ring with Part 1 innermost,
+// divides the same cycle of bars into equal steps; one playhead turns over all of them. The rhythm is page-local until Add: auditioning it, alone
 // or as a layer over the live song, writes nothing.
 // The model is beat-maker-model.js, the sound and the transport deck beat-maker-audio.js.
 //
 // The arrangement (issue 135). Add writes the rhythm through the composition's revision-checked operations: each
-// sounding Ring becomes a Pattern of trigger Events on its own percussion Track (a native-speed sampler of the Ring's
+// sounding Part becomes a Pattern of trigger Events on its own percussion Track (a native-speed sampler of the Part's
 // graph Sound Object, registered once per sound with `graph_instrument_create`, or a chosen percussion Track), placed
 // as Clips from the insertion point, in one `composition_apply`. A Clip made this way opens again in the Beat Maker;
 // Update writes the next revision of each opened Pattern and moves only the chosen Clips to it, so every other
@@ -15,8 +15,8 @@ import {attachGlyphSelects, glyphSelectMarkup} from '/glyph-select.js';
 import {CLICK_KIND, soundKind, trackSoundKind} from '/sound-identity.js';
 import {timeMap} from '/musical-time.js';
 import {fetchDecoded, pageContext} from '/page-audio.js';
-import {ARRANGE_LIMITS, BEAT_LIMITS, PRESETS, STROKES, arrangePlan, countMarks, countOf, cycleOf, describeRing, divisionOf, duplicateRing, freeColour, freshRhythm,
-  percussionTracks, phaseAt, placedRhythm, placementReach, previewRing, readRingLine, resize, revisePlan, rhythmOfPlaced, ring, ringPattern, ringPatterns, RING_PATTERNS, scheduleWindow, soundInstrument, soundingRings,
+import {ARRANGE_LIMITS, BEAT_LIMITS, PRESETS, STROKES, arrangePlan, countMarks, countOf, cycleOf, describeRing, divisionOf, duplicateRing, freeColour, freeRingId, freshRhythm,
+  percussionTracks, phaseAt, placedRhythm, placementReach, previewRing, readRingLine, resize, revisePlan, rhythmOfPlaced, ring, ringPattern, ringPatterns, ringRadius, RING_PATTERNS, scheduleWindow, soundInstrument, soundingRings,
   stepAt, strike, strokeDemo, strokeFit, suggestSound, swapDivision, timingOf, TRIGGER_KEYS} from '/beat-maker-model.js';
 import {CLICK_SECONDS, createBeatPlayer, strokeVoice} from '/beat-maker-audio.js';
 
@@ -37,7 +37,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   let library = null, libraryError = '', libraryProject = null;
   const sounds = new Map();            // Sound Object id → {state, name, buffer, handle, error}
   const choices = new Map();           // ring id → Sound Object id ('' = the click)
-  // The arrangement: the Track chosen per Ring ('' = a new percussion Track), the + menu's Track for the first Ring,
+  // The arrangement: the Track chosen per Part ('' = a new percussion Track), the + menu's Track for the first Part,
   // a placed rhythm opened for editing and the last edit (for Undo). A loop that passes the arrangement's end extends it
   // in the same revision, so one Undo takes back both.
   const trackChoice = new Map();
@@ -45,11 +45,11 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   let target = '', repeats = 1, everywhere = false, busy = false, editing = null, added = null;
   // layered: the loop sounds as a layer of the live song ({started}: whether Play here started the song).
   let withSong = false, layered = null;
-  // compare: the sound drawer of one Ring (issue 179). The Ring keeps its sound until Apply; meanwhile the loop plays
+  // compare: the sound drawer of one Part (issue 179). The Part keeps its sound until Apply; meanwhile the loop plays
   // it with the candidate that was last prepared (heard) and the candidate stroke. demo: a stroke auditioned alone.
   let compare = null, demo = null;
-  // trial: the pattern list of one Ring. The chosen pattern is heard on the running loop with the other
-  // Rings and drawn on the circle; the Ring takes it only on Apply, which Undo takes back. started: the list started
+  // trial: the pattern list of one Part. The chosen pattern is heard on the running loop with the other
+  // Parts and drawn on the circle; the Part takes it only on Apply, which Undo takes back. started: the list started
   // the loop, so Cancel stops it again.
   let trial = null, patternUndo = null;
 
@@ -125,12 +125,12 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       const waiting = prepare(soundId);
       paint();
       const entry = await waiting;
-      if (entry.buffer) message = `${name} plays on this Ring.`;
+      if (entry.buffer) message = `${name} plays on this Part.`;
       else {
         if (choices.get(ringId) === soundId) choices.set(ringId, '');
-        message = `${name} could not be prepared (${entry.error}); the Ring plays the click.`;
+        message = `${name} could not be prepared (${entry.error}); the Part plays the click.`;
       }
-    } else message = soundId ? `${sounds.get(soundId).name} plays on this Ring.` : 'The Ring plays the click.';
+    } else message = soundId ? `${sounds.get(soundId).name} plays on this Part.` : 'The Part plays the click.';
     releaseUnused();
     edited();
     paint();
@@ -142,8 +142,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
 
   // ---- Comparing sounds and strokes (issue 179) ---------------------------------------------------------------
   // The drawer pairs every percussion sound with the four strokes. While the loop plays, a choice is heard on the
-  // running loop in the compared Ring only: the strokes not yet started are rescheduled, so nothing restarts or sounds
-  // twice. While it is stopped, a choice plays that stroke alone. Apply gives the Ring the sound; Cancel, Esc or Close
+  // running loop in the compared Part only: the strokes not yet started are rescheduled, so nothing restarts or sounds
+  // twice. While it is stopped, a choice plays that stroke alone. Apply gives the Part the sound; Cancel, Esc or Close
   // leave it as it was. The drawing stroke is the circle's own and never changes here.
   const compareIndex = () => compare ? value.rings.findIndex(r => r.id === compare.ring) : -1;
   const stepSeconds = r => timing().cycle.seconds / r.steps;
@@ -157,7 +157,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       const current = choices.get(value.rings[index].id) || '';
       compare = {ring: value.rings[index].id, original: current, heard: current, sound: current, stroke: null, opener, token: 0, status: '', silence: false};
     }
-    message = `Comparing sounds on Ring ${index + 1}: ${playing() ? 'each choice plays on the running loop' : 'each choice plays once'}; Apply keeps one.`;
+    message = `Comparing sounds on Part ${index + 1}: ${playing() ? 'each choice plays on the running loop' : 'each choice plays once'}; Apply keeps one.`;
     paint();
     const drawer = host.querySelector('[data-beat-compare]'), panel = drawer?.closest('.beat-panel');
     if (panel) panel.scrollTop = Math.max(0, drawer.offsetTop - panel.offsetTop - 4);
@@ -177,7 +177,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       if (!compare || compare.token !== token) return;
       if (!entry.buffer) {
         compare.sound = compare.heard;
-        compare.status = `${name} could not be prepared (${entry.error}); Ring ${index + 1} keeps playing ${soundLabel(compare.heard)}.`;
+        compare.status = `${name} could not be prepared (${entry.error}); Part ${index + 1} keeps playing ${soundLabel(compare.heard)}.`;
         paint();
         return;
       }
@@ -190,11 +190,11 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     if (playing()) {
       stopDemo();
       edited();
-      compare.status = chosenStroke === 'rest' ? `Rest: Ring ${index + 1} is silent in the running loop; the other Rings play on.`
-        : `${name} as ${strokeName} on Ring ${index + 1} in the running loop${chosenStroke === 'hold' ? ': each stroke lasts until the next is due' : ''}.${fit.state === 'same' ? ' ' + fit.note : ''}`;
+      compare.status = chosenStroke === 'rest' ? `Rest: Part ${index + 1} is silent in the running loop; the other Parts play on.`
+        : `${name} as ${strokeName} on Part ${index + 1} in the running loop${chosenStroke === 'hold' ? ': each stroke lasts until the next is due' : ''}.${fit.state === 'same' ? ' ' + fit.note : ''}`;
     } else {
       playDemo(soundId, chosenStroke, r, index);
-      compare.status = chosenStroke === 'rest' ? `Rest: ${stepSeconds(r).toFixed(2)} s of silence, one step of Ring ${index + 1}.`
+      compare.status = chosenStroke === 'rest' ? `Rest: ${stepSeconds(r).toFixed(2)} s of silence, one step of Part ${index + 1}.`
         : chosenStroke === 'hold' ? `${name} as Hold: the stroke alone for one step, a rest, then held through the next step.${fit.state === 'same' ? ' ' + fit.note : ''}`
           : `${name} as ${strokeName}.`;
     }
@@ -231,7 +231,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     if (index < 0) return;
     const {ring: ringId, sound, original} = compare;
     endCompare();
-    if (sound === original) { message = `Ring ${index + 1} keeps ${soundLabel(sound)}.`; edited(); paint(); }
+    if (sound === original) { message = `Part ${index + 1} keeps ${soundLabel(sound)}.`; edited(); paint(); }
     else void useSound(ringId, sound);
     focusOpener(index);
   }
@@ -241,7 +241,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     const {original} = compare;
     endCompare();
     edited();
-    if (text !== '') message = text ?? `Cancelled: Ring ${index + 1} keeps ${soundLabel(original)}.`;
+    if (text !== '') message = text ?? `Cancelled: Part ${index + 1} keeps ${soundLabel(original)}.`;
   }
   function endCompare() {
     stopDemo();
@@ -262,11 +262,11 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     (host?.querySelector(`[data-beat=compare][data-ring="${index}"]:not(.beat-compare-hit)`) || host?.querySelector('[data-beat=compare]'))?.focus({preventScroll: true});
   }
 
-  // ---- Ring patterns ---------------------------------------------------------------------------------------------
-  // Patterns beside the selected Ring's steps list the starting patterns for the meter at the loop's start; one that
+  // ---- Part patterns ---------------------------------------------------------------------------------------------
+  // Patterns beside the selected Part's steps list the starting patterns for the meter at the loop's start; one that
   // does not fit stays listed with its reason. Choosing one plays it at once on the running loop (starting the loop if it
-  // is stopped) with the other Rings at the song's tempo, on the song when With the song is on. Apply replaces only that
-  // Ring's steps; Cancel, Close, Esc or selecting another Ring leave it as it was.
+  // is stopped) with the other Parts at the song's tempo, on the song when With the song is on. Apply replaces only that
+  // Part's steps; Cancel, Close, Esc or selecting another Part leave it as it was.
   const trialIndex = () => trial ? value.rings.findIndex(r => r.id === trial.ring) : -1;
   const patternLabel = id => RING_PATTERNS[id]?.label || id;
   function openPatterns(index) {
@@ -275,7 +275,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     if (trial && trial.ring !== value.rings[index].id) cancelPatterns('');
     if (cursor.ring !== index) cursor = {ring: index, step: 0};
     trial ??= {ring: value.rings[index].id, pattern: null, started: false, status: ''};
-    message = `Patterns for Ring ${index + 1}: choose one to hear it with the other Rings; Apply keeps it.`;
+    message = `Patterns for Part ${index + 1}: choose one to hear it with the other Parts; Apply keeps it.`;
     paint();
     (host.querySelector('[data-beat=pattern][aria-pressed=true]') || host.querySelector('[data-beat=pattern]'))?.focus({preventScroll: true});
   }
@@ -289,8 +289,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     if (playing()) edited();
     else if (!alone) { trial.started = true; await play(); }
     if (!trial) return;
-    trial.status = alone ? `${patternLabel(id)} is silent, and so is every other Ring: nothing to play.`
-      : `${patternLabel(id)} on Ring ${index + 1}: ${made.ring.steps} steps, with the other Rings at ♩ ${Math.round(c.tempo * 100) / 100}${layered ? ' over the song' : ''}.`;
+    trial.status = alone ? `${patternLabel(id)} is silent, and so is every other Part: nothing to play.`
+      : `${patternLabel(id)} on Part ${index + 1}: ${made.ring.steps} steps, with the other Parts at ♩ ${Math.round(c.tempo * 100) / 100}${layered ? ' over the song' : ''}.`;
     paint();
   }
   function applyPattern() {
@@ -301,16 +301,17 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     setRing(index, tried);
     patternUndo = {ring: tried.id, before, after: tried, label};
     cursor = {ring: index, step: 0};
-    changed(`Ring ${index + 1} now plays ${label} (${tried.steps} steps); Undo takes it back.`);
+    changed(`Part ${index + 1} now plays ${label} (${tried.steps} steps); Undo takes it back.`);
     host?.querySelector(`[data-beat=patterns][data-ring="${index}"]`)?.focus({preventScroll: true});
   }
-  function cancelPatterns(text) {
+  // keepPlaying: the trial ends because another Part was selected, which never stops the loop.
+  function cancelPatterns(text, {keepPlaying = false} = {}) {
     const index = trialIndex();
     if (!trial) return;
     const {started} = trial;
     trial = null;
-    if (started && playing()) stop(); else edited();
-    if (text !== '') message = text ?? `Cancelled: Ring ${index + 1} keeps its steps.`;
+    if (started && playing() && !keepPlaying) stop(); else edited();
+    if (text !== '') message = text ?? `Cancelled: Part ${index + 1} keeps its steps.`;
   }
   function closePatterns() {
     const index = trialIndex();
@@ -325,7 +326,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     patternUndo = null;
     setRing(index, before);
     cursor = {ring: index, step: 0};
-    changed(`Undone: Ring ${index + 1} has its steps from before ${label} again.`);
+    changed(`Undone: Part ${index + 1} has its steps from before ${label} again.`);
   }
   function onPatternsKey(event) {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closePatterns(); return; }
@@ -352,7 +353,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   }
   async function play() {
     if (!detail) return;
-    if (!soundingRings(heardValue()).length) { message = 'Every Ring is silent: strike a step first.'; paint(); return; }
+    if (!soundingRings(heardValue()).length) { message = 'Every Part is silent: strike a step first.'; paint(); return; }
     stopDemo();
     if (live?.live(detail) && (live.playing() || withSong)) { playOverSong(); return; }
     if (withSong) message = `The loop plays alone: ${live?.reason(detail) || 'the song cannot play live'}.`;
@@ -466,22 +467,20 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   function applyStroke(ringIndex, stepIndex, chosen = stroke) {
     const current = value.rings[ringIndex];
     if (!current) return;
-    if (trialIndex() === ringIndex && trial.pattern) { message = `Ring ${ringIndex + 1} is playing ${patternLabel(trial.pattern)} on trial: Apply or cancel it to draw on it.`; paint(); return; }
+    if (trialIndex() === ringIndex && trial.pattern) { message = `Part ${ringIndex + 1} is playing ${patternLabel(trial.pattern)} on trial: Apply or cancel it to draw on it.`; paint(); return; }
     const {ring: next, refused} = strike(current, stepIndex, chosen);
     cursor = {ring: ringIndex, step: stepIndex};
     if (refused) { message = refused; paint(); return; }
     setRing(ringIndex, next);
-    changed(`Ring ${ringIndex + 1}, step ${stepIndex + 1}: ${CELL_TEXT[next.cells[stepIndex]]}.`);
+    changed(`Part ${ringIndex + 1}, step ${stepIndex + 1}: ${CELL_TEXT[next.cells[stepIndex]]}.`);
   }
-  // A new Ring is selected at once, so the settings that follow are its own.
+  // A new Part is selected at once, so the settings that follow are its own.
   function addRing() {
     if (value.rings.length >= BEAT_LIMITS.rings) return;
     cancelCompare(''); cancelPatterns('');
-    const used = new Set(value.rings.map(r => r.id));
-    let n = 1; while (used.has(`r${n}`)) n++;
-    value = {...value, rings: [...value.rings, ring({id: `r${n}`, steps: 4, hits: [0], key: TRIGGER_KEYS[value.rings.length % TRIGGER_KEYS.length], colour: freeColour(value.rings)})]};
+    value = {...value, rings: [...value.rings, ring({id: freeRingId(value.rings), steps: 4, hits: [0], key: TRIGGER_KEYS[value.rings.length % TRIGGER_KEYS.length], colour: freeColour(value.rings)})]};
     cursor = {ring: value.rings.length - 1, step: 0};
-    changed(`Ring ${value.rings.length} added with 4 steps and selected.`);
+    changed(`Part ${value.rings.length} added outside the others with 4 steps and selected.`);
   }
   function duplicate(index) {
     const copied = duplicateRing(value, index);
@@ -491,7 +490,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     const copy = value.rings[copied.index], sound = choices.get(value.rings[index].id);
     if (sound) choices.set(copy.id, sound);
     cursor = {ring: copied.index, step: 0};
-    changed(`Ring ${index + 1} duplicated as Ring ${copied.index + 1}, now selected.`);
+    changed(`Part ${index + 1} duplicated as Part ${copied.index + 1}, outermost and now selected.`);
   }
   function removeRing(index) {
     if (value.rings.length <= 1) return;
@@ -503,14 +502,14 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     trackChoice.delete(gone.id);
     releaseUnused();
     cursor = {ring: Math.max(0, Math.min(index - 1, value.rings.length - 1)), step: 0};
-    changed(`Ring ${index + 1} deleted; Ring ${cursor.ring + 1} is selected.`);
+    changed(`Part ${index + 1} deleted; Part ${cursor.ring + 1} is selected.`);
   }
   function select(index) {
     if (!value.rings[index]) return;
     if (compare && compare.ring !== value.rings[index].id) cancelCompare('');
-    if (trial && trial.ring !== value.rings[index].id) cancelPatterns('');
+    if (trial && trial.ring !== value.rings[index].id) cancelPatterns('', {keepPlaying: true});
     cursor = {ring: index, step: Math.min(cursor.step, value.rings[index].steps - 1)};
-    message = `Ring ${index + 1} is selected.`;
+    message = `Part ${index + 1} is selected.`;
     paint();
   }
   function loadPreset(id) {
@@ -544,7 +543,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     for (const [ringId, soundId] of [...choices]) if (soundId && !sounds.get(soundId)?.buffer && sounds.get(soundId)?.state !== 'loading' && soundItem(soundId)) await useSound(ringId, soundId);
   }
   const ringSoundId = index => { const id = choices.get(value.rings[index]?.id); return soundItem(id)?.graph ? soundItem(id).resource : ''; };
-  // The Track a Ring is added to: the one chosen for it, the + menu's Track for the first sounding Ring, or a new one.
+  // The Track a Part is added to: the one chosen for it, the + menu's Track for the first sounding Part, or a new one.
   function chosenTrack(r, index) {
     const tracks = percussionTracks(detail.project);
     const chosen = trackChoice.has(r.id) ? trackChoice.get(r.id) : index === soundingRings(value)[0]?.index ? target : '';
@@ -561,7 +560,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       const track = chosenTrack(r, index);
       if (track) { targets[index] = {track}; continue; }
       const item = soundItem(choices.get(r.id));
-      if (!item?.graph) throw new RangeError(`Ring ${index + 1} plays ${item ? item.name + ', which sounds only in the audition' : 'the click'}: choose a percussion Sound Object or a percussion Track for it.`);
+      if (!item?.graph) throw new RangeError(`Part ${index + 1} plays ${item ? item.name + ', which sounds only in the audition' : 'the click'}: choose a percussion Sound Object or a percussion Track for it.`);
       let instrument = soundInstrument(current.project, detail.assets, item) || made.find(entry => entry.sound === item.id);
       if (!instrument) {
         const result = await op('graph_instrument_create', {project_id: current.project.id, revision: current.revision, sound_id: item.resource,
@@ -595,9 +594,9 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
         : arrangePlan({value, beats: c.beats, anchor: start, arrangement: current.project.beats, repeats, extend: true, targets: resolved.targets, sounds: ringSoundId});
       const result = await op('composition_apply', {project_id: project, revision: current.revision, steps: plan.steps});
       const text = editing
-        ? `Updated ${plan.revised.length} Ring${plan.revised.length === 1 ? '' : 's'}${plan.added.length ? ` and added ${plan.added.length}` : ''} at ${where(start)} as one revision${plan.kept.length ? `; Ring ${plan.kept.map(i => i + 1).join(', ')} unchanged` : ''}.`
-        : `Added ${plan.rings.length} Ring${plan.rings.length === 1 ? '' : 's'} at ${where(start)}${repeats > 1 ? `, ${repeats} times` : ''}${plan.extendBy ? `, extending the song by ${plan.extendBy} beats to ${where(plan.last)}` : ''} as one revision.`;
-      // The placed rhythm stays open: further edits update it, and Stop editing starts a new one from these Rings.
+        ? `Updated ${plan.revised.length} Part${plan.revised.length === 1 ? '' : 's'}${plan.added.length ? ` and added ${plan.added.length}` : ''} at ${where(start)} as one revision${plan.kept.length ? `; Part ${plan.kept.map(i => i + 1).join(', ')} unchanged` : ''}.`
+        : `Added ${plan.rings.length} Part${plan.rings.length === 1 ? '' : 's'} at ${where(start)}${repeats > 1 ? `, ${repeats} times` : ''}${plan.extendBy ? `, extending the song by ${plan.extendBy} beats to ${where(plan.last)}` : ''} as one revision.`;
+      // The placed rhythm stays open: further edits update it, and Stop editing starts a new one from these Parts.
       const before = new Set(current.project.clips.map(clip => clip.id));
       const placedClip = editing?.clip || result.project.clips.find(clip => !before.has(clip.id) && Math.abs(clip.start - start) < 1e-9)?.id;
       added = {project, revision: result.revision, text: text + (made.length ? ` New percussion Instrument${made.length === 1 ? '' : 's'}: ${made.map(m => m.name).join(', ')}.` : ''), clip: placedClip || null};
@@ -611,7 +610,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       message = `${error.message}${/[.!?]$/.test(error.message) ? '' : '.'} ${made.length ? `The Instrument${made.length === 1 ? ' was' : 's were'} registered (${made.map(m => m.name).join(', ')}); the rhythm was not ${editing ? 'updated' : 'added'}.` : 'The project was not changed.'}`;
     } finally { busy = false; paint(); }
   }
-  // Each new percussion Track wears its Ring's colour in the project presentation (outside the score, no revision of
+  // Each new percussion Track wears its Part's colour in the project presentation (outside the score, no revision of
   // its own). A Track that already has a colour keeps it. Returns a note when the colours could not be written.
   async function colourTracks(project, before, after) {
     const old = new Set(before.tracks.map(track => track.id)), wanted = {};
@@ -638,7 +637,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       if (current.revision !== added.revision) { message = 'The project changed after the rhythm was written; use Undo in Studio.'; added = null; return; }
       const result = await op('composition_undo', {project_id: added.project, revision: added.revision});
       if (editing) reopen(result.project, editing.clip);
-      message = `Undone: the previous revision was restored as a new revision.${editing ? '' : ' The Rings stay here as a new rhythm.'} Registered Instruments stay in the project.`;
+      message = `Undone: the previous revision was restored as a new revision.${editing ? '' : ' The Parts stay here as a new rhythm.'} Registered Instruments stay in the project.`;
       added = null;
       await refresh();
     } catch (error) { message = error.message; }
@@ -649,10 +648,10 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     const lanes = ids.map(id => document.querySelector(`#arrangement-scroll .track-lane[data-track="${CSS.escape(id)}"]`)).filter(Boolean);
     lanes[0]?.closest('.arrange-row')?.scrollIntoView({block: 'nearest'});
   }
-  // A placed rhythm, opened from one of its Clips: its Rings, sounds and pinned revisions.
+  // A placed rhythm, opened from one of its Clips: its Parts, sounds and pinned revisions.
   function reopen(project, clipId) {
     const placed = placedRhythm(project, clipId);
-    if (!placed) { stopEditing('The Clip is no longer a Beat Maker rhythm; the Beat Maker keeps the Rings as a new rhythm.'); return false; }
+    if (!placed) { stopEditing('The Clip is no longer a Beat Maker rhythm; the Beat Maker keeps the Parts as a new rhythm.'); return false; }
     const opened = rhythmOfPlaced(placed);
     cancelCompare('');
     cancelPatterns('');
@@ -675,7 +674,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     cursor = {ring: 0, step: 0};
     return true;
   }
-  function stopEditing(text = 'The Beat Maker no longer edits the placed rhythm; Add places these Rings as a new rhythm.') {
+  function stopEditing(text = 'The Beat Maker no longer edits the placed rhythm; Add places these Parts as a new rhythm.') {
     editing = null;
     origins.clear();
     everywhere = false;
@@ -686,17 +685,17 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   const ringKind = r => soundItem(choices.get(r?.id))?.kind || CLICK_KIND;
   const tone = r => `tag-${r?.colour || 'grey'}`;
   const soundName = r => soundItem(choices.get(r?.id))?.name || 'Click';
-  // The centre shows the selected Ring's sound (the candidate while comparing) and opens the sound drawer.
+  // The centre shows the selected Part's sound (the candidate while comparing) and opens the sound drawer.
   function identityMarkup() {
     const r = value.rings[cursor.ring] || value.rings[0];
     if (!r) return '';
     const heard = soundItem(heardSound(r.id)), kind = heard?.kind || CLICK_KIND, name = heard?.name || 'Click';
     return `<g class="beat-identity ${tone(r)}" data-beat-identity aria-hidden="true">${icon(kind.glyph).replace('<svg class="icon"', '<svg class="beat-identity-glyph" x="-22" y="-46" width="44" height="44"')}
-      <text class="beat-identity-ring" x="0" y="12">Ring ${cursor.ring + 1}</text><text class="beat-identity-name" x="0" y="30">${escape(name)}</text></g>
-      <circle class="beat-compare-hit" data-beat="compare" data-ring="${cursor.ring}" r="${RADIUS.centre}" role="button" tabindex="0" aria-label="${escape(`Compare sounds and strokes for Ring ${cursor.ring + 1}, now ${soundName(r)}`)}"><title>${escape(`Compare sounds for Ring ${cursor.ring + 1}`)}</title></circle>`;
+      <text class="beat-identity-ring" x="0" y="12">Part ${cursor.ring + 1}</text><text class="beat-identity-name" x="0" y="30">${escape(name)}</text></g>
+      <circle class="beat-compare-hit" data-beat="compare" data-ring="${cursor.ring}" r="${RADIUS.centre}" role="button" tabindex="0" aria-label="${escape(`Compare sounds and strokes for Part ${cursor.ring + 1}, now ${soundName(r)}`)}"><title>${escape(`Compare sounds for Part ${cursor.ring + 1}`)}</title></circle>`;
   }
-  // Each Ring wears its colour on its path, its struck points and its number chip, which sits in the half step before
-  // the top; the selected Ring is drawn last and strongest. Its path selects it; its steps take strokes.
+  // Each Part wears its colour on its ring, its struck points and its number chip, which sits in the half step before
+  // the top; the selected Part is drawn last and strongest. Its ring between the dots selects it; its steps take strokes.
   function circleMarkup() {
     const c = cycle();
     const marks = countMarks(c).map(m => {
@@ -705,7 +704,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     }).join('');
     const tried = candidate();
     const rings = value.rings.map(r => tried && r.id === tried.id ? tried : r).map((r, i) => {
-      const radius = RADIUS.outer - i * RADIUS.gap, size = Math.max(3.5, Math.min(9, Math.PI * radius / r.steps * 0.55));
+      const radius = ringRadius(i, value.rings.length, RADIUS), size = Math.max(3.5, Math.min(9, Math.PI * radius / r.steps * 0.55));
       const holds = [];
       r.cells.forEach((cell, s) => {
         if (cell !== 'hold') return;
@@ -715,7 +714,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       const kind = ringKind(r), current = cursor.ring === i;
       const steps = r.cells.map((cell, s) => {
         const [x, y] = polar(radius, s / r.steps), count = countOf(r.steps, c, s);
-        const label = `Ring ${i + 1} (${kind.label}), step ${s + 1} of ${r.steps}, count ${count.label}: ${CELL_TEXT[cell]}`;
+        const label = `Part ${i + 1} (${kind.label}), step ${s + 1} of ${r.steps}, count ${count.label}: ${CELL_TEXT[cell]}`;
         const focus = current && cursor.step === s;
         return `<g class="beat-step" data-cell="${cell}" data-ring="${i}" data-step="${s}" role="button" tabindex="${focus ? 0 : -1}" aria-pressed="${cell !== 'rest'}" aria-label="${escape(label)}">
           <title>${escape(label)}</title><circle class="beat-hit-area" cx="${fixed(x)}" cy="${fixed(y)}" r="${fixed(Math.max(size + 4, 11))}"/>
@@ -723,8 +722,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       }).join('');
       const [lx, ly] = polar(radius, -0.5 / r.steps);
       const chip = `<g class="beat-ring-chip" data-beat="ring" data-ring="${i}" aria-hidden="true"><circle cx="${fixed(lx)}" cy="${fixed(ly)}" r="6.5"/><text x="${fixed(lx)}" y="${fixed(ly)}">${i + 1}</text></g>`;
-      return `<g class="beat-ring ${tone(r)}${r.muted ? ' muted' : ''}${current ? ' current' : ''}${r === tried ? ' trial' : ''}" data-ring-index="${i}" ${r === tried ? `data-trial="${escape(trial.pattern)}"` : ''} data-ring-colour="${escape(r.colour || '')}" data-sound-kind="${kind.id}" role="group" aria-label="${escape(`Ring ${i + 1}${current ? ' (selected)' : ''}${r === tried ? `, trying ${patternLabel(trial.pattern)}` : ''}, ${kind.label}: ${describeRing(r)}${r.muted ? ', muted' : ''}${r.soloed ? ', soloed' : ''}`)}">
-        <circle class="beat-track" r="${radius}"/><circle class="beat-track-hit" data-beat="ring" data-ring="${i}" r="${radius}"><title>${escape(`Select Ring ${i + 1}`)}</title></circle>${chip}${holds.join('')}${steps}</g>`;
+      return `<g class="beat-ring ${tone(r)}${r.muted ? ' muted' : ''}${current ? ' current' : ''}${r === tried ? ' trial' : ''}" data-ring-index="${i}" ${r === tried ? `data-trial="${escape(trial.pattern)}"` : ''} data-ring-colour="${escape(r.colour || '')}" data-sound-kind="${kind.id}" role="group" aria-label="${escape(`Part ${i + 1}${current ? ' (selected)' : ''}${r === tried ? `, trying ${patternLabel(trial.pattern)}` : ''}, ${kind.label}: ${describeRing(r)}${r.muted ? ', muted' : ''}${r.soloed ? ', soloed' : ''}`)}">
+        <circle class="beat-track" r="${radius}"/><circle class="beat-track-hit" data-beat="ring" data-ring="${i}" r="${radius}"><title>${escape(`Select Part ${i + 1}`)}</title></circle>${chip}${holds.join('')}${steps}</g>`;
     });
     const order = rings.map((markup, i) => [markup, i]).sort((a, b) => (a[1] === cursor.ring) - (b[1] === cursor.ring)).map(([markup]) => markup).join('');
     return `<svg class="beat-circle" data-beat-circle viewBox="-168 -168 336 336" role="group" aria-label="${escape(`Beat circle: ${c.bars} bar${c.bars === 1 ? '' : 's'} of ${c.signature}`)}">
@@ -738,12 +737,12 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     const groups = [{label: '', options: [{value: '', label: 'Click', glyph: CLICK_KIND.glyph, kind: CLICK_KIND.id, detail: 'Metronome tone'}]},
       {label: 'Percussion Sound Objects', options: (library || []).filter(item => item.graph).map(soundOption)},
       {label: 'Audition only', options: (library || []).filter(item => !item.graph).map(soundOption)}];
-    return glyphSelectMarkup({name: 'beat-sound', ring: index, label: `Sound of Ring ${index + 1}`, value: chosen, groups, busy: chosen && sounds.get(chosen)?.state === 'loading'});
+    return glyphSelectMarkup({name: 'beat-sound', ring: index, label: `Sound of Part ${index + 1}`, value: chosen, groups, busy: chosen && sounds.get(chosen)?.state === 'loading'});
   }
   const keycap = id => `<span class="beat-keycap" data-keycap="${id}" hidden></span>`;
   // The stroke a click on a step applies: the circle's own, in the settings and in the sound drawer alike.
   const strokesMarkup = label => `<div class="beat-strokes" role="group" aria-label="${label}">${STROKES.map(st => `<button type="button" data-beat="stroke" data-value="${st}" data-shortcut="rhythm.${st}" aria-pressed="${st === stroke}">${icon(st)}<span class="label-text">${escape(STROKE_LABELS[st])}</span>${keycap(`rhythm.${st}`)}</button>`).join('')}</div>`;
-  // Left: the loop, the Rings as a compact list with Add Ring, the starting points and the message.
+  // Left: the loop, the Parts as a compact list with Add Part, the starting points and the message.
   function rhythmMarkup() {
     return `<section class="beat-panel beat-rhythm" data-beat-rhythm aria-label="Rhythm">
       <div class="beat-loop"><label class="beat-bars">${icon('loop')}<span class="label-text">Bars</span><select name="beat-bars" aria-label="Bars in the loop" ${editing ? 'disabled title="A placed rhythm keeps its length; Stop editing to change it"' : ''}>${Array.from({length: BEAT_LIMITS.maxBars}, (_, i) => `<option ${i + 1 === value.bars ? 'selected' : ''}>${i + 1}</option>`).join('')}</select></label>${whereMarkup()}</div>
@@ -757,49 +756,66 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     const full = value.rings.length >= BEAT_LIMITS.rings;
     const rows = value.rings.map((r, i) => {
       const kind = ringKind(r), current = cursor.ring === i, flags = [r.soloed ? 'S' : '', r.muted ? 'M' : ''].filter(Boolean).join(' ');
-      const name = `Ring ${i + 1}, ${soundName(r)}, ${r.steps} step${r.steps === 1 ? '' : 's'}${r.soloed ? ', soloed' : ''}${r.muted ? ', muted' : ''}`;
+      const name = `Part ${i + 1}, ${soundName(r)}, ${r.steps} step${r.steps === 1 ? '' : 's'}${r.soloed ? ', soloed' : ''}${r.muted ? ', muted' : ''}`;
       return `<li class="beat-ring-row ${tone(r)}${current ? ' current' : ''}${r.muted ? ' muted' : ''}" data-ring-row="${i}" data-sound-kind="${kind.id}">
-        <button type="button" class="beat-ring-pick" data-beat="ring" data-ring="${i}" aria-pressed="${current}" aria-label="${escape(name)}" title="${escape(`Select Ring ${i + 1}`)}">
+        <button type="button" class="beat-ring-pick" data-beat="ring" data-ring="${i}" aria-pressed="${current}" aria-label="${escape(name)}" title="${escape(`Select Part ${i + 1}`)}">
           <i class="beat-swatch" aria-hidden="true"></i><span class="beat-ring-number">${i + 1}</span>${icon(kind.glyph)}<span class="beat-ring-sound">${escape(soundName(r))}</span>
           <span class="beat-ring-flags" aria-hidden="true">${flags}</span></button></li>`;
     }).join('');
-    return `<div class="beat-rings-head"><h3 class="beat-heading" id="beat-rings-heading">Rings</h3>
-      <button type="button" class="beat-add-ring" data-beat="add-ring" data-shortcut="rhythm.ring-add" ${full ? `disabled title="${BEAT_LIMITS.rings} Rings at most"` : 'title="Add a Ring of 4 steps and select it"'}>${icon('add')}<span class="label-text">Add Ring</span>${keycap('rhythm.ring-add')}</button></div>
+    return `<div class="beat-rings-head"><h3 class="beat-heading" id="beat-rings-heading">Parts</h3>
+      <button type="button" class="beat-add-ring" data-beat="add-ring" data-shortcut="rhythm.ring-add" ${full ? `disabled title="${BEAT_LIMITS.rings} Parts at most"` : 'title="Add a Part of 4 steps and select it"'}>${icon('add')}<span class="label-text">Add Part</span>${keycap('rhythm.ring-add')}</button></div>
       <ol class="beat-rings" aria-labelledby="beat-rings-heading">${rows}</ol>`;
   }
-  // Right: one panel for the selected Ring. Every control in it names that Ring and carries its index, so a choice
-  // made here can only change the Ring the panel shows.
+  // Right: one panel for the selected Part. Every control in it names that Part and carries its index, so a choice
+  // made here can only change the Part the panel shows.
   function settingsMarkup() {
     const i = Math.min(cursor.ring, value.rings.length - 1), r = value.rings[i], c = cycle();
     const now = divisionOf(r.steps, c.counts), swap = swapDivision(r, c.counts), kind = ringKind(r), only = value.rings.length <= 1, full = value.rings.length >= BEAT_LIMITS.rings;
     const division = ['straight', 'triplet'].map(d => `<button type="button" data-beat="division" data-ring="${i}" data-value="${d}" aria-pressed="${d === now}"
       ${d === now ? '' : `data-shortcut="rhythm.division" ${swap.refused ? `disabled title="${escape(swap.refused)}"` : ''}`}>${escape(d === 'straight' ? 'Straight' : 'Triplet')}</button>`).join('');
-    const toggle = (action, on, letter, word, verb) => `<button type="button" data-beat="${action}" data-ring="${i}" aria-pressed="${on}" aria-label="${escape(`${verb} Ring ${i + 1}`)}" title="${escape(verb)}"><span class="beat-letter" aria-hidden="true">${letter}</span><span class="label-text">${word}</span></button>`;
+    const toggle = (action, on, letter, word, verb) => `<button type="button" data-beat="${action}" data-ring="${i}" aria-pressed="${on}" aria-label="${escape(`${verb} Part ${i + 1}`)}" title="${escape(verb)}"><span class="beat-letter" aria-hidden="true">${letter}</span><span class="label-text">${word}</span></button>`;
     return `<section class="beat-settings ${tone(r)}" data-beat-settings data-ring="${i}" aria-labelledby="beat-settings-title">
-      <h3 class="beat-heading beat-settings-title" id="beat-settings-title"><i class="beat-swatch" aria-hidden="true"></i><span data-beat-settings-ring>Ring ${i + 1}</span><span class="beat-settings-kind">${icon(kind.glyph)}${escape(kind.label)}</span></h3>
+      <h3 class="beat-heading beat-settings-title" id="beat-settings-title"><i class="beat-swatch" aria-hidden="true"></i><span data-beat-settings-ring>Part ${i + 1}</span><span class="beat-settings-kind">${icon(kind.glyph)}${escape(kind.label)}</span></h3>
+      <p class="beat-setting beat-part-rhythm" data-beat-part-rhythm><span class="beat-setting-name">Rhythm</span><span class="beat-pattern-cells" aria-hidden="true">${r.cells.map(cell => `<i data-cell="${cell}"></i>`).join('')}</span><span class="beat-part-text">${escape(describeRing(r))}</span></p>
+      <p class="beat-setting beat-part-plays" data-beat-part-plays><span class="beat-setting-name">Plays</span><span class="beat-part-text">${escape(playsOn(r, i))}</span></p>
       <div class="beat-setting"><span class="beat-setting-name">Sound</span>${soundSelect(r, i)}
-        <button type="button" class="beat-compare-open" data-beat="compare" data-ring="${i}" aria-label="${escape(`Compare sounds and strokes for Ring ${i + 1}`)}" title="Compare sounds and strokes">${icon('compare')}<span class="label-text">Compare</span></button></div>
-      <div class="beat-setting"><span class="beat-setting-name">Steps</span><span class="beat-steps" role="group" aria-label="${escape(`Steps of Ring ${i + 1}`)}" title="Steps: the subdivision of the loop">${icon('subdivision')}
-        <button type="button" class="icon-only" data-beat="steps" data-ring="${i}" data-value="-1" aria-label="${escape(`Fewer steps on Ring ${i + 1}`)}" title="Fewer steps" ${r.steps <= BEAT_LIMITS.minSteps ? 'disabled' : ''}>${icon('minus')}</button>
-        <input type="number" name="beat-steps" data-ring="${i}" min="${BEAT_LIMITS.minSteps}" max="${BEAT_LIMITS.maxSteps}" step="1" value="${r.steps}" aria-label="${escape(`Steps on Ring ${i + 1}`)}">
-        <button type="button" class="icon-only" data-beat="steps" data-ring="${i}" data-value="1" aria-label="${escape(`More steps on Ring ${i + 1}`)}" title="More steps" ${r.steps >= BEAT_LIMITS.maxSteps ? 'disabled' : ''}>${icon('add')}</button></span></div>
-      <div class="beat-setting"><span class="beat-setting-name">Pattern</span><button type="button" class="beat-patterns-open" data-beat="patterns" data-ring="${i}" aria-label="${escape(`Try patterns on Ring ${i + 1}`)}" title="Try starting patterns on this Ring while the loop plays">${icon('pattern')}<span class="label-text">Patterns</span></button>
-        ${undoable(i) ? `<button type="button" class="beat-pattern-undo" data-beat="pattern-undo" data-ring="${i}" aria-label="${escape(`Undo ${patternUndo.label} on Ring ${i + 1}`)}" title="${escape(`Give Ring ${i + 1} its steps from before ${patternUndo.label}`)}">${icon('undo')}<span class="label-text">Undo ${escape(patternUndo.label)}</span></button>` : ''}</div>
-      <div class="beat-division workspace-tabs" role="group" aria-label="${escape(`Division of Ring ${i + 1}`)}">${division}</div>
+        <button type="button" class="beat-compare-open" data-beat="compare" data-ring="${i}" aria-label="${escape(`Compare sounds and strokes for Part ${i + 1}`)}" title="Compare sounds and strokes">${icon('compare')}<span class="label-text">Compare</span></button></div>
+      <div class="beat-setting"><span class="beat-setting-name">Steps</span><span class="beat-steps" role="group" aria-label="${escape(`Steps of Part ${i + 1}`)}" title="Steps: the subdivision of the loop">${icon('subdivision')}
+        <button type="button" class="icon-only" data-beat="steps" data-ring="${i}" data-value="-1" aria-label="${escape(`Fewer steps on Part ${i + 1}`)}" title="Fewer steps" ${r.steps <= BEAT_LIMITS.minSteps ? 'disabled' : ''}>${icon('minus')}</button>
+        <input type="number" name="beat-steps" data-ring="${i}" min="${BEAT_LIMITS.minSteps}" max="${BEAT_LIMITS.maxSteps}" step="1" value="${r.steps}" aria-label="${escape(`Steps on Part ${i + 1}`)}">
+        <button type="button" class="icon-only" data-beat="steps" data-ring="${i}" data-value="1" aria-label="${escape(`More steps on Part ${i + 1}`)}" title="More steps" ${r.steps >= BEAT_LIMITS.maxSteps ? 'disabled' : ''}>${icon('add')}</button></span></div>
+      <div class="beat-setting"><span class="beat-setting-name">Pattern</span><button type="button" class="beat-patterns-open" data-beat="patterns" data-ring="${i}" aria-label="${escape(`Try patterns on Part ${i + 1}`)}" title="Try starting patterns on this Part while the loop plays">${icon('pattern')}<span class="label-text">Patterns</span></button>
+        ${undoable(i) ? `<button type="button" class="beat-pattern-undo" data-beat="pattern-undo" data-ring="${i}" aria-label="${escape(`Undo ${patternUndo.label} on Part ${i + 1}`)}" title="${escape(`Give Part ${i + 1} its steps from before ${patternUndo.label}`)}">${icon('undo')}<span class="label-text">Undo ${escape(patternUndo.label)}</span></button>` : ''}</div>
+      <div class="beat-division workspace-tabs" role="group" aria-label="${escape(`Division of Part ${i + 1}`)}">${division}</div>
       ${strokesMarkup('Stroke')}
-      <div class="beat-ring-actions" role="group" aria-label="${escape(`Ring ${i + 1}`)}">
+      <div class="beat-ring-actions" role="group" aria-label="${escape(`Part ${i + 1}`)}">
         ${toggle('solo', r.soloed, 'S', 'Solo', r.soloed ? 'Unsolo' : 'Solo')}${toggle('mute', r.muted, 'M', 'Mute', r.muted ? 'Unmute' : 'Mute')}
-        <button type="button" data-beat="duplicate" data-ring="${i}" aria-label="${escape(`Duplicate Ring ${i + 1}`)}" title="${full ? `${BEAT_LIMITS.rings} Rings at most` : 'Duplicate'}" ${full ? 'disabled' : ''}>${icon('duplicate')}<span class="label-text">Duplicate</span></button>
-        <button type="button" data-beat="remove" data-ring="${i}" aria-label="${escape(`Delete Ring ${i + 1}`)}" title="${only ? 'The last Ring stays' : 'Delete'}" ${only ? 'disabled' : ''}>${icon('delete')}<span class="label-text">Delete</span></button></div></section>`;
+        <button type="button" data-beat="duplicate" data-ring="${i}" aria-label="${escape(`Duplicate Part ${i + 1}`)}" title="${full ? `${BEAT_LIMITS.rings} Parts at most` : 'Duplicate'}" ${full ? 'disabled' : ''}>${icon('duplicate')}<span class="label-text">Duplicate</span></button>
+        <button type="button" data-beat="remove" data-ring="${i}" aria-label="${escape(`Delete Part ${i + 1}`)}" title="${only ? 'The last Part stays' : 'Delete'}" ${only ? 'disabled' : ''}>${icon('delete')}<span class="label-text">Delete</span></button></div>
+      <p class="beat-setting beat-part-mix muted" data-beat-part-mix><span class="beat-setting-name">Mix</span><span class="beat-part-text">${escape(mixNote(r))}</span></p></section>`;
   }
-  // The sound drawer of the compared Ring: a row per sound, a column per stroke. A cell says, before it is played,
+  // The Part's Instrument: the Track of its placement, the Track chosen for it, or the new Track Add would make.
+  const trackName = id => detail.project.tracks?.find(track => track.id === id)?.name || id;
+  function playsOn(r, index) {
+    const placed = origins.get(r.id), chosen = !placed && chosenTrack(r, index), item = soundItem(choices.get(r.id));
+    if (placed) return `Track ${trackName(placed.track)} (placed)`;
+    if (chosen) return `Track ${trackName(chosen)}`;
+    return item?.graph ? `a new percussion Track playing ${item.name}, once added` : `${item ? item.name : 'the Click'}, in this audition only`;
+  }
+  // The rhythm carries no level or pan of its own: loudness is each stroke's velocity, and level and pan belong to the
+  // Track the Part plays on.
+  function mixNote(r) {
+    const placed = origins.get(r.id);
+    return placed ? `On Track ${trackName(placed.track)}, in its header and the Mixer` : 'Set on its Track in the Mixer once added; strokes set the loudness here';
+  }
+  // The sound drawer of the compared Part: a row per sound, a column per stroke. A cell says, before it is played,
   // whether that stroke is heard as Hit with that sound, is silence, or cannot be prepared; audition-only sounds say
   // that they cannot become a Track.
   function compareMarkup() {
     const i = compareIndex(), r = value.rings[i], running = playing();
     const rows = [{id: '', name: 'Click', kind: CLICK_KIND, graph: true, click: true}, ...(library || [])].map(item => {
       const entry = item.id ? sounds.get(item.id) : null, failed = entry?.state === 'error', loading = entry?.state === 'loading';
-      const notes = [item.click ? 'Metronome tone' : item.graph ? item.kind.label : 'Audition only: it cannot become a percussion Track', item.id === compare.original ? 'now on this Ring' : ''].filter(Boolean);
+      const notes = [item.click ? 'Metronome tone' : item.graph ? item.kind.label : 'Audition only: it cannot become a percussion Track', item.id === compare.original ? 'now on this Part' : ''].filter(Boolean);
       const status = failed ? `Could not be prepared: ${entry.error}` : loading ? 'Preparing…' : '';
       const cells = STROKES.map(st => {
         const fit = fitOf(item.id, st, r), chosen = compare.sound === item.id && compare.stroke === st, waiting = compare.sound === item.id && compare.pending === st && loading;
@@ -813,20 +829,20 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     }).join('');
     const changedSound = compare.sound !== compare.original, name = soundLabel(compare.sound);
     return `<section class="beat-compare ${tone(r)}" data-beat-compare data-ring="${i}" ${compare.silence ? 'data-compare-silence' : ''} aria-labelledby="beat-compare-title">
-      <h3 class="beat-heading beat-settings-title" id="beat-compare-title"><i class="beat-swatch" aria-hidden="true"></i><span>Compare sounds · Ring ${i + 1}</span>
-        <button type="button" class="icon-only beat-compare-close" data-beat="compare-cancel" aria-label="Close and keep ${escape(soundLabel(compare.original))}" title="Close (Esc): the Ring keeps its sound">${icon('close')}</button></h3>
-      <p class="beat-compare-hint" data-compare-mode="${running ? 'loop' : 'once'}">${running ? `Each choice plays in the running loop, on Ring ${i + 1} only.` : 'Each choice plays once; play the loop to compare in the rhythm.'}</p>
+      <h3 class="beat-heading beat-settings-title" id="beat-compare-title"><i class="beat-swatch" aria-hidden="true"></i><span>Compare sounds · Part ${i + 1}</span>
+        <button type="button" class="icon-only beat-compare-close" data-beat="compare-cancel" aria-label="Close and keep ${escape(soundLabel(compare.original))}" title="Close (Esc): the Part keeps its sound">${icon('close')}</button></h3>
+      <p class="beat-compare-hint" data-compare-mode="${running ? 'loop' : 'once'}">${running ? `Each choice plays in the running loop, on Part ${i + 1} only.` : 'Each choice plays once; play the loop to compare in the rhythm.'}</p>
       ${library ? '' : `<p class="muted">${escape(libraryError || 'Listing the percussion sounds…')}</p>`}
       <p class="beat-compare-status" role="status" data-compare-status>${escape(compare.status)}</p>
       <div class="beat-compare-actions">
-        <button type="button" class="primary" data-beat="compare-apply" ${changedSound ? '' : 'disabled'} title="${escape(changedSound ? `Ring ${i + 1} plays ${name} from now on` : `Ring ${i + 1} already plays ${name}`)}">${icon('apply')}<span class="label-text">${escape(changedSound ? `Use ${name}` : 'Apply')}</span></button>
+        <button type="button" class="primary" data-beat="compare-apply" ${changedSound ? '' : 'disabled'} title="${escape(changedSound ? `Part ${i + 1} plays ${name} from now on` : `Part ${i + 1} already plays ${name}`)}">${icon('apply')}<span class="label-text">${escape(changedSound ? `Use ${name}` : 'Apply')}</span></button>
         <button type="button" data-beat="compare-cancel">${icon('close')}<span class="label-text">Cancel</span></button></div>
-      <div class="beat-compare-grid" role="grid" aria-label="${escape(`Sounds and strokes for Ring ${i + 1}`)}" aria-rowcount="${(library?.length || 0) + 2}">
+      <div class="beat-compare-grid" role="grid" aria-label="${escape(`Sounds and strokes for Part ${i + 1}`)}" aria-rowcount="${(library?.length || 0) + 2}">
         <div role="row" class="beat-compare-head"><span role="columnheader">Sound</span>${STROKES.map(st => `<span role="columnheader" title="${escape(STROKE_LABELS[st])}">${icon(st)}<span class="label-text">${escape(STROKE_LABELS[st])}</span></span>`).join('')}</div>
         ${rows}</div>
       <h3 class="beat-heading">Draw with</h3>${strokesMarkup('Draw with')}</section>`;
   }
-  // The patterns of the tried Ring, each with its steps drawn small: one that does not fit the loop says why, stays
+  // The patterns of the tried Part, each with its steps drawn small: one that does not fit the loop says why, stays
   // focusable and plays nothing.
   function patternsMarkup() {
     const i = trialIndex(), r = value.rings[i], c = cycle(), running = playing(), tried = candidate();
@@ -840,14 +856,14 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     const label = trial.pattern ? patternLabel(trial.pattern) : '';
     const status = trial.status || (trial.pattern && !tried ? `${label} does not fit ${c.bars} bar${c.bars === 1 ? '' : 's'} of ${c.signature}.` : '');
     return `<section class="beat-compare beat-patterns ${tone(r)}" data-beat-patterns data-ring="${i}" aria-labelledby="beat-patterns-title">
-      <h3 class="beat-heading beat-settings-title" id="beat-patterns-title"><i class="beat-swatch" aria-hidden="true"></i><span>Patterns · Ring ${i + 1}</span>
-        <button type="button" class="icon-only beat-compare-close" data-beat="patterns-cancel" aria-label="${escape(`Close and keep the steps of Ring ${i + 1}`)}" title="Close (Esc): the Ring keeps its steps">${icon('close')}</button></h3>
-      <p class="beat-compare-hint" data-patterns-mode="${running ? 'loop' : 'start'}">${running ? `Each pattern plays in the running loop on Ring ${i + 1}, with the other Rings.` : 'Choosing a pattern starts the loop, so you hear it with the other Rings.'} ${escape(`♩ ${Math.round(c.tempo * 100) / 100} · ${c.signature} · ${c.bars} bar${c.bars === 1 ? '' : 's'}`)}</p>
+      <h3 class="beat-heading beat-settings-title" id="beat-patterns-title"><i class="beat-swatch" aria-hidden="true"></i><span>Patterns · Part ${i + 1}</span>
+        <button type="button" class="icon-only beat-compare-close" data-beat="patterns-cancel" aria-label="${escape(`Close and keep the steps of Part ${i + 1}`)}" title="Close (Esc): the Part keeps its steps">${icon('close')}</button></h3>
+      <p class="beat-compare-hint" data-patterns-mode="${running ? 'loop' : 'start'}">${running ? `Each pattern plays in the running loop on Part ${i + 1}, with the other Parts.` : 'Choosing a pattern starts the loop, so you hear it with the other Parts.'} ${escape(`♩ ${Math.round(c.tempo * 100) / 100} · ${c.signature} · ${c.bars} bar${c.bars === 1 ? '' : 's'}`)}</p>
       <p class="beat-compare-status" role="status" data-patterns-status>${escape(status)}</p>
       <div class="beat-compare-actions">
-        <button type="button" class="primary" data-beat="patterns-apply" ${tried ? '' : 'disabled'} title="${escape(tried ? `Ring ${i + 1} takes ${label}; Undo takes it back` : 'Choose a pattern first')}">${icon('apply')}<span class="label-text">${escape(tried ? `Use ${label}` : 'Apply')}</span></button>
+        <button type="button" class="primary" data-beat="patterns-apply" ${tried ? '' : 'disabled'} title="${escape(tried ? `Part ${i + 1} takes ${label}; Undo takes it back` : 'Choose a pattern first')}">${icon('apply')}<span class="label-text">${escape(tried ? `Use ${label}` : 'Apply')}</span></button>
         <button type="button" data-beat="patterns-cancel">${icon('close')}<span class="label-text">Cancel</span></button></div>
-      <ul class="beat-pattern-list" aria-label="${escape(`Patterns for Ring ${i + 1}`)}">${items}</ul></section>`;
+      <ul class="beat-pattern-list" aria-label="${escape(`Patterns for Part ${i + 1}`)}">${items}</ul></section>`;
   }
   function paintCompareState() {
     const drawer = host?.querySelector('[data-beat-compare]');
@@ -868,14 +884,14 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   function trackSelect(r, index, chosen) {
     const item = soundItem(choices.get(r.id));
     const fresh = item?.graph ? {value: '', label: `New Track · ${item.name}`, glyph: item.kind.glyph, kind: item.kind.id, detail: 'A new percussion Track playing this sound'}
-      : {value: '', label: 'New Track · choose a percussion sound', glyph: 'percussion', kind: 'percussion', detail: 'Give the Ring a percussion Sound Object first'};
+      : {value: '', label: 'New Track · choose a percussion sound', glyph: 'percussion', kind: 'percussion', detail: 'Give the Part a percussion Sound Object first'};
     const tracks = percussionTracks(detail.project).map(track => {
       const kind = trackSoundKind(detail.project, detail.project.tracks.find(entry => entry.id === track.id));
       return {value: track.id, label: track.name, glyph: kind?.glyph || 'percussion', kind: kind?.id || 'percussion', detail: kind ? `${kind.label} · percussion Track` : 'Percussion Track'};
     });
-    return glyphSelectMarkup({name: 'beat-track', ring: index, label: `Track for Ring ${index + 1}`, value: chosen, groups: [{label: '', options: [fresh]}, {label: 'Percussion Tracks', options: tracks}]});
+    return glyphSelectMarkup({name: 'beat-track', ring: index, label: `Track for Part ${index + 1}`, value: chosen, groups: [{label: '', options: [fresh]}, {label: 'Percussion Tracks', options: tracks}]});
   }
-  // The sounding Rings that would need a new Track but play the Click or an audition-only sound, each with what it plays
+  // The sounding Parts that would need a new Track but play the Click or an audition-only sound, each with what it plays
   // and the percussion Sound Object to offer in its place.
   function missingSounds() {
     const wanted = editing ? soundingRings(value).filter(({index}) => needsTrack(index)) : soundingRings(value);
@@ -886,14 +902,14 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       return {index, plays: item ? item.name : 'the Click', offer};
     });
   }
-  const ringList = indices => indices.map(i => `Ring ${i + 1}`).join(indices.length === 2 ? ' and ' : ', ');
+  const ringList = indices => indices.map(i => `Part ${i + 1}`).join(indices.length === 2 ? ' and ' : ', ');
   function missingMarkup({index, plays, offer}) {
     const loading = !library && !libraryError;
     return `<p class="beat-missing" data-beat-missing="${index}">${icon('warn')}<span>Plays ${escape(plays)}, which sounds only in this audition.${loading ? ' Listing the percussion sounds…' : offer ? '' : ' No percussion Sound Object yet: make one in Sound Lab, or choose a percussion Track.'}</span>
-      ${offer ? `<button type="button" data-beat="use-sound" data-ring="${index}" data-value="${escape(offer.id)}" title="${escape(`Ring ${index + 1} plays ${offer.name} and becomes a new percussion Track`)}">${icon(offer.kind.glyph)}<span class="label-text">Use ${escape(offer.name)}</span></button>` : ''}
-      <button type="button" data-beat="choose-sound" data-ring="${index}" title="${escape(`Open the sound list of Ring ${index + 1}`)}">${icon('list')}<span class="label-text">Choose a sound</span></button></p>`;
+      ${offer ? `<button type="button" data-beat="use-sound" data-ring="${index}" data-value="${escape(offer.id)}" title="${escape(`Part ${index + 1} plays ${offer.name} and becomes a new percussion Track`)}">${icon(offer.kind.glyph)}<span class="label-text">Use ${escape(offer.name)}</span></button>` : ''}
+      <button type="button" data-beat="choose-sound" data-ring="${index}" title="${escape(`Open the sound list of Part ${index + 1}`)}">${icon('list')}<span class="label-text">Choose a sound</span></button></p>`;
   }
-  // Draft or placed: the Rings are only in this page until Add, then they are the song's Clips.
+  // Draft or placed: the Parts are only in this page until Add, then they are the song's Clips.
   function stateMarkup(start) {
     return editing
       ? `<p class="beat-state placed" data-beat-state="placed">${icon('pin')}<span><strong>Placed</strong> · in the song at ${escape(where(start))}; Update writes it again.</span></p>`
@@ -906,15 +922,15 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       if (!r.cells.some(cell => cell === 'hit' || cell === 'accent') && !origins.has(r.id)) return '';
       const placed = origins.get(r.id);
       if (placed) {
-        return `<li data-beat-target="${index}"><span class="beat-ring-name">Ring ${index + 1}</span><span class="beat-target-text">${r.muted ? 'muted: left as it is' : `${escape(placed.source?.name || 'its Pattern')} r${placed.revision}`}</span></li>`;
+        return `<li data-beat-target="${index}"><span class="beat-ring-name">Part ${index + 1}</span><span class="beat-target-text">${r.muted ? 'muted: left as it is' : `${escape(placed.source?.name || 'its Pattern')} r${placed.revision}`}</span></li>`;
       }
       if (r.muted) return '';
       const need = missing.find(m => m.index === index);
-      return `<li data-beat-target="${index}"${need ? ' class="missing"' : ''}><span class="beat-ring-name">Ring ${index + 1}</span>${trackSelect(r, index, chosenTrack(r, index))}${need ? missingMarkup(need) : ''}</li>`;
+      return `<li data-beat-target="${index}"${need ? ' class="missing"' : ''}><span class="beat-ring-name">Part ${index + 1}</span>${trackSelect(r, index, chosenTrack(r, index))}${need ? missingMarkup(need) : ''}</li>`;
     }).join('');
     const reach = placementReach({beats: c.beats, anchor: start, arrangement: detail.project.beats, repeats: editing ? 1 : repeats});
-    const blocked = compare ? `Apply or cancel the sound comparison of Ring ${compareIndex() + 1} to ${editing ? 'update' : 'add'} the rhythm.`
-      : trial ? `Apply or cancel the pattern of Ring ${trialIndex() + 1} to ${editing ? 'update' : 'add'} the rhythm.`
+    const blocked = compare ? `Apply or cancel the sound comparison of Part ${compareIndex() + 1} to ${editing ? 'update' : 'add'} the rhythm.`
+      : trial ? `Apply or cancel the pattern of Part ${trialIndex() + 1} to ${editing ? 'update' : 'add'} the rhythm.`
       : missing.length ? `Choose a percussion sound or Track for ${ringList(missing.map(m => m.index))} to ${editing ? 'update' : 'add'} the rhythm.` : '';
     const others = new Set([...origins.values()].flatMap(o => o.others).map(id => detail.project.clips.find(clip => clip.id === id)?.start)).size;
     const actions = editing
@@ -952,7 +968,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     host.innerHTML = `<div class="beat-maker" data-beat-maker ${compare || trial ? 'data-comparing' : ''}>
       ${rhythmMarkup()}
       <div class="beat-centre" data-beat-centre>${circleMarkup()}</div>
-      <section class="beat-panel beat-side" data-beat-side aria-label="Audition, the selected Ring and arrangement">
+      <section class="beat-panel beat-side" data-beat-side aria-label="Audition, the selected Part and arrangement">
         <div class="beat-transport" data-beat-transport role="group" aria-label="Audition">${transportMarkup()}</div>
         ${compare ? compareMarkup() : trial ? patternsMarkup() : settingsMarkup()}
         ${arrangeMarkup()}</section></div>`;
@@ -1003,13 +1019,13 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     else if (action === 'add-ring') addRing();
     else if (action === 'duplicate') duplicate(index);
     else if (action === 'remove') removeRing(index);
-    else if (action === 'mute') { setRing(index, {...value.rings[index], muted: !value.rings[index].muted}); changed(`Ring ${index + 1} ${value.rings[index].muted ? 'muted' : 'sounds again'}.`); }
-    else if (action === 'solo') { setRing(index, {...value.rings[index], soloed: !value.rings[index].soloed}); changed(`Ring ${index + 1} ${value.rings[index].soloed ? 'soloed: only soloed Rings play in the audition' : 'no longer soloed'}.`); }
-    else if (action === 'steps') { setRing(index, resize(value.rings[index], value.rings[index].steps + Number(target.dataset.value))); changed(`Ring ${index + 1} has ${value.rings[index].steps} steps.`); }
+    else if (action === 'mute') { setRing(index, {...value.rings[index], muted: !value.rings[index].muted}); changed(`Part ${index + 1} ${value.rings[index].muted ? 'muted' : 'sounds again'}.`); }
+    else if (action === 'solo') { setRing(index, {...value.rings[index], soloed: !value.rings[index].soloed}); changed(`Part ${index + 1} ${value.rings[index].soloed ? 'soloed: only soloed Parts play in the audition' : 'no longer soloed'}.`); }
+    else if (action === 'steps') { setRing(index, resize(value.rings[index], value.rings[index].steps + Number(target.dataset.value))); changed(`Part ${index + 1} has ${value.rings[index].steps} steps.`); }
   }
   function onChange(event) {
     const target = event.target, index = Number(target.dataset.ring);
-    if (target.name === 'beat-steps') { setRing(index, resize(value.rings[index], target.value)); changed(`Ring ${index + 1} has ${value.rings[index].steps} steps.`); }
+    if (target.name === 'beat-steps') { setRing(index, resize(value.rings[index], target.value)); changed(`Part ${index + 1} has ${value.rings[index].steps} steps.`); }
     else if (target.name === 'beat-bars') { value = {...value, bars: Number(target.value)}; changed(`The loop is ${value.bars} bar${value.bars === 1 ? '' : 's'} long.`); }
     else if (target.name === 'beat-song') {
       withSong = target.checked;
@@ -1042,7 +1058,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     if (refused) { message = refused; paint(); return; }
     setRing(index, next);
     cursor = {ring: index, step: Math.min(cursor.step, next.steps - 1)};
-    changed(`Ring ${index + 1} is ${wanted}: ${next.steps} steps.`);
+    changed(`Part ${index + 1} is ${wanted}: ${next.steps} steps.`);
   }
   function closeCompare() {
     const index = compareIndex(), opener = compare?.opener;
@@ -1050,7 +1066,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     paint();
     if (opener === 'centre') host?.querySelector('.beat-compare-hit')?.focus({preventScroll: true}); else focusOpener(index);
   }
-  // In the drawer the arrow keys move between cells (Home and End along a row) and Esc closes it, the Ring unchanged.
+  // In the drawer the arrow keys move between cells (Home and End along a row) and Esc closes it, the Part unchanged.
   function onCompareKey(event) {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeCompare(); return; }
     const cell = event.target.closest?.('[data-beat=audition]');
@@ -1088,7 +1104,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     };
     const keys = {
       ArrowRight: () => move(i, (s + 1) % r.steps), ArrowLeft: () => move(i, (s - 1 + r.steps) % r.steps),
-      ArrowUp: () => across(-1), ArrowDown: () => across(1), Home: () => move(i, 0), End: () => move(i, r.steps - 1),
+      ArrowUp: () => across(1), ArrowDown: () => across(-1), Home: () => move(i, 0), End: () => move(i, r.steps - 1),
       Enter: () => applyStroke(i, s), ' ': () => applyStroke(i, s), Delete: () => { if (r.cells[s] !== 'rest') applyStroke(i, s, r.cells[s]); },
       Backspace: () => { if (r.cells[s] !== 'rest') applyStroke(i, s, r.cells[s]); },
     };
@@ -1114,7 +1130,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       await prepareChosen();
     },
     setDetail(next) { adopt(next); edited(); paint(); },
-    // The + menu (target: '' or 'track:ID' for the first Ring) or a placed rhythm's Clip (edit: its id).
+    // The + menu (target: '' or 'track:ID' for the first Part) or a placed rhythm's Clip (edit: its id).
     begin({target: chosen = '', edit = null} = {}) {
       cancelCompare('');
       cancelPatterns('');

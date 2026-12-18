@@ -117,7 +117,7 @@ async function main() {
     await settle();
     check('Rings on the click wait for a percussion sound, with an offer per Ring, and Add is disabled', await page.isDisabled(`${B} [data-beat=add]`)
       && (await page.textContent(`${B} [data-beat-missing="0"]`)).includes('Plays the Click') && await page.locator(`${B} [data-beat-missing] [data-beat=use-sound]`).count() === 2
-      && (await page.textContent(`${B} [data-beat-blocked]`)).includes('Ring 1 and Ring 2') && (await inspect(project)).revision === empty.revision);
+      && (await page.textContent(`${B} [data-beat-blocked]`)).includes('Part 1 and Part 2') && (await inspect(project)).revision === empty.revision);
 
     await choose(0, 'graph-low-punch');
     await choose(1, 'graph-paper-snap');
@@ -140,7 +140,7 @@ async function main() {
       && p1.track_context.every(c => c.roles.includes('percussion') && c.pitchedness === 'unpitched') && p1.tracks.map(t => t.name).join() === 'Low Punch,Paper Snap', JSON.stringify(p1.tracks.map(t => t.name)));
     check('each Track plays its Sound Object as a sampler at its own pitch', p1.tracks.every(t => { const i = p1.instruments.find(x => x.id === t.instrument); return i.engine === 'sfizz' && i.sample_pitch.mode === 'native'; }));
     check('the arrangement was extended by exactly the loop', p1.beats === 8 && p1.sections.length === 2, `${p1.beats}`);
-    const kick = p1.patterns.find(x => x.name === 'Beat · Ring 1'), hats = p1.patterns.find(x => x.name === 'Beat · Ring 2');
+    const kick = p1.patterns.find(x => x.name === 'Beat · Part 1'), hats = p1.patterns.find(x => x.name === 'Beat · Part 2');
     check('Ring 1 is a Pattern of four trigger Events on the beats, accents louder', kick.duration === 4 && kick.events.map(e => e.beat).join() === '0,1,2,3'
       && kick.events.every(e => e.kind === 'trigger' && e.duration === 1 && e.key === 36) && kick.events[0].velocity > kick.events[1].velocity, JSON.stringify(kick.events));
     check('Ring 2 is eight eighth-note triggers', hats.events.map(e => e.beat).join() === '0,0.5,1,1.5,2,2.5,3,3.5' && hats.events.every(e => e.duration === 0.5 && e.kind === 'trigger'));
@@ -223,7 +223,7 @@ async function main() {
     const hatsNow = p3.patterns.filter(x => x.id === hatSecond.pattern).sort((a, b) => a.revision - b.revision);
     const latest = hatsNow.at(-1);
     check('Update writes one revision: the next revision of the changed Ring only', p3.revision === beforeUpdate.project.revision + 1 && hatsNow.length === 2
-      && p3.patterns.filter(x => x.id === kickSecond.pattern).length === 1 && (await message()).includes('Ring 1 unchanged'), await message());
+      && p3.patterns.filter(x => x.id === kickSecond.pattern).length === 1 && (await message()).includes('Part 1 unchanged'), await message());
     check('the new revision rests step 4 and holds step 5 into step 6', latest.events.map(e => `${e.beat}:${e.duration}`).join() === '0:0.5,0.5:0.5,1:0.5,2:1,3:0.5,3.5:0.5', JSON.stringify(latest.events));
     const original = hatsNow[0].events.map(e => e.id);
     check('every Event still struck at its onset keeps its identity in the new revision (the held one too)', latest.events.every(e => original.includes(e.id)) && latest.events.length === 6, JSON.stringify(latest.events.map(e => e.id)));
