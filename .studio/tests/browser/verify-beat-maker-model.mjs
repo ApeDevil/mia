@@ -243,6 +243,31 @@ try {
     && model.timingOf({bars: 1, rings: [in44.offbeat.ring]}, map, 0).events.every(e => !e.accent && near(e.onset % 1, .5)));
   check('an unknown pattern is refused', Boolean(model.ringPattern('waltz', base, cycleIn(4, 4)).refused));
 
+  // ---- One step (issue 191): inspected, set, lengthened, drawn and undone without touching its neighbours.
+  const eight = model.ring({id: 'r1', steps: 8, hits: [0, 3, 6], accents: [3], holds: [1]});
+  const c44 = model.cycleOf(map, 0, 1), facts = model.stepFacts(eight, 3, c44);
+  check('a step says where it falls: bar, count and beats into the bar', facts.bar === 1 && facts.counted === '2&' && near(facts.beatInBar, 1.5) && near(facts.step, .5), JSON.stringify(facts));
+  check('an accented step is a hit with emphasis at velocity 124', facts.base === 'hit' && facts.accent && facts.velocity === model.VELOCITY.accent);
+  const heldFacts = model.stepFacts(eight, 1, c44);
+  check('a held step names its stroke, its velocity and the stroke length', heldFacts.base === 'hold' && heldFacts.stroke === 0 && heldFacts.length === 2 && heldFacts.room === 3 && near(heldFacts.gate, 1) && heldFacts.velocity === model.VELOCITY.hit);
+  const restFacts = model.stepFacts(eight, 5, c44);
+  check('a rest is silent and has no stroke', restFacts.stroke === -1 && restFacts.velocity === 0 && restFacts.length === 0);
+  check('the second bar of a two-bar loop is named', model.stepFacts(model.ring({id: 'r', steps: 8}), 5, model.cycleOf(map, 0, 2)).bar === 2);
+  check('setting a step to what it has changes nothing (the same object)', model.setCell(eight, 0, 'hit').ring === eight);
+  const rested = model.setCell(eight, 3, 'rest').ring;
+  check('setting one step changes that step only', same(model.cellChanges(eight, rested), [[3, 'accent', 'rest']]));
+  check('Hold after a rest is refused when set', Boolean(model.setCell(eight, 5, 'hold').refused) && Boolean(model.setCell(eight, 0, 'hold').refused));
+  const longer = model.setLength(eight, 0, 3).ring;
+  check('a stroke lengthens up to the next stroke and no further', codes(longer) === codes(eight).slice(0, 2) + '-' + codes(eight).slice(3) && Boolean(model.setLength(eight, 0, 4).refused));
+  check('shortening turns its holds into rests and leaves other strokes', same(model.cellChanges(eight, model.setLength(eight, 0, 1).ring), [[1, 'hold', 'rest']]));
+  check('only a struck step has a length', Boolean(model.setLength(eight, 5, 2).refused));
+  check('a drag adds unless its first step already has the stroke', model.drawAction('rest', 'hit') === 'add' && model.drawAction('hit', 'hit') === 'erase' && model.drawAction('accent', 'hit') === 'add'
+    && model.drawCell('erase', 'hit') === 'rest' && model.drawCell('add', 'accent') === 'accent');
+  const changes = model.cellChanges(eight, rested), later = model.setCell(rested, 6, 'rest').ring;
+  const undone = model.revertCells(later, changes);
+  check('undo writes back only the steps its edit changed', undone.cells[3] === 'accent' && undone.cells[6] === 'rest' && same(model.revertCells(undone, changes, 2).cells, later.cells));
+  check('a different step count has no cell changes', model.cellChanges(eight, model.resize(eight, 4)) === null);
+
   console.log(JSON.stringify({ok: true, checks: results.length}, null, 1));
 } catch (error) {
   console.log(JSON.stringify({ok: false, error: error.message, results}, null, 1));

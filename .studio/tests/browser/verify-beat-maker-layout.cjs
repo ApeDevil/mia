@@ -136,6 +136,7 @@ async function main() {
     const cells = async ring => (await beats('rhythm')).rings[ring].cells;
     await open(page, song);
     await page.click(`${B} [data-beat=preset][data-value=straight]`);
+    await page.click(`${B} [data-beat=tool][data-value=draw]`);
     await settle();
 
     await page.focus(step(1, 0));

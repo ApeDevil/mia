@@ -119,10 +119,12 @@ async function main() {
     check('auditioning changes neither the Ring’s sound, its steps nor the drawing stroke', (await beats('choices')).r1 === 'graph-low-punch' && same(await beats('rhythm'), before) && await beats('stroke') === 'hit');
     check('Add waits while the drawer is open', await page.isDisabled(`${B} [data-beat=add]`) && /Apply or cancel/.test(await page.textContent(`${B} [data-beat-blocked]`)));
     // Drawing on the circle stays independent: the drawer's stroke is only heard.
+    await page.click(`${B} [data-beat=tool][data-value=draw]`);
     await page.click(`${B} .beat-step[data-ring="0"][data-step="1"]`);
     await settle();
     check('a click on a step while comparing draws with the circle’s own stroke', (await beats('rhythm')).rings[0].cells[1] === 'rest' && (await beats('compare')).stroke === 'accent');
     await page.click(`${B} .beat-step[data-ring="0"][data-step="1"]`);
+    await page.click(`${B} [data-beat=tool][data-value=select]`);
     await settle();
     await page.click(`${D} [data-beat=compare-cancel]:not(.beat-compare-close)`);
     await settle();

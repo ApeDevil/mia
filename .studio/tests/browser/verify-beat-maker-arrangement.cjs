@@ -213,6 +213,7 @@ async function main() {
       && rhythm.rings.map(r => r.steps).join() === '4,8' && rhythm.rings[0].cells.join() === 'accent,hit,accent,hit' && opened.origins.every(o => o.others.length === 1), JSON.stringify(opened));
     check('the sounds of the Rings come back from their Patterns', JSON.stringify(Object.values(await beats('choices'))) === '["graph-low-punch","graph-paper-snap"]', JSON.stringify(await beats('choices')));
     check('a placed rhythm keeps its length while open', await page.isDisabled(`${B} [name=beat-bars]`));
+    await page.click(`${B} [data-beat=tool][data-value=draw]`);
     await stepClick(1, 3);
     await page.click(`${B} [data-beat=stroke][data-value=hold]`);
     await stepClick(1, 5);

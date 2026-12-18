@@ -128,6 +128,7 @@ async function main() {
     await shot('straight');
 
     // ---- Editing ----------------------------------------------------------------------------------------------
+    await page.click(`${B} [data-beat=tool][data-value=draw]`);
     await clickStep(1, 1);
     check('clicking a struck step with Hit rests it', (await cells(1))[1] === 'rest' && (await page.getAttribute(step(1, 1), 'aria-pressed')) === 'false');
     await clickStep(1, 1);

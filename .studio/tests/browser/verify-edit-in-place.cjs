@@ -229,6 +229,7 @@ async function main() {
     const editing = await page.evaluate(() => globalThis.miaDockProbe.beats.editing());
     check('a placed rhythm opens in the Beat Maker, not the detail editor', (await page.evaluate(() => globalThis.miaDockProbe.state().tool)) === 'beats'
       && editing?.origins?.some(o => o.clip) && !(await editorOpen()), JSON.stringify(editing));
+    await page.click('#creative-dock [data-beat=tool][data-value=draw]');
     await page.click('#creative-dock .beat-step[data-ring="0"][data-step="2"] .beat-hit-area');
     await settle();
     const draft = await page.evaluate(() => globalThis.miaDockProbe.beats.rhythm());
