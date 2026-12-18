@@ -68,7 +68,7 @@ async function main() {
     const expanded = [...row.querySelectorAll('[data-tool-tab]')].filter(n => n.getAttribute('aria-expanded') === 'true').map(n => n.dataset.toolTab);
     const shownPanels = Object.entries(PANELS).filter(([, s]) => { const n = document.querySelector(s); return n && n.getClientRects().length && !n.classList.contains('collapsed'); }).map(([id]) => id);
     const active = expanded[0] && row.querySelector(`[data-tool-tab=${expanded[0]}]`), panel = expanded[0] && document.querySelector(PANELS[expanded[0]]);
-    return {row: box(row), timeline: box(document.getElementById('arrangement-scroll')), song: box(document.getElementById('song-transport')),
+    return {row: box(row), timeline: box(document.getElementById('arrangement-scroll')), song: box(document.querySelector('#song-transport > .song-transport-controls')),
       transport: box(document.querySelector('.transport')), centre: box(document.querySelector('.studio-center')), expanded, shownPanels,
       panel: box(panel), separator: row.querySelector('[data-resize]')?.dataset.resize || null,
       tones: active && panel ? [getComputedStyle(active).backgroundColor, getComputedStyle(panel).backgroundColor] : null,
@@ -130,8 +130,8 @@ async function main() {
       check(`${label}: one Tools toolbar of six tabs in three groups`, row.role === 'toolbar' && row.name === 'Tools' && JSON.stringify(row.names) === JSON.stringify(LABELS)
         && row.groups === 'keyboard microphone beats | editor sample | mixer', JSON.stringify(row));
       let now = await facts();
-      check(`${label}: collapsed, the row stays directly above the Monitor under the Timeline, below the song transport`, now.row && now.timeline && now.song
-        && now.song.bottom <= now.timeline.top + 1 && Math.abs(now.row.top - now.timeline.bottom) <= 2 && now.row.bottom <= now.transport.top + 1
+      check(`${label}: collapsed, the row stays directly above the bottom transport under the Timeline, the song controls in that transport`, now.row && now.timeline && now.song
+        && now.song.top >= now.transport.top - 1 && now.song.bottom <= now.transport.bottom + 1 && Math.abs(now.row.top - now.timeline.bottom) <= 2 && now.row.bottom <= now.transport.top + 1
         && Math.abs(now.row.bottom - now.centre.bottom) <= 2 && !now.expanded.length && !now.separator, JSON.stringify(now));
       await shot('collapsed');
       for (const id of TABS) {
@@ -163,7 +163,7 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('.studio-center')?.classList.contains('editor-maximized'));
     await settle(200);
     now = await facts();
-    check('a double-click opens the Clip Editor maximized: the Timeline hides, the row and the song transport stay', now.expanded[0] === 'editor' && !now.timeline && now.row && now.song
+    check('a double-click opens the Clip Editor maximized: the Timeline hides, the row and the bottom song transport stay', now.expanded[0] === 'editor' && !now.timeline && now.row && now.song
       && now.maximized.includes('editor'), JSON.stringify(now));
     await page.dblclick(tab('editor'));
     await page.waitForFunction(() => document.querySelector('.studio-center') && !document.querySelector('.studio-center').classList.contains('editor-maximized'));

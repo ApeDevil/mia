@@ -67,7 +67,7 @@ def test_sample_lab_in_studio_is_the_lab_module_and_owns_the_inspector_while_ope
 
 def test_the_row_survives_focus_and_takes_its_panel_tone():
     css = (UI / "style.css").read_text()
-    assert ":not(.creative-dock):not(.song-transport):not(.tool-row) { display:none }" in css
+    assert ":not(.creative-dock):not(.tool-row) { display:none }" in css
     assert ".tool-tab[aria-expanded=true] {" in css and "background:var(--area-base)" in css.split(".tool-tab[aria-expanded=true] {", 1)[1].split("}", 1)[0]
     tokens = (UI / "tokens.css").read_text()
     assert tokens.count("--area-sample:") == 2 and "[data-area=sample] { --area-base:var(--area-sample); }" in tokens

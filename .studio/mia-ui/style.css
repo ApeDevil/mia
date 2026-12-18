@@ -1607,7 +1607,7 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .glyph-option[aria-disabled=true] { opacity:.5; cursor:default }
 /* studio-layout.js shares the centre's height between the arrangement and the open tool; Focus gives the tool all. */
 .studio-center:has(> .creative-dock) > .arrangement-scroll { min-height:0 }
-.studio-center.tool-focused > :not(.creative-dock):not(.song-transport):not(.tool-row) { display:none }
+.studio-center.tool-focused > :not(.creative-dock):not(.tool-row) { display:none }
 .resize-handle:focus-visible { outline-offset:-2px }
 @media (max-width:880px) {
   .dock-insert output { display:none }
@@ -1866,8 +1866,19 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .review-inspector .facts dt { flex:none; overflow-wrap:normal }
 .review-inspector .facts dd { min-width:0 }
 
-/* Song transport above the timeline. */
-.song-transport { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2) var(--space-3); padding:var(--bar-pad); border-bottom:1px solid var(--border); background:var(--area-base); min-width:0 }
+/* Studio's one transport: the song controls join the bottom bar around its seek bar and volume. */
+.shell:has(> .transport[data-studio]) { grid-template-rows:40px minmax(0,1fr) auto }
+.song-slot, .song-transport { display:contents }
+.transport[data-studio] { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2) var(--space-3); min-height:52px; padding:var(--space-2) var(--space-3); overflow:visible }
+.transport[data-studio] > :is(.transport-source,.transport-controls), .transport[data-studio] .seek-group output { display:none }
+.song-transport > * { order:6 }
+.song-transport > .song-transport-controls { order:1 }
+.song-transport > .song-readout { order:2 }
+.song-transport > .song-meta { order:3 }
+.transport[data-studio] .seek-group { order:4; flex:4 1 180px; grid-template-columns:minmax(16px,1fr) }
+.transport[data-studio] :is(#monitor,.volume) { order:5 }
+.transport[data-studio] .volume { flex:0 1 120px; min-width:68px }
+.transport .toolbar-menu > .toolbar-popover { inset-block:auto calc(100% + 6px); inset-inline:auto 0 }
 .song-transport-controls { display:flex; gap:var(--space-1) }
 .song-transport-controls button { min-height:var(--control-compact); padding:var(--pad-compact) }
 .song-transport-controls .song-play:not(:disabled) { background:var(--action-bg); color:var(--action-ink); border-color:var(--action-bg); padding-inline:var(--space-3) }

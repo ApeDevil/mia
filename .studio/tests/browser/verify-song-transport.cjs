@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The song transport: a synthetic one-bar project at 96 BPM in 4/4 grows to two percussion
-// Rings × 8 placements; Studio's song transport above the timeline plays the current revision live without rendering.
+// Rings × 8 placements; Studio's one transport, in the bottom bar, plays the current revision live without rendering.
 // A probe on the song's output measures every stroke's onset against the Tempo Map; a Clip removed while playing
 // stops sounding from that moment with no Event doubled; Space, Home and Escape act as documented; the Beat Maker
 // preview and the rendered Monitor are named apart; startup and edit-to-audio delays are measured. Run against a
@@ -110,8 +110,14 @@ async function main() {
     const idle = await report();
     check('both Rings play live from the current revision: 64 Events, nothing silent', idle.events === 64 && idle.playable.length === 2 && idle.silent.length === 0
       && idle.sounds.every(s => s.state === 'ready' && s.family === 'Graph sample'), JSON.stringify(idle.sounds));
-    const bar = await page.$eval('#song-transport', node => node.getBoundingClientRect()), lanes = await page.$eval('#arrangement-scroll', node => node.getBoundingClientRect());
-    check('the song transport sits above the timeline, full width of it', bar.bottom <= lanes.top + 1 && bar.width >= lanes.width - 1 && bar.height > 0, JSON.stringify({bar, lanes}));
+    const bottom = await page.evaluate(() => {
+      const box = node => node.getBoundingClientRect(), footer = document.querySelector('.transport');
+      const plays = [...footer.querySelectorAll('button')].filter(node => node.getClientRects().length && /^Play\b/.test(node.getAttribute('aria-label') || ''));
+      return {footer: box(footer), lanes: box(document.getElementById('arrangement-scroll')), play: box(document.getElementById('song-play')),
+        seek: box(document.getElementById('seek')), plays: plays.map(node => node.id), inView: Boolean(document.querySelector('#view #song-play'))};
+    });
+    check('Studio has one transport, in the bottom bar under the timeline: one Play, the seek bar beside it', bottom.footer.top >= bottom.lanes.bottom - 1
+      && bottom.play.top >= bottom.footer.top - 1 && bottom.seek.width > 0 && JSON.stringify(bottom.plays) === '["song-play"]' && !bottom.inView, JSON.stringify(bottom));
     check('it offers Play, Stop, Return to start, position, length, tempo and meter',
       await page.isVisible('#song-play') && await page.isVisible('#song-stop') && await page.isVisible('#song-start')
       && await text('#song-clock') === '0:00.0 / 0:20.0' && await text('#song-source') === 'Song · live' && /no render needed/.test(await text('#song-state')));
@@ -219,8 +225,8 @@ async function main() {
     await settle(400);
     check('the Beat Maker preview is named as such, not as the song', (await page.getAttribute('#song-source', 'data-source')) === 'beats'
       && /Beat Maker preview · not the song/.test(await text('#song-source')) && !(await report()).playing);
-    const toolBar = await page.$eval('#song-transport', node => node.getBoundingClientRect().height);
-    check('the song transport stays above the timeline while a tool is open', toolBar > 0);
+    const toolBar = await page.$eval('#song-play', node => node.getBoundingClientRect().height);
+    check('the song transport stays in the bottom bar while a tool is open', toolBar > 0);
     await shot('beat-maker');
     await page.click('#song-play');
     await settle(400);

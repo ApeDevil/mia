@@ -985,7 +985,7 @@ function offerRender(){
   }
   transport.offer(state.tab==='Studio'&&state.detail?transportCue(state.detail):null,()=>{if(cueRender(0))transport.toggle();});
 }
-// The song transport above the timeline: one Play for the song across every tool, its position, tempo and
+// The Studio's one transport, in the bottom bar: Play for the song across every tool, its position, tempo and
 // meter, what the transport is playing now and whether this revision plays live.
 function songBar(detail){
   const render=detail.current_candidate||detail.newest_render;
@@ -1014,6 +1014,10 @@ function songBar(detail){
     <span id="song-source" class="badge song-source" role="status" data-source="idle">Song</span>
     <button type="button" id="song-monitor" data-action="song-monitor" ${render?'':'disabled'} title="${escape(monitorTitle(detail))}">${icon('master')}<span class="label-text">Monitor</span></button>
     <small id="song-state" class="song-state" data-song-state="">${escape(songPlayer.status.text||'')}</small></div>`;
+}
+function showSongBar(detail){
+  $('song-slot').innerHTML=detail?songBar(detail):'';
+  $('song-slot').closest('.transport').toggleAttribute('data-studio',Boolean(detail));
 }
 function monitorTitle(detail){
   const render=detail.current_candidate||detail.newest_render;
@@ -1123,7 +1127,7 @@ function paintSongPlaces(map){
   $('song-transport').dataset.loop=String(here.loop);
   if($('song-range-menu')?.open)return;
   for(const [name,value] of [['song-range-from',range?map.barOf(range.start).bar:''],['song-range-to',range?map.barOf(Math.max(range.start,range.end-1e-6)).bar:'']]){
-    const input=view.querySelector(`[name=${name}]`);
+    const input=document.querySelector(`[name=${name}]`);
     if(input&&document.activeElement!==input&&input.value!==String(value))input.value=String(value);
   }
 }
@@ -1264,7 +1268,7 @@ function studioFrame(projects, detail, production){
   return heading+`<div class="studio-body"><aside class="resource-panel" id="resource-panel" data-area="resources" ${panels.resources?'':'hidden'}>
     ${resizeHandle('resources')}<div class="section-heading"><h2>Resources</h2></div>
     <div id="resource-content">${resourceContent(detail)}</div></aside>
-    <div class="studio-center">${songBar(detail)}${composition.toolbar(detail)}
+    <div class="studio-center">${composition.toolbar(detail)}
     ${composition.arrange(detail)}
     <div class="tool-row" id="tool-row" role="toolbar" aria-label="Tools">${toolRowMarkup()}</div>
     <section class="detail-dock" id="detail-dock" data-area="notes" aria-label="Clip Editor" ${panels.editor?'':'hidden'}>
@@ -1354,6 +1358,7 @@ async function renderWorkspace(tab) {
   if(tab!=='Studio')void dock.leave();
   $('nav').innerHTML=destinations.map(([id,glyph])=>`<button type="button" data-action="nav" data-value="${id}" title="${id}" ${parent===id?'aria-current="page"':''}>${icon(glyph)}<span class="nav-caption">${id}</span></button>`).join('');
   view.className=tab==='Studio'?'studio-view':'';
+  showSongBar(null);
   if(tab==='Studio')view.dataset.area='arrangement';else delete view.dataset.area;
   contextBar();
   inspector.innerHTML='';
@@ -1449,6 +1454,7 @@ async function renderWorkspace(tab) {
       state.detail=detail;state.production=production;state.jobs=jobs;jobEvents.watch(jobs);
       syncSong(detail);
       area.innerHTML=studioFrame(projects,detail,production);
+      showSongBar(detail);
       void dock.attach($('creative-dock-slot'),detail).then(()=>renderPanels());
       renderStudioSelection();renderPanels();contextBar();paintTrackControls();
       void mountStudioSampleLab().catch(error=>notice(error.message,true));

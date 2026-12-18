@@ -30,11 +30,17 @@ def test_the_player_writes_nothing_and_plays_on_the_page_clock():
     assert "material: 'song'" in player
 
 
-def test_the_song_transport_sits_above_the_timeline_in_every_tool():
+def test_studio_has_one_transport_in_the_bottom_bar():
     app = code("app.js")
-    assert '<div class="studio-center">${songBar(detail)}${composition.toolbar(detail)}' in app
+    assert '<div class="studio-center">${composition.toolbar(detail)}' in app and "${songBar(detail)}" not in app
+    assert "area.innerHTML=studioFrame(projects,detail,production);\n      showSongBar(detail);" in app
+    assert "showSongBar(null);" in app.split("async function renderWorkspace(tab) {", 1)[1].split("view.innerHTML=", 1)[0]
+    page = (UI / "index.html").read_text()
+    footer = page.split('<footer class="transport"', 1)[1].split("</footer>", 1)[0]
+    assert '<div id="song-slot" class="song-slot"></div>' in footer
     css = (UI / "style.css").read_text()
-    assert ".studio-center.tool-focused > :not(.creative-dock):not(.song-transport):not(.tool-row) { display:none }" in css
+    assert ".studio-center.tool-focused > :not(.creative-dock):not(.tool-row) { display:none }" in css
+    assert ".transport[data-studio] > :is(.transport-source,.transport-controls)" in css
     for control in ("song-position", "song-clock", "song-tempo", "song-meter", "song-source", "song-monitor", "song-state"):
         assert f'id="{control}"' in app, control
     glyphs = code("glyphs.js")
