@@ -47,7 +47,7 @@ export function createPlayhead({transport, op, notice, detail, cue, cueable = ()
     cue: () => ['Click the ruler to cue the current render', ''],
     'cue-outdated': () => ['No current render · click the ruler to cue the newest one', 'warning'],
     none: () => ['No current render to follow', ''],
-    audition: () => ['Audition playing · not on the arrangement', ''],
+    audition: () => ['Audition playing · not on the Timeline', ''],
     other: () => ['Another project is playing', ''],
   };
   function status(value, tail) {
@@ -131,8 +131,8 @@ export function createPlayhead({transport, op, notice, detail, cue, cueable = ()
     event.preventDefault();
     if (!aligned(value)) {
       if (['cue-song', 'cue', 'cue-outdated', 'none'].includes(value.status)) {
-        if (!cue(seconds)) notice('Render the project to seek in the arrangement. The transport still plays other audio.');
-      } else if (value.status !== 'pending') notice(value.reason || STATUS[value.status]?.(value)?.[0] || 'This audio cannot be placed on the arrangement.');
+        if (!cue(seconds)) notice('Render the project to seek on the Timeline. The transport still plays other audio.');
+      } else if (value.status !== 'pending') notice(value.reason || STATUS[value.status]?.(value)?.[0] || 'This audio cannot be placed on the Timeline.');
       return;
     }
     finish(false);
@@ -191,7 +191,7 @@ export function createPlayhead({transport, op, notice, detail, cue, cueable = ()
     handle: beats => `<i id="playhead-handle" class="playhead-handle" role="slider" tabindex="0" hidden aria-label="Playhead"
       aria-valuemin="0" aria-valuemax="${Number(beats) || 0}" aria-valuenow="0"></i>`,
     tools: () => `<button type="button" class="follow-toggle" id="follow-playhead" data-action="follow-playhead"
-      aria-pressed="${followOn}" title="Follow playhead: scroll the arrangement with playback">Follow</button>
+      aria-pressed="${followOn}" title="Follow playhead: scroll the Timeline with playback">Follow</button>
       <span id="playhead-status" class="badge playhead-status" role="status" hidden></span>`,
   };
   return {follow, toggleFollow, markup, alignment: () => alignment(transport.context(), detail()),

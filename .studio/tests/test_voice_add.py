@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Add to Arrangement keeps and places a microphone take in one action.
+"""Add to Studio keeps and places a microphone take in one action.
 
 Keeping declares nothing: the take's rights record is `deferred`, its credits and permissions stay unresolved, and
 claims are refused in that form. Placing a take that outlasts the song appends a Section to the end of the bar the
@@ -126,5 +126,5 @@ def test_the_browser_keeps_and_places_through_the_same_operations():
     assert not re.search(r"name=\"(creator|composition_rights|attest|commercial|redistribute)\"", recorder)
     dock = re.sub(r"^\s*//.*$", "", (ui / "creative-dock.js").read_text(), flags=re.M)
     assert "action: 'section_append'" in dock and "action: 'audio_clip_add'" in dock and "op('composition_apply'" in dock
-    assert "audioReach(" in dock and "Add to Arrangement" in dock
+    assert "audioReach(" in dock and "Add to Studio" in dock
     assert "export function audioReach" in (ui / "musical-time.js").read_text()

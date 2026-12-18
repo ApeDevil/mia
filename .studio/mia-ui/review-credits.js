@@ -134,7 +134,7 @@ export function createReviewCredits({escape, op, notice, selected}) {
     const actions = data.protected ? '<p class="quiet">This reference project is protected; its credits are read-only.</p>'
       : `${trackChoices(names)}<div class="credit-actions tools" role="group" aria-label="Edit selected material">
         <small class="quiet" data-credit-count>${count()} selected</small>
-        ${arrangement ? `<button type="button" data-credit-arrangement>Add the Arrangement selection</button>` : ""}
+        ${arrangement ? `<button type="button" data-credit-arrangement>Add the Timeline selection</button>` : ""}
         ${Object.entries(ACTIONS).map(([action, label]) => `<button type="button" data-credit-action="${action}" ${count() && !editor ? "" : "disabled"}>${label}</button>`).join("")}
         ${count() ? `<button type="button" data-credit-clear>Clear selection</button>` : ""}</div>${editorMarkup()}`;
     return `<p class="quiet" data-credit-source>Material used by ${source}. ${data.pending

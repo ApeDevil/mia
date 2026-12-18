@@ -134,7 +134,7 @@ export function createMelodyHandoff({op}) {
       <label>Octave <select name="transpose">${[-2, -1, 0, 1, 2].map(v => `<option value="${v}" ${v === Number(settings.transpose || 0) ? 'selected' : ''}>${v > 0 ? '+' : ''}${v}</option>`).join('')}</select></label>
       <label>Dynamics <select name="velocity">${DYNAMICS.map(([v, label]) => `<option value="${v}" ${String(settings.velocity ?? '') === v ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
       <label>Pattern name <input name="name" maxlength="80" value="${escape(settings.name || `Melody ${stamp()}`)}"></label>
-      <label class="choice"><input type="checkbox" name="extend" ${settings.extend ? 'checked' : ''}> Append a Section if the melody passes the end of the arrangement</label>
+      <label class="choice"><input type="checkbox" name="extend" ${settings.extend ? 'checked' : ''}> Extend song if the melody passes its end</label>
       <button>Prepare notes</button></form>`;
   }
 

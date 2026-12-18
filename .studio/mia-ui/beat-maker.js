@@ -1153,7 +1153,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       : `<p class="beat-state draft" data-beat-state="draft">${icon('preview')}<span><strong>Draft</strong> · only in this page; Play auditions it, Add puts it in the song.</span></p>`;
   }
   function arrangeMarkup() {
-    if (!writable()) return `<section class="beat-arrange" data-beat-arrange aria-label="Add to the arrangement"><h3 class="beat-heading">Arrangement</h3><p class="muted">${detail.protected ? 'This reference project is protected: the rhythm can be played here but not added.' : 'Adding a rhythm needs a v2 composition.'}</p></section>`;
+    if (!writable()) return `<section class="beat-arrange" data-beat-arrange aria-label="Add to Studio"><h3 class="beat-heading">Timeline</h3><p class="muted">${detail.protected ? 'This reference project is protected: the rhythm can be played here but not added.' : 'Adding a rhythm needs a v2 composition.'}</p></section>`;
     const rings = soundingRings(value), c = cycle(), start = origin(), missing = missingSounds();
     const rows = value.rings.map((r, index) => {
       if (!r.cells.some(cell => cell === 'hit' || cell === 'accent') && !origins.has(r.id)) return '';
@@ -1175,14 +1175,14 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
         ${others ? `<label class="beat-check"><input type="checkbox" name="beat-everywhere" ${everywhere ? 'checked' : ''}><span>Also the ${others} other placement${others === 1 ? '' : 's'}</span></label>` : ''}
         <button type="button" data-beat="edit-stop" ${busy ? 'disabled' : ''}>${icon('close')}<span class="label-text">Stop editing</span></button>`
       : `<label class="beat-times">Times<input type="number" name="beat-repeats" min="1" max="${ARRANGE_LIMITS.repeats}" step="1" value="${repeats}" aria-label="How many times the loop is placed"></label>
-        <button type="button" class="primary" data-beat="add" ${busy || !rings.length || blocked ? 'disabled' : ''} ${blocked ? 'aria-describedby="beat-blocked"' : ''}>${icon('add')}<span class="label-text">Add to Arrangement</span></button>`;
+        <button type="button" class="primary" data-beat="add" ${busy || !rings.length || blocked ? 'disabled' : ''} ${blocked ? 'aria-describedby="beat-blocked"' : ''}>${icon('add')}<span class="label-text">Add to Studio</span></button>`;
     const songEnd = editing ? '' : reach.extendBy
       ? `<p class="beat-reach extends" data-beat-reach="${reach.extendBy}">${icon('end')}<span>Song end ${escape(where(detail.project.beats))} → <strong>${escape(where(reach.songEnd))}</strong> · +${reach.extendBy} beat${reach.extendBy === 1 ? '' : 's'}, extended in the same edit</span></p>`
       : `<p class="beat-reach" data-beat-reach="0">${icon('end')}<span>Fits in the song; its end stays at ${escape(where(detail.project.beats))}</span></p>`;
     const done = added && added.project === detail.project.id
       ? `<p class="beat-added" data-beat-added>${escape(added.text)} <button type="button" data-beat="undo" ${busy ? 'disabled' : ''}>${icon('undo')}<span class="label-text">Undo</span></button>
         <button type="button" data-action="render-project">${icon('render')}<span class="label-text">Render the project</span></button></p>` : '';
-    return `<section class="beat-arrange" data-beat-arrange aria-label="${editing ? 'Update the placed rhythm' : 'Add to the arrangement'}"><h3 class="beat-heading">Arrangement</h3>
+    return `<section class="beat-arrange" data-beat-arrange aria-label="${editing ? 'Update the placed rhythm' : 'Add to Studio'}"><h3 class="beat-heading">Timeline</h3>
       ${stateMarkup(start)}
       <p class="beat-arrange-where" data-beat-placement>${icon('pin')}<span>${editing ? `Editing the rhythm placed at ${escape(where(start))}` : `From ${escape(where(start))} to ${escape(where(reach.end))} · ${c.bars} bar${c.bars === 1 ? '' : 's'} of ${escape(c.signature)}${repeats === 1 ? '' : ` × ${repeats}`}`}</span></p>
       ${songEnd}
