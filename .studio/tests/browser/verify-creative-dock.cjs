@@ -129,8 +129,8 @@ async function main() {
     project = empty;
     const emptyBefore = await inspect();
     await open(empty);
-    const actions = await page.$$eval('.studio-panel-actions .dock-action', nodes => nodes.map(n => ({value: n.dataset.value, label: n.textContent.trim(),
-      shown: n.querySelector('.label-text').getBoundingClientRect().width > 1, icon: Boolean(n.querySelector('svg.icon')), pressed: n.getAttribute('aria-pressed')})));
+    const actions = await page.$$eval('#tool-row .dock-action', nodes => nodes.map(n => ({value: n.dataset.value, label: n.textContent.trim(),
+      shown: n.querySelector('.label-text').getBoundingClientRect().width > 1, icon: Boolean(n.querySelector('svg.icon')), pressed: n.getAttribute('aria-expanded')})));
     check('Arrangement offers LYNXtone, Voice and Beat Maker actions with icon and label', actions.map(a => a.label).join() === 'LYNXtone,Voice,Beat Maker'
       && actions.every(a => a.icon && a.pressed === 'false') && (width <= 880 || actions.every(a => a.shown)), JSON.stringify(actions));
     check('a closed dock adds no Draft lane or panel', !(await page.$(D)) && !(await page.$('#draft-row')));
@@ -150,10 +150,10 @@ async function main() {
     check('the Draft lane names itself and an insertion marker shows the insertion point', (await page.textContent('#draft-row .draft-head')).includes('Not in the project')
       && Boolean(await page.$('#insertion-marker')));
     check('opening the dock renders, analyses and writes nothing', !opsSince(mark).some(op => ACTIVE.test(op)), JSON.stringify(opsSince(mark)));
-    check('the action shows the open tool', await page.getAttribute('.dock-action[data-value=keyboard]', 'aria-pressed') === 'true');
+    check('the action shows the open tool', await page.getAttribute('.dock-action[data-value=keyboard]', 'aria-expanded') === 'true');
 
     // Resize and collapse.
-    const handle = await box(`${D} [data-resize=creative]`);
+    const handle = await box('#tool-row > [data-resize=creative]');
     await page.mouse.move(handle.x + 200, handle.y + 2);
     await page.mouse.down(); await page.mouse.move(handle.x + 200, handle.y - 90, {steps: 5}); await page.mouse.up();
     const resized = await box(D);
@@ -346,9 +346,11 @@ async function main() {
     await page.goto(`${appURL}#studio?view=Editor&project=${song}`);
     await page.waitForSelector('#detail-dock:not([hidden])');
     check('an old Editor link opens the detail editor in the Arrangement', /view=Arrangement/.test(await page.evaluate(() => location.hash)));
+    check('the Clip Editor takes the bottom panel: the tool closes, its capture stays in the page', !(await dock()).open && Boolean((await dock()).keyboard));
     await open(song);
+    await page.click(`[data-action=creative-dock][data-value=keyboard]`);
     await page.waitForSelector(`${D} [data-kb-surface]`);
-    check('the dock reopens as it was left', (await dock()).open && (await dock()).tool === 'keyboard');
+    check('the tool reopens with its capture', (await dock()).open && (await dock()).tool === 'keyboard' && Boolean((await dock()).keyboard));
 
     // Close: the drafts stay in this page; leaving asks first.
     await page.click(`${D} [data-dock=close]`);

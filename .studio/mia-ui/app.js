@@ -19,7 +19,7 @@ import {createCreativeDock} from "/creative-dock.js";
 import {VOLUME, armState, isolate, levelFraction, mixChanged, monitorState, volumeOf} from "/mixing-model.js";
 import {LAYOUT, arrangementShare, normalizeLayout, shareOf, sideAreas, stepValue, toolHeight, withFocus, withReset, withShare} from "/studio-layout.js";
 import {createArrangementCreator, creationTargets} from "/arrangement-create.js";
-import {readStudioRoute, studioRouteParams, toolForSelection} from "/studio-model.js";
+import {PANEL_TABS, STUDIO_TOOLS, TAB_SEPARATOR, TOOL_TABS, heldTool, maximizedTool, readStudioRoute, shownTool, studioRouteParams, toolForSelection} from "/studio-model.js";
 import {placedRhythm} from "/beat-maker-model.js";
 import {clipEditor, clipSelector, clipTarget, editorSubject, selectedClip} from "/clip-editing.js";
 import {continueStrip,projectDirectory,projectDetails,projectSelect,mixer,reviewInspector} from "/workspace.js";
@@ -545,11 +545,13 @@ document.addEventListener('toggle',event=>{const key=event.target?.dataset?.revi
 let inspectorOffersKeyboard=false;
 function paintStudioInspector(detail){
   inspectorOffersKeyboard=dock.holdsKeyboard();
+  if(sampleOwnsInspector&&panels.sample&&$('sample-dock'))return;
   inspector.innerHTML=studioInspector(detail);
   const keyboard=$('keyboard-inspector');
   if(keyboard)keyboardPanel.inspect(keyboard);
 }
 async function showStudioInspector(name,{focus=true}={}){
+  releaseSampleLab();
   inspectorShows=inspectorView(name,dock.holdsKeyboard());
   remember('inspector-view',inspectorShows);
   if(inspector.hidden)togglePanel('inspector');
@@ -603,11 +605,11 @@ function samplerForm(detail){
 }
 const panels={inspector:preference('inspector-collapsed',false),
   resources:preference('resources-open',false),editor:preference('detail-open',false),mixer:preference('mixer-open',false),
-  mixerExpanded:preference('mixer-expanded',false)};
-if(panels.editor&&panels.mixer)panels.editor=false;
-const sizes={inspector:preference('inspector-width',LAYOUT.side.inspector.default),resources:preference('resources-width',LAYOUT.side.resources.default),editor:preference('editor-height',LAYOUT.side.editor.default),mixer:preference('mixer-height',LAYOUT.side.mixer.default)};
-const SIZE_KEYS={resources:'resources-width',inspector:'inspector-width',editor:'editor-height',mixer:'mixer-height'};
-const PANEL_KEYS={inspector:'inspector-collapsed',resources:'resources-open',editor:'detail-open',mixer:'mixer-open'};
+  sample:preference('sample-open',false),mixerExpanded:preference('mixer-expanded',false),maximized:preference('panel-maximized',null)};
+for(const key of ['editor','sample'])if(panels[key]&&(panels.mixer||key==='editor'&&panels.sample))panels[key]=false;
+const sizes={inspector:preference('inspector-width',LAYOUT.side.inspector.default),resources:preference('resources-width',LAYOUT.side.resources.default),editor:preference('editor-height',LAYOUT.side.editor.default),mixer:preference('mixer-height',LAYOUT.side.mixer.default),sample:preference('sample-height',LAYOUT.side.sample.default)};
+const SIZE_KEYS={resources:'resources-width',inspector:'inspector-width',editor:'editor-height',mixer:'mixer-height',sample:'sample-height'};
+const PANEL_KEYS={inspector:'inspector-collapsed',resources:'resources-open',editor:'detail-open',mixer:'mixer-open',sample:'sample-open'};
 let layout=normalizeLayout(preference('studio-layout',null)), keptSide=null;
 const saveLayout=()=>remember('studio-layout',layout);
 const routeName=value=>value.toLowerCase();
@@ -617,20 +619,23 @@ function renderPanels() {
   shell.style.setProperty('--resource-width',sizes.resources+'px');
   shell.style.setProperty('--editor-height',sizes.editor+'px');
   shell.style.setProperty('--mixer-height',sizes.mixer+'px');
+  shell.style.setProperty('--sample-height',sizes.sample+'px');
   const relevant=['Studio','Projects','Library','Lab','Sample','Atlas','Matrix','Experiments'].includes(state.tab);
   const room=sideAreas(document.querySelector('.panels').clientWidth,{inspector:relevant&&!panels.inspector,resources:Boolean($('resource-panel'))&&panels.resources},sizes,keptSide);
   inspector.hidden=!room.inspector;
   $('inspector-toggle').hidden=!relevant;
   if($('resource-panel'))$('resource-panel').hidden=!room.resources;
   if($('detail-dock'))$('detail-dock').hidden=!panels.editor;
-  view.querySelector('.studio-center')?.classList.toggle('mixer-expanded',panels.mixer&&panels.mixerExpanded&&Boolean($('mixer-dock')));
+  if($('sample-dock'))$('sample-dock').hidden=!panels.sample;
+  const centre=view.querySelector('.studio-center');
+  centre?.classList.toggle('mixer-expanded',panels.mixer&&panels.mixerExpanded&&Boolean($('mixer-dock')));
+  for(const key of ['editor','sample'])centre?.classList.toggle(`${key}-maximized`,panels[key]&&panels.maximized===key);
   for(const [toggle,area] of [[$('inspector-toggle'),'inspector'],[$('resources-toggle'),'resources']]){
     if(!toggle)continue;
     toggle.setAttribute('aria-expanded',String(room[area]));
     toggle.toggleAttribute('data-squeezed',room.squeezed.includes(area));
   }
-  $('editor-toggle')?.setAttribute('aria-expanded',String(panels.editor));
-  $('mixer-toggle')?.setAttribute('aria-expanded',String(panels.mixer));
+  paintToolRow();
   $('review-toggle')?.setAttribute('aria-pressed',String(inspectorShows==='review'&&!inspector.hidden));
   fitStudioTool();
   describeSeparators();
@@ -641,11 +646,13 @@ function togglePanel(key) {
   if(!squeezed){
     panels[key]=!panels[key];
     remember(PANEL_KEYS[key],panels[key]);
-    const other={editor:'mixer',mixer:'editor'}[key];
-    if(other&&panels[key]&&panels[other]){panels[other]=false;remember(PANEL_KEYS[other],false);}
+    if(PANEL_TABS.includes(key)&&panels[key])for(const other of PANEL_TABS)if(other!==key&&panels[other]){panels[other]=false;remember(PANEL_KEYS[other],false);}
   }
-  if(key==='mixer'&&panels.mixer)return (dock.open&&!dock.collapsed?dock.collapse():Promise.resolve()).then(()=>renderWorkspace('Studio'));
+  if(key==='sample'&&panels.sample)sampleClaims=true;
+  const toolShown=dock.open&&!dock.collapsed;
+  if(PANEL_TABS.includes(key)&&panels[key]&&(key!=='editor'||toolShown))return toolShown?dock.close():renderWorkspace('Studio');
   if(!panels.mixer)$('mixer-dock')?.remove();
+  if(!panels.sample)releaseSampleLab();
   const opened=key==='inspector'?!panels.inspector:panels[key];
   if(side)keptSide=opened?key:keptSide===key?null:keptSide;
   renderPanels();
@@ -678,7 +685,7 @@ function resetProportion(tool){
 }
 function focusTool(tool,focused){
   layout=withFocus(layout,tool,focused);saveLayout();
-  fitStudioTool();describeSeparators();
+  fitStudioTool();paintToolRow();describeSeparators();
   if(focused&&!document.activeElement?.getClientRects().length)document.querySelector('#creative-dock [data-dock=focus]')?.focus();
 }
 const separatorValue=key=>key==='creative'?Math.round(100*arrangementShare(layout,dock.tool,{open:studioCentre().open})):sizes[key];
@@ -768,7 +775,7 @@ function navigate(tab, replace=false) {
 // link reopens it while Back and Forward move between destinations, views and projects.
 function toolChanged(){
   if(state.tab!=='Studio')return;
-  paintTrackControls();
+  paintTrackControls();paintToolRow();
   if(state.detail&&dock.holdsKeyboard()!==inspectorOffersKeyboard)paintStudioInspector(state.detail);
   const path=route('Studio');
   if(location.hash!==path)history.replaceState(null,'',path);
@@ -801,7 +808,7 @@ async function editInPlace(block){
   const editor=clipEditor(detail.project,target,{writable:!detail.protected,placedRhythm});
   if(editor?.surface==='beats'){toolOpener=view.querySelector(clipSelector(target));editorOpener=null;return creator.editRhythm(editor.id);}
   editorOpener=target;
-  if(!panels.editor)togglePanel('editor');
+  if(!panels.editor)await togglePanel('editor');
   const content=$('detail-content');
   (content?.querySelector('.piano-event[aria-pressed=true]')||content?.querySelector('.piano-event')||content?.querySelector('input,select,textarea,button'))?.focus({preventScroll:true});
   $('detail-dock')?.scrollIntoView({block:'nearest'});
@@ -826,6 +833,117 @@ async function openTool(tool,control){
   if(state.detail!==detail)return;
   return dock.begin({tool,beat:dock.anchor,target:targets[tool]});
 }
+const toolRowState=()=>({dock:{open:dock.open,collapsed:dock.collapsed,tool:dock.tool},panels,focused:layout.focused});
+const PANEL_IDS={keyboard:'creative-dock',microphone:'creative-dock',beats:'creative-dock',editor:'detail-dock',sample:'sample-dock',mixer:'mixer-dock'};
+function tabState(tab,now){
+  const shown=shownTool(now), open=shown===tab.id, large=maximizedTool(now)===tab.id, held=heldTool(now)===tab.id&&!open;
+  const title=open?`${tab.label}: click to collapse, double-click to ${large?'restore the Timeline':'maximize'}`
+    :`${held?`${tab.label} (folded to its bar)`:tab.label}: click to open, double-click to open maximized`;
+  return {'aria-expanded':String(open),'aria-controls':open?PANEL_IDS[tab.id]:null,'data-held':held?'':null,'data-maximized':large?'':null,title};
+}
+const tabAttributes=state=>Object.entries(state).filter(([,value])=>value!==null).map(([name,value])=>value===''?` ${name}`:` ${name}="${escape(value)}"`).join('');
+function toolRowMarkup(){
+  const now=toolRowState(), shown=shownTool(now);
+  let group=null;
+  const tabs=TOOL_TABS.map(tab=>{
+    const divider=group&&group!==tab.group?'<span class="toolbar-divider" aria-hidden="true"></span>':'';
+    group=tab.group;
+    const docked=STUDIO_TOOLS.includes(tab.id);
+    const action=docked?`data-action="creative-dock" data-value="${tab.id}" data-shortcut="tool.${tab.id}"`
+      :`id="${tab.id}-toggle" data-action="panel" data-value="${tab.id}"${tab.id==='mixer'?' data-shortcut="mixer.toggle"':''}`;
+    return `${divider}<button type="button" class="tool-tab${docked?' dock-action':''}" data-tool-tab="${tab.id}" data-area="${tab.area}" ${action}${tabAttributes(tabState(tab,now))}>${icon(tab.glyph)}<span class="label-text">${escape(tab.label)}</span></button>`;
+  }).join('');
+  return (shown?resizeHandle(TAB_SEPARATOR[shown]):'')+tabs;
+}
+function paintToolRow(){
+  const row=$('tool-row');
+  if(!row)return;
+  const now=toolRowState(), shown=shownTool(now), handle=row.querySelector(':scope > [data-resize]');
+  for(const tab of TOOL_TABS){
+    const button=row.querySelector(`[data-tool-tab="${tab.id}"]`);
+    for(const [name,value] of Object.entries(tabState(tab,now))){
+      if(value===null)button.removeAttribute(name);
+      else if(button.getAttribute(name)!==value)button.setAttribute(name,value);
+    }
+  }
+  const key=shown?TAB_SEPARATOR[shown]:null;
+  if(handle?.dataset.resize===key)return;
+  const focused=handle&&handle===document.activeElement;
+  handle?.remove();
+  if(!key)return;
+  row.insertAdjacentHTML('afterbegin',resizeHandle(key));
+  if(focused)row.firstElementChild.focus({preventScroll:true});
+}
+const DOUBLE_CLICK_MS=250;
+let pendingTab=null;
+function toolTab(id,event){
+  clearTimeout(pendingTab);pendingTab=null;
+  if(event?.detail>=2)return toggleMaximized(id);
+  const act=()=>shownTool(toolRowState())===id?collapseTool(id):openToolTab(id);
+  if(event?.detail!==1)return act();
+  pendingTab=setTimeout(()=>{pendingTab=null;act().catch(error=>notice(error.message,true));},DOUBLE_CLICK_MS);
+}
+async function openToolTab(id){
+  if(shownTool(toolRowState())===id)return;
+  if(!STUDIO_TOOLS.includes(id))return togglePanel(id);
+  for(const key of PANEL_TABS)if(panels[key]){panels[key]=false;remember(PANEL_KEYS[key],false);}
+  releaseSampleLab();
+  $('mixer-dock')?.remove();
+  renderPanels();
+  await openTool(id,view.querySelector(`#tool-row [data-tool-tab="${id}"]`));
+  paintToolRow();
+}
+async function collapseTool(id){
+  if(STUDIO_TOOLS.includes(id)){if(dock.open&&dock.tool===id&&!dock.collapsed)await dock.close();}
+  else if(panels[id])await togglePanel(id);
+  paintToolRow();
+}
+async function toggleMaximized(id){
+  if(shownTool(toolRowState())!==id)await openToolTab(id);
+  if(shownTool(toolRowState())!==id)return;
+  if(STUDIO_TOOLS.includes(id))focusTool(id,layout.focused!==id);
+  else if(id==='mixer')actions['mixer-expand']();
+  else{panels.maximized=panels.maximized===id?null:id;remember('panel-maximized',panels.maximized);renderPanels();}
+  paintToolRow();
+}
+function shownPanelOf(target){
+  const panel=target.closest?.('#mixer-dock,#sample-dock');
+  return panel?{'mixer-dock':'mixer','sample-dock':'sample'}[panel.id]:null;
+}
+document.addEventListener('keydown',event=>{
+  if(state.tab!=='Studio'||event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey)return;
+  const tab=event.target.closest?.('#tool-row [data-tool-tab]');
+  if(tab&&event.key==='Enter'&&event.shiftKey){event.preventDefault();toggleMaximized(tab.dataset.toolTab).catch(error=>notice(error.message,true));return;}
+  if(event.key!=='Escape'||event.shiftKey)return;
+  const shown=shownTool(toolRowState());
+  if(tab&&shown){event.preventDefault();collapseTool(shown).catch(error=>notice(error.message,true));return;}
+  const panel=shownPanelOf(event.target);
+  if(!panel||event.target.closest('input,select,textarea,[contenteditable=true],[role=slider],details[open]'))return;
+  event.preventDefault();
+  collapseTool(panel).then(()=>view.querySelector(`#tool-row [data-tool-tab="${panel}"]`)?.focus({preventScroll:true})).catch(error=>notice(error.message,true));
+});
+let sampleOwnsInspector=false, sampleClaims=panels.sample, studioSampleSource=null;
+function releaseSampleLab(){
+  sampleClaims=false;
+  if(!sampleOwnsInspector)return;
+  sampleOwnsInspector=false;
+  if(state.tab==='Studio'&&state.detail)paintStudioInspector(state.detail);
+}
+async function mountStudioSampleLab(){
+  const host=$('studio-sample-lab');
+  if(!panels.sample||!host||!state.detail)return;
+  sampleOwnsInspector=sampleClaims;
+  const asset=studioSampleSource?.project===state.project?studioSampleSource.asset:null;
+  await mountSampleLab(host,{op,token:session,projects:state.projects||[],project:state.project,assetId:asset,chooseProject,
+    audition:(name,args)=>audition(name,audioURL(args)),openStudio:()=>refreshStudio(),chart,transport,
+    playOnKeyboard:async id=>{await openToolTab('keyboard');await keyboardPanel.chooseInstrument(id);},
+    inspector:sampleClaims?inspector:document.createElement('aside'),revealInspector:()=>{if(panels.inspector)togglePanel('inspector');}});
+}
+document.addEventListener('change',event=>{
+  if(!event.target.matches?.('#sample-dock [data-lab-source]'))return;
+  const value=event.target.value;
+  studioSampleSource={project:state.project,asset:value.startsWith('asset:')?value.slice(6):null};
+});
 const studioScroll=new Map();
 const resourceKinds=[['sound-object','Sounds'],['instrument','Instruments'],['sample','Samples'],['recording','Recorded audio'],['voice','Voices'],['pattern','Patterns'],['primitive','Primitives']];
 const resourceGlyphs={'sound-object':'waves',instrument:'instrument',sample:'sample',recording:'recording',voice:'sung',pattern:'pattern',primitive:'primitive'};
@@ -1083,7 +1201,7 @@ function studioFrame(projects, detail, production){
   // One compact row: the context bar already names the project, so the title is for assistive technology only.
   const heading=`<h1 class="sr-only">${escape(project.title)}</h1>
     <div class="studio-switcher"><div class="tools studio-panel-actions">
-      <div class="studio-tools" role="group" aria-label="Tools">${dock.actions()}</div><span class="toolbar-divider"></span><button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}" title="Resources">${icon('library')}<span class="label-text">Resources</span></button><button type="button" id="editor-toggle" data-action="panel" data-value="editor" aria-expanded="${panels.editor}" title="Clip Editor">${icon('notes')}<span class="label-text">Clip Editor</span></button><button type="button" id="mixer-toggle" data-action="panel" data-value="mixer" data-shortcut="mixer.toggle" aria-expanded="${panels.mixer}" title="Mixer">${icon('mixer')}<span class="label-text">Mixer</span></button><button type="button" id="review-toggle" data-action="review-toggle" data-shortcut="review.toggle" aria-pressed="${inspectorShows==='review'&&!panels.inspector}" title="Review">${icon('review')}<span class="label-text">Review</span></button><span class="toolbar-divider"></span>
+      <button type="button" id="resources-toggle" data-action="panel" data-value="resources" aria-expanded="${panels.resources}" title="Resources">${icon('library')}<span class="label-text">Resources</span></button><button type="button" id="review-toggle" data-action="review-toggle" data-shortcut="review.toggle" aria-pressed="${inspectorShows==='review'&&!panels.inspector}" title="Review">${icon('review')}<span class="label-text">Review</span></button><span class="toolbar-divider"></span>
       ${projectSelect(projects,project.id)}</div></div>`;
   return heading+`<div class="studio-body"><aside class="resource-panel" id="resource-panel" data-area="resources" ${panels.resources?'':'hidden'}>
     ${resizeHandle('resources')}<div class="section-heading"><h2>Resources</h2></div>
@@ -1091,10 +1209,12 @@ function studioFrame(projects, detail, production){
     <div class="tools">${iconButton('library','Open Library','nav','Library')}${iconButton('sung','Open voices','voices')}${iconButton('microphone','Vocal authoring','open-vocal-editor')}</div></aside>
     <div class="studio-center">${songBar(detail)}${composition.toolbar(detail)}
     ${composition.arrange(detail)}
-    <section class="detail-dock" id="detail-dock" data-area="notes" ${panels.editor?'':'hidden'}>${resizeHandle('editor')}
+    <div class="tool-row" id="tool-row" role="toolbar" aria-label="Tools">${toolRowMarkup()}</div>
+    <section class="detail-dock" id="detail-dock" data-area="notes" aria-label="Clip Editor" ${panels.editor?'':'hidden'}>
       <div class="section-heading"><h2>Clip Editor</h2><span class="detail-subject" id="detail-subject">${escape(detailSubject(detail))}</span>${button('Close','panel','editor')}</div>
       <div id="detail-content">${detailContent(detail)}</div></section>
     ${panels.mixer&&production?mixerPanel(detail,production):''}
+    <section class="sample-dock" id="sample-dock" data-area="sample" aria-label="Sample Lab" ${panels.sample?'':'hidden'}><div id="studio-sample-lab"></div></section>
     ${dock.open?'<div id="creative-dock-slot"></div>':''}</div></div>`;
 }
 function fullMixer(detail,production){
@@ -1131,7 +1251,7 @@ function paintLiveMix(){
   if(host.dataset.painted!==next){host.innerHTML=next;host.dataset.painted=next;}
 }
 function mixerPanel(detail,production){
-  return `<section class="mixer-dock" id="mixer-dock" data-area="mixer" aria-label="Mixer">${resizeHandle('mixer')}
+  return `<section class="mixer-dock" id="mixer-dock" data-area="mixer" aria-label="Mixer">
     <div class="section-heading"><h2>${icon('mixer')}Mixer</h2><span class="mixer-dock-status" id="mixer-dock-status">${mixerStatus(detail,production)}</span>
       <button type="button" class="icon-only" data-action="mixer-expand" data-doc="studio.mixer" aria-pressed="${panels.mixerExpanded}" aria-label="Expand the Mixer" title="${panels.mixerExpanded?'Show the Timeline again':'Give the centre to the Mixer'}">${icon('focus')}</button>
       ${button('Close','panel','mixer')}</div>
@@ -1274,6 +1394,7 @@ async function renderWorkspace(tab) {
       area.innerHTML=studioFrame(projects,detail,production);
       void dock.attach($('creative-dock-slot'),detail).then(()=>renderPanels());
       renderStudioSelection();renderPanels();contextBar();paintTrackControls();
+      void mountStudioSampleLab().catch(error=>notice(error.message,true));
       restoreStudioScroll(detail.project.id);
       stopClipWaveforms=drawClipWaveforms(area,detail.project,op);
       offerRender();transport.refresh();
@@ -1508,8 +1629,8 @@ const actions = {
   pan:value=>{state.dx+=Number(value);fillLibrary();},'pan-y':value=>{state.dy+=Number(value);fillLibrary();},
   reset:()=>{state.zoom=1;state.dx=state.dy=0;fillLibrary();},
   'experiment-play':value=>{const [id,i]=value.split(':');const exp=state.experiments.find(e=>e.id===id);const v=exp.variants[i];audition(exp.source.name+' · '+v.changes[exp.parameter],v.audio?audioURL(v.audio):previewURL(v.preview),v.preview);},
-  panel:(key,control)=>key==='editor'&&panels.editor&&control?.closest?.('#detail-dock')?closeEditor():togglePanel(key),
-  'creative-dock':(tool,control)=>openTool(tool,control),
+  panel:(key,control,event)=>control?.closest?.('#tool-row')?toolTab(key,event):key==='editor'&&panels.editor&&control?.closest?.('#detail-dock')?closeEditor():togglePanel(key),
+  'creative-dock':(tool,control,event)=>control?.closest?.('#tool-row')?toolTab(tool,event):openTool(tool,control),
   'track-mix':async id=>{
     if(inspectorShows==='review'){inspectorShows='selection';remember('inspector-view','selection');}
     await composition.command({dataset:{command:'track',value:id}},state.detail);

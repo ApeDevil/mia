@@ -26,7 +26,7 @@
 // Beat Maker (issue 134). The third tool is beat-maker.js: a page-local rhythm looped from the insertion point as a deck
 // of the shared transport. The dock mounts it, tells it when the insertion point moves and unmounts it on leaving.
 // Its Add and Update (issue 135) are the Beat Maker's own revision-checked edits; the Draft lane shows where Add puts it.
-import {escape, icon, preference, remember, resizeHandle} from '/ui.js';
+import {escape, icon, preference, remember} from '/ui.js';
 import {audioReach, timeMap} from '/musical-time.js';
 import {createTakeRecorder, dbfs, hasUnkeptTake, retainTake, retainedTake} from '/take-recorder.js';
 import {TAKE_LIMIT_SECONDS as TAKE_SECONDS, describeTake, encodeWav} from '/mic-capture.js';
@@ -371,8 +371,7 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
     const beat = anchor(), head = playheadBeat(detail), chosen = selectionStart(detail);
     const map = timeMap(detail.project);
     const expand = EXPANDS[tool];
-    return `${resizeHandle('creative')}
-      <div class="creative-dock-bar" role="toolbar" aria-label="Creative dock">
+    return `<div class="creative-dock-bar" role="toolbar" aria-label="Creative dock">
         <h2 class="dock-title" data-dock-title="${tool}">${icon(glyph)}<span>${escape(label)}</span></h2>
         <span class="toolbar-divider"></span>
         <div class="dock-insert" role="group" aria-label="Insertion point">
@@ -975,9 +974,6 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
     laneMarkup,
     onLaneClick,
     onLaneKey,
-    // Arrangement's action buttons: open the dock on a tool, or close it when that tool is already showing.
-    actions: () => DOCK_TOOLS.map(([id, label, glyph]) => `<button type="button" class="dock-action" data-action="creative-dock" data-value="${id}" data-shortcut="tool.${id}" aria-pressed="${open && tool === id}"
-      title="${escape(open && tool === id ? `Close ${label}` : `${label} in Studio`)}">${icon(glyph)}<span class="label-text">${escape(label)}</span></button>`).join(''),
     async toggle(next) {
       if (open && tool === next && !collapsed) return api.close();
       if (!open) closeEditor();

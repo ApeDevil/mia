@@ -26,14 +26,16 @@ def test_the_layout_is_served_and_pure():
 
 def test_the_tool_shares_follow_the_brief():
     layout = code("studio-layout.js")
-    assert "TOOL_SHARES = Object.freeze({keyboard: 0.4, microphone: 0.55, beats: 0.45})" in layout
+    assert "TOOL_SHARES = Object.freeze({keyboard: 0.35, microphone: 0.5, beats: 0.4})" in layout
 
 
 def test_every_separator_comes_from_one_helper():
     for name in ("app.js", "sample-lab.js", "creative-dock.js"):
-        source = code(name)
-        assert 'class="resize-handle"' not in source, name
-        assert "resizeHandle(" in source, name
+        assert 'class="resize-handle"' not in code(name), name
+    for name in ("app.js", "sample-lab.js"):
+        assert "resizeHandle(" in code(name), name
+    assert "resizeHandle(" not in code("creative-dock.js")
+    assert "return (shown?resizeHandle(TAB_SEPARATOR[shown]):'')+tabs;" in code("app.js")
     helper = code("ui.js")
     assert 'role="separator" tabindex="0"' in helper and "aria-orientation" in helper and "aria-controls" in helper
 

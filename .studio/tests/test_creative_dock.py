@@ -52,9 +52,9 @@ def test_the_keyboard_panel_exposes_the_dock_surface_without_writing():
 def test_studio_wires_the_dock_into_the_arrangement_only():
     app = (UI / "app.js").read_text()
     assert 'from "/creative-dock.js"' in app
-    assert "'creative-dock':(tool,control)=>openTool(tool,control)" in app
+    assert "'creative-dock':(tool,control,event)=>control?.closest?.('#tool-row')?toolTab(tool,event):openTool(tool,control)" in app
     assert "return dock.toggle(tool);" in app
-    assert "${dock.actions()}" in app and "creative-dock-slot" in app
+    assert '<div class="tool-row" id="tool-row" role="toolbar" aria-label="Tools">${toolRowMarkup()}</div>' in app and "creative-dock-slot" in app
     assert "void dock.attach($('creative-dock-slot'),detail)" in app
     # Delete and Undo inside the dock never edit the arrangement.
     assert "if(event.key!=='Delete'||!editableStudio()||event.target.closest?.('.creative-dock'))return;" in app

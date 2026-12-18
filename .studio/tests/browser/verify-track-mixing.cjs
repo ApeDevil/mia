@@ -233,6 +233,7 @@ async function main() {
 
     // ---- One panel under the song; the keys and the address keep the context.
     await page.click('#editor-toggle');
+    await page.waitForFunction(() => !document.getElementById('mixer-dock'), null, {timeout: 5000}).catch(() => {});
     await page.waitForTimeout(200);
     l = await page.evaluate(layout);
     check('the detail editor and the Mixer take turns under the song', l.editor && !l.dock && l.toggle === 'false', JSON.stringify(l));

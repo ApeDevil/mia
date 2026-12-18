@@ -44,7 +44,7 @@ function surface() {
     switcherOverflow: switcher ? switcher.scrollWidth - switcher.clientWidth : null,
     toolbarHeight: Math.round(document.querySelector('.arrangement-tools')?.getBoundingClientRect().height || 0),
     toggles: ['resources-toggle', 'editor-toggle', 'mixer-toggle', 'review-toggle'].every(id => shown(document.getElementById(id))),
-    tools: document.querySelectorAll('.studio-tools [data-action=creative-dock]').length,
+    tools: document.querySelectorAll('#tool-row [data-action=creative-dock]').length,
     arrangement: shown(document.getElementById('arrangement-scroll')),
     detail: shown(document.getElementById('detail-dock')),
     mixer: shown(document.getElementById('mixer-dock')),

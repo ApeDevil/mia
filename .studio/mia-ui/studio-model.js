@@ -26,3 +26,31 @@ export function toolForSelection(project, selection, tool, placedRhythm = () => 
   const rhythm = tool === 'beats' && track && selection.context === 'clip' && placedRhythm(project, selection.clip) ? selection.clip : null;
   return {tool, track, rhythm};
 }
+
+export const TOOL_TABS = Object.freeze([
+  Object.freeze({id: 'keyboard', label: 'LYNXtone', glyph: 'lynx', area: 'lynxtone', group: 'play'}),
+  Object.freeze({id: 'microphone', label: 'Voice', glyph: 'microphone', area: 'voice', group: 'play'}),
+  Object.freeze({id: 'beats', label: 'Beat Maker', glyph: 'beats', area: 'beats', group: 'play'}),
+  Object.freeze({id: 'editor', label: 'Clip Editor', glyph: 'notes', area: 'notes', group: 'edit'}),
+  Object.freeze({id: 'sample', label: 'Sample Lab', glyph: 'audio', area: 'sample', group: 'edit'}),
+  Object.freeze({id: 'mixer', label: 'Mixer', glyph: 'mixer', area: 'mixer', group: 'mix'}),
+]);
+export const PANEL_TABS = Object.freeze(['editor', 'sample', 'mixer']);
+export const TAB_SEPARATOR = Object.freeze({keyboard: 'creative', microphone: 'creative', beats: 'creative', editor: 'editor', sample: 'sample', mixer: 'mixer'});
+
+export function shownTool({dock, panels}) {
+  if (dock.open && !dock.collapsed && STUDIO_TOOLS.includes(dock.tool)) return dock.tool;
+  return PANEL_TABS.find(id => panels[id]) || null;
+}
+
+export function heldTool({dock, panels}) {
+  return shownTool({dock, panels}) || (dock.open && STUDIO_TOOLS.includes(dock.tool) ? dock.tool : null);
+}
+
+export function maximizedTool({dock, panels, focused}) {
+  const shown = shownTool({dock, panels});
+  if (!shown) return null;
+  if (STUDIO_TOOLS.includes(shown)) return focused === shown ? shown : null;
+  if (shown === 'mixer') return panels.mixerExpanded ? shown : null;
+  return panels.maximized === shown ? shown : null;
+}

@@ -10,7 +10,7 @@ UI = Path(__file__).resolve().parents[1] / "mia-ui"
 TOKENS = UI / "tokens.css"
 MIRROR = Path(__file__).resolve().parents[1] / "docs" / "design" / "tokens.json"
 FAMILIES = ("intent", "composition", "sound", "voice", "audio")
-AREAS = ("nav", "arrangement", "notes", "lynxtone", "voice", "beats", "mixer", "resources", "monitor", "review")
+AREAS = ("nav", "arrangement", "notes", "lynxtone", "voice", "beats", "mixer", "sample", "resources", "monitor", "review")
 LEVELS = ("base", "group", "raised", "hover", "press")
 COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|oklch|oklab)\(")
 
@@ -239,7 +239,7 @@ def test_areas_are_subtle_and_distinct(theme):
     def distance(a, b):
         return 100 * sum((x - y) ** 2 for x, y in zip(bases[a], bases[b])) ** .5
     assert min(distance("review", area) for area in AREAS if area != "review") >= 1.6, theme
-    side_by_side = ("arrangement", "notes", "lynxtone", "voice", "beats", "resources")
+    side_by_side = ("arrangement", "notes", "lynxtone", "voice", "beats", "sample", "mixer", "resources")
     for i, a in enumerate(side_by_side):
         for b in side_by_side[i + 1:]:
             assert distance(a, b) >= .6, (theme, a, b)

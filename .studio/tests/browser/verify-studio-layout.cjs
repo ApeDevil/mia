@@ -15,7 +15,7 @@ const theme = process.env.MIA_THEME || 'dark';
 const chrome = Number(process.env.MIA_CHROME || 87);
 const sizes = (process.env.MIA_SIZES || '1366x768,1920x1080,2048x1152,3440x1440').split(',').map(size => size.split('x').map(Number));
 const screenshots = process.env.MIA_SCREENSHOTS;
-const SHARES = {keyboard: 0.4, microphone: 0.55, beats: 0.45};
+const SHARES = {keyboard: 0.35, microphone: 0.5, beats: 0.4};
 const READY = {keyboard: '[data-dock-keyboard]:not([hidden]) [data-kb-surface]', microphone: '[data-dock-microphone]:not([hidden])', beats: '[data-dock-beats]:not([hidden]) [data-beat-circle]'};
 const WRITES = /^(composition_apply|composition_undo|composition_redo|render|clip_|pattern_|section_|tempo_|instrument_|audio_clip_|track_)/;
 const results = [];
@@ -62,7 +62,7 @@ async function main() {
     const shown = node => Boolean(node?.getClientRects().length);
     const arrangement = shown(scroll) ? scroll.getBoundingClientRect().height : 0, dock = shown(tool) ? tool.getBoundingClientRect().height : 0;
     return {arrangement, dock, share: arrangement / Math.max(1, arrangement + dock), focused: centre.classList.contains('tool-focused'),
-      separator: tool?.querySelector('[data-resize=creative]')?.getAttribute('aria-valuenow') ?? null};
+      separator: document.querySelector('#tool-row > [data-resize=creative]')?.getAttribute('aria-valuenow') ?? null};
   });
   const sound = async name => {
     const facts = await page.evaluate(() => {
@@ -142,18 +142,18 @@ async function main() {
     await page.goto(`${appURL}#studio?view=Arrangement&project=${song}`);
     await page.waitForSelector('#arrangement-scroll');
     await openTool('keyboard');
-    const separator = `${D} [data-resize=creative]`;
+    const separator = '#tool-row > [data-resize=creative]';
     check('the line between arrangement and tool is a keyboard-operable window splitter', await page.evaluate(s => {
       const n = document.querySelector(s);
       return n.getAttribute('role') === 'separator' && n.tabIndex === 0 && n.getAttribute('aria-orientation') === 'horizontal' && n.getAttribute('aria-controls') === 'creative-dock';
     }, separator));
     await page.focus(separator);
-    check('the splitter reports the arrangement share', await page.getAttribute(separator, 'aria-valuenow') === '40');
+    check('the splitter reports the arrangement share', await page.getAttribute(separator, 'aria-valuenow') === '35');
     let before = await split();
-    await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowUp');
     await settle(150);
     let now = await split();
-    check('ArrowUp gives the tool more room and keeps the focus on the line', now.dock > before.dock + 20 && near(now.share, 0.3)
+    check('ArrowUp gives the tool more room and keeps the focus on the line', now.dock > before.dock + 15 && near(now.share, 0.3)
       && await page.evaluate(s => document.activeElement === document.querySelector(s), separator) && await page.getAttribute(separator, 'aria-valuenow') === '30', JSON.stringify({before, now}));
     check('the proportion is kept for LYNXtone in this browser', (await stored())?.shares?.keyboard === 0.3, JSON.stringify(await stored()));
     await page.keyboard.press('End'); await settle(150);
@@ -198,7 +198,7 @@ async function main() {
     await page.click(`${D} [data-dock=reset-size]`);
     await settle(200);
     now = await split();
-    check('Reset returns LYNXtone to 40% and ends its focus', !now.focused && near(now.share, SHARES.keyboard) && !(await stored()).shares.keyboard, JSON.stringify([now, await stored()]));
+    check('Reset returns LYNXtone to 35% and ends its focus', !now.focused && near(now.share, SHARES.keyboard) && !(await stored()).shares.keyboard, JSON.stringify([now, await stored()]));
     await page.dblclick(separator);
     check('double-clicking the line also resets', near((await split()).share, SHARES.keyboard));
     await page.click(`${D} [data-dock=collapse]`);
