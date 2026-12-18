@@ -1360,7 +1360,24 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .beat-panel > * { margin:0; flex:none }
 .beat-rhythm { grid-area:rhythm }
 .beat-side { grid-area:side }
-.beat-centre { grid-area:centre; min-width:0; min-height:0; display:grid; place-items:center; container:beat-centre / size }
+.beat-centre { grid-area:centre; min-width:0; min-height:0; display:grid; place-items:center; container:beat-centre / size; position:relative }
+.beat-tools { position:absolute; inset:0 0 auto 0; z-index:1; display:flex; align-items:flex-start; justify-content:space-between; gap:4px var(--space-2); pointer-events:none }
+.beat-tools > * { pointer-events:auto }
+.beat-tool-main { display:flex; flex-direction:column; align-items:flex-start; gap:4px }
+.beat-tools button { min-height:var(--control-compact); padding:var(--pad-compact); font:var(--type-control); display:inline-flex; align-items:center; gap:var(--space-1) }
+.beat-tool-choice { margin:0 }
+.beat-tool-choice button[aria-pressed=true] { border-color:var(--focus); background:var(--surface-hover); color:var(--text) }
+.beat-tool-stroke { display:inline-flex; align-items:center; gap:4px; color:var(--text-2); font-size:var(--text-sm) }
+.beat-step-history { display:inline-flex; gap:2px }
+.beat-step-history button[disabled] { opacity:.5 }
+.beat-maker[data-tool=draw] .beat-circle { touch-action:none }
+.beat-maker[data-tool=draw] .beat-step { cursor:crosshair }
+.beat-step.inspected .beat-hit-area { stroke:var(--text); stroke-width:2; stroke-dasharray:3 2 }
+.beat-step-cells { margin:0 }
+.beat-step-cells button, .beat-step-accent { display:inline-flex; align-items:center; gap:var(--space-1) }
+.beat-step-cells button[disabled], .beat-step-accent[disabled] { opacity:.5 }
+.beat-step-accent[aria-pressed=true] { border-color:var(--focus); background:var(--surface-hover); color:var(--text) }
+.beat-step-note { font-size:var(--text-sm) }
 .beat-rhythm > .dock-message { margin-top:auto; font-size:var(--text-sm); overflow-wrap:anywhere }
 .beat-loop { display:flex; flex-wrap:wrap; align-items:center; gap:4px var(--space-2) }
 .beat-heading { display:flex; align-items:center; gap:var(--space-1); margin:2px 0 0; font:var(--type-label); color:var(--text-2) }

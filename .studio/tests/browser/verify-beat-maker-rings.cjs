@@ -49,7 +49,7 @@ async function main() {
     await page.locator('#creative-dock').screenshot({path: path.join(screenshots, `beat-rings-${width}x${height}-${theme}-${name}.png`)});
   };
   const inspect = async project => (await call('composition_inspect', {project_id: project})).project;
-  const selected = async () => Number(await page.getAttribute(`${B} [data-beat-settings]`, 'data-ring'));
+  const selected = async () => Number(await page.getAttribute(`${B} :is([data-beat-settings], [data-beat-step-inspector])`, 'data-ring'));
   const pickRow = async i => { await page.click(`${B} [data-beat-rhythm] [data-beat=ring][data-ring="${i}"]`); await settle(); };
   // A point on a Ring's path halfway between two steps, in page pixels.
   const onPath = (ring, fraction) => page.evaluate(([B, ring, fraction]) => {

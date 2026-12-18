@@ -306,11 +306,18 @@ export const DOCS = Object.freeze({
     'The rhythm lives in this page until you add it: playing it writes nothing to the project. The Arrangement panel says which it is: a Draft (dashed, also in the Draft lane) is only in this page; a Placed rhythm is in the song as Clips.'], see: ['beats.circle', 'beats.stroke', 'beats.rings', 'beats.play', 'beats.add']},
   'beats.circle': {title: 'Beat circle', text: [
     'The loop runs clockwise from the top. The outer scale marks the counted beats of the meter (the bar line is longer); each Part’s steps sit at equal angles. Part 1 is innermost.',
-    'A filled dot is struck, a ringed one accented, a hollow one rests; an arc holds the stroke before it. Click a step to apply the chosen stroke (Shift: Hold, Alt: Accent); click it again to rest.',
-    'Keyboard: Left and Right move along a Part, Up and Down to the Part outside or inside, Enter or Space applies the stroke and Delete rests.',
-    'The selected Part is drawn strongest, its number and sound in the centre. Click a ring between its dots or its number to select it; this never changes the rhythm or playback.'], see: ['beats.stroke', 'beats.division', 'beats.settings']},
+    'A filled dot is struck, a ringed one accented, a hollow one rests; an arc holds the stroke before it. Select: a click on a dot shows its Part and step, unchanged. Draw: it adds or erases.',
+    'Keys: Left and Right along a Part, Up and Down to the Part outside or inside, Enter shows the step (Draw: strokes it), Delete rests it.',
+    'The selected Part is drawn strongest. Click its ring between the dots or its number for the Part inspector; this never changes the rhythm.'], see: ['beats.step', 'beats.draw', 'beats.settings']},
+  'beats.step': {title: 'Step inspector', text: [
+    'One step of the selected Part: where it falls (bar, count and beats into the bar), Audition, and Hit, Hold or Rest with Accent as the emphasis of a hit.',
+    'Velocity follows the stroke as the Pattern stores it: Hit 92, Accent 124. Length is the stroke and its holds up to the next stroke; − and + change the holds after it and no other stroke.',
+    'Each change is a step edit that Undo gives back. Inspecting never changes the rhythm or the loop. Esc, the Part button or the ring between the dots returns to the Part inspector.'], see: ['beats.circle', 'beats.draw', 'beats.settings']},
+  'beats.draw': {title: 'Select and Draw', text: [
+    'Select is the default: clicking a step only shows it. Draw (D) makes a click or a drag along one Part add the chosen stroke, or erase where the first step already has it; passing a step again in the same drag changes nothing, and the Parts beside it are never touched.',
+    'Esc during a drag puts the Part back as it was. Undo (Ctrl+Z) and Redo above the circle give back exactly the steps one edit changed, a whole drag at once.'], see: ['beats.stroke', 'beats.step']},
   'beats.stroke': {title: 'Stroke', text: [
-    'What a click on a step does: Hit, Accent (louder), Hold (the stroke before it lasts through this step) or Rest (silence).',
+    'What Draw puts on a step: Hit, Accent (louder), Hold (the stroke before it lasts through this step) or Rest (silence).',
     'A struck step sounds until its step and its holds end, so a rest is always silent.',
     'Keys 1 to 4 choose Hit, Accent, Hold or Rest while the focus is in the Beat Maker; Shift+R adds a Part and T switches the current Part between straight and triplet.']},
   'beats.rings': {title: 'Parts', text: [
@@ -613,6 +620,8 @@ export const TARGETS = Object.freeze([
   ['[data-action=creative-dock][data-value=beats]', 'dock.beats'],
   ['.beat-step, [data-beat-circle]', 'beats.circle'],
   ['[data-beat=stroke]', 'beats.stroke'],
+  ['[data-beat=tool], [data-beat=step-undo], [data-beat=step-redo], [data-beat-draws]', 'beats.draw'],
+  ['[data-beat-step-inspector]', 'beats.step'],
   ['.beat-ring-row, [data-beat=add-ring]', 'beats.rings'],
   ['[data-beat-settings-ring], [data-beat=solo], [data-beat=mute], [data-beat=duplicate], [data-beat=remove]', 'beats.settings'],
   ['[data-beat=preset]', 'beats.presets'],
