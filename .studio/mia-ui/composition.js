@@ -9,11 +9,15 @@ import {percussionTracks} from "/beat-maker-model.js";
 import {trackSoundKind} from "/sound-identity.js";
 import {timelineEnd} from "/clip-movement.js";
 import {COMMAND_OF_KIND, KIND_OF_COMMAND, describe, expand, groupEdit, groupOf, isOneGroup, keyOf, materialOf, parseKey, range, toggle, ungroupEdit} from "/clip-selection.js";
+import {boundaryEdit, fewerEdit, fullWindow, repeatEdit, repeatText, selectionSpan, spanText} from "/clip-repetition.js";
 import {afterPaste, copyOf, createdKeys, duplicateEdit, independentEdit, linkState, linkedClips, pasteEdit, pastedGroups, removeEdit, updateAllEdit} from "/clip-clipboard.js";
 
 // UI selection is ephemeral. Every edit is sent to the shared Core.
 // The clipboard lives in this browser tab only (it survives a reload, never the system clipboard).
 const CLIPBOARD='mia:clip-clipboard';
+// Handles on a placed block: the left trim and lower-right boundary of a Pattern Clip, and the upper-right repeat handle.
+const CLIP_HANDLES='<span class="musical-edge start" data-edge="start" aria-hidden="true" title="Drag to trim the start"></span><span class="musical-edge end" data-edge="end" aria-hidden="true" title="Drag to trim or restore the end"></span>';
+const REPEAT_HANDLE='<span class="musical-edge repeat" data-edge="repeat" aria-hidden="true" title="Drag to repeat"></span>';
 function storedClipboard(){try{return JSON.parse(sessionStorage.getItem(CLIPBOARD))||null;}catch{return null;}}
 export function createCompositionEditor({escape, op, redraw, notice, current, playbackBeat, playhead, places, voices, vocalAudition, understanding, performance, production, draftLane, creation, renderControl, renderLevel}) {
   const selection = {project:null, audioClip:null, clip:null, pattern:null, revision:null, event:null, track:null, context:"track", snap:preference("snap","0"), zoom:0, rollZoom:48, pitchOffset:0, time:false, phrase:null, vocalNote:null, section:null, many:[], anchor:null};
@@ -101,8 +105,8 @@ export function createCompositionEditor({escape, op, redraw, notice, current, pl
       return `<button type="button" class="music-block ${kind} ${familyClass(kind)} ${extra}${group?' grouped':''}" data-action="composition" data-command="${command}" data-value="${escape(item.id)}"
         ${group?`data-group="${escape(group)}"`:''} data-selected="${many.size>1&&many.has(key)}"
         aria-pressed="${item.id===(kind==='vocal'?selection.phrase:kind==='audio'?selection.audioClip:clip?.id)}" title="${escape(label)}${group?' · grouped':''}" style="--at:${percent(item.start)}%;--length:${percent(item.duration)}%;grid-row:${row+1}">
-        <span>${icon(kind==='vocal'&&item.delivery==='spoken'?'spoken':glyphs[kind])}${group?icon('group'):''}${escape(label)}</span>${content}${!['vocal','audio'].includes(kind)&&!detail.protected?
-          '<span class="musical-edge start" data-edge="start" aria-hidden="true"></span><span class="musical-edge end" data-edge="end" aria-hidden="true"></span>':''}</button>`;
+        <span>${icon(kind==='vocal'&&item.delivery==='spoken'?'spoken':glyphs[kind])}${group?icon('group'):''}${escape(label)}</span>${content}${detail.protected?'':
+          (['vocal','audio'].includes(kind)?'':CLIP_HANDLES)+REPEAT_HANDLE}</button>`;
     }
     const newest=new Map(), uses=new Map();
     for(const item of p.patterns||[])newest.set(item.id,Math.max(newest.get(item.id)??0,item.revision));
@@ -875,12 +879,57 @@ export function createCompositionEditor({escape, op, redraw, notice, current, pl
     await redraw();
     notice(`Updated ${plan.count} linked Clip${plan.count>1?'s':''} to r${plan.revision}. Undo returns each to its previous revision.`);
   }
-  const CLIP_COMMANDS={clipboard_copy:copy,clipboard_cut:cut,clipboard_paste:detail=>paste(detail),selection_duplicate:duplicateSelection,
+
+  // Repeating and trimming: one exact-revision edit for each gesture, key or menu entry, with one Undo.
+  const blockOf=key=>{const {kind,id}=parseKey(key);return document.querySelector(`.arrangement-scroll .music-block[data-command="${COMMAND_OF_KIND[kind]}"][data-value="${CSS.escape(id)}"]`);};
+  async function repeat(detail,members,plan) {
+    if(!canEditScore(detail)||!plan)return;
+    if(plan.refused)throw new Error(`${plan.refused}. Nothing was repeated.`);
+    const p=detail.project, originals=members.map(({kind,item})=>keyOf(kind,item.id));
+    const result=await apply(detail,plan,{});
+    const changed=plan.operation==='composition_apply'?(result?.changed||[]).slice(plan.first):[result?.changed];
+    const made=plan.kinds.map((kind,index)=>changed[index]?.id&&keyOf(kind,changed[index].id)).filter(Boolean);
+    await selectMany(current?.()||detail,[...originals,...made]);
+    blockOf(originals[0])?.focus({preventScroll:true});
+    notice(`${repeatText(p,plan).replace(/^Repeat: /,'Repeated: ')} (${made.length} cop${made.length===1?'y':'ies'}${plan.extendBy?`; the song end moved to bar ${timeMap(p).label(plan.songEnd)}`:''}). Undo removes them in one step.`);
+    if(result?.invalidated_takes?.length)notice('A repeated phrase has no selected take yet. Earlier takes remain in History.');
+    return result;
+  }
+  async function repeatOnce(detail,members=selectedMembers(detail)) {
+    if(!members.length)throw new Error('Select a Clip to repeat.');
+    const {end,span}=selectionSpan(members);
+    return repeat(detail,members,repeatEdit(detail.project,members,end+span,{name:'Extension'}));
+  }
+  const fewerOf=detail=>{const {clip}=state(detail);return selectedKeys(detail).length===1&&selection.context==='clip'&&clip?fewerEdit(detail.project,clip):null;};
+  async function repeatFewer(detail) {
+    const plan=fewerOf(detail), {clip}=state(detail);
+    if(!plan)throw new Error('This Clip has no repetition after it on its Track. Nothing was removed.');
+    await apply(detail,plan,{clip:clip.id,track:clip.track,pattern:clip.pattern,revision:clip.pattern_revision,context:'clip'});
+    blockOf(keyOf('clip',clip.id))?.focus({preventScroll:true});
+    notice(`Removed the last repetition: the run now plays ${plan.left} time${plan.left===1?'':'s'}. Undo puts it back.`);
+  }
+  async function trim(detail,clip,clipWindow,edge) {
+    const p=detail.project, plan=canEditScore(detail)&&clipWindow&&boundaryEdit(p,clip,clipWindow,{name:p.patterns.find(pattern=>pattern.id===clip.pattern)?.name});
+    if(!plan)return;
+    const result=await apply(detail,plan,{clip:clip.id,track:clip.track,pattern:clip.pattern,revision:clip.pattern_revision,context:'clip'});
+    blockOf(keyOf('clip',clip.id))?.focus({preventScroll:true});
+    const map=timeMap(p), end=clipWindow.start+clipWindow.duration;
+    const what={start:`Trimmed the start to bar ${map.label(clipWindow.start)}`,end:`Set the end to bar ${map.label(end)}`,whole:'Restored the whole Pattern'}[edge];
+    notice(`${what}: the Clip plays ${spanText(p,clipWindow.start,end)}; its Pattern stays whole${plan.extendBy?`; the song end moved to bar ${map.label(plan.songEnd)}`:''}.`);
+    return result;
+  }
+  const fullOf=detail=>{const {clip}=state(detail);return selectedKeys(detail).length===1&&selection.context==='clip'&&clip?fullWindow(detail.project,clip):null;};
+  async function restoreFull(detail) {
+    const clipWindow=fullOf(detail);
+    if(!clipWindow)throw new Error('This Clip already plays its whole Pattern. Nothing changed.');
+    return trim(detail,state(detail).clip,clipWindow,'whole');
+  }
+  const CLIP_COMMANDS={clip_repeat:detail=>repeatOnce(detail),clip_repeat_fewer:repeatFewer,clip_full_length:restoreFull,clipboard_copy:copy,clipboard_cut:cut,clipboard_paste:detail=>paste(detail),selection_duplicate:duplicateSelection,
     selection_remove:removeSelection,selection_independent:detail=>makeIndependent(detail),clip_update_all:updateAllLinked};
 
   const patternForm=()=>`<details class="resource-new-pattern"><summary>${icon('add')}<span>New Pattern</span></summary>
       ${form("pattern_create",'<label>Name <input name="name" required maxlength="100"></label>'+field("Length","duration",4,.001),"Create Pattern")}</details>`;
-  return {clearSelection,selectedKeys,selectMany,group,ungroup,material,groupsOf,membersOf,copy,cut,paste,duplicateSelection,copyBy,removeSelection,makeIndependent,updateAllLinked,
+  return {repeat,repeatOnce,repeatFewer,trim,canRepeatFewer:detail=>Boolean(fewerOf(detail)),canRestoreFull:detail=>Boolean(fullOf(detail)),clearSelection,selectedKeys,selectMany,group,ungroup,material,groupsOf,membersOf,copy,cut,paste,duplicateSelection,copyBy,removeSelection,makeIndependent,updateAllLinked,
     clipboard:()=>clipboard,canPaste:detail=>clipboard?.project===detail?.project.id,independentMembers,
     canGroup:detail=>selectedKeys(detail).length>1&&!isOneGroup(selectedKeys(detail),groupsOf(detail),presentKeys(detail)),
     canUngroup:detail=>selectedKeys(detail).some(key=>groupOf(groupsOf(detail),key)),arrange,toolbar,editor,patternForm,
