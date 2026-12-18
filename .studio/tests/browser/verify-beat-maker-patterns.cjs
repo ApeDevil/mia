@@ -160,9 +160,11 @@ async function main() {
     check('rapid choices end on the last one, still on the same clock and never doubled', player.started === started && player.doubled === 0 && await heard(1) === 'X...x..x..x..x..'
       && same(await ringEvents(0), ring0) && await page.getAttribute(item('euclidean'), 'aria-pressed') === 'true', JSON.stringify(player));
     await shot('playing');
+    await page.click(`${B} [data-beat=tool][data-value=draw]`);
     await page.click(`${B} .beat-step[data-ring="1"][data-step="1"]`);
     await settle();
     check('drawing on the tried Ring waits for Apply or Cancel', same(await beats('rhythm'), two) && /Apply or cancel it to draw on it/.test(await message()));
+    await page.click(`${B} [data-beat=tool][data-value=select]`);
     check('Add waits while a pattern is on trial', await page.isDisabled(`${B} [data-beat=add]`) && /Apply or cancel the pattern of Part 2/.test(await page.textContent(`${B} [data-beat-blocked]`)));
 
     // ---- Apply and Undo ------------------------------------------------------------------------------------------------

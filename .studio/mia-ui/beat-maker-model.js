@@ -211,6 +211,82 @@ export function strike(current, index, stroke) {
   return {ring: {...current, cells: settle(cells)}, refused: null};
 }
 
+// ---- One step: inspected, set and drawn ----------------------------------------------------------------------------
+// A step's base is hit, hold or rest; Accent is the emphasis of a hit. Its velocity is its stroke's, and its length
+// the steps its stroke lasts: the stroke's own and every hold after it, up to the next stroke or the end of the Part.
+export function strokeOf(current, index) {
+  let at = index;
+  while (at > 0 && current.cells[at] === 'hold') at--;
+  return sounding(current.cells[at]) ? at : -1;
+}
+export function lengthOf(current, index) {
+  let held = 1;
+  while (index + held < current.steps && current.cells[index + held] === 'hold') held++;
+  return held;
+}
+export function roomOf(current, index) {
+  let room = 1;
+  while (index + room < current.steps && !sounding(current.cells[index + room])) room++;
+  return room;
+}
+
+// Everything the Step inspector shows of one step, in beats of the cycle and in its counting.
+export function stepFacts(current, index, cycle) {
+  const cell = current.cells[index], step = cycle.beats / current.steps, onset = index * step;
+  const barBeats = cycle.beats / cycle.bars, stroke = strokeOf(current, index);
+  const length = stroke < 0 ? 0 : lengthOf(current, stroke);
+  return {cell, base: sounding(cell) ? 'hit' : cell, accent: cell === 'accent', stroke, length, room: stroke < 0 ? 0 : roomOf(current, stroke),
+    velocity: stroke < 0 ? 0 : VELOCITY[current.cells[stroke]], onset, step,
+    bar: Math.floor(onset / barBeats + 1e-9) + 1, beatInBar: onset - (Math.floor(onset / barBeats + 1e-9)) * barBeats,
+    gate: length * step, count: countOf(current.steps, cycle, index), counted: countedLabel(current.steps, cycle, index), holdable: index > 0 && current.cells[index - 1] !== 'rest'};
+}
+
+// The count a step falls in, with its syllable when it falls between counts: "2", "2&", "3 trip".
+function countedLabel(steps, cycle, index) {
+  const count = countOf(steps, cycle, index);
+  if (count.scheme !== 'subdivision' || count.onCount) return count.label;
+  const per = steps / cycle.counts, on = countOf(steps, cycle, index - index % per).label;
+  return count.label === '&' ? `${on}&` : `${on} ${count.label}`;
+}
+
+// Gives one step a cell (hit, accent, hold or rest) whatever it had: the same cell again changes nothing.
+export function setCell(current, index, cell) {
+  if (!STROKES.includes(cell) || index < 0 || index >= current.steps) return {ring: current, refused: 'There is no such step.'};
+  if (cell === 'hold' && (index === 0 || current.cells[index - 1] === 'rest'))
+    return {ring: current, refused: index === 0 ? 'The first step has no stroke before it to hold.' : 'Hold continues the stroke before it; that step is a rest.'};
+  if (current.cells[index] === cell) return {ring: current, refused: null};
+  const cells = current.cells.slice();
+  cells[index] = cell;
+  return {ring: {...current, cells: settle(cells)}, refused: null};
+}
+
+// Makes the stroke at `index` last `length` steps: the steps after it up to the next stroke become holds or rests.
+// No other stroke changes.
+export function setLength(current, index, length) {
+  if (!sounding(current.cells[index])) return {ring: current, refused: 'Only a struck step has a length.'};
+  const room = roomOf(current, index), n = Math.round(Number(length));
+  if (n < 1 || n > room) return {ring: current, refused: `This stroke can last 1 to ${room} step${room === 1 ? '' : 's'} before the next stroke.`};
+  const cells = current.cells.slice();
+  for (let k = 1; k < room; k++) cells[index + k] = k < n ? 'hold' : 'rest';
+  return {ring: {...current, cells}, refused: null};
+}
+
+// What a drag in Draw mode does, decided on its first step: it adds the drawing stroke, or erases where the first step
+// already has it. Revisiting a step in the same drag changes nothing more.
+export const drawAction = (cell, stroke) => cell === stroke ? 'erase' : 'add';
+export const drawCell = (action, stroke) => action === 'erase' ? 'rest' : stroke;
+
+// The steps of a Part that an edit changed: [[index, before, after]]; undoing writes only these back.
+export function cellChanges(before, after) {
+  if (before.steps !== after.steps) return null;
+  return before.cells.map((cell, i) => [i, cell, after.cells[i]]).filter(([, a, b]) => a !== b);
+}
+export function revertCells(current, changes, side = 1) {
+  const cells = current.cells.slice();
+  for (const change of changes) cells[change[0]] = change[side];
+  return {...current, cells: settle(cells)};
+}
+
 // ---- Comparing sounds and strokes --------------------------------------------------------------------------------
 // While a Part's sounds are compared, the running loop plays the Part as if every stroke on it were the candidate
 // stroke: Hit and Accent set every struck step's loudness, Hold lets each stroke last until the next is due (on a
