@@ -99,7 +99,7 @@ async function main() {
     await page.goto(`${appURL}#studio?view=Keyboard&project=${project}`);
     await page.waitForSelector(`${panel} [data-kb-diagram]`);
     if (await page.locator(`${panel} [data-kb=side][data-value=sound]`).isVisible() && await page.getAttribute(`${panel} [data-kb=side][data-value=sound]`, 'aria-expanded') !== 'true') await page.click(`${panel} [data-kb=side][data-value=sound]`);
-    check('the old Keyboard address opens LYNXtone with its profile in the inspector', await page.locator('[data-action=creative-dock][data-value=keyboard][aria-pressed=true]').count() === 1
+    check('the old Keyboard address opens LYNXtone with its profile in the inspector', await page.locator('[data-action=creative-dock][data-value=keyboard][aria-expanded=true]').count() === 1
       && await page.locator('#inspector [data-kb-inspector]').count() === 1);
     check('musical keys are off by default', (await page.locator(`${panel} [data-kb-mode]`).getAttribute('data-kb-mode')) === 'off');
     check('the LYNX v4 is the keyboard, with no other profile and no layout import', await probe('profile') === 'lynxtone-lynx-v4'

@@ -146,7 +146,14 @@ export const DOCS = Object.freeze({
     see: ['song.record', 'dock.keyboard', 'dock.microphone', 'shortcuts']},
   'studio.undo': {title: 'Undo and redo', text: ['Undo and redo create new validated revisions from the exact current one; nothing is erased from the history.']},
   'studio.snap': {title: 'Snap', text: ['The grid that moves and new events align to, in beats or triplets. Hold Alt while dragging to bypass it.']},
-  'studio.detail-editor': {title: 'Clip Editor', text: ['Shows or hides the editor for the selected Pattern, Clip, vocal phrase or Audio Clip below the Timeline; Close in its heading hides it again.'], see: ['studio.edit-in-place']},
+  'studio.detail-editor': {title: 'Clip Editor', text: ['Its tab in the Tools row opens the editor for the selected Pattern, Clip, vocal phrase or Audio Clip under the Timeline and collapses it again; Close in its heading or Esc inside it returns to the Clip.'], see: ['studio.edit-in-place', 'studio.tools']},
+  'studio.tools': {title: 'Tools', text: [
+    'One row above the bottom panel, always there: LYNXtone, Voice and Beat Maker make music; Clip Editor and Sample Lab edit it; the Mixer balances it. One panel shows at a time, in the tone of its tab.',
+    'Click a tab to open its panel and again to collapse it into the row; drafts stay in this page. A tool folded to its bar shows a dot. Drag the line above the row, or focus it and use the arrow keys, to resize the panel. Double-click a tab, or press Shift+Enter on it, to give the panel the whole centre and again to restore the Timeline. Esc inside a panel collapses it once nothing inside it takes Esc first.'],
+    see: ['dock.layout', 'studio.sample-lab', 'studio.mixer']},
+  'studio.sample-lab': {title: 'Sample Lab in Studio', text: [
+    'The same Sample Lab as in Lab, under the Timeline of the open project: record, import, edit and transform audio, then add it to Studio. While it is open it shows the selected lane in the inspector; Review and the inspector views take the inspector back. Its lanes stay in this page when you switch tools.'],
+    see: ['studio.tools', 'lab.studio']},
   'studio.sections-index': {title: 'Song sections', text: ['Jumps to a Section of the song. The menu in the View group appends a new Section at the end, which extends the song.']},
   'studio.create': {title: 'Add music here', text: [
     'A + follows the pointer along each Track at the snap grid; click it, or the empty Track, to add music at that position. The Add row starts a new Track. Focus a + and use the arrow keys to move it by a beat (Shift: a bar), then Enter.',
@@ -160,7 +167,7 @@ export const DOCS = Object.freeze({
     'Opens the Beat Maker in the creative dock with its loop starting at this position. On a percussion Track the first Part is added to that Track; every other Part gets a new percussion Track playing its sound.'], see: ['dock.beats', 'beats.add']},
   'dock.keyboard': {title: 'LYNXtone in Studio', text: [
     'Opens the creative dock with the musical keyboard: play along with the song or a loop, capture what you play and add it as notes at the insertion point.',
-    'With a Track or Clip selected, the tool works on that Track. The same button closes it again; so does Esc on the dock’s bar, and the focus returns to where you opened it.']},
+    'With a Track or Clip selected, the tool works on that Track. Its tab in the Tools row collapses it again and keeps the draft; Esc on the dock’s bar closes it, and the focus returns to where you opened it.'], see: ['studio.tools']},
   'dock.insertion': {title: 'Insertion point', text: [
     'Where a draft starts on the Timeline, in quarter-note beats, with its bar, beat and time through the Tempo Map. − and + move it by one bar; Playhead puts it where the Timeline playhead is (only when the render’s timing matches this composition), and Selection at the start of the selected Clip, Audio Clip or Section.',
     'Moving it changes nothing in the song until a take, notes or a rhythm is added there.'], see: ['dock.keyboard', 'dock.microphone', 'dock.beats', 'studio.playhead']},
@@ -580,6 +587,8 @@ export const TARGETS = Object.freeze([
   ['#shortcut-sheet .shortcut-row, #shortcut-search', 'shortcuts'],
   ['#compose-snap, #compose-roll-snap', 'studio.snap'],
   ['#resources-toggle', 'studio.resources'],
+  ['#sample-toggle, #sample-dock', 'studio.sample-lab'],
+  ['#tool-row', 'studio.tools'],
   ['#editor-toggle, #detail-dock > .section-heading [data-action=panel]', 'studio.detail-editor'],
   ['#detail-subject', 'studio.edit-in-place'],
   ['[data-action=arrangement-create], .create-lane, .create-menu-where', 'studio.create'],

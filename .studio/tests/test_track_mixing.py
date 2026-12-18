@@ -50,11 +50,13 @@ def test_header_monitoring_and_arming_write_nothing():
 def test_the_mixer_opens_in_the_arrangement_and_shares_the_space_under_the_song():
     app = code("app.js")
     frame = between(app, "function studioFrame(", "function rememberStudioScroll(")
-    assert 'id="mixer-toggle" data-action="panel" data-value="mixer" data-shortcut="mixer.toggle"' in frame
+    row = between(app, "function toolRowMarkup(){", "function paintToolRow(){")
+    assert 'id="${tab.id}-toggle" data-action="panel" data-value="${tab.id}"${tab.id===\'mixer\'?\' data-shortcut="mixer.toggle"\':\'\'}' in row
     assert "panels.mixer&&production?mixerPanel(detail,production):''" in frame
-    assert "resizeHandle('mixer')" in frame and "data-action=\"mixer-expand\"" in frame
+    assert "${toolRowMarkup()}" in frame and "data-action=\"mixer-expand\"" in frame
+    assert "mixer: 'mixer'" in code("studio-model.js")
     toggle = between(app, "function togglePanel(key) {", "function studioCentre(){")
-    assert "const other={editor:'mixer',mixer:'editor'}[key];" in toggle and "dock.collapse()" in toggle
+    assert "for(const other of PANEL_TABS)if(other!==key&&panels[other])" in toggle and "toolShown?dock.close():renderWorkspace('Studio')" in toggle
     assert "if(panels.mixer)togglePanel('mixer');" in app
     assert "'mixer-open'" in code("composition.js") and "studio-mode" not in code("composition.js")
     assert "action('mixer.toggle', 'Mixer', 'mixer', 'studio', ['X']" in code("actions.js")

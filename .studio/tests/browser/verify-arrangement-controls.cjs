@@ -128,7 +128,7 @@ async function main() {
 
     await page.setViewportSize({width: 1366, height: 768 - chrome});
     await open(empty);
-    const names = await page.$$eval('.studio-tools .dock-action', nodes => nodes.map(n => n.textContent.trim()));
+    const names = await page.$$eval('#tool-row .dock-action', nodes => nodes.map(n => n.textContent.trim()));
     check('the tool switch names LYNXtone, Voice and Beat Maker', names.join() === 'LYNXtone,Voice,Beat Maker', names.join());
     await page.click('.create-head');
     await page.waitForSelector('.create-menu [data-create-tool]');

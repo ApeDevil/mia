@@ -34,7 +34,7 @@ def test_the_song_transport_sits_above_the_timeline_in_every_tool():
     app = code("app.js")
     assert '<div class="studio-center">${songBar(detail)}${composition.toolbar(detail)}' in app
     css = (UI / "style.css").read_text()
-    assert ".studio-center.tool-focused > :not(.creative-dock):not(.song-transport) { display:none }" in css
+    assert ".studio-center.tool-focused > :not(.creative-dock):not(.song-transport):not(.tool-row) { display:none }" in css
     for control in ("song-position", "song-clock", "song-tempo", "song-meter", "song-source", "song-monitor", "song-state"):
         assert f'id="{control}"' in app, control
     glyphs = code("glyphs.js")

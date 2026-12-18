@@ -115,7 +115,6 @@ th { color:var(--text-3); font-weight:600; font-size:var(--text-sm) }
 .resize-handle { position:absolute; z-index:12; left:0; top:0; width:6px; height:100%; cursor:ew-resize; touch-action:none }
 .resize-handle:hover,.resize-handle:focus-visible { background:var(--border-strong) }
 .resource-panel .resize-handle { right:0; left:auto }
-.detail-dock .resize-handle { width:100%; height:6px; cursor:ns-resize }
 .tools { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-block:var(--space-2) }
 .tools label { display:inline-flex; gap:5px; align-items:center; color:var(--text-2); font-size:var(--text-sm) }
 .tools input,.tools select { max-width:100% }
@@ -300,7 +299,7 @@ th { color:var(--text-3); font-weight:600; font-size:var(--text-sm) }
 .bar-line-layer i { position:absolute; inset-block:0; width:1px; background:var(--grid-bar) }
 .playhead-layer { position:absolute; left:var(--track-width); inset-block:0; width:calc(100% - var(--track-width)); pointer-events:none; z-index:4 }
 #arrangement-playhead { position:absolute; inset-block:0; width:2px; background:var(--playhead) }
-.detail-dock { flex:0 0 min(var(--editor-height,260px),55%); min-height:100px; overflow:auto; position:relative; padding:var(--panel-pad); border-top:1px solid var(--border-strong); background:var(--area-base) }
+.detail-dock { flex:0 1 min(var(--editor-height,260px),55%); min-height:100px; overflow:auto; position:relative; padding:var(--panel-pad); border-top:1px solid var(--border-strong); background:var(--area-base) }
 .piano-scroll { max-height:240px; overflow:auto; border:1px solid var(--border); border-radius:var(--radius-sm); margin:8px 0; background:var(--surface-lane) }
 .piano-roll { min-width:var(--roll-width) }
 .piano-row { display:grid; grid-template-columns:64px 1fr; min-height:20px; border-bottom:1px solid var(--border-subtle) }
@@ -1221,8 +1220,6 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 /* Arrangement's creative dock (#65): Keyboard and Microphone below the arrangement, drafts in a Draft lane. */
 .creative-dock { flex:0 0 var(--creative-height,50%); min-height:0; position:relative; display:flex; flex-direction:column; border-top:1px solid var(--border-strong); background:var(--area-base) }
 .creative-dock.collapsed { flex:0 0 auto; min-height:0 }
-.creative-dock .resize-handle { width:100%; height:6px; cursor:ns-resize }
-.creative-dock.collapsed .resize-handle { display:none }
 .creative-dock-bar { display:flex; flex-wrap:wrap; align-items:center; gap:var(--bar-gap) var(--space-2); padding:var(--bar-pad) }
 .dock-title { display:inline-flex; align-items:center; gap:var(--space-2); margin:0 var(--space-1) 0 0; font:var(--type-panel-title); white-space:nowrap }
 .dock-title .icon { width:var(--icon-size); height:var(--icon-size) }
@@ -1246,7 +1243,6 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .dock-take form.tools { margin:0 }
 .dock-field { display:inline-flex; align-items:center; gap:6px; color:var(--text-2); font-size:var(--text-sm) }
 .dock-empty { max-width:68ch }
-.studio-panel-actions .dock-action[aria-pressed=true] { color:var(--text); background:var(--surface-raised); border-color:var(--border) }
 /* The Draft lane: temporary material, never an authored Track. Dashed, family glyph, "Not in the project". */
 .arrange-row.draft-row { min-height:46px; background:repeating-linear-gradient(135deg,transparent 0 8px,color-mix(in oklab,var(--intent-fill) 45%,transparent) 8px 9px),var(--surface-lane) }
 .draft-row .track-head { cursor:default }
@@ -1570,16 +1566,13 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .glyph-option[aria-disabled=true] { opacity:.5; cursor:default }
 /* studio-layout.js shares the centre's height between the arrangement and the open tool; Focus gives the tool all. */
 .studio-center:has(> .creative-dock) > .arrangement-scroll { min-height:0 }
-.studio-center.tool-focused > :not(.creative-dock):not(.song-transport) { display:none }
+.studio-center.tool-focused > :not(.creative-dock):not(.song-transport):not(.tool-row) { display:none }
 .resize-handle:focus-visible { outline-offset:-2px }
 @media (max-width:880px) {
   .dock-insert output { display:none }
   .creative-dock-bar .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0) }
   .creative-dock-bar .workspace-tabs .label-text { position:static; width:auto; height:auto; clip:auto }
 }
-/* The dock's actions keep their visible labels where other panel actions fold to icons. */
-.studio-panel-actions .dock-action .label-text { position:static; width:auto; height:auto; overflow:visible; clip:auto }
-@media (max-width:880px) { .studio-panel-actions .dock-action .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0) } }
 
 /* Academy (issue 108): lessons beside the shared playable surface. The three key states each have a shape as well as a
    colour: demonstrated (filled dot), expected (dashed outline), played (tick or cross). */
@@ -1718,8 +1711,6 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 
 /* Arrangement controls and track headers: one tool switch, one grouped toolbar row, quiet status, mix access per Track. */
 .studio-view { container:studio / inline-size }
-.studio-tools { display:flex; align-items:center; gap:2px }
-.studio-panel-actions .dock-action { white-space:nowrap }
 .arrangement-tools { gap:0; row-gap:2px }
 .toolbar-group { display:flex; align-items:center; gap:2px; padding-inline:6px; min-width:0 }
 .toolbar-group:first-child { padding-left:0 }
@@ -1752,8 +1743,7 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .track-toggle[aria-pressed=true] { background:var(--action-bg); color:var(--action-ink); border-color:var(--action-bg) }
 .track-arm[aria-pressed=true] { background:var(--state-error); border-color:var(--state-error); color:var(--action-ink) }
 .track-header[data-silent] .track-head .name { opacity:.62 }
-.mixer-dock { flex:0 0 min(var(--mixer-height,260px),50%); min-height:120px; display:flex; flex-direction:column; position:relative; padding:var(--panel-pad); border-top:1px solid var(--border-strong); background:var(--area-base) }
-.mixer-dock .resize-handle { position:absolute; inset:0 0 auto 0; width:100%; height:6px; cursor:ns-resize }
+.mixer-dock { flex:0 1 min(var(--mixer-height,260px),50%); min-height:120px; display:flex; flex-direction:column; position:relative; padding:var(--panel-pad); border-top:1px solid var(--border-strong); background:var(--area-base) }
 .mixer-dock > .section-heading { flex:none; display:flex; align-items:center; gap:var(--space-2); margin:0 0 var(--space-2) }
 .mixer-dock > .section-heading h2 { display:flex; align-items:center; gap:6px; margin:0; font:var(--type-panel-title) }
 .mixer-dock-status { flex:1 1 auto; display:flex; align-items:center; gap:6px; min-width:0 }
@@ -1894,3 +1884,18 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .live-volume input { flex:1; min-width:0 }
 .live-volume output { min-width:7ch; text-align:end; font-size:var(--text-sm) }
 .beat-layered { display:inline-flex; align-items:center; gap:4px; font-size:var(--text-sm); color:var(--text-2) }
+
+.tool-row { flex:none; position:relative; display:flex; flex-wrap:wrap; align-items:flex-end; gap:2px; padding:2px var(--space-2) 0; border-top:1px solid var(--border-strong); background:var(--surface-panel) }
+.tool-row > .resize-handle { inset:-4px 0 auto 0; width:100%; height:8px; cursor:ns-resize }
+.tool-row > .toolbar-divider { align-self:center; margin-inline:var(--space-1) }
+.tool-tab { position:relative; min-height:calc(var(--control-compact) - var(--space-1)); padding:0 var(--space-2); font:var(--type-control); white-space:nowrap; color:var(--text-2); background:transparent; border-color:transparent; border-end-start-radius:0; border-end-end-radius:0 }
+.tool-tab:hover { color:var(--text); background:var(--surface-hover) }
+.tool-tab[aria-expanded=true] { z-index:1; margin-block-end:-1px; color:var(--text); background:var(--area-base); border-color:var(--border-strong); border-block-end-color:var(--area-base) }
+.tool-tab[data-held]::after { content:''; position:absolute; inset-block-start:var(--space-1); inset-inline-end:var(--space-1); width:6px; height:6px; border-radius:50%; background:var(--text-3) }
+.tool-tab[data-maximized] { font-weight:600 }
+.sample-dock { flex:0 1 min(var(--sample-height,380px),60%); min-height:160px; overflow:auto; padding:var(--panel-pad); border-top:1px solid var(--border-strong); background:var(--area-base) }
+.studio-center:has(> .mixer-dock, > .detail-dock:not([hidden]), > .sample-dock:not([hidden])) > .arrangement-scroll { min-height:120px }
+.studio-center:is(.editor-maximized,.sample-maximized) > .arrangement-scroll { display:none }
+.studio-center.editor-maximized > .detail-dock, .studio-center.sample-maximized > .sample-dock { flex:1 1 auto }
+.studio-center:has(> :is(.detail-dock,.sample-dock):not([hidden]), > .mixer-dock) > .creative-dock.collapsed { display:none }
+@media (max-width:880px) { .tool-tab .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0) } }

@@ -38,7 +38,8 @@ def test_each_tool_has_one_name_and_one_switch():
     assert "[['keyboard', 'LYNXtone', 'lynx'], ['microphone', 'Voice', 'microphone'], ['beats', 'Beat Maker', 'beats']]" in dock
     actions = code("actions.js")
     assert "action('tool.keyboard', 'LYNXtone'" in actions and "action('tool.microphone', 'Voice'" in actions
-    assert code("app.js").count("dock.actions()") == 1
+    assert code("app.js").count("TOOL_TABS.map(") == 1
+    assert "dock-action" in code("app.js") and "actions: () =>" not in dock
 
 
 def test_informational_status_is_quiet_and_warnings_stay_words():

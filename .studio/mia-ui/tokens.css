@@ -66,7 +66,7 @@
   --shadow-pop:0 8px 24px #0000008c;
 
   --area-nav:#111315; --area-arrangement:#181e26; --area-notes:#1c1b29; --area-lynxtone:#142322; --area-voice:#261b20;
-  --area-beats:#221c2b; --area-mixer:#20231b; --area-resources:#1c1e21; --area-monitor:#101214; --area-review:#28201b;
+  --area-beats:#221c2b; --area-mixer:#20231b; --area-sample:#1f1f18; --area-resources:#1c1e21; --area-monitor:#101214; --area-review:#28201b;
   --area-group-lift:var(--ref-white); --area-group-amount:3%;
   --area-raised-lift:var(--ref-white); --area-raised-amount:7%;
   --area-hover-lift:var(--ref-white); --area-hover-amount:12%;
@@ -100,7 +100,7 @@
   --tag-blue:#3558c4; --tag-purple:#7448b8; --tag-pink:#b23d82; --tag-grey:#6c737a;
   --shadow-pop:0 8px 24px #0000002e;
   --area-nav:#f3f3f0; --area-arrangement:#eef2f7; --area-notes:#f2f1f9; --area-lynxtone:#edf6f4; --area-voice:#f9f1f4;
-  --area-beats:#f7eff8; --area-mixer:#f2f4ec; --area-resources:#f2f3f4; --area-monitor:#efefeb; --area-review:#f7ecdf;
+  --area-beats:#f7eff8; --area-mixer:#f2f4ec; --area-sample:#f8f4e4; --area-resources:#f2f3f4; --area-monitor:#efefeb; --area-review:#f7ecdf;
   --area-group-lift:var(--ref-white); --area-group-amount:70%;
   --area-raised-lift:var(--ref-black); --area-raised-amount:3%;
   --area-hover-lift:var(--ref-black); --area-hover-amount:7%;
@@ -129,5 +129,5 @@
 [data-area=nav] { --area-base:var(--area-nav); } [data-area=arrangement] { --area-base:var(--area-arrangement); }
 [data-area=notes] { --area-base:var(--area-notes); } [data-area=lynxtone] { --area-base:var(--area-lynxtone); }
 [data-area=voice] { --area-base:var(--area-voice); } [data-area=beats] { --area-base:var(--area-beats); }
-[data-area=mixer] { --area-base:var(--area-mixer); } [data-area=resources] { --area-base:var(--area-resources); }
+[data-area=mixer] { --area-base:var(--area-mixer); } [data-area=sample] { --area-base:var(--area-sample); } [data-area=resources] { --area-base:var(--area-resources); }
 [data-area=monitor] { --area-base:var(--area-monitor); } [data-area=review] { --area-base:var(--area-review); }
