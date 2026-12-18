@@ -348,7 +348,7 @@ BATCH_ACTIONS = (
     "production_create", "production_edit", "production_duplicate", "production_remove", "production_select",
     "tempo_point_set", "tempo_point_remove", "meter_point_set", "meter_point_remove", "pickup_set",
     # Material that passes the end and the Section that makes room for it are one undo step.
-    "section_append", "audio_clip_add",
+    "section_append", "audio_clip_add", "audio_clip_edit", "vocal_phrase_edit",
 )
 MAX_BATCH_STEPS = 64
 

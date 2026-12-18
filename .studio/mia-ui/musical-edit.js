@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {escape} from '/ui.js';
 import {audioClipPlacement, timeMap} from '/musical-time.js';
+import {edgeScroll} from '/clip-movement.js';
 
 export function audioClipBeats(clip, project) {
   if(!timeMap(project).constant||clip.anchor==='time')return audioClipPlacement(clip,project).duration;
@@ -51,17 +52,41 @@ export function roll(events, length, {selected, vocal=false, editable=false, zoo
     }).join('')}</div></div>`;
 }
 
-// Pointer coordinates and previews never become score data until the caller commits.
-export function musicalDrag({begin, propose, commit, rejected, started=()=>{}, ended=()=>{}, missed=()=>{}}) {
-  let drag=null, ignoreClick=false;
+// Pointer coordinates and previews never become score data until the caller commits. `scrollArea(drag)` may name
+// {element, left, right}: while the pointer rests near those client edges the element scrolls and the preview follows.
+export function musicalDrag({begin, propose, commit, rejected, started=()=>{}, ended=()=>{}, missed=()=>{}, scrollArea=()=>null}) {
+  let drag=null, ignoreClick=false, last=null, frame=0;
   const ghost=document.createElement('div');
   ghost.className='musical-ghost';
   ghost.hidden=true;
   ghost.setAttribute('aria-hidden','true');
   document.body.append(ghost);
+  function show(event) {
+    const proposal=propose(drag,event);
+    ghost.hidden=!proposal;
+    if(!proposal)return;
+    ghost.style.left=proposal.left+'px';
+    ghost.style.top=proposal.top+'px';
+    ghost.style.width=Math.max(2,proposal.width)+'px';
+    ghost.style.height=proposal.height+'px';
+    ghost.textContent=proposal.label;
+  }
+  function follow() {
+    frame=0;
+    const area=drag?.moved&&scrollArea(drag);
+    if(!area||!last)return;
+    const step=edgeScroll(last.clientX,area.left,area.right);
+    const before=area.element.scrollLeft;
+    if(step)area.element.scrollLeft=before+step;
+    if(area.element.scrollLeft!==before)show(last);
+    if(step)frame=requestAnimationFrame(follow);
+  }
   function finish() {
     const current=drag;
     drag=null;
+    last=null;
+    if(frame)cancelAnimationFrame(frame);
+    frame=0;
     ghost.hidden=true;
     if(current?.moved){ignoreClick=true;ended(current);}
     return current;
@@ -76,14 +101,9 @@ export function musicalDrag({begin, propose, commit, rejected, started=()=>{}, e
     if(drag?.id!==event.pointerId)return;
     if(!drag.moved && Math.abs(event.clientX-drag.x)+Math.abs(event.clientY-drag.y)<5)return;
     if(!drag.moved){drag.moved=true;started(drag);}
-    const proposal=propose(drag,event);
-    ghost.hidden=!proposal;
-    if(!proposal)return;
-    ghost.style.left=proposal.left+'px';
-    ghost.style.top=proposal.top+'px';
-    ghost.style.width=Math.max(2,proposal.width)+'px';
-    ghost.style.height=proposal.height+'px';
-    ghost.textContent=proposal.label;
+    last=event;
+    show(event);
+    if(!frame)frame=requestAnimationFrame(follow);
   });
   document.addEventListener('pointerup',async event=>{
     if(drag?.id!==event.pointerId)return;

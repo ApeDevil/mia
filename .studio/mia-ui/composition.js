@@ -7,6 +7,7 @@ import {trackHeaderMarkup} from "/track-header.js";
 import {mixForm} from "/workspace.js";
 import {percussionTracks} from "/beat-maker-model.js";
 import {trackSoundKind} from "/sound-identity.js";
+import {timelineEnd} from "/clip-movement.js";
 
 // UI selection is ephemeral. Every edit is sent to the shared Core.
 export function createCompositionEditor({escape, op, redraw, notice, playbackBeat, playhead, places, voices, vocalAudition, understanding, performance, production, draftLane, creation, renderControl, renderLevel}) {
@@ -57,7 +58,9 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
 
   function arrange(detail) {
     const {p,clip}=state(detail);
-    const pixels=selection.zoom?Math.max(800,p.beats*selection.zoom):0;
+    // The Timeline draws empty bars after the song end; every lane keeps the song's own coordinates.
+    const end=p.schema_version===2&&!detail.protected?timelineEnd(p):p.beats;
+    const pixels=selection.zoom?Math.max(800,end*selection.zoom):0;
     const percent=value=>100*value/p.beats;
     const stride=Math.max(1,Math.ceil(p.beats/(selection.zoom?160:60)));
     // Bar lines and clock times come from the Meter Map and Tempo Map (4/4 at constant tempo is the historical ruler).
@@ -78,11 +81,13 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     const trackGlyph=(track,kind)=>(percussive.has(track.id)&&trackSoundKind(p,track)?.glyph)||glyph[kind]||'instrument';
     const family={vocal:'vocal',audio:'audio'};
     // Track identity: family stripe and glyph; a project colour (presentation file) replaces only the stripe.
+    const after=(labels=false)=>end>p.beats?`<div class="lane-beyond" aria-hidden="true">${map.barLines(p.beats+1e-9,end-1e-9).map(b=>
+      `<i style="left:${100*(b-p.beats)/(end-p.beats)}%">${labels?`<span>${map.barOf(b).bar}</span>`:''}</i>`).join('')}</div>`:'';
     const lane=(track,material,kind,source)=>{
       const tag=tagClass(colours[track.id]?.color);
       return `<div class="arrange-row lane-row ${kind} ${familyClass(family[kind]||'pattern')} ${tag}">
       ${trackHeaderMarkup({track,glyph:trackGlyph(track,kind),source:[source,track.bus].filter(Boolean).join(' · '),pressed:selection.context==='track'&&selection.track===track.id,tag})}
-      <div class="track-lane" data-track="${escape(track.id)}" data-track-kind="${kind}">${material}${creation?.controlMarkup(detail,track.id)||''}</div></div>`;
+      <div class="track-lane" data-track="${escape(track.id)}" data-track-kind="${kind}">${creation?.controlMarkup(detail,track.id)||''}${material}</div>${after()}</div>`;
     };
     function block(item,kind,label,content,row=0,extra='') {
       const glyphs={pattern:'pattern',rhythmic:'trigger',vocal:'sung',audio:'audio'};
@@ -130,9 +135,9 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
         'audio','Recording'));
     }
     return `<div class="arrangement-scroll" id="arrangement-scroll" tabindex="0" aria-label="Timeline">
-      <div class="arrangement-grid${regular?'':' meter-lines'}" style="--timeline-width:${pixels?pixels+'px':'0px'};--beat-grid:${percent(4)}%">
+      <div class="arrangement-grid${regular?'':' meter-lines'}" data-timeline-end="${end}" style="--timeline-width:${pixels?pixels+'px':'0px'};--beat-grid:${percent(4)}%;--song-fr:${p.beats}fr;--after-fr:${end-p.beats}fr;--song-share:${p.beats/end}">
         <div class="arrange-row ruler-row"><div class="track-head">${selection.time?'Time':'Bars'}</div>
-          <div class="track-lane ruler" id="arrangement-ruler" data-beats="${p.beats}" title="Seek">${marks}${places?.rulerMarkup(detail,percent)||''}${playhead?.markup.handle(p.beats)||''}</div></div>
+          <div class="track-lane ruler" id="arrangement-ruler" data-beats="${p.beats}" title="Seek">${marks}${places?.rulerMarkup(detail,percent)||''}${playhead?.markup.handle(p.beats)||''}</div>${after(true)}</div>
         <div class="arrange-row section-row"><div class="track-head">Sections</div><div class="track-lane">
           ${p.sections.map((s,i)=>`<button type="button" class="music-block section-marker" data-action="composition" data-command="section" data-value="${i}" aria-pressed="${selection.section===i}" style="--at:${percent(s.start)}%;--length:${percent(s.end-s.start)}%">${escape(s.name)}</button>`).join('')}</div></div>
         ${p.schema_version===2?timeLanes(p,percent):''}
@@ -591,6 +596,14 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     await redraw();
     if(action.startsWith("event_"))document.querySelector('.piano-event[aria-pressed=true]')?.focus({preventScroll:true});
   }
+  // A planned edit ({operation, args}, such as a move with the Section that makes room for it) with the selection it leaves.
+  async function apply(detail, plan, selected={}) {
+    if(detail.protected)return;
+    const result=await mutation(plan.operation,plan.args,detail);
+    if(selection.project===detail.project.id)Object.assign(selection,{clip:null,audioClip:null,phrase:null,section:null,event:null},selected);
+    await redraw();
+    return result;
+  }
   async function vocalMutation(detail, action, args) {
     const result=await mutation(action,args,detail);
     if(selection.project!==detail.project.id)return;
@@ -624,5 +637,5 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
   const patternForm=()=>`<details class="resource-new-pattern"><summary>${icon('add')}<span>New Pattern</span></summary>
       ${form("pattern_create",'<label>Name <input name="name" required maxlength="100"></label>'+field("Length","duration",4,.001),"Create Pattern")}</details>`;
   return {clearSelection,arrange,toolbar,editor,patternForm,
-    inspector:detail=>inspector(detail)+(understanding?.inspector(detail)||''),command,duplicate,submit,change,gesture,state,selection,vocalMutation};
+    inspector:detail=>inspector(detail)+(understanding?.inspector(detail)||''),command,duplicate,submit,change,gesture,apply,saving:()=>saving,state,selection,vocalMutation};
 }
