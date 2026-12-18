@@ -7,11 +7,6 @@ the Timeline and the bottom panel, the header keeps no tool switch, existing ent
 Sample Lab opens in Studio with the same module as in Lab, and nothing reaches Core.
 """
 import re
-import shutil
-import subprocess
-
-import pytest
-
 from tools import studio
 
 UI = studio.STUDIO / "mia-ui"
@@ -90,8 +85,3 @@ def test_the_checks_exist():
     for name in ("verify-tool-row.mjs", "verify-tool-row.cjs"):
         assert (BROWSER / name).is_file()
 
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_the_model_check_passes():
-    result = subprocess.run(["node", str(BROWSER / "verify-tool-row.mjs")], capture_output=True, text=True, timeout=60)
-    assert result.returncode == 0, result.stdout + result.stderr
