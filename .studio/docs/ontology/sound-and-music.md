@@ -37,6 +37,7 @@ A stable identifier names an entity. Classification, attributes and roles are se
 | Experiment / Variant | Deliberate comparison / alternative realization | Sweep ID, source snapshot, parameter values, frozen PCM and profiles. Saved variants have an immutable child ID plus parent ID and revision. |
 | Master Candidate / Master / Release | Awaiting acceptance / formally accepted / independently approved for distribution | Candidate under project Renders, accepted media under project History with Masters projection, release approval separately governed. |
 | Provenance / Rights | Origin and lineage / permissions and restrictions | Versioned definitions, file hashes, generation details and owner registries. Reuse permission and release approval remain separate. |
+| Credit | Who created, composed, performed or produced material, with its description and language | Resolved when read from explicit asset data, per-item exceptions, project defaults and the optional private Creator Profile. A Credit is suggested, confirmed by a person or unresolved. Confirmed Credits are append-only and never follow a changed profile. See [Attribution](../architecture/attribution.md). |
 
 The machine-readable contracts are `.studio/schemas/project.schema.json`, `.studio/schemas/sound.schema.json` and `Shared/Primitives/palette.json`. The construction envelope is `.studio/schemas/sound-graph.schema.json`. The project JSON remains the composition authority. Commands and ownership rules are in the [Mia architecture](../architecture/mia.md).
 

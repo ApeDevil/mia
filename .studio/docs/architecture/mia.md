@@ -76,3 +76,5 @@ Use [vocal ensembles](vocal-ensembles.md) for authoring and retaining parts. Con
 ## Recorded audio operations
 
 The browser streams authorized local audio to the project-scoped import endpoint. The CLI opens a caller-selected local file and streams it to the same Core intake. All further selection, analysis, transformations and score edits use the existing JSON operation contract. [Recorded audio operations and limits](recorded-audio.md)
+
+Credits are resolved, not stored, until a person confirms them: an optional machine-local Creator Profile and project defaults suggest credits for the project and original material, explicit asset data wins, and confirmations are append-only. [Attribution](attribution.md)
