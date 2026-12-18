@@ -42,7 +42,7 @@ def test_only_apply_changes_the_ring_and_undo_restores_it():
 def test_add_and_drawing_wait_for_the_pattern():
     editor = code("beat-maker.js")
     assert "if (!writable() || busy || compare || trial) return;" in editor
-    assert "Apply or cancel the pattern of Ring" in editor
+    assert "Apply or cancel the pattern of Part" in editor
     assert "Apply or cancel it to draw on it." in editor
 
 
@@ -51,7 +51,7 @@ def test_patterns_are_made_for_the_cycle_and_explain_refusals():
     assert "export const RING_PATTERNS" in model and "export function ringPattern(" in model
     for name in ("straight", "offbeat", "triplet", "syncopated", "four", "shuffle", "euclidean", "empty"):
         assert f"  {name}: {{label:" in model
-    assert "a Ring holds at most ${BEAT_LIMITS.maxSteps}: choose fewer bars." in model
+    assert "a Part holds at most ${BEAT_LIMITS.maxSteps}: choose fewer bars." in model
     markup = section(code("beat-maker.js"), "function patternsMarkup(", "function paintCompareState(")
     assert 'aria-disabled="true"' in markup and "p.refused" in markup
 

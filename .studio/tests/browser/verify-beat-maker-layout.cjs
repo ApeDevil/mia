@@ -144,11 +144,11 @@ async function main() {
     await page.keyboard.press('Home');
     await page.keyboard.press('End');
     check('Home and End reach the first and last step', (await beats('cursor')).step === 7);
-    await page.keyboard.press('ArrowUp');
-    check('Up moves to the Ring outside and makes it current', (await beats('cursor')).ring === 0 && await page.getAttribute(`${B} .beat-ring-row[data-ring-row="0"]`, 'class').then(c => c.includes('current'))
-      && (await page.textContent(`${B} [data-beat-settings-ring]`)).trim() === 'Ring 1');
     await page.keyboard.press('ArrowDown');
-    check('Down moves to the Ring inside', (await beats('cursor')).ring === 1 && (await page.textContent(`${B} [data-beat-settings-ring]`)).trim() === 'Ring 2');
+    check('Down moves to the Part inside, Part 1, and makes it current', (await beats('cursor')).ring === 0 && await page.getAttribute(`${B} .beat-ring-row[data-ring-row="0"]`, 'class').then(c => c.includes('current'))
+      && (await page.textContent(`${B} [data-beat-settings-ring]`)).trim() === 'Part 1');
+    await page.keyboard.press('ArrowUp');
+    check('Up moves to the Part outside', (await beats('cursor')).ring === 1 && (await page.textContent(`${B} [data-beat-settings-ring]`)).trim() === 'Part 2');
     await page.keyboard.press('Home');
 
     const pressed = {};
@@ -233,7 +233,7 @@ async function main() {
     await page.keyboard.press('?');
     await page.waitForSelector('.shortcut-group[data-scope=rhythm]');
     const sheet = await page.textContent('.shortcut-group[data-scope=rhythm]');
-    check('the shortcut sheet lists the Beat Maker keys in their own scope', ['Stroke: Hit', 'Stroke: Rest', 'Add a Ring', 'Straight or triplet', 'Rest the focused step'].every(text => sheet.includes(text)), sheet.slice(0, 300));
+    check('the shortcut sheet lists the Beat Maker keys in their own scope', ['Stroke: Hit', 'Stroke: Rest', 'Add a Part', 'Straight or triplet', 'Rest the focused step'].every(text => sheet.includes(text)), sheet.slice(0, 300));
     await page.keyboard.press('Escape');
     await settle();
 
@@ -257,7 +257,7 @@ async function main() {
         popup: button.getAttribute('aria-haspopup'), name: button.getAttribute('aria-label'), within: list.getBoundingClientRect().bottom <= innerHeight && list.getBoundingClientRect().top >= 0};
     }, picker);
     check('the sound choice opens as a keyboard listbox on the chosen value', listbox.open && listbox.expanded === 'true' && listbox.focus && listbox.active === '' && listbox.popup === 'listbox'
-      && listbox.name.startsWith('Sound of Ring 1: Click') && listbox.within, JSON.stringify(listbox));
+      && listbox.name.startsWith('Sound of Part 1: Click') && listbox.within, JSON.stringify(listbox));
     await page.keyboard.type('snare');
     const typed = await page.evaluate(sel => { const list = document.querySelector(`${sel} [role=listbox]`); return document.getElementById(list.getAttribute('aria-activedescendant'))?.textContent.trim(); }, picker);
     check('typing a name moves to it', typed.startsWith('Snare Cloud'), typed);
@@ -275,7 +275,7 @@ async function main() {
       centre: document.querySelector(`${B} [data-beat-identity] svg`)?.dataset.glyph, centreName: document.querySelector(`${B} .beat-identity-name`)?.textContent}), [picker, B]);
     check('the chosen sound shows its glyph and name on the button, the Ring row, the circle and its centre', chosen.button === 'snap' && chosen.name === 'Paper Snap' && chosen.row === 'snap'
       && chosen.ring === 'snap' && chosen.centre === 'snap' && chosen.centreName === 'Paper Snap', JSON.stringify(chosen));
-    check('the step names carry the sound', (await page.getAttribute(step(0, 0), 'aria-label')).startsWith('Ring 1 (Snap)'));
+    check('the step names carry the sound', (await page.getAttribute(step(0, 0), 'aria-label')).startsWith('Part 1 (Snap)'));
     await page.click(`${B} [data-beat=ring][data-ring="1"]`);
     await page.click(`${B} [data-glyph-select=beat-sound][data-ring="1"] .glyph-select-button`);
     await page.click(`${B} [data-glyph-select=beat-sound][data-ring="1"] [role=option][data-value="${punch.value}"]`);

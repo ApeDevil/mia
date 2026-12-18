@@ -1434,6 +1434,9 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .beat-setting { display:flex; align-items:center; gap:6px; min-width:0 }
 .beat-setting-name { flex:none; width:3.5em; color:var(--text-2); font-size:var(--text-sm) }
 .beat-setting .glyph-select { flex:1 1 auto; min-width:0; max-width:20rem }
+.beat-part-rhythm, .beat-part-plays, .beat-part-mix { margin:0 }
+.beat-part-rhythm .beat-pattern-cells { flex:0 1 auto }
+.beat-part-text { min-width:0; color:var(--text-2); font-size:var(--text-sm); overflow-wrap:anywhere }
 .beat-panel button.beat-compare-open { display:inline-flex; align-items:center; gap:4px; flex:none }
 /* The sound drawer replaces the selected Ring's settings; the circle stays in view. A row per sound, a column per stroke. */
 .beat-compare { display:flex; flex-direction:column; gap:5px; padding:6px; border:1px solid var(--border); border-top:3px solid var(--tag); border-radius:var(--radius) }

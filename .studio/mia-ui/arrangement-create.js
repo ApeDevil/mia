@@ -137,7 +137,7 @@ export function createArrangementCreator({currentDetail, snap, begin, loadTarget
 
   return {
     controlMarkup: (detail, trackId) => writable(detail) ? controlMarkup(detail, trackId) : '',
-    // A Clip the Beat Maker placed opens there again, with the other Rings placed with it.
+    // A Clip the Beat Maker placed opens there again, with the other Parts placed with it.
     async editRhythm(clipId) {
       const detail = currentDetail();
       const placed = writable(detail) && placedRhythm(detail.project, clipId);

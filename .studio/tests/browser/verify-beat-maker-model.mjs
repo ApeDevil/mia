@@ -159,7 +159,7 @@ try {
   check('surviving Events keep their identities', revise.steps[0].args.events.length === 7 && revise.steps[0].args.events.filter(e => e.id).length === 7);
   const everywhere = model.revisePlan({value: {...edited, rings: [model.strike(edited.rings[0], 1, 'hit').ring, edited.rings[1]]}, beats: 4, anchor: 0, origins: reopened.origins, sources: reopened.origins.map(o => o.source), everywhere: true, sounds: i => ['graph-low-punch', ''][i]});
   check('with every placement chosen, the other Clips move too', everywhere.steps.some(s => s.action === 'clip_update_many' && same(s.args.clip_ids, ['c1', 'c3'])));
-  check('nothing changed is refused', (() => { try { model.revisePlan({value: reopened.value, beats: 4, anchor: 0, origins: reopened.origins, sources: reopened.origins.map(o => o.source), sounds: i => ['graph-low-punch', ''][i]}); return false; } catch (error) { return error.message.includes('no Ring changed'); } })());
+  check('nothing changed is refused', (() => { try { model.revisePlan({value: reopened.value, beats: 4, anchor: 0, origins: reopened.origins, sources: reopened.origins.map(o => o.source), sounds: i => ['graph-low-punch', ''][i]}); return false; } catch (error) { return error.message.includes('no Part changed'); } })());
   const tracks = {instruments: [{id: 'n', sample_pitch: {mode: 'native'}}, {id: 'c', sample_pitch: {mode: 'chromatic', root_key: 60}}, {id: 's'}],
     tracks: [{id: 'a', instrument: 'n'}, {id: 'b', instrument: 'c'}, {id: 'd', instrument: 's'}, {id: 'e', instrument: 's'}], track_context: [{track: 'e', pitchedness: 'unpitched'}, {track: 'b', pitchedness: 'unpitched'}]};
   check('percussion Tracks: native samplers and unpitched Tracks, never a chromatic sampler', same(model.percussionTracks(tracks).map(t => t.id), ['a', 'e']));
@@ -179,8 +179,10 @@ try {
     && model.freeColour([{colour: 'cyan'}, {colour: 'purple'}]) === 'orange');
   const pair = model.PRESETS.straight.make();
   const copied = model.duplicateRing(pair, 0);
-  check('Duplicate copies a Ring after it with a new id and colour and the same steps', copied.index === 1 && copied.value.rings.length === 3 && copied.value.rings[1].id === 'r3'
-    && same(copied.value.rings[1].cells, pair.rings[0].cells) && copied.value.rings[1].colour === 'purple' && copied.value.rings[2].id === 'r2' && pair.rings.length === 2, JSON.stringify(copied.value.rings.map(r => [r.id, r.colour])));
+  check('Duplicate appends a copy outermost with a new id and colour and the same steps; every other Part keeps its number', copied.index === 2 && copied.value.rings.length === 3 && copied.value.rings[2].id === 'r3'
+    && same(copied.value.rings[2].cells, pair.rings[0].cells) && copied.value.rings[2].colour === 'purple' && same(copied.value.rings.slice(0, 2).map(r => [r.id, r.colour]), pair.rings.map(r => [r.id, r.colour])) && pair.rings.length === 2, JSON.stringify(copied.value.rings.map(r => [r.id, r.colour])));
+  check('Part 1 is innermost and the last Part takes the full radius, the rings a gap apart', same([0, 1, 2].map(i => model.ringRadius(i, 3, {outer: 132, gap: 30})), [72, 102, 132]) && model.ringRadius(0, 1, {outer: 132, gap: 30}) === 132);
+  check('the next free id skips ids still in use', model.freeRingId([{id: 'r1'}, {id: 'r3'}]) === 'r2');
   check('Duplicate is refused at four Rings', model.duplicateRing(model.duplicateRing(copied.value, 0).value, 0) === null);
   const soloed = {...pair, rings: [pair.rings[0], {...pair.rings[1], soloed: true}]};
   check('with a Ring soloed only soloed Rings are heard', same(model.heardRings(soloed), [false, true]) && model.timingOf(soloed, map, 0).events.every(e => e.ring === 1));
@@ -233,7 +235,7 @@ try {
   check('over two bars each bar repeats, its downbeat accented', codes(twoBars.straight.ring) === 'XxxxxxxxXxxxxxxx' && codes(twoBars.four.ring) === 'XxxxXxxx' && twoBars.shuffle.ring.steps === 24);
   check('Euclidean falls back to halves when quarters do not fit', twoBars.euclidean.ring.steps === 16 && twoBars.euclidean.ring.cells.filter(c => c !== 'rest').length === 6);
   const fourBars = Object.fromEntries(model.ringPatterns(base, cycleIn(4, 4, 4)).map(p => [p.id, p]));
-  check('more than 24 steps is refused with the count and a remedy', /needs 32 steps for 4 bars of 4\/4; a Ring holds at most 24: choose fewer bars/.test(fourBars.straight.refused)
+  check('more than 24 steps is refused with the count and a remedy', /needs 32 steps for 4 bars of 4\/4; a Part holds at most 24: choose fewer bars/.test(fourBars.straight.refused)
     && fourBars.four.ring.steps === 16 && fourBars.empty.ring.steps === 4, fourBars.straight.refused);
   const shuffleEvents = model.timingOf({bars: 1, rings: [in44.shuffle.ring]}, map, 0).events;
   check('Shuffle plays long–short: a held two thirds, then one third', near(shuffleEvents[0].gate, 2 / 3) && near(shuffleEvents[1].onset, 2 / 3) && near(shuffleEvents[1].gate, 1 / 3));

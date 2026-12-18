@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Parts from the centre outward and the Part inspector (issue 190, program 189).
+
+Part 1 is the innermost ring and new or duplicated Parts are appended outside the others, so existing Parts keep their
+identity, number and colour. Selecting a Part changes neither the rhythm nor playback. The running behaviour is checked
+by tests/browser/verify-beat-maker-parts.cjs and the model by tests/browser/verify-beat-maker-model.mjs."""
+import re
+
+from tools import studio
+
+UI = studio.STUDIO / "mia-ui"
+
+
+def code(name):
+    return re.sub(r"^\s*//.*$", "", (UI / name).read_text(), flags=re.M)
+
+
+def section(text, start, end):
+    return text[text.index(start):text.index(end)]
+
+
+def test_part_one_is_innermost_and_parts_are_appended_outward():
+    model = code("beat-maker-model.js")
+    assert "outer - (count - 1 - index) * gap" in model
+    duplicate = section(model, "export function duplicateRing(", "export function freeRingId(")
+    assert "rings: [...value.rings, copy]" in duplicate and "splice" not in duplicate
+    editor = code("beat-maker.js")
+    assert "ringRadius(i, value.rings.length, RADIUS)" in editor
+    assert "ArrowUp: () => across(1), ArrowDown: () => across(-1)" in editor
+
+
+def test_selection_never_edits_or_stops_the_loop():
+    editor = code("beat-maker.js")
+    selecting = section(editor, "function select(index)", "function loadPreset(")
+    assert "setRing(" not in selecting and "value =" not in selecting and "stop()" not in selecting and "edited()" not in selecting
+    assert "cancelPatterns('', {keepPlaying: true})" in selecting
+
+
+def test_the_part_inspector_names_one_part():
+    editor = code("beat-maker.js")
+    panel = section(editor, "function settingsMarkup()", "function compareMarkup()")
+    for hook in ("data-beat-part-rhythm", "data-beat-part-plays", "data-beat-part-mix", "data-beat-settings-ring>Part ${i + 1}"):
+        assert hook in panel, hook
+    assert not re.search(r"\bRings?\b", editor)
+
+
+def test_the_check_exists_and_is_documented():
+    assert (studio.STUDIO / "tests" / "browser" / "verify-beat-maker-parts.cjs").is_file()
+    catalog = (UI / "docs-catalog.js").read_text()
+    assert "'beats.settings': {title: 'Part inspector'" in catalog and "Part 1 is innermost" in catalog
