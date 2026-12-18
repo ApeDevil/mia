@@ -95,6 +95,10 @@ ramp is refused.
   verified first, see the creative workspace), snapping to the Meter Map's
   bars and straight or triplet divisions, and inspector editing of points, meter changes and the pickup.
 
+## Counting a step
+
+The browser's `mia-ui/musical-time.js` also names where one step of an even grid falls, for display only ([issue 192](https://github.com/ApeDevil/mia/issues/192)): `positionOf({steps, bars, countsPerBar, denominator}, index)` gives the bar, the counted beat of the meter, the beat's subdivision (sixteenths, eighth-note triplets…) and the spoken count (`2`, `e of 2`, `& of 2`, `a of 2`, `trip of 2`, `let of 2`) in exact integer arithmetic. A grid whose steps do not divide the beats evenly gets no syllable, only its exact fraction of the way between two beats. The Beat Maker's Step inspector and the Academy's counting lesson both read it, so they name every step identically. It never changes a position, which stays the quarter-note beat.
+
 ## Limits
 
 Tempo-adaptive Audio Clips, a Performance tempo layer, ramps in DawDreamer's host tempo, Ardour tempo and meter

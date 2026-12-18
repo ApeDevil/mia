@@ -303,16 +303,24 @@ export const DOCS = Object.freeze({
     'Either side folds to a narrow rail with its arrow button; with Capture folded the centre offers Record.'], see: ['dock.microphone', 'dock.keep-take']},
   'dock.beats': {title: 'Beat Maker', text: [
     'A circle of rhythm in the creative dock. Each Part, drawn as a ring, divides the same loop of bars into equal steps; the playhead turns over every Part at once, so straight, triplet and three-against-four rhythms line up where they meet.',
-    'The rhythm lives in this page until you add it: playing it writes nothing to the project. The Arrangement panel says which it is: a Draft (dashed, also in the Draft lane) is only in this page; a Placed rhythm is in the song as Clips.'], see: ['beats.circle', 'beats.stroke', 'beats.rings', 'beats.play', 'beats.add']},
+    'The rhythm lives in this page until you add it: playing it writes nothing to the project. The Arrangement panel says which it is: a Draft (dashed, also in the Draft lane) is only in this page; a Placed rhythm is in the song as Clips.'], see: ['beats.terms', 'beats.circle', 'beats.stroke', 'beats.rings', 'beats.play', 'beats.add']},
   'beats.circle': {title: 'Beat circle', text: [
     'The loop runs clockwise from the top. The outer scale marks the counted beats of the meter (the bar line is longer); each Part’s steps sit at equal angles. Part 1 is innermost.',
     'A filled dot is struck, a ringed one accented, a hollow one rests; an arc holds the stroke before it. Select: a click on a dot shows its Part and step, unchanged. Draw: it adds or erases.',
     'Keys: Left and Right along a Part, Up and Down to the Part outside or inside, Enter shows the step (Draw: strokes it), Delete rests it.',
     'The selected Part is drawn strongest. Click its ring between the dots or its number for the Part inspector; this never changes the rhythm.'], see: ['beats.step', 'beats.draw', 'beats.settings']},
   'beats.step': {title: 'Step inspector', text: [
-    'One step of the selected Part: where it falls (bar, count and beats into the bar), Audition, and Hit, Hold or Rest with Accent as the emphasis of a hit.',
+    'One step of the selected Part: where it falls (bar, beat, subdivision and spoken count), Audition, and Hit, Hold or Rest with Accent as the emphasis of a hit.',
     'Velocity follows the stroke as the Pattern stores it: Hit 92, Accent 124. Length is the stroke and its holds up to the next stroke; − and + change the holds after it and no other stroke.',
-    'Each change is a step edit that Undo gives back. Inspecting never changes the rhythm or the loop. Esc, the Part button or the ring between the dots returns to the Part inspector.'], see: ['beats.circle', 'beats.draw', 'beats.settings']},
+    'Each change is a step edit that Undo gives back. Inspecting never changes the rhythm or the loop. Esc, the Part button or the ring between the dots returns to the Part inspector.'], see: ['beats.position', 'beats.circle', 'beats.draw', 'beats.settings']},
+  'beats.position': {title: 'Where a step falls', text: [
+    'Bar and Beat count the meter: a bar of 4/4 has beats 1 to 4 (in 6/8 Mia counts six eighths). Subdivision says which of the beat’s equal steps this is: a straight 16-step bar of 4/4 has four sixteenths in each beat.',
+    'Count is what you say: 1 e & a 2 e & a for sixteenths, 1 & for eighths, 1 trip let for triplets. Step 5 of 16 is beat 2 and step 7 the & of 2. In a loop of several bars the count starts again in each bar.',
+    'When a Part’s steps do not divide the beats evenly, such as 5 across 4, no syllable is invented: the step is placed as a fraction of the way between two beats. The Academy lesson Counting a bar teaches the same counting.'], see: ['beats.terms', 'beats.step', 'academy.counting']},
+  'beats.terms': {title: 'Beat Maker words', text: [
+    'A Part is one layer of the rhythm with one sound; the circle draws it as a ring. Its steps divide the loop equally. A Beat is the counted pulse of the meter and a Bar one measure of it.',
+    'Each step is a Hit, an Accent (a louder hit), a Hold (the stroke before it lasts through it) or a Rest (silence).',
+    'Add turns each sounding Part into one Pattern of trigger Events on a percussion Track, whose Instrument sounds it, and places that Pattern in the song as Clips. Song, Track, Clip and Pattern belong to the project; Part and step are how the Beat Maker draws a rhythm, and they come back when it reopens a placed one.'], see: ['beats.position', 'beats.add', 'beats.rings']},
   'beats.draw': {title: 'Select and Draw', text: [
     'Select is the default: clicking a step only shows it. Draw (D) makes a click or a drag along one Part add the chosen stroke, or erase where the first step already has it; passing a step again in the same drag changes nothing, and the Parts beside it are never touched.',
     'Esc during a drag puts the Part back as it was. Undo (Ctrl+Z) and Redo above the circle give back exactly the steps one edit changed, a whole drag at once.'], see: ['beats.stroke', 'beats.step']},
@@ -350,14 +358,13 @@ export const DOCS = Object.freeze({
     'Plays the loop as a layer over the live song from the insertion point, without rendering: the song starts there and the loop sounds on its bars, through its Loop and selection, edits and seeks. Stop ends both.',
     'While a placed rhythm is open, its Clips from there on are muted in the song, so the beat is heard once, as you edit it. Layering ends when the song stops.']},
   'beats.add': {title: 'Add to Arrangement', text: [
-    'Each sounding Ring becomes a Pattern of percussion triggers on its own Track, placed as Clips from the loop’s start, Times in a row. A new Track plays the Ring’s percussion Sound Object as a sampler at its own pitch; the project keeps one such Instrument per sound. Choose an existing percussion Track instead in the Ring’s menu.',
-    'Everything is one revision and one Undo step; registering a new Instrument is a revision before it, and stays after Undo. Before you add, Song end shows whether the loop fits: when it passes the end, Add appends a Section exactly long enough in the same revision, so the song grows by those beats and one Undo takes both back. A loop that fits leaves the end where it is.',
-    'A Ring that plays the Click or an audition-only sound cannot become a Track. Its row says so and offers a matching percussion Sound Object (Use …) or the full list (Choose a sound); Add waits until every sounding Ring has a percussion sound or Track.',
-    'Muted and silent Rings are left out. The Patterns are ordinary Patterns: duplicate, move or update their Clips in the inspector.'], see: ['beats.edit', 'studio.clip']},
+    'Each sounding Part becomes one Pattern of percussion triggers on its own Track, placed as Clips from the loop’s start, Times in a row. A new Track plays the Part’s percussion Sound Object as a sampler Instrument, one per sound in the project. Its row under Arrangement can choose an existing percussion Track instead.',
+    'Everything is one revision and one Undo step; a new Instrument is registered just before it. Song end shows whether the loop fits; when it passes the end, Add appends a Section just long enough in the same revision.',
+    'A Part on the Click or an audition-only sound needs a percussion Sound Object or Track first; its row offers one. Muted and silent Parts are left out.'], see: ['beats.edit', 'beats.terms', 'studio.clip']},
   'beats.edit': {title: 'Edit in Beat Maker', text: [
-    'Opens a rhythm the Beat Maker placed, with every Ring placed at the same position, at its start. Edit it and listen as before.',
-    'Update writes the next revision of each Ring’s Pattern and moves only this placement to it; tick the other placements to move them too. Every other Clip keeps its revision. A muted Ring is left as it is, a removed Ring keeps its Clip, a new Ring is added at the rhythm’s start.',
-    'Stop editing keeps the Rings in the page as a new rhythm.'], see: ['beats.add']},
+    'Opens a rhythm the Beat Maker placed, with every Part placed at the same position, at its start. Edit it and listen as before.',
+    'Update writes the next revision of each Part’s Pattern and moves only this placement to it; tick the other placements to move them too. Every other Clip keeps its revision. A muted Part is left as it is, a removed Part keeps its Clip, a new Part is added at the rhythm’s start.',
+    'Stop editing keeps the Parts in the page as a new rhythm.'], see: ['beats.add']},
   'dock.listen': {title: 'Listen', text: ['Plays the take alone on the transport, not with the arrangement.']},
   'dock.keep-take': {title: 'Add to Arrangement', text: [
     'One click keeps the complete take as a private project Recording, with a generated name, and places it at the chosen position; the count-in and every pass stay in the Recording.',
@@ -446,6 +453,9 @@ export const DOCS = Object.freeze({
   'academy.progress': {title: 'Progress', text: ['Export saves this browser’s Academy progress to a file; Import replaces it from such a file (asked first); Clear removes it.']},
   'academy.keyboard': {title: 'Lesson keyboard', text: [
     'The playable keyboard of the lesson. Marks show what sounds in a demonstration, what to play now and whether you played it.'], see: ['academy.legend', 'academy.tonal-axis']},
+  'academy.counting': {title: 'Step grid', text: [
+    'The lesson’s steps in a row, numbered, with the count each is said on; beats are bold and a thick line starts each bar. Filled steps sound in the demonstration, the step sounding now is lit, and dashed steps are described below the grid.',
+    'It counts exactly as the Beat Maker’s Step inspector: bar, beat, subdivision and spoken count.'], see: ['beats.position']},
   'academy.legend': {title: 'Marks', text: ['What each mark on the lesson keyboard means.']},
   'academy.tonal-axis': {title: 'Tonal Axis', text: ['The lesson’s notes on one pitch line, drawn from the same state as the keyboard.']},
   'academy.status': {title: 'Lesson status', text: ['What the lesson heard you play, and what comes next.']},
@@ -504,6 +514,7 @@ export const TARGETS = Object.freeze([
   ['[data-lab=studio]', 'lab.studio'],
   ['.masters-empty [data-action=studio-open]', 'masters.review'],
   ['[data-ac=practise]', 'academy.practise'],
+  ['[data-ac-grid]', 'academy.counting'],
   ['#nav-toggle', 'header.nav'],
   ['#nav [data-value=Projects]', 'destination.projects'],
   ['#nav [data-value=Studio]', 'destination.studio'],
@@ -621,6 +632,7 @@ export const TARGETS = Object.freeze([
   ['.beat-step, [data-beat-circle]', 'beats.circle'],
   ['[data-beat=stroke]', 'beats.stroke'],
   ['[data-beat=tool], [data-beat=step-undo], [data-beat=step-redo], [data-beat-draws]', 'beats.draw'],
+  ['[data-beat-step-position]', 'beats.position'],
   ['[data-beat-step-inspector]', 'beats.step'],
   ['.beat-ring-row, [data-beat=add-ring]', 'beats.rings'],
   ['[data-beat-settings-ring], [data-beat=solo], [data-beat=mute], [data-beat=duplicate], [data-beat=remove]', 'beats.settings'],
