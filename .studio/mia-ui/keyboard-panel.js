@@ -18,6 +18,7 @@ import {createAudition, referenceSound} from '/keyboard-audition.js';
 import {createSoundLibrary} from '/live-instrument.js';
 import {MAX_CAPTURE_NOTES, MAX_CAPTURE_SECONDS, createRecorder, performedNotes, placedNotes, noteRequests, buildCapturePlan} from '/keyboard-capture.js';
 import {createTake, createTakeEditor, edited} from '/keyboard-take-view.js';
+import {songReach} from '/musical-time.js';
 // The Track and Instrument choice is shared with Melody to notes; it loads with the first capture, so opening the
 // app never fetches Sample Lab's melody modules.
 let targetModule = null;
@@ -373,7 +374,7 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
       + (use.kind === 'variation' ? `; realized as ${use.name} on ${use.row.name}${use.octave ? `, octave ${use.octave > 0 ? '+' : ''}${use.octave}` : ''}${use.velocity ? `, velocity ${use.velocity}` : ''}` : '')
       + '; velocities from named dynamics, not touch.';
     const built = buildCapturePlan({notes: chosen, beats: pairs, anchor: placement.anchor, minimum: DIVISION_BEATS[placement.snap] || 1 / 16,
-      arrangement: detail.project.beats, extend: placement.extend, name: placement.name, description,
+      arrangement: detail.project.beats, extend: placement.extend, songEnd: end => songReach(detail.project, end).songEnd, name: placement.name, description,
       target: kind === 'track' ? {track: id} : {instrument: id, trackName: placement.name}});
     if (capture.present.rev !== rev) throw new Error('The notes changed while preparing. Prepare them again.');
     // What was auditioned and what will play, stated before Add; nothing is substituted or registered implicitly.

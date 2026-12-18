@@ -6,7 +6,10 @@ Three sources are kept apart (see .studio/docs/architecture/attribution.md):
 * the creator profile, private to this machine in the state folder and reused by every project;
 * the project's attribution file, Attribution/attribution.json beside Composition, holding project defaults,
   per-item exceptions and an append-only list of confirmed credits;
-* the explicit data of each registered audio asset, which is immutable and always wins.
+* the explicit data of each registered asset, which is immutable and always wins.
+
+Subjects are the project, its own audio and every asset the score plays: generated graph bundles and Shared samples
+included. Defaults reach only material that is the person's own throughout its lineage.
 
 Reading never writes. Suggestions are computed when read, so a changed profile changes suggestions and never a
 confirmed credit. Nothing here touches the score, renders, analysis, asset records or their rights.
@@ -33,6 +36,8 @@ PROJECT_SUBJECT = "project"
 OWNED_KINDS = {"recording", "audio-recipe", "recorded-sampler"}
 PERMISSIONS = ("use", "modify", "commercial", "redistribute")
 Origin = Literal["confirmed", "asset", "item", "project", "profile"]
+Material = Literal["original", "external", "generated", "mixed", "undeclared"]
+GENERATED_KINDS = {"graph-instrument", "graph-sound"}
 SettingValue = str | None
 LIMITS = {"material_description": 300, "language": 35}
 
@@ -140,7 +145,10 @@ class Subject(_Strict):
     id: str
     kind: str
     name: str
-    own: StrictBool = Field(description="Profile and project defaults apply: the project itself or original material.")
+    material: Material = Field(description="Where the material comes from along its whole lineage; for the project, "
+                                           "whether the score plays anything that is not the person's own.")
+    own: StrictBool = Field(description="Profile and project defaults apply: the project itself, original material or "
+                                        "a graph of this project.")
     items: list[CreditItem]
     permissions: Permissions | None
     provenance: Provenance | None
@@ -258,33 +266,76 @@ def _references(manifest):
     return found
 
 
-def _owned_records(project_id):
+def _project_audio(record):
+    return record.get("path", "").startswith("project:") and record.get("origin_kind") in OWNED_KINDS
+
+
+def _subject_records(project_id, manifest):
+    referenced = _references(manifest)
     return {key: record for key, record in paths.registry(project_id).items()
-            if record.get("path", "").startswith("project:") and record.get("origin_kind") in OWNED_KINDS}
+            if _project_audio(record) or key in referenced}
 
 
 def _explicit(record):
     rights = record.get("rights") if isinstance(record.get("rights"), dict) else {}
     values = {role: value for role, value in (record.get("credits") or {}).items()
               if role in ROLES and isinstance(value, str) and value.strip()}
-    if isinstance(rights.get("creator"), str) and rights["creator"].strip():
-        values.setdefault("creator", rights["creator"].strip())
+    for creator in (rights.get("creator"), record.get("creator")):
+        if isinstance(creator, str) and creator.strip():
+            values.setdefault("creator", creator.strip())
     return values
 
 
-def _own(record):
-    rights = record.get("rights")
-    return isinstance(rights, dict) and rights.get("method") == "original"
+def _ancestry(records, record):
+    chain, seen = [record], {record["id"]}
+    while (parent := chain[-1].get("source_asset")) is not None:
+        if parent in seen or len(seen) > 16 or parent not in records:
+            return chain, False
+        seen.add(parent)
+        chain.append(records[parent])
+    return chain, True
+
+
+def _material(records, record):
+    if record.get("origin_kind") in GENERATED_KINDS:
+        return "generated"
+    if record.get("path", "").startswith("shared:"):
+        return "external"
+    if not _project_audio(record):
+        return "undeclared"
+    chain, complete = _ancestry(records, record)
+    methods = {entry["rights"].get("method") if isinstance(entry.get("rights"), dict) else None for entry in chain}
+    if not complete or None in methods:
+        return "undeclared"
+    if methods == {"original"}:
+        return "original"
+    return "mixed" if "original" in methods else "external"
+
+
+def _own(project_id, record, material):
+    if material == "original":
+        return True
+    owner = record.get("graph_owner") if record.get("origin_kind") == "graph-instrument" else record.get("sound_owner")
+    return material == "generated" and owner == project_id
+
+
+def _unresolved(record):
+    return {"status": "unresolved", "license": record.get("license"), "clearance": record.get("clearance"),
+            "restrictions": []}
 
 
 def _permissions(record):
     rights = record.get("rights")
-    if not isinstance(rights, dict) or rights.get("review_status") != "user-attested" \
-            or any(type(rights.get(name)) is not bool for name in PERMISSIONS):
-        return {"status": "unresolved", "license": record.get("license"), "clearance": record.get("clearance"),
-                "restrictions": []}
+    if isinstance(rights, dict):
+        if rights.get("review_status") != "user-attested" or any(type(rights.get(name)) is not bool for name in PERMISSIONS):
+            return _unresolved(record)
+        return {"status": "recorded", "license": record.get("license"), "clearance": record.get("clearance"),
+                "restrictions": [f"no-{name}" for name in PERMISSIONS if not rights[name]]}
+    stated = {"commercial": record.get("commercial_use"), "modify": record.get("modification")}
+    if record.get("clearance") != "verified-license" or any(type(value) is not bool for value in stated.values()):
+        return _unresolved(record)
     return {"status": "recorded", "license": record.get("license"), "clearance": record.get("clearance"),
-            "restrictions": [f"no-{name}" for name in PERMISSIONS if not rights[name]]}
+            "restrictions": [f"no-{name}" for name in ("modify", "commercial") if not stated[name]]}
 
 
 def _lineage(records, record):
@@ -304,12 +355,23 @@ def _lineage(records, record):
             return chain, transformations
 
 
-def _provenance(records, record, references):
-    rights = record.get("rights") if isinstance(record.get("rights"), dict) else {}
+def _provenance(records, record, references, material):
+    placed = references.get(record["id"], [])
+    if material == "generated":
+        graph = record.get("origin_kind") == "graph-instrument"
+        owner = (record.get("graph_owner") if graph else record.get("sound_owner")) or "Shared"
+        source = f"Sound Graph {record.get('graph_id')}" if graph else f"Sound Object {record.get('source')}"
+        return {"source": f"{source} ({owner})", "acquired": None, "method": "generated", "attribution": None,
+                "lineage": [], "transformations": [], "references": placed}
+    if not isinstance(record.get("rights"), dict):
+        return {"source": record.get("source"), "acquired": record.get("acquisition_date"), "method": material,
+                "attribution": record.get("attribution") or None, "lineage": list(record.get("parents") or []),
+                "transformations": [], "references": placed}
+    rights = record["rights"]
     chain, transformations = _lineage(records, record)
     return {"source": rights.get("source"), "acquired": rights.get("acquired"), "method": rights.get("method"),
             "attribution": rights.get("attribution") or None, "lineage": chain, "transformations": transformations,
-            "references": references.get(record["id"], [])}
+            "references": placed}
 
 
 def _suggest(role, explicit, item, defaults, profile, own):
@@ -352,20 +414,26 @@ def _resolve(project_id, settings=None):
     identity = manifest.get("id", project_id)
     settings = settings or _settings(project_id)
     profile = _profile()
-    records = _owned_records(project_id)
+    records = _subject_records(project_id, manifest)
     references = _references(manifest)
     confirmed = _latest(settings["confirmations"])
     defaults = settings["defaults"]
-    subjects = [{"id": PROJECT_SUBJECT, "kind": "project", "name": manifest.get("title") or identity, "own": True,
-                 "items": _items(PROJECT_SUBJECT, {}, {}, defaults, profile["values"], True, confirmed),
-                 "permissions": None, "provenance": None}]
+    subjects = []
     for key in sorted(records):
         record = records[key]
-        own = _own(record)
-        subjects.append({"id": key, "kind": record["origin_kind"], "name": record.get("name") or key, "own": own,
+        material = _material(records, record)
+        own = _own(identity, record, material)
+        subjects.append({"id": key, "kind": record.get("origin_kind") or record.get("category") or "asset",
+                         "name": record.get("name") or key, "material": material, "own": own,
                          "items": _items(key, _explicit(record), settings["items"].get(key, {}), defaults,
                                          profile["values"], own, confirmed),
-                         "permissions": _permissions(record), "provenance": _provenance(records, record, references)})
+                         "permissions": _permissions(record),
+                         "provenance": _provenance(records, record, references, material)})
+    played = [subject for subject in subjects if subject["provenance"]["references"]]
+    subjects.insert(0, {"id": PROJECT_SUBJECT, "kind": "project", "name": manifest.get("title") or identity,
+                        "material": "original" if all(subject["own"] for subject in played) else "mixed", "own": True,
+                        "items": _items(PROJECT_SUBJECT, {}, {}, defaults, profile["values"], True, confirmed),
+                        "permissions": None, "provenance": None})
     known = {subject["id"] for subject in subjects}
     summary = {status: 0 for status in ("confirmed", "suggested", "unresolved")}
     for subject in subjects:
@@ -397,11 +465,12 @@ def credit_settings_edit(project_id, revision, defaults=None, items=None):
     with _locked(file):
         data = _settings(project_id)
         _editable(project_id, revision, data)
-        records = _owned_records(project_id)
+        _, manifest, _ = _project(project_id)
+        records = _subject_records(project_id, manifest)
         stored_items = {key: dict(value) for key, value in data["items"].items()}
         for key, changes in (items or {}).items():
             if key not in records:
-                raise ValueError(f"Unknown project audio asset: {key}")
+                raise ValueError(f"Unknown attribution subject: {key}")
             stated = sorted(role for role, value in changes.items() if value is not None and role in _explicit(records[key]))
             if stated:
                 raise ValueError(f"The asset {key} states its own {', '.join(stated)}; its recorded data wins and stays unchanged")
@@ -427,8 +496,8 @@ def credits_confirm(project_id, revision, items, decision):
         _editable(project_id, revision, data)
         state = _resolve(project_id, data)
         subjects = {subject["id"]: subject for subject in state["subjects"]}
-        records = _owned_records(project_id)
-        _, _, composition = _project(project_id)
+        _, manifest, composition = _project(project_id)
+        records = _subject_records(project_id, manifest)
         at, added = now(), []
         for wanted in items:
             subject = subjects.get(wanted["subject"])

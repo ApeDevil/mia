@@ -17,6 +17,7 @@ import {clock, createLabTimeline, dropDraft, hasUnsavedEdits, moveDraft} from "/
 import * as model from "/lab-lanes.js";
 import * as edit from "/audio-edit.js";
 import {describeTake, encodeWav, lightVariation} from "/mic-capture.js";
+import {audioReach} from "/musical-time.js";
 
 // A page reload or close would lose an unkept take, unsaved edits or lanes: ask first. Switching workspace keeps them.
 let guarded = false;
@@ -1000,7 +1001,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     const destinations = sampleInstruments.flatMap(item => [[item.id, `All tracks using ${item.name || item.id}`],
       ...project_.tracks.filter(t => t.instrument === item.id).map(t => [`${item.id}:${t.id}`, `Variation for ${t.name}`])]);
     const hidden = `<input type="hidden" name="target" value="${escape(target.id)}"><input type="hidden" name="first" value="${region[0]}"><input type="hidden" name="last" value="${region[1]}">`;
-    return `<h3>Add to Studio</h3><p class="quiet">Uses ${escape(target.name)}${region[0] || region[1] !== target.frames ? `, frames ${region[0]}–${region[1]}` : ''} (${seconds(region[1] - region[0], target.sample_rate)} s). Each action is one revision-checked edit; nothing else changes.</p>
+    return `<h3>Add to Studio</h3><p class="quiet">Uses ${escape(target.name)}${region[0] || region[1] !== target.frames ? `, frames ${region[0]}–${region[1]}` : ''} (${seconds(region[1] - region[0], target.sample_rate)} s). Each action is one revision-checked edit; placing past the song end extends it to the end of that bar in the same edit. The sample keeps its rights and attribution.</p>
       ${form('place', `${hidden}<label>Audio track <select name="track"><option value="">New audio track</option>${(project_.audio_tracks || []).map(t => `<option value="${escape(t.id)}">${escape(t.name)}</option>`).join('')}</select></label>
         <label>Start beat <input name="beat" type="number" min="0" step="any" value="0" required></label>
         <label>Production repeats <input name="repeats" type="number" min="1" max="16" value="1" required></label>`, 'Place as Audio Clip')}
@@ -1132,8 +1133,12 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
       const {target, region} = targetArgs(values);
       const current = await op('composition_inspect', {project_id: owner.value});
       const direction = values.track ? {track: values.track} : {new_track: target.name};
-      await op('audio_clip_add', {project_id: owner.value, revision: current.revision, ...direction, asset: target.id,
-        sha256: target.sha256, source_rate: target.sample_rate, source_start: region[0], source_end: region[1], start: Number(values.beat), repeats: Number(values.repeats)});
+      const start = Number(values.beat), repeats = Number(values.repeats);
+      const reach = audioReach(current.project, start, (region[1] - region[0]) * repeats / target.sample_rate);
+      const steps = reach.extendBy ? [{action: 'section_append', args: {name: target.name.slice(0, 100), duration: reach.extendBy}}] : [];
+      steps.push({action: 'audio_clip_add', args: {...direction, asset: target.id, sha256: target.sha256, source_rate: target.sample_rate,
+        source_start: region[0], source_end: region[1], start, repeats}});
+      await op('composition_apply', {project_id: owner.value, revision: current.revision, steps});
       if (root.isConnected) await openStudio();
     },
     async instrument(values) {

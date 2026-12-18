@@ -115,17 +115,22 @@ export function audioClipPlacement(clip, project) {
   return {start, duration: end - start};
 }
 
-// How far audio of `seconds` placed at `start` reaches, and the song end that holds it: the arrangement end when it
-// already does, else the end of the bar the audio ends in. `margin` frames at `sampleRate` absorb the render's
-// frame rounding at the boundary. extendBy is the length of the Section to append, rounded up to a microbeat.
-export function audioReach(project, start, seconds, {sampleRate = project.sample_rate || 48000, margin = 4} = {}) {
-  const map = timeMap(project);
-  const end = map.beats(map.seconds(start) + seconds + margin / sampleRate);
-  if (end <= project.beats) return {start, end, songEnd: project.beats, extendBy: 0};
-  const bar = map.barOf(end);
+// The song end that holds material reaching beat `end`: the arrangement end when it already does, else the end of
+// the bar `end` falls in, in the meter there. extendBy is the length of the Section to append, rounded up to a
+// microbeat; existing placements never move.
+export function songReach(project, end) {
+  if (end <= project.beats) return {end, songEnd: project.beats, extendBy: 0};
+  const bar = timeMap(project).barOf(end);
   const songEnd = bar.offset > 1e-9 ? bar.start + bar.length : bar.start;
   const extendBy = Math.ceil((songEnd - project.beats) * 1e6 - 1e-6) / 1e6;
-  return {start, end, songEnd: project.beats + extendBy, extendBy};
+  return {end, songEnd: project.beats + extendBy, extendBy};
+}
+
+// How far audio of `seconds` placed at `start` reaches, and the song end that holds it. `margin` frames at
+// `sampleRate` absorb the render's frame rounding at the boundary.
+export function audioReach(project, start, seconds, {sampleRate = project.sample_rate || 48000, margin = 4} = {}) {
+  const map = timeMap(project);
+  return {start, ...songReach(project, map.beats(map.seconds(start) + seconds + margin / sampleRate))};
 }
 
 // ---- Position of a Step ------------------------------------------------------------------------------------

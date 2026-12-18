@@ -451,21 +451,24 @@ export function ringTriggers(current, beats) {
 
 export const soundingRings = value => value.rings.map((r, index) => ({ring: r, index})).filter(({ring: r}) => sounds(r));
 
-// Where `repeats` placements of a `beats`-long loop from `anchor` end, and how far that passes the arrangement's end.
-export function placementReach({beats, anchor, arrangement, repeats = 1}) {
+// Where `repeats` placements of a `beats`-long loop from `anchor` end, and the song end that holds them: the
+// arrangement's end, or songEnd(end), the end of the bar the loop ends in (musical-time.js songReach).
+export function placementReach({beats, anchor, arrangement, repeats = 1, songEnd = end => end}) {
   const start = micro(Math.max(0, Number(anchor) || 0)), end = micro(start + Math.round(Number(repeats)) * beats);
-  return {start, end, extendBy: end > arrangement + 1e-9 ? micro(end - arrangement) : 0};
+  if (end <= arrangement + 1e-9) return {start, end, songEnd: arrangement, extendBy: 0};
+  const reached = micro(Math.max(end, songEnd(end)));
+  return {start, end, songEnd: reached, extendBy: micro(reached - arrangement)};
 }
 
 // One revision that adds the rhythm: per sounding Part a new percussion Track (or the chosen Track), its Pattern and
 // `repeats` Clips one cycle apart from `anchor`. targets[index]: {track} or {instrument, trackName}. A loop that passes
 // the arrangement's end is refused unless `extend`, which appends one Section exactly long enough.
-export function arrangePlan({value, beats, anchor, arrangement, repeats = 1, extend = false, targets, sounds: soundOf = () => '', name = 'Beat'}) {
+export function arrangePlan({value, beats, anchor, arrangement, repeats = 1, extend = false, songEnd, targets, sounds: soundOf = () => '', name = 'Beat'}) {
   const rings = soundingRings(value);
   if (!rings.length) throw new RangeError('Every Part is silent or muted: strike a step first.');
   const times = Math.round(Number(repeats));
   if (!(times >= 1 && times <= ARRANGE_LIMITS.repeats)) throw new RangeError(`Place the loop 1 to ${ARRANGE_LIMITS.repeats} times.`);
-  const {start, end, extendBy} = placementReach({beats, anchor, arrangement, repeats: times});
+  const {start, end, extendBy, songEnd: reached} = placementReach({beats, anchor, arrangement, repeats: times, songEnd});
   if (extendBy && !extend) throw new RangeError(`The loop would end at beat ${end}, after the end of the arrangement at beat ${micro(arrangement)}: choose Extend, place it earlier or fewer times.`);
   const steps = [];
   if (extendBy) steps.push({action: 'section_append', args: {name: name.slice(0, 100), duration: extendBy}});
@@ -486,7 +489,7 @@ export function arrangePlan({value, beats, anchor, arrangement, repeats = 1, ext
       steps.push({action: 'clip_place', args: {pattern: {$ref: [pattern, 'id']}, pattern_revision: 1, track, start: micro(start + pass * beats)}});
     placed.push({ring: index, pattern});
   }
-  return {steps, extendBy, rings: placed, first: start, last: end};
+  return {steps, extendBy, songEnd: reached, rings: placed, first: start, last: end};
 }
 
 // One revision that writes the edited Parts of a placed rhythm. origins[index]: {clip, pattern, revision, others}

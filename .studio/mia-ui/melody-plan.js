@@ -8,6 +8,7 @@
 
 export const MAX_MELODY_NOTES = 400;     // time_convert takes 1000 positions: two per note, plus the anchor
 const exact = value => Math.round(value * 1e6) / 1e6;
+const fourFourBarEnd = end => Math.ceil(end / 4 - 1e-9) * 4;
 
 // The positions to ask time_convert for: the anchor, then each note's start and end as seconds of the composition.
 export function anchorRequest(anchor) {
@@ -23,8 +24,9 @@ export function noteRequests(notes, anchorSeconds) {
 // notes: included proposed notes in time order; beats: [[start, end], ...] absolute beats from the Core (snapped or
 // not); minimum: the shortest written duration in beats (the snap division, or a sixty-fourth when not snapping).
 // target: {track} for an existing instrumental Track or {instrument, trackName} for a new Track with an existing
-// Instrument. arrangement: the composition's end beat. extend: append a Section when the melody passes the end.
-export function buildPlan({notes, beats, anchor, minimum = 1 / 16, transpose = 0, velocity = null, target, arrangement, extend = false,
+// Instrument. arrangement: the composition's end beat. extend: append a Section when the melody passes the end, up to
+// songEnd(beat), the end of the bar that beat falls in (musical-time.js songReach; 4/4 bars without one).
+export function buildPlan({notes, beats, anchor, minimum = 1 / 16, transpose = 0, velocity = null, target, arrangement, extend = false, songEnd = fourFourBarEnd,
   name = 'Melody', description = ''}) {
   if (notes.length !== beats.length) throw new Error('Every note needs its converted position');
   if (!target || (!target.track && !target.instrument)) throw new Error('Choose a Track or an Instrument for a new Track');
@@ -51,7 +53,7 @@ export function buildPlan({notes, beats, anchor, minimum = 1 / 16, transpose = 0
   const extent = kept.length ? Math.max(...kept.map(row => row.end)) : 0;
   let extendBy = 0;
   if (extent > room) {
-    if (extend) extendBy = Math.ceil((extent - Math.max(0, room)) / 4 - 1e-9) * 4;
+    if (extend) extendBy = exact(songEnd(anchor + extent) - arrangement);
     else for (const row of kept.splice(0)) {
       if (row.start >= room - 1e-9) outside.push({note: row.note, reason: `starts after the end of the arrangement (beat ${arrangement})`});
       else { row.end = Math.min(row.end, room); kept.push(row); }
