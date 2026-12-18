@@ -68,7 +68,7 @@ actually uses, so unrelated selections do not outdate it. See [Performances](per
 **request key** (the digest of the stage's parameters, its inputs' exact artifact digests, its implementation and
 its runtime) and an **artifact** (the decoded-PCM identity of what it produced). A realization request reads
 the performed material and its sound source (Instrument definition and checksum, Voice, clip assets), never
-the mix controls, so a mix edit changes only that Track's channel and its bus. Realizations are classed
+the mix controls, so a mix edit changes only that Track's channel and its bus. A bus nothing is routed to has no inputs to carry the song's length, so its request also names its length in frames; otherwise its silence would be reused from a render of another length. Realizations are classed
 `deterministic` (instrumental), `recorded` (Audio Clips), `retained` (every phrase replays a retained take) or
 `synthesized` (a vocal realization that may differ per run; its cache is not evidence). Implementation identity
 is an explicit stage version plus the digest of the implementing code; runtime identity is the DSP package

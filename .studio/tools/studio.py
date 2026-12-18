@@ -714,7 +714,8 @@ def render_project(p,stems=True,performance=None,production=None,reuse=True,unti
     for bus in productions.bus_order(chosen):
         level=lanes.get(('bus',None,None,bus.id,None,'gain_db'))
         bus_lanes=[l.model_dump(mode='json') for k,l in lanes.items() if (k[0]=='bus' and k[3]==bus.id) or (k[0]=='insert' and k[4] in {i.id for i in bus.inserts})]
-        parameters={'summation':'channel order','bus':bus.model_dump(mode='json'),**({'automation':bus_lanes} if bus_lanes else {})}
+        parameters={'summation':'channel order','bus':bus.model_dump(mode='json'),**({'automation':bus_lanes} if bus_lanes else {}),
+                    **({} if members[bus.id] else {'silent_frames':frames})}
         request=recorder.request('bus',parameters,members[bus.id]);klass['bus:'+bus.id]=class_of(members[bus.id])
         compute=lambda bus=bus,level=level,feed=list(feeds[bus.id]),head=heads[bus.id]:bus_signal(bus,level,feed,head)
         known=store.peek('bus:'+bus.id,request,expected_class=klass['bus:'+bus.id])
