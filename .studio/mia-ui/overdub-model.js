@@ -220,7 +220,8 @@ export function voiceCompensation({baseLatency = null, outputLatency = null, inp
 // start became audible) at which the song stopped. Rules, stated to the artist:
 //   - `zero` is the take frame that corresponds to the passage start; audio before it (the count-in) stays in the
 //     original but is not placed;
-//   - without a loop there is one pass, from the passage start to the earlier of Stop and the passage end;
+//   - without a loop there is one pass, from the passage start to Stop, also past the passage end: a take that
+//     outlasts the song is never cut at the song end;
 //   - with a loop each repetition is a separate pass of the same original, never one continuous clip across the wrap;
 //     the last pass is partial when the capture stopped before its end; passes shorter than VOICE.minimum are left out
 //     and counted, passes beyond OVERDUB.passes are left out and counted;
@@ -237,7 +238,7 @@ export function voicePasses({frames, sampleRate, firstFrame, origin, compensatio
   let short = 0;
   for (let index = 0; index < Math.min(count, OVERDUB.passes); index++) {
     const from = zero + index * length, to = zero + (index + 1) * length;
-    const start = Math.max(0, Math.round(from)), end = Math.min(available, Math.round(to));
+    const start = Math.max(0, Math.round(from)), end = passage.loop ? Math.min(available, Math.round(to)) : available;
     if (end - start < VOICE.minimum * sampleRate) { short++; continue; }
     let peak = 0;
     if (samples) for (let i = start; i < end; i++) { const v = Math.abs(samples[i]); if (v > peak) peak = v; }
