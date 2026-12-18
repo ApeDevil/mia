@@ -338,11 +338,13 @@ NEW |= {"live_instruments", "live_instrument_prepare"}
 NEW |= {"job_cancel"}
 # Deferred attribution (#194): creator profile, project credit defaults and confirmed credits outside the score.
 NEW |= {"creator_profile_inspect", "creator_profile_edit", "credits_inspect", "credit_settings_edit", "credits_confirm"}
+# Credits in Review (#197): the credits of one render's material and bulk exceptions for a selection.
+NEW |= {"output_credits", "credit_exceptions_edit"}
 
 
 def test_every_new_operation_has_a_complete_contract():
     """Incremental typing: every operation added since 0.6.0-alpha declares arguments and results."""
-    assert len(NEW) == 97 and not (NEW & LEGACY)
+    assert len(NEW) == 99 and not (NEW & LEGACY)
     assert {name for name in NEW if operations.get(name).contract != "complete"} == set()
     assert set(operations.registry()) == LEGACY | NEW
 

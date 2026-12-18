@@ -1784,6 +1784,18 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .review-section-body { padding-top:var(--space-2); min-width:0; overflow-wrap:anywhere }
 .review-section-body .surface { margin:0 0 var(--space-2); padding:var(--space-2) }
 .review-section-body table { display:block; overflow-x:auto; max-width:100% }
+.review-credits .credit-group { margin:0 0 var(--space-2) }
+.review-credits .credit-group h4 { margin:0; display:flex; gap:var(--space-1); align-items:baseline }
+.review-credits .credit-group > p { margin:0 0 var(--space-1) }
+.review-credits ul { list-style:none; margin:0; padding:0; display:grid; gap:var(--space-1) }
+.review-credits .credit-row { display:grid; gap:2px; padding:var(--space-1); border:1px solid var(--border); border-radius:var(--radius); min-width:0 }
+.review-credits .credit-name { display:flex; gap:var(--space-1); align-items:center; min-width:0 }
+.review-credits .credit-badges { display:flex; flex-wrap:wrap; gap:4px }
+.review-credits .credit-tracks { display:flex; flex-wrap:wrap; gap:var(--space-1) var(--space-2); border:1px solid var(--border); margin:0 0 var(--space-2) }
+.review-credits .credit-actions { flex-wrap:wrap; align-items:center }
+.review-credits .credit-fields { display:grid; gap:var(--space-1) }
+.review-credits .credit-fields input { width:100% }
+.review-credits .credit-outcomes li { display:grid }
 .review-render-state { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 0 var(--space-2) }
 .review-candidates { list-style:none; margin:0; padding:0; display:grid; gap:var(--space-2) }
 .review-candidates li { border-top:1px solid var(--border-subtle); padding-top:var(--space-2); min-width:0 }

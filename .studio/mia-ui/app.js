@@ -23,6 +23,7 @@ import {readStudioRoute, studioRouteParams, toolForSelection} from "/studio-mode
 import {placedRhythm} from "/beat-maker-model.js";
 import {clipEditor, clipSelector, clipTarget, editorSubject, selectedClip} from "/clip-editing.js";
 import {continueStrip,projectDirectory,projectDetails,projectSelect,mixer,reviewInspector} from "/workspace.js";
+import {createReviewCredits} from "/review-credits.js";
 import {beatLevels, inspectorView, levelPath, levelRow, renderState, selects, transportCue} from "/review-model.js";
 import {createJobEvents} from "/job-events.js";
 import {createDocsMode} from "/docs-mode.js";
@@ -500,6 +501,8 @@ function repaintMixer(){
   body.scrollTop=keep;
 }
 const understanding=createUnderstanding({escape,op,notice,redraw:refreshStudio,editor:()=>composition});
+const reviewCredits=createReviewCredits({escape,op,notice,selected:()=>composition.selection.audioClip?{clip:composition.selection.audioClip}
+  :composition.selection.track?{track:composition.selection.track}:null});
 const performanceUI=createPerformanceUI({escape,op,notice,redraw:refreshStudio,editor:()=>composition});
 const productionUI=createProductionUI({escape,op,notice,redraw:refreshStudio,listen:(name,query,source)=>transport.load(name,audioURL(query),null,source),jobEvents});
 // A/B listening state is temporary and local to this page.
@@ -532,7 +535,7 @@ function studioInspector(detail){
   if(shown!=='review')return resize+`<div class="inspector-views">${tabs}</div>`+composition.inspector(detail)+manage;
   const production=state.production?.project===detail.project.id?state.production:null;
   return resize+`<div class="inspector-views">${tabs}</div>`+(production?reviewInspector({detail,production,jobs:(state.jobs||[]).filter(job=>job.project===detail.project.id),
-    jobRows,understanding:understanding.realization(detail)+understanding.evidencePanel(detail),ab,state:renderState(detail,state.jobs||[]),open:reviewOpen})
+    jobRows,understanding:understanding.realization(detail)+understanding.evidencePanel(detail),credits:run=>reviewCredits.markup(detail,run),ab,state:renderState(detail,state.jobs||[]),open:reviewOpen})
     :'<p class="quiet review-loading">Reading the renders of this project…</p>');
 }
 let inspectorShows=inspectorView(preference('inspector-view','selection'),true);
