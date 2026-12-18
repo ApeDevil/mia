@@ -64,14 +64,13 @@ try {
   const map = timeMap({schema_version: 2, tempo: 100, meter: '4/4', beats: 64});
   const c44 = model.cycleOf(map, 0, 1);
   const sixteen = model.ring({id: 'r1', steps: 16, hits: [0, 4, 6, 8, 12]});
-  check('the Step inspector shows the shared position', same(model.stepFacts(sixteen, 6, c44).position, at(s16, 7)), JSON.stringify(model.stepFacts(sixteen, 6, c44).position));
+  check('the Step inspector\'s grid of a one-bar 16-step Part is the straight sixteenth grid', same(positionOf(model.stepGrid(sixteen.steps, c44), 6), at(s16, 7)));
   check('the Step inspector\'s grid comes from the loop: bars, counts and the meter\'s note value', same(model.stepGrid(16, model.cycleOf(map, 0, 2)), grid(16, 2)));
   const lesson = validateLesson(LESSONS.find(l => l.id === 'counting-a-bar'));
   check('the counting lesson validates and builds on Sound and keys', lesson.requires.join() === 'sound-and-keys' && lesson.concept === 'musical-position');
   for (const s of lesson.steps.filter(x => x.grid)) {
     const g = grid(s.grid.steps, s.grid.bars, ...s.grid.meter), cycle = model.cycleOf(map, 0, s.grid.bars);
-    const facts = model.ring({id: 'r', steps: s.grid.steps});
-    check(`lesson step ${s.id}: every Step reads the same as in the Beat Maker`, Array.from({length: s.grid.steps}, (_, i) => same(positionOf(g, i), model.stepFacts(facts, i, cycle).position)).every(Boolean));
+    check(`lesson step ${s.id}: every Step reads the same as in the Beat Maker`, Array.from({length: s.grid.steps}, (_, i) => same(positionOf(g, i), positionOf(model.stepGrid(s.grid.steps, cycle), i))).every(Boolean));
   }
   const sixteenSteps = lesson.steps.find(s => s.id === 'sixteen-steps');
   check('the lesson shows step 5 and step 7 of 16', same(sixteenSteps.grid.show, [5, 7]) && /Step 5 is beat 2, and step 7, halfway through beat 2, is the & of 2/.test(lesson.texts['steps.listen']));

@@ -6,8 +6,6 @@
 // The struck steps are Pattern Events (onset, gate, trigger key, velocity), so the same rhythm can later become a
 // Pattern through the composition's revision-checked operations.
 
-import {positionOf} from './musical-time.js';
-
 export const BEAT_LIMITS = Object.freeze({rings: 4, minSteps: 1, maxSteps: 24, maxBars: 4, lookahead: 0.12, interval: 0.025,
   release: 0.004, window: 512});
 export const STROKES = Object.freeze(['hit', 'accent', 'hold', 'rest']);
@@ -232,13 +230,12 @@ export function roomOf(current, index) {
   return room;
 }
 
-// Everything the Step inspector shows of one step, in beats of the cycle and in its counting.
+// Everything the Step inspector shows of one step, in beats of the cycle; stepGrid is the grid its counting reads.
 export function stepFacts(current, index, cycle) {
   const cell = current.cells[index], step = cycle.beats / current.steps, onset = index * step;
   const stroke = strokeOf(current, index), length = stroke < 0 ? 0 : lengthOf(current, stroke);
   return {cell, base: sounding(cell) ? 'hit' : cell, accent: cell === 'accent', stroke, length, room: stroke < 0 ? 0 : roomOf(current, stroke),
-    velocity: stroke < 0 ? 0 : VELOCITY[current.cells[stroke]], onset, step, gate: length * step,
-    position: positionOf(stepGrid(current.steps, cycle), index), holdable: index > 0 && current.cells[index - 1] !== 'rest'};
+    velocity: stroke < 0 ? 0 : VELOCITY[current.cells[stroke]], onset, step, gate: length * step, holdable: index > 0 && current.cells[index - 1] !== 'rest'};
 }
 export const stepGrid = (steps, cycle) => ({steps, bars: cycle.bars, countsPerBar: cycle.countsPerBar, denominator: cycle.meter.denominator});
 

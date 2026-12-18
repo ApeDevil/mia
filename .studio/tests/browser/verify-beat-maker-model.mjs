@@ -5,7 +5,7 @@
 // the rhythm as Patterns, Clips and Tracks, read back and revised; (issue 179) a Ring compared with each stroke; and (issue 180)
 // the starting patterns of one Ring in each meter, with the reasons for those that do not fit. Run:
 //   node .studio/tests/browser/verify-beat-maker-model.mjs
-import {timeMap} from '../../mia-ui/musical-time.js';
+import {positionOf, timeMap} from '../../mia-ui/musical-time.js';
 import * as model from '../../mia-ui/beat-maker-model.js';
 
 const results = [];
@@ -246,13 +246,13 @@ try {
   // ---- One step (issue 191): inspected, set, lengthened, drawn and undone without touching its neighbours.
   const eight = model.ring({id: 'r1', steps: 8, hits: [0, 3, 6], accents: [3], holds: [1]});
   const c44 = model.cycleOf(map, 0, 1), facts = model.stepFacts(eight, 3, c44);
-  check('a step says where it falls: bar, beat and spoken count (issue 192)', facts.position.bar === 1 && facts.position.beat === 2 && facts.position.spoken === '& of 2' && near(facts.step, .5), JSON.stringify(facts));
+  check('a step says where it falls: bar, beat and spoken count (issue 192)', positionOf(model.stepGrid(8, c44), 3).bar === 1 && positionOf(model.stepGrid(8, c44), 3).beat === 2 && positionOf(model.stepGrid(8, c44), 3).spoken === '& of 2' && near(facts.step, .5), JSON.stringify(facts));
   check('an accented step is a hit with emphasis at velocity 124', facts.base === 'hit' && facts.accent && facts.velocity === model.VELOCITY.accent);
   const heldFacts = model.stepFacts(eight, 1, c44);
   check('a held step names its stroke, its velocity and the stroke length', heldFacts.base === 'hold' && heldFacts.stroke === 0 && heldFacts.length === 2 && heldFacts.room === 3 && near(heldFacts.gate, 1) && heldFacts.velocity === model.VELOCITY.hit);
   const restFacts = model.stepFacts(eight, 5, c44);
   check('a rest is silent and has no stroke', restFacts.stroke === -1 && restFacts.velocity === 0 && restFacts.length === 0);
-  check('the second bar of a two-bar loop is named', model.stepFacts(model.ring({id: 'r', steps: 8}), 5, model.cycleOf(map, 0, 2)).position.bar === 2);
+  check('the second bar of a two-bar loop is named', positionOf(model.stepGrid(8, model.cycleOf(map, 0, 2)), 5).bar === 2);
   check('setting a step to what it has changes nothing (the same object)', model.setCell(eight, 0, 'hit').ring === eight);
   const rested = model.setCell(eight, 3, 'rest').ring;
   check('setting one step changes that step only', same(model.cellChanges(eight, rested), [[3, 'accent', 'rest']]));

@@ -24,14 +24,14 @@ def test_the_position_lives_in_the_served_musical_time_module_and_stays_pure():
 
 
 def test_the_step_inspector_and_the_academy_share_it():
-    assert "import {positionOf} from './musical-time.js';" in code("beat-maker-model.js")
-    assert "position: positionOf(stepGrid(current.steps, cycle), index)" in code("beat-maker-model.js")
+    assert "export const stepGrid" in code("beat-maker-model.js")
     editor = code("beat-maker.js")
+    assert "positionMarkup(positionOf(stepGrid(r.steps, c), s), c)" in editor
     for field in ("data-beat-step-bar", "data-beat-step-beat", "data-beat-step-subdivision", "data-beat-step-count"):
         assert field in editor, field
     academy = code("academy.js")
     assert "from '/musical-time.js'" in academy and "positionOf(g, i)" in academy
-    assert "'counting-a-bar'" in (UI / "academy-lessons.js").read_text()
+    assert re.search(r"id: 'counting-a-bar'[^\n]*requires: \['sound-and-keys'\]", (UI / "academy-lessons.js").read_text())
 
 
 def test_the_words_are_documented():

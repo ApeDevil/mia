@@ -71,7 +71,8 @@ def test_the_orientation_lessons_follow_the_introductory_lesson():
     lessons = code("academy-lessons.js")
     ids = re.findall(r"format: 'mia-academy-lesson/1', id: '([a-z-]+)'", lessons)
     assert ids[:5] == ["sound-and-keys", "higher-and-lower", "steps-and-names", "octaves-and-registers", "first-intervals"]
-    for before, after in zip(ids, ids[1:]):
+    path = ids[:11]
+    for before, after in zip(path, path[1:]):
         assert re.search(rf"id: '{after}'[^\n]*requires: \['{before}'\]", lessons), after
     for name in ("verify-academy-orientation.mjs", "verify-academy-orientation.cjs"):
         assert (studio.STUDIO / "tests" / "browser" / name).is_file()
@@ -83,7 +84,7 @@ def test_the_combinations_lessons_follow_the_orientation_lessons():
     # and a chord target names its match rule; neither adds a request or a stored setting.
     lessons = code("academy-lessons.js")
     ids = re.findall(r"format: 'mia-academy-lesson/1', id: '([a-z-]+)'", lessons)
-    assert ids[5:] == ["major-and-minor-scales", "every-interval", "building-chords", "major-and-minor-chords",
+    assert ids[5:11] == ["major-and-minor-scales", "every-interval", "building-chords", "major-and-minor-chords",
                        "chords-on-every-degree", "chord-progressions"]
     assert "tonal: {scale: 'natural-minor'}" in lessons and "match: 'chord'" in lessons and "match: 'root-position'" in lessons
     model = code("academy-model.js")
