@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {audioClipBeats, beatAt, clamp, musicalDrag, pitchName, snapBeat} from '/musical-edit.js';
+import {timeMap} from '/musical-time.js';
 import {vocalPhrase} from '/vocal-editor.js';
+import {RESOURCE_SECTIONS, acceptsDrop, resourcePlacement} from '/studio-resources.js';
 
-export function setupStudioGestures({composition, currentDetail, notice}) {
+export function setupStudioGestures({composition, currentDetail, notice, samples, placeResource}) {
   // Inside a Pattern a bar is four quarter notes; on the arrangement "bar" snaps to the Meter Map's bar lines.
   const quantum=(detail,event)=>event.altKey?0:composition.selection.snap==='bar'?4:Number(composition.selection.snap);
   const along=(detail,event)=>event.altKey?0:composition.selection.snap==='bar'?'bar':Number(composition.selection.snap);
@@ -42,13 +44,19 @@ export function setupStudioGestures({composition, currentDetail, notice}) {
       return position(lane,p.beats,start,clip.duration,event.shiftKey?'Copy Audio Clip':'Move Audio Clip',
         {start,track:lane.dataset.track});
     }
-    if(!lane||!p.tracks.some(track=>track.id===lane.dataset.track))return;
-    if(type==='place'){
-      const {pattern}=drag;
-      const start=clamp(snapBeat(beatAt(lane,event.clientX,p.beats),along(detail,event),p),0,Math.max(0,p.beats-pattern.duration));
-      return position(lane,p.beats,start,pattern.duration,pattern.name,
-        {pattern:pattern.id,pattern_revision:pattern.revision,start,track:lane.dataset.track,duration:pattern.duration});
+    if(type==='resource'){
+      const track=lane?.dataset.track;
+      if(!lane||!acceptsDrop(drag.kind,p,track))return;
+      const beat=clamp(snapBeat(beatAt(lane,event.clientX,p.beats),along(detail,event),p),0,p.beats);
+      const plan=resourcePlacement(drag.kind,drag.resource,p,{track,beat,samples:samples()});
+      if(plan.refused)return;
+      if(drag.kind==='instrument')return position(lane,p.beats,0,p.beats,plan.label,{track,beat});
+      const start=plan.operation==='clip_place'?plan.args.start:plan.args.steps.at(-1).args.start;
+      const row=samples().find(item=>item.id===drag.resource), pattern=p.patterns.find(item=>item.id===drag.resource&&item.revision===plan.args.pattern_revision);
+      const length=drag.kind==='pattern'?pattern.duration:Math.min(p.beats-start,timeMap(p).beats(timeMap(p).seconds(start)+row.frames/row.sample_rate)-start);
+      return position(lane,p.beats,start,Math.max(length,.25),plan.label,{track,beat:start});
     }
+    if(!lane||!p.tracks.some(track=>track.id===lane.dataset.track))return;
     const {clip}=drag, delta=beatAt(origin,event.clientX,p.beats)-initial;
     const at=snapBeat(clip.start+delta,along(detail,event),p);
     let change,label='Clip';
@@ -71,7 +79,9 @@ export function setupStudioGestures({composition, currentDetail, notice}) {
   function begin(event) {
     const detail=currentDetail();
     if(!detail||detail.protected||detail.project.schema_version!==2)return;
-    const node=event.target.closest('[data-command="event"].piano-event,[data-command="vocal_note"].piano-event,[data-command="phrase"].music-block,[data-command="clip"].music-block,[data-command="audioClip"].music-block,#resource-panel [data-command="pattern"]');
+    const resource=event.target.closest('#resource-panel [data-resource][data-draggable]');
+    if(resource&&!event.target.closest('.resource-place'))return {type:'resource',detail,kind:resource.dataset.resource,resource:resource.dataset.value};
+    const node=event.target.closest('[data-command="event"].piano-event,[data-command="vocal_note"].piano-event,[data-command="phrase"].music-block,[data-command="clip"].music-block,[data-command="audioClip"].music-block');
     if(!node)return;
     const edge=event.target.closest('[data-edge]')?.dataset.edge;
     const id=node.dataset.value, p=detail.project;
@@ -96,11 +106,6 @@ export function setupStudioGestures({composition, currentDetail, notice}) {
       if(authored)return {type:'phrase',detail,origin,track,phrase:authored,initial:beatAt(origin,event.clientX,p.beats)};
       return;
     }
-    if(node.dataset.command==='pattern'){
-      const pattern=p.patterns.filter(item=>item.id===id).reduce((latest,item)=>!latest||item.revision>latest.revision?item:latest,null);
-      if(pattern)return {type:'place',detail,pattern};
-      return;
-    }
     if(node.dataset.command==='audioClip'){
       const authored=p.audio_clips?.find(item=>item.id===id);
       if(!authored)return;
@@ -114,11 +119,29 @@ export function setupStudioGestures({composition, currentDetail, notice}) {
   }
 
   const stillCurrent=detail=>currentDetail()?.project.id===detail.project.id&&currentDetail()?.revision===detail.revision;
+  const lanes=()=>document.querySelectorAll('#arrangement-scroll .track-lane[data-track]');
+  const destination=kind=>RESOURCE_SECTIONS.find(section=>section.kind===kind).destination;
   musicalDrag({begin,propose:proposal,rejected:error=>notice(error.message,true),
+    started:drag=>{
+      if(drag.type!=='resource')return;
+      document.body.classList.add('resource-dragging');
+      for(const lane of lanes())lane.dataset.drop=acceptsDrop(drag.kind,drag.detail.project,lane.dataset.track)?'valid':'invalid';
+    },
+    ended:drag=>{
+      if(drag.type!=='resource')return;
+      document.body.classList.remove('resource-dragging');
+      for(const lane of lanes())delete lane.dataset.drop;
+    },
+    missed:(drag,event)=>{
+      if(drag.type!=='resource')return;
+      const p=drag.detail.project, track=document.elementFromPoint(event.clientX,event.clientY)?.closest('.track-lane[data-track]')?.dataset.track;
+      const refused=track&&acceptsDrop(drag.kind,p,track)&&resourcePlacement(drag.kind,drag.resource,p,{track,samples:samples()}).refused;
+      notice(`${refused||`Drop it on ${destination(drag.kind)}; the dashed Tracks accept it.`} Nothing was changed.`,true);
+    },
     commit:async(drag,{change},modifier)=>{
       const {detail,type,clip,event:note,edge}=drag;
       if(!stillCurrent(detail))throw new Error('The score changed during the gesture. Reload the current selection.');
-      if(type==='place')return composition.gesture(detail,'clip_place',change);
+      if(type==='resource')return placeResource(drag.kind,drag.resource,change);
       const copy=modifier.shiftKey&&!edge;
       if(type==='phrase'){
         if(!copy&&change.start===drag.phrase.start)return;

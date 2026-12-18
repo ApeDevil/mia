@@ -176,11 +176,10 @@ async function main() {
       await page.click('[data-action=studio-open][data-value=review]');
       await page.waitForSelector('#inspector .review-inspector', {timeout: 20000});
       check(`${label}: Open Review on a project arrives at Review beside the song`, (await s()).arrangement);
-      if (!await page.isVisible('[data-action=open-vocal-editor]')) await page.click('#resources-toggle');
-      await page.click('[data-action=open-vocal-editor]');
+      if (!await page.isVisible('#detail-dock')) await page.click('#tool-row [data-tool-tab=editor]');
       await page.waitForFunction(() => document.querySelector('#detail-content .vocal-authoring')?.getClientRects().length > 0, null, {timeout: 10000})
         .catch(async error => { console.error(JSON.stringify(await s())); throw error; });
-      check(`${label}: Vocal authoring opens in the detail editor`, (await s()).vocal);
+      check(`${label}: Vocal authoring is in the Clip Editor of the Tools row`, (await s()).vocal);
       await page.click(`[data-command=track][data-value="${track}"]`);
       await page.waitForSelector('#inspector [data-action=manage-instrument]', {timeout: 10000});
       await page.click('#inspector [data-action=manage-instrument]');

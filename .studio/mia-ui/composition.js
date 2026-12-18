@@ -186,18 +186,6 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
       <path d="${events.map(e=>`M${(1000*e.beat/length).toFixed(2)} ${(28-23*(e.key-low)/spread).toFixed(2)}h${Math.max(.5,1000*e.duration/length).toFixed(2)}`).join(' ')}"/></svg>`;
   }
 
-  function patternLibrary(p,pattern) {
-    const latest=new Map();
-    for(const entry of p.patterns)if(!latest.has(entry.id)||latest.get(entry.id).revision<entry.revision)latest.set(entry.id,entry);
-    return `<section class="surface"><h3>Pattern Library</h3>
-      ${form("pattern_create",'<label>Name <input name="name" required maxlength="100"></label>'+field("Length","duration",4,.001),"Create Pattern")}
-      <div class="grid">${[...latest.values()].map(a=>`<article class="card ${a.id===pattern?.id?"selected":""}">
-         <h3>${escape(title(a))}</h3><small>${escape(a.id)} · r${a.revision} · ${a.duration} beats</small>
-         <p>${a.events.length} events · ${p.clips.filter(c=>c.pattern===a.id).length} placements</p>
-         <div class="composition-mini" aria-hidden="true">${a.events.map(e=>`<i style="left:${100*e.beat/a.duration}%;width:${100*e.duration/a.duration}%;top:${20-e.key%18}px"></i>`).join('')}</div>
-         ${btn("Inspect Pattern","pattern",a.id)}</article>`).join('')||"<p>No Patterns yet.</p>"}</div></section>`;
-  }
-
   function eventFields(event) {
     const e=event||{kind:"note",beat:0,duration:.5,key:60,velocity:85};
     return `<label>Kind <select name="kind">${option("note","Pitched note",e.kind)}${option("trigger","Unpitched trigger",e.kind)}</select></label>
@@ -633,6 +621,8 @@ export function createCompositionEditor({escape, op, redraw, notice, playbackBea
     if(action.startsWith("vocal_note_"))document.querySelector('.piano-event[aria-pressed=true]')?.focus({preventScroll:true});
   }
   function clearSelection(){Object.assign(selection,{clip:null,audioClip:null,phrase:null,section:null,event:null,track:null,context:'track'});}
-  return {clearSelection,arrange,toolbar,editor,patterns:detail=>patternLibrary(detail.project,state(detail).pattern),
+  const patternForm=()=>`<details class="resource-new-pattern"><summary>${icon('add')}<span>New Pattern</span></summary>
+      ${form("pattern_create",'<label>Name <input name="name" required maxlength="100"></label>'+field("Length","duration",4,.001),"Create Pattern")}</details>`;
+  return {clearSelection,arrange,toolbar,editor,patternForm,
     inspector:detail=>inspector(detail)+(understanding?.inspector(detail)||''),command,duplicate,submit,change,gesture,state,selection,vocalMutation};
 }
