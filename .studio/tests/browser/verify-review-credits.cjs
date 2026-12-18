@@ -4,7 +4,8 @@
 // A one-bar 4/4 song at 96 BPM plays a deferred microphone take twice and a library sample once. Review lists that
 // material in its groups before and after a private render with pending credits. A selection naming the take through
 // both clips and its track previews one subject, Cancel writes nothing, Apply marks it external and survives a reload;
-// a mixed selection keeps the library's own creator and restriction; Revert returns both to their defaults. It creates
+// a mixed selection keeps the library's own creator and restriction; Revert returns both to their defaults. Final
+// credits refuse an export of that material and confirm the owner's credits once for a master. It creates
 // the project "Review credits <time>" in the running workspace.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -172,6 +173,41 @@ async function main() {
     check('Revert clears exceptions and the mark; the asset\'s own credit stays',
       !Object.keys(credits.exceptions).length && !credits.external.length && credits.subjects.find(s => s.id === voice.id).own
       && value(library.id, 'creator').origin === 'asset', JSON.stringify({exceptions: credits.exceptions, external: credits.external}));
+    // Final credits for this output: one confirmation of the owner's original material, never of the library's.
+    credits = await call('credits_inspect', {project_id: project});
+    await call('credit_settings_edit', {project_id: project, revision: credits.revision, defaults: {creator: 'Fixture Owner'}});
+    await open(project);
+    const F = `${R} [data-final-credits]`;
+    await page.waitForSelector(`${F} [data-final-contribution="${voice.id}"]`);
+    check('a private output needs nothing more, with credits pending', await page.locator(`${F} [data-final-ready]`).count() === 1
+      && !await page.locator(`${F} [data-final-requirement]`).count(), await page.locator(F).innerText());
+    check('the library sample is listed as an exception with its own creator',
+      /Fixture Library/.test(await page.locator(`${F} [data-final-exception="${library.id}"]`).innerText())
+      && !await page.locator(`${F} [data-final-contribution="${library.id}"]`).count());
+    const choose = async value => {
+      await page.check(`${F} [data-final-intent=${value}]`);
+      await page.waitForFunction(([sel, value]) => document.querySelector(`${sel} [data-final-intent=${value}]`)?.checked
+        && new RegExp(`this ${value} output`).test(document.querySelector(sel).textContent), [F, value]);
+    };
+    await choose('export');
+    const blocked = await page.$$eval(`${F} [data-final-blocker]`, rows => rows.map(row => row.dataset.finalBlocker));
+    check('an export is refused while the take is unresolved and the library forbids redistribution',
+      blocked.includes(voice.id) && blocked.includes(library.id) && !await page.locator(`${F} [data-final-confirm]`).count(), blocked.join());
+    await shot('final-export');
+    await choose('master');
+    const asked = await page.$$eval(`${F} [data-final-requirement]`, rows => rows.map(row => row.dataset.finalRequirement));
+    check('a master asks only to confirm the owner\'s material', asked.length === 2 && asked.every(kind => kind === 'confirm'), asked.join());
+    await page.fill(`${F} [name=decided_by]`, 'Browser fixture');
+    await page.check(`${F} [name=confirm]`);
+    await page.click(`${F} [data-final-confirm]`);
+    await page.waitForSelector(`${F} [data-final-confirmed]`, {timeout: 20000});
+    credits = await call('credits_inspect', {project_id: project});
+    check('one confirmation confirmed the owner\'s credits and left the exception and every permission as recorded',
+      value(voice.id, 'creator').status === 'confirmed' && value('project', 'creator').status === 'confirmed'
+      && value(library.id, 'creator').status === 'suggested' && credits.subjects.find(s => s.id === voice.id).permissions.status === 'unresolved'
+      && credits.subjects.find(s => s.id === library.id).permissions.restrictions.join() === 'no-redistribute');
+    check('the master is ready after one confirmation', await page.locator(`${F} [data-final-ready]`).count() === 1);
+    await shot('final-confirmed');
     const after = (await call('composition_inspect', {project_id: project})).revision;
     check('no credit edit changed the score', after === state.revision, `${after} ${state.revision}`);
     await shot('reverted');

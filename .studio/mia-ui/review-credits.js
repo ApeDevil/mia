@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {preference, remember} from "/ui.js";
+
 const GROUPS = [
   ["unresolved", "Unresolved", "No source names a credit yet."],
   ["inherited", "Inherited", "Suggested by the asset, an exception, the project or your profile; not yet confirmed."],
@@ -8,6 +10,11 @@ const MATERIAL = {original: "Original", external: "External", mixed: "Mixed", ge
 const ORIGIN = {asset: "from the asset", item: "exception", project: "project default", profile: "your profile", confirmed: "confirmed"};
 const ROLES = [["creator", "Creator"], ["composer", "Composer"], ["performer", "Performer"], ["producer", "Producer"],
   ["material_description", "Material description"], ["language", "Language"]];
+const INTENTS = [["private", "Private", "Listening and renders on this machine; pending credits never block them."],
+  ["master", "Master", "A human-accepted master: confirm the credits of your own material once."],
+  ["export", "Export", "A copy that leaves the workspace: every source must permit redistribution as recorded."]];
+const STANDING = {confirmed: ["good", "Confirmed for this render"], reused: ["good", "Confirmed for an earlier render of the same material"],
+  outstanding: ["pending", "Not yet confirmed for this output"], uncredited: ["warning", "No credit resolves"]};
 const ACTIONS = {external: "Mark as external material", attribute: "Edit attribution", revert: "Revert to defaults"};
 
 export function createReviewCredits({escape, op, notice, selected}) {
@@ -19,6 +26,7 @@ export function createReviewCredits({escape, op, notice, selected}) {
   const count = () => picked.assets.size + picked.tracks.size + picked.clips.size;
   const selection = () => Object.fromEntries(Object.entries(picked).filter(([, set]) => set.size).map(([name, set]) => [name, [...set]]));
   let detail = null, run = null;
+  let final = null, finalError = null, intent = "private", confirming = false;
 
   async function load(force = false) {
     const wanted = `${detail.project.id}|${run ?? ""}|${detail.revision}`;
@@ -28,8 +36,8 @@ export function createReviewCredits({escape, op, notice, selected}) {
     try {
       const args = {project_id: detail.project.id};
       if (typeof run === "string") args.run = run;
-      data = await op("output_credits", args);
-      error = null;
+      [data, final] = await Promise.all([op("output_credits", args), op("output_finalize", {...args, intent})]);
+      error = null; finalError = null;
     } catch (failure) { error = failure.message; }
     if (loading === wanted) { key = wanted; loading = null; }
     paint();
@@ -132,7 +140,61 @@ export function createReviewCredits({escape, op, notice, selected}) {
     return `<p class="quiet" data-credit-source>Material used by ${source}. ${data.pending
       ? `${data.pending} ${data.pending === 1 ? "item has" : "items have"} pending credits; private previews and renders are not blocked.`
       : "No credits are pending."}${data.summary.unresolved_permissions ? ` ${data.summary.unresolved_permissions} with unresolved permissions.` : ""}</p>
-      ${groups}${actions}`;
+      ${groups}${actions}${finalMarkup()}`;
+  }
+
+  const roleName = role => ROLES.find(([name]) => name === role)?.[1] || role;
+  const creditText = credits => Object.entries(credits).map(([role, value]) => `${roleName(role)} ${escape(value)}`).join(" · ") || "No credits resolve";
+
+  function finalMarkup() {
+    if (!final) return finalError ? `<p class="error">${escape(finalError)}</p>` : "";
+    const choices = INTENTS.map(([value, label, meaning]) => `<label title="${escape(meaning)}"><input type="radio" name="final-intent"
+      data-final-intent="${value}" value="${value}" ${intent === value ? "checked" : ""}> ${label}</label>`).join("");
+    const meaning = INTENTS.find(([value]) => value === intent)[2];
+    const contributions = final.contributions.map(entry => { const [tone, label] = STANDING[entry.status];
+      return `<li data-final-contribution="${escape(entry.subject)}"><strong>${escape(entry.name)}</strong>
+        <span class="badge ${tone}">${label}</span><small>${creditText(entry.credits)}</small></li>`; }).join("");
+    const contributors = final.contributors.map(person => `${escape(person.name)} <span class="quiet">(${person.roles.map(roleName).join(", ")})</span>`).join("; ");
+    const exceptions = final.exceptions.map(entry => `<li data-final-exception="${escape(entry.subject)}"><strong>${escape(entry.name)}</strong>
+      <span class="badge">${MATERIAL[entry.material] || entry.material}</span>${entry.marked_external ? ' <span class="badge warning">Marked external</span>' : ""}
+      <small>${creditText(entry.credits)}${entry.permissions ? ` · permissions ${entry.permissions.status}${entry.permissions.restrictions.length ? ": " + entry.permissions.restrictions.map(escape).join(", ") : ""}` : ""}</small></li>`).join("");
+    const requirements = final.requirements.map(entry => `<li data-final-requirement="${entry.kind}">${escape(entry.detail)}</li>`).join("");
+    const blockers = final.blockers.map(entry => `<li data-final-blocker="${escape(entry.subject)}">${escape(entry.reason)}</li>`).join("");
+    const credited = final.contributions.filter(entry => Object.keys(entry.credits).length);
+    const open = final.render && !final.blockers.length && credited.some(entry => entry.status === "outstanding") && !final.protected;
+    const state = final.ready ? `<p class="final-ready" data-final-ready>Ready for this ${intent} output.</p>`
+      : final.requirements.length ? `<p class="quiet">Outstanding for this ${intent} output:</p>` : "";
+    return `<section class="final-credits surface" data-final-credits aria-label="Final credits for this output">
+      <h4>Final credits for this output</h4>
+      <fieldset class="final-intents"><legend>Intended output</legend>${choices}</fieldset><p class="quiet">${meaning}</p>
+      <h5>Your original contributions</h5>${contributions ? `<ul>${contributions}</ul>` : '<p class="quiet">None in this output.</p>'}
+      <p data-final-contributors><span class="quiet">Contributors</span> ${contributors || "none credited yet"}</p>
+      <h5>Exceptions</h5>${exceptions ? `<ul>${exceptions}</ul><p class="quiet">Their credits stay as their sources state them; they are not confirmed on your behalf.</p>` : '<p class="quiet">No external material.</p>'}
+      ${finalError ? `<p class="error" role="alert">${escape(finalError)}</p>` : ""}${state}${requirements ? `<ul class="final-requirements">${requirements}</ul>` : ""}
+      ${blockers ? `<p class="error">Refused for this ${intent} output; credits cannot change permissions:</p><ul class="final-blockers">${blockers}</ul>` : ""}
+      ${open ? `<form class="final-confirm" data-final-form>
+        <label>Decided by <input name="decided_by" value="${escape(preference("decided-by", ""))}" maxlength="120" required></label>
+        <label><input type="checkbox" name="confirm" required> I confirm these credits of my original material for this output.</label>
+        <button type="submit" class="primary" data-final-confirm ${confirming ? "disabled" : ""}>Confirm credits once</button></form>`
+        : final.confirmation ? `<p class="quiet" data-final-confirmed>Confirmed for this render on ${escape(final.confirmation.at)}.</p>`
+        : credited.length && credited.every(entry => entry.status === "reused") ? '<p class="quiet" data-final-confirmed>Confirmed for an earlier render of the same material; nothing to confirm again.</p>' : ""}
+    </section>`;
+  }
+
+  async function finalize(form) {
+    const values = Object.fromEntries(new FormData(form));
+    const decision = {decided_by: String(values.decided_by || "").trim(), channel: "browser", human_confirmed: Boolean(values.confirm)};
+    if (!decision.decided_by) { finalError = "Enter who is deciding."; paint(); return; }
+    remember("decided-by", decision.decided_by);
+    confirming = true; paint();
+    try {
+      const args = {project_id: detail.project.id, revision: final.revision, intent, fingerprint: final.fingerprint, decision};
+      if (typeof run === "string") args.run = run;
+      await op("output_credits_confirm", args);
+      notice("Credits confirmed once for this output; permissions, the score and the audio are unchanged.");
+      confirming = false;
+      await load(true);
+    } catch (failure) { confirming = false; finalError = failure.message; paint(); }
   }
 
   async function preview() {
@@ -163,10 +225,17 @@ export function createReviewCredits({escape, op, notice, selected}) {
     const target = event.target;
     if (!target.closest?.("[data-review-credits]")) return;
     const subject = target.dataset.creditSubject, track = target.dataset.creditTrack;
+    if (target.dataset.finalIntent) { intent = target.dataset.finalIntent; void load(true); return; }
     if (subject) picked.assets[target.checked ? "add" : "delete"](subject);
     else if (track) picked.tracks[target.checked ? "add" : "delete"](track);
     else return;
     paint();
+  });
+  document.addEventListener("submit", event => {
+    const form = event.target.closest?.("[data-review-credits] [data-final-form]");
+    if (!form) return;
+    event.preventDefault();
+    if (!confirming) void finalize(form);
   });
   document.addEventListener("input", event => {
     const role = event.target.dataset?.creditValue;

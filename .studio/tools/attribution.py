@@ -38,6 +38,7 @@ OWNED_KINDS = {"recording", "audio-recipe", "recorded-sampler"}
 PERMISSIONS = ("use", "modify", "commercial", "redistribute")
 Origin = Literal["confirmed", "asset", "item", "project", "profile"]
 Material = Literal["original", "external", "generated", "mixed", "undeclared"]
+Intent = Literal["private", "master", "export"]
 GENERATED_KINDS = {"graph-instrument", "graph-sound"}
 SettingValue = str | None
 LIMITS = {"material_description": 300, "language": 35}
@@ -223,6 +224,84 @@ class OutputCredits(CreditsState):
         description="Subject ids: unresolved resolves no credit, inherited still has suggested credits to confirm, "
                     "confirmed has every resolved credit confirmed.")
     pending: StrictInt = Field(description="Subjects whose credits are unresolved or inherited; never a render blocker.")
+
+
+class FinalizeArguments(_Strict):
+    project_id: str = Field(min_length=1, max_length=128)
+    run: str | None = Field(default=None, max_length=128, description="A render run; omitted means the render Review "
+                                                                        "shows by default.")
+    intent: Intent = Field(default="private", description="The intended output: private listening and renders, a "
+                                                          "human-accepted master, or an export that leaves the workspace.")
+
+
+class OutputConfirmArguments(FinalizeArguments):
+    revision: StrictInt = Field(ge=0, description="The attribution revision the summary was read at.")
+    fingerprint: str = Field(min_length=64, max_length=64, description="The fingerprint of the summary the person "
+                                                                       "reviewed; a changed summary is refused.")
+    decision: Decision
+
+
+class Contribution(_Strict):
+    subject: str
+    name: str
+    material: Material
+    sha256: str | None = Field(description="The asset's exact bytes; null for the project itself.")
+    credits: dict[str, str] = Field(description="Role to the value that resolves for it now.")
+    status: Literal["confirmed", "reused", "outstanding", "uncredited"] = Field(
+        description="confirmed for this render, reused from an earlier output with the same material and credits, "
+                    "outstanding until a person confirms it, or uncredited while no credit resolves.")
+
+
+class Contributor(_Strict):
+    name: str
+    roles: list[str]
+    subjects: list[str]
+
+
+class OutputException(_Strict):
+    subject: str
+    name: str
+    material: Material
+    marked_external: StrictBool
+    credits: dict[str, str] = Field(description="What resolves for it now; never confirmed on the person's behalf.")
+    permissions: Permissions | None
+
+
+class Requirement(_Strict):
+    kind: Literal["render", "credit", "confirm"]
+    subject: str | None
+    detail: str
+
+
+class Blocker(_Strict):
+    subject: str
+    reason: str
+
+
+class OutputConfirmation(_Strict):
+    id: str
+    at: str
+    run: str | None
+    intent: Intent
+    render_manifest_sha256: str
+    project_revision: StrictInt | None
+
+
+class FinalCredits(_Strict):
+    project_id: str
+    revision: StrictInt
+    intent: Intent
+    render: RenderReference | None
+    contributions: list[Contribution] = Field(description="The applicable originals: the project and the person's own "
+                                                          "material the render used.")
+    contributors: list[Contributor]
+    exceptions: list[OutputException] = Field(description="Material the render used that is not the person's own.")
+    requirements: list[Requirement] = Field(description="Only what is still outstanding for the intended output.")
+    blockers: list[Blocker] = Field(description="Permissions that refuse the intended output; credits cannot clear them.")
+    fingerprint: str
+    confirmation: OutputConfirmation | None = Field(description="The latest confirmation bound to this exact render.")
+    ready: StrictBool
+    protected: StrictBool
 
 
 ExceptionsEditResult.model_rebuild()
@@ -446,9 +525,15 @@ def _suggest(role, explicit, item, defaults, profile, own):
     return None
 
 
-def _latest(confirmations):
+def _latest(confirmations, material=None):
+    """The latest confirmation of each subject and role. A confirmation recorded for other bytes of an asset than its
+    record holds now no longer applies; it stays in the history."""
+    material = material or {}
     latest = {}
     for entry in confirmations:
+        recorded = entry.get("asset_sha256")
+        if recorded is not None and material.get(entry["subject"], recorded) != recorded:
+            continue
         latest[(entry["subject"], entry["role"])] = entry
     return latest
 
@@ -478,7 +563,7 @@ def _resolve(project_id, settings=None, include=()):
     profile = _profile()
     records = _subject_records(project_id, manifest, include)
     references = _references(manifest)
-    confirmed = _latest(settings["confirmations"])
+    confirmed = _latest(settings["confirmations"], {key: record.get("sha256") for key, record in records.items()})
     defaults = settings["defaults"]
     subjects = []
     for key in sorted(records):
@@ -595,10 +680,9 @@ def _group(subject):
     return "confirmed" if "confirmed" in statuses else "unresolved"
 
 
-def output_credits(project_id, run=None):
-    """Credits of the material one render actually used: the project and every registered asset whose exact bytes the
-    render recorded among its sources. Without a render, the material the current score plays. Pending credits never
-    block a private render; only a record that does not permit use does, when the render reads it."""
+def _rendered(project_id, run=None, settings=None):
+    """(credits state, used subject ids, render reference, render manifest checksum) of one render, or of the current
+    score when there is no render."""
     from . import mia_review, studio
     spec = paths.locate(project_id)
     project = studio.read_project(spec.read_bytes())
@@ -608,13 +692,21 @@ def output_credits(project_id, run=None):
     if record:
         sources = record.get("relocated_source_checksums") or record.get("source_checksums") or {}
         used = {key for key, entry in registry.items() if entry.get("path") and sources.get(entry["path"]) == entry.get("sha256")}
-        state = _resolve(project_id, include=used)
+        state = _resolve(project_id, settings, include=used)
         current, _ = mia_review.render_dependency_current(record, project)
         render = {"run": run, "revision": record.get("project_revision"), "current": bool(current)}
-    else:
-        state = _resolve(project_id)
-        used = {subject["id"] for subject in state["subjects"] if subject["provenance"] and subject["provenance"]["references"]}
-        render = None
+        checksum = hashlib.sha256(mia_review.review_file(project, "render.json", run).read_bytes()).hexdigest()
+        return state, used, render, checksum
+    state = _resolve(project_id, settings)
+    used = {subject["id"] for subject in state["subjects"] if subject["provenance"] and subject["provenance"]["references"]}
+    return state, used, None, None
+
+
+def output_credits(project_id, run=None):
+    """Credits of the material one render actually used: the project and every registered asset whose exact bytes the
+    render recorded among its sources. Without a render, the material the current score plays. Pending credits never
+    block a private render; only a record that does not permit use does, when the render reads it."""
+    state, used, render, _ = _rendered(project_id, run)
     subjects = [subject for subject in state["subjects"] if subject["id"] == PROJECT_SUBJECT or subject["id"] in used]
     groups = {name: [] for name in ("unresolved", "inherited", "confirmed")}
     for subject in subjects:
@@ -716,3 +808,142 @@ def credits_confirm(project_id, revision, items, decision):
         data = {**data, "revision": data["revision"] + 1, "confirmations": [*data["confirmations"], *added]}
         _write(file, data)
     return _resolve(project_id, data)
+
+
+def _resolved(subject):
+    return {item["role"]: item["value"] for item in subject["items"] if item["status"] != "unresolved"}
+
+
+def _blockers(subjects, intent):
+    """What refuses the intended output whatever its credits say: a record that does not permit use refuses every
+    output; an export that leaves the workspace also needs every source to permit redistribution, as recorded."""
+    found = []
+    for subject in subjects:
+        permissions = subject["permissions"]
+        if permissions is None:
+            continue
+        restrictions = permissions["restrictions"]
+        if "no-use" in restrictions:
+            found.append({"subject": subject["id"], "reason": f"{subject['name']} does not permit use"})
+        elif intent == "export" and permissions["status"] == "unresolved":
+            found.append({"subject": subject["id"], "reason": f"The permissions of {subject['name']} are unresolved; "
+                                                              "an export needs them recorded"})
+        elif intent == "export" and "no-redistribute" in restrictions:
+            found.append({"subject": subject["id"], "reason": f"{subject['name']} does not permit redistribution"})
+    return found
+
+
+def _final(project_id, run, intent, settings=None):
+    settings = settings or _settings(project_id)
+    state, used, render, checksum = _rendered(project_id, run, settings)
+    registry = paths.registry(project_id)
+    subjects = [subject for subject in state["subjects"] if subject["id"] == PROJECT_SUBJECT or subject["id"] in used]
+    outputs = list(reversed(settings.get("outputs") or []))
+    contributions, exceptions = [], []
+    for subject in subjects:
+        credits = _resolved(subject)
+        if not subject["own"]:
+            exceptions.append({"subject": subject["id"], "name": subject["name"], "material": subject["material"],
+                               "marked_external": subject["marked_external"], "credits": credits,
+                               "permissions": subject["permissions"]})
+            continue
+        sha = None if subject["id"] == PROJECT_SUBJECT else registry[subject["id"]].get("sha256")
+        bound = {"sha256": sha, "credits": credits}
+        match = next((entry for entry in outputs if entry["subjects"].get(subject["id"]) == bound), None)
+        status = ("uncredited" if not credits else "outstanding" if match is None
+                  else "confirmed" if checksum and match["render_manifest_sha256"] == checksum else "reused")
+        contributions.append({"subject": subject["id"], "name": subject["name"], "material": subject["material"],
+                              "sha256": sha, "credits": credits, "status": status})
+    people = {}
+    for entry in contributions:
+        for role, value in entry["credits"].items():
+            if role in ("creator", "composer", "performer", "producer"):
+                person = people.setdefault(value, {"name": value, "roles": [], "subjects": []})
+                person["roles"] += [role] if role not in person["roles"] else []
+                person["subjects"] += [entry["subject"]] if entry["subject"] not in person["subjects"] else []
+    requirements = []
+    if render is None:
+        requirements.append({"kind": "render", "subject": None,
+                             "detail": "Render the song first; credits are confirmed for a rendered output."})
+    if intent != "private":
+        for entry in contributions:
+            if entry["status"] == "uncredited":
+                requirements.append({"kind": "credit", "subject": entry["subject"],
+                                     "detail": f"No credit resolves for {entry['name']}; set one in your profile, the "
+                                               "project defaults or an exception."})
+            elif entry["status"] == "outstanding":
+                requirements.append({"kind": "confirm", "subject": entry["subject"],
+                                     "detail": f"Confirm the credits of {entry['name']} for this output."})
+    blockers = _blockers(subjects, intent)
+    fingerprint = hashlib.sha256(json.dumps(
+        {"render": checksum, "contributions": [[entry["subject"], entry["sha256"], entry["credits"]] for entry in contributions],
+         "exceptions": [[entry["subject"], entry["credits"], entry["permissions"]] for entry in exceptions]},
+        sort_keys=True).encode()).hexdigest()
+    confirmation = next(({key: entry[key] for key in OutputConfirmation.model_fields}
+                         for entry in outputs if checksum and entry["render_manifest_sha256"] == checksum), None)
+    return {"project_id": state["project_id"], "revision": state["revision"], "intent": intent, "render": render,
+            "contributions": contributions, "contributors": sorted(people.values(), key=lambda person: person["name"]),
+            "exceptions": exceptions, "requirements": requirements, "blockers": blockers, "fingerprint": fingerprint,
+            "confirmation": confirmation, "ready": not requirements and not blockers,
+            "protected": state["protected"]}, state, checksum
+
+
+def output_finalize(project_id, run=None, intent="private"):
+    """The final credits of one render: the applicable original contributions and their contributors, the exceptions,
+    and only what the intended output still requires. A private output requires nothing; pending credits never block
+    it. A master or an export requires one confirmation of the applicable originals; an export also requires every
+    source to permit redistribution, which credits cannot clear."""
+    return _final(project_id, run, intent)[0]
+
+
+def output_credits_confirm(project_id, revision, fingerprint, decision, run=None, intent="private"):
+    """One person's confirmation of every applicable original credit of one render, appended once: the suggested
+    credits become confirmed credits and an output record binds the render manifest, each asset's bytes and the
+    credits confirmed. Exceptions are listed, never confirmed on the person's behalf; consent and redistribution are
+    never inferred."""
+    from .proposals import attestation
+    attested = attestation(decision)
+    if not attested["human_confirmed"] or attested["channel"] == "agent":
+        raise ValueError("Credits are confirmed by a person in the browser or CLI; an agent cannot confirm them")
+    file = _file(project_id)
+    with _locked(file):
+        data = _settings(project_id)
+        _editable(project_id, revision, data)
+        final, state, checksum = _final(project_id, run, intent, data)
+        if final["fingerprint"] != fingerprint:
+            raise ValueError("The output's credits changed since they were shown; reload before confirming")
+        if checksum is None:
+            raise ValueError("Render the song first; credits are confirmed for a rendered output")
+        if final["blockers"]:
+            raise ValueError(f"This {intent} output is refused: " + "; ".join(entry["reason"] for entry in final["blockers"]))
+        credited = [entry for entry in final["contributions"] if entry["credits"]]
+        if not credited:
+            raise ValueError("No credit resolves for this output's original material; set one before confirming")
+        if not any(entry["status"] == "outstanding" for entry in credited):
+            return output_finalize(project_id, run, intent)
+        _, _, composition = _project(project_id)
+        at = now()
+        subjects = {subject["id"]: subject for subject in state["subjects"]}
+        added = []
+        for entry in credited:
+            for item in subjects[entry["subject"]]["items"]:
+                if item["status"] != "suggested":
+                    continue
+                record = {"subject": entry["subject"], "role": item["role"], "value": item["value"],
+                          "origin": item["origin"], "at": at, "decision": attested}
+                if entry["subject"] == PROJECT_SUBJECT:
+                    record["composition_revision"] = composition
+                else:
+                    record["asset_sha256"] = entry["sha256"]
+                added.append(record)
+        outputs = list(data.get("outputs") or [])
+        outputs.append({"id": f"output-{len(outputs) + 1}", "at": at, "run": final["render"]["run"], "intent": intent,
+                        "render_manifest_sha256": checksum, "project_revision": final["render"]["revision"],
+                        "subjects": {entry["subject"]: {"sha256": entry["sha256"], "credits": entry["credits"]}
+                                     for entry in credited},
+                        "exceptions": [entry["subject"] for entry in final["exceptions"]],
+                        "decision": attested})
+        data = {**data, "revision": data["revision"] + 1, "confirmations": [*data["confirmations"], *added],
+                "outputs": outputs}
+        _write(file, data)
+    return output_finalize(project_id, run, intent)

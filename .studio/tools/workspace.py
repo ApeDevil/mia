@@ -74,6 +74,9 @@ def promote_master(p,acceptance_file):
         raise ValueError('Missing or changed audio; rerun technical validation')
     rights=audit(p)
     if not rights['source_material_cleared']:raise ValueError('Uncleared source material')
+    from .attribution import output_finalize
+    credits=output_finalize(p.id,intent='master')
+    if credits['blockers']:raise ValueError('Refused: '+'; '.join(entry['reason'] for entry in credits['blockers']))
     sources=[paths.audio_path(p,n) for n in ['master.wav','master.flac','preview.mp3']]
     if any(not f.is_file() for f in sources):raise ValueError('Missing listening format')
     title=title_filename(p.title);identity=f'r{p.revision}-{sha(sources[0])[:12]}'
@@ -91,7 +94,7 @@ def promote_master(p,acceptance_file):
             target=stage/(title+source.suffix);shutil.copy2(source,target)
             if sha(target)!=sha(source):raise ValueError('Copy verification failed')
             files[target.name]=sha(target)
-        record={'project':p.id,'title':p.title,'revision':p.revision,'acceptance':approval,'files':files,'source_render_manifest':paths.reference(report/'render.json',p),'source_render_manifest_sha256':sha(report/'render.json'),'release_approved':False,'projection':str(projection.relative_to(paths.workspace()))}
+        record={'project':p.id,'title':p.title,'revision':p.revision,'acceptance':approval,'files':files,'source_render_manifest':paths.reference(report/'render.json',p),'source_render_manifest_sha256':sha(report/'render.json'),'release_approved':False,'projection':str(projection.relative_to(paths.workspace())),'credits':{'fingerprint':credits['fingerprint'],'confirmation':(credits['confirmation'] or {}).get('id'),'outstanding':[entry['detail'] for entry in credits['requirements']]}}
         dump(stage/'acceptance.json',record)
         if canonical.exists() or projection.exists():raise ValueError('Promotion collision')
         stage.rename(canonical)

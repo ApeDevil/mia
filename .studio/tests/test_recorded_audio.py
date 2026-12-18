@@ -114,6 +114,21 @@ def test_recorded_audio_pipeline(project):
     assert paths.resolve(instrument["path"], PROJECT).read_text().strip() == "<region> pitch_keytrack=0 sample=sound.wav"
 
 
+def test_a_bus_without_inputs_follows_the_song_length(project):
+    """A bus nothing is routed to renders silence of the song's own length, so it is never reused from a render of
+    another length."""
+    record, _ = recording()
+    place(project, record, source_start=0, source_end=record["frames"], start=0, repeats=1)
+    for beats in (0, 8):
+        if beats:
+            operate("section_append", project, name="Longer", duration=beats)
+        p = studio.load(PROJECT)
+        studio.render_project(p)
+        report = studio.analyze(p)
+        assert any(entry["expected_silence"] for entry in report["files"].values())
+        assert report["passed"] and all(entry["aligned"] for entry in report["files"].values()), beats
+
+
 def test_audio_collisions_and_rights(project):
     record, _ = recording(format="FLAC", modify=False)
     assert mia_core.dispatch("audio_transform", {**resource(record), "recipe": {"start": 0, "end": 20}})["frames"] == 20
