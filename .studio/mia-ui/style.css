@@ -1796,6 +1796,13 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .review-credits .credit-fields { display:grid; gap:var(--space-1) }
 .review-credits .credit-fields input { width:100% }
 .review-credits .credit-outcomes li { display:grid }
+.review-credits .final-credits { display:grid; gap:var(--space-1); margin-top:var(--space-2) }
+.review-credits .final-credits h5 { margin:var(--space-1) 0 0 }
+.review-credits .final-credits li { display:grid; gap:2px }
+.review-credits .final-credits li .badge { justify-self:start }
+.review-credits .final-intents { display:flex; flex-wrap:wrap; gap:var(--space-1) var(--space-2); border:1px solid var(--border) }
+.review-credits .final-confirm { display:grid; gap:var(--space-1) }
+.review-credits .final-ready { color:var(--state-positive) }
 .review-render-state { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 0 var(--space-2) }
 .review-candidates { list-style:none; margin:0; padding:0; display:grid; gap:var(--space-2) }
 .review-candidates li { border-top:1px solid var(--border-subtle); padding-top:var(--space-2); min-width:0 }

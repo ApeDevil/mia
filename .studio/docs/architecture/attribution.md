@@ -7,7 +7,7 @@ Mia records work first and settles credits later. Credits come from three source
 | Source | Location | Scope |
 |---|---|---|
 | Creator Profile | `creator-profile.json` in the machine state folder (`mia.creator-profile/1`) | Private to this machine and reused by every project. It is never copied into a project except through a confirmation, and it is not part of a workspace export. |
-| Project attribution | `Projects/<project>/Attribution/attribution.json` (`mia.attribution/1`) | Lives beside Composition and travels with the project. It holds `defaults`, per-asset exceptions (`items`), the subjects the person marked as external material (`external`, optional and empty when absent) and the append-only `confirmations`. |
+| Project attribution | `Projects/<project>/Attribution/attribution.json` (`mia.attribution/1`) | Lives beside Composition and travels with the project. It holds `defaults`, per-asset exceptions (`items`), the subjects the person marked as external material (`external`, optional and empty when absent), the append-only `confirmations` and the append-only output records (`outputs`, optional and empty when absent). |
 | Asset data | The project's audio registry (recordings, derived samples, sampled Instrument bundles), the generated graph bundles of its Instruments and the Shared samples its Instruments play | Immutable. `rights.creator`, a Shared sample's `creator` and any `credits` fields of the record are explicit asset data. |
 
 Each source can state the same roles: `creator`, `composer`, `performer`, `producer`, `material_description` and `language`. Both files are optional and each has its own revision for optimistic concurrency. A missing file reads as revision 0 with no values. Reading never creates a file.
@@ -56,6 +56,21 @@ A selection of Audio Clips, tracks and assets is edited together with `credit_ex
 
 Each call is one attribution revision and reports every subject's outcome. With `preview` it describes the same outcome and writes nothing; Studio previews every change before Apply, and Cancel writes nothing.
 
+## Final credits for an output
+
+`output_finalize` summarizes one render for its intended output: `private` (listening and renders on this machine), `master` (a human-accepted master) or `export` (a copy that leaves the workspace). It lists:
+
+- the applicable original contributions: the project and the person's own material the render used, each with its asset checksum and the credits that resolve for it now;
+- the contributors those credits name, with their roles;
+- the exceptions: material that is not the person's own, with the credits its sources state and its permissions. Their credits are never confirmed on the person's behalf;
+- only what is still outstanding for the intended output (`requirements`), and what refuses it (`blockers`).
+
+Each contribution is `confirmed` for this render, `reused` from an earlier output whose material and credits are identical, `outstanding` until a person confirms it, or `uncredited` while no source resolves a credit. A private output requires nothing, so pending credits never block it. A master or an export requires every applicable original to be credited and confirmed or reused. Every output is refused by a record that does not permit use. An export is also refused by any used source whose permissions are unresolved or do not permit redistribution. Credits cannot clear a blocker: attribution operations never change permissions, and consent, ownership and redistribution are never inferred.
+
+`output_credits_confirm` is the one explicit confirmation. A person confirms in the browser or the CLI, against the attribution revision and the `fingerprint` of the summary they reviewed; a changed summary is refused. In one attribution revision it appends a confirmation for every suggested credit of the applicable originals and an output record in the optional `outputs` list: the render run and manifest checksum, the project revision, the intent, each applicable original's checksum and confirmed credits, the exceptions and the attested decision. It needs a render and at least one resolved credit, and it is refused while the intended output has a blocker.
+
+A later render of unchanged material reuses that record and asks nothing again. Material that changed is new material: a replaced take or sample is `outstanding` while the rest stays `reused`. A credit confirmation that records other bytes than an asset's record holds no longer applies; it stays in the history. A master promotion keeps all of its own checks, is refused by a record that does not permit use, and records the output's fingerprint, its matching output confirmation and any outstanding requirement in its acceptance record. Promotion never requires or grants a credit, and neither authorizes release.
+
 ## Provenance and permissions
 
 Each asset subject carries its provenance as recorded: source, acquisition date (the recording date where known), method and attribution text. It also carries the lineage of source assets, the transformations along that lineage (recipe steps), and current references from Audio Clips and Instruments. When a score edit removes a placement, the reference disappears, while the asset, its lineage and its confirmed credits remain. A generated bundle names its Sound Graph or Sound Object and its owner (method `generated`); a Shared sample names its source, acquisition date, parents and attribution text (method `external`). Generated bundles and Shared samples are subjects only while the score plays them; once no Instrument or Audio Clip does, their confirmed credits are listed as `historical`, as stored.
@@ -73,7 +88,9 @@ Each asset subject carries its provenance as recorded: source, acquisition date 
 | `credits_confirm` | attribution | Append a person's confirmation of current values. Takes the attribution revision. |
 | `output_credits` | read | Group the credits of the material one render used. |
 | `credit_exceptions_edit` | attribution | Mark, attribute or revert a selection of clips, tracks and assets, or preview that. Takes the attribution revision. |
+| `output_finalize` | read | Summarize a render's original contributions, contributors and exceptions with what its intended output still requires. |
+| `output_credits_confirm` | attribution | Confirm every applicable original credit of a render once. Takes the attribution revision and the summary's fingerprint. |
 
 MP-001 and MP-002 are read-only.
 
-Placement follows [issue #196](https://github.com/ApeDevil/mia/issues/196): every way of adding material extends the song to the same bar end in one revision ([creative workspace](creative-workspace.md)). Review of exceptions follows [issue #197](https://github.com/ApeDevil/mia/issues/197); final confirmation for a rendered output is covered by a later piece of program [#193](https://github.com/ApeDevil/mia/issues/193).
+Placement follows [issue #196](https://github.com/ApeDevil/mia/issues/196): every way of adding material extends the song to the same bar end in one revision ([creative workspace](creative-workspace.md)). Review of exceptions follows [issue #197](https://github.com/ApeDevil/mia/issues/197); final confirmation for a rendered output follows [issue #198](https://github.com/ApeDevil/mia/issues/198), the last piece of program [#193](https://github.com/ApeDevil/mia/issues/193).

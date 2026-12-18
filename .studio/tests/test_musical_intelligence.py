@@ -340,11 +340,13 @@ NEW |= {"job_cancel"}
 NEW |= {"creator_profile_inspect", "creator_profile_edit", "credits_inspect", "credit_settings_edit", "credits_confirm"}
 # Credits in Review (#197): the credits of one render's material and bulk exceptions for a selection.
 NEW |= {"output_credits", "credit_exceptions_edit"}
+# Final credits (#198): one confirmation of a render's original credits and the checks of its intended output.
+NEW |= {"output_finalize", "output_credits_confirm"}
 
 
 def test_every_new_operation_has_a_complete_contract():
     """Incremental typing: every operation added since 0.6.0-alpha declares arguments and results."""
-    assert len(NEW) == 99 and not (NEW & LEGACY)
+    assert len(NEW) == 101 and not (NEW & LEGACY)
     assert {name for name in NEW if operations.get(name).contract != "complete"} == set()
     assert set(operations.registry()) == LEGACY | NEW
 
