@@ -54,8 +54,8 @@ def test_voice_takes_are_bounded_and_continue_on_existing_routes():
     assert "passes: 8" in model and "offset: 500" in model
     assert "TAKE_LIMIT_SECONDS" in code("overdub.js")
     dock = code("creative-dock.js")
-    # Keep as Audio uses the existing Recording keep, recipe and Audio Clip operations, with Undo.
-    assert set(re.findall(r"op\('([a-z_]+)'", dock)) <= {"audio_clip_add", "audio_transform", "composition_inspect", "composition_undo"}
+    # Add to Arrangement uses the existing Recording keep, recipe and composition operations, with Undo.
+    assert set(re.findall(r"op\('([a-z_]+)'", dock)) <= {"composition_apply", "audio_transform", "composition_inspect", "composition_undo"}
     assert "input: 'microphone'" in dock and "audioClock: voiceClock" in dock
     # Sample Lab, Audio to Melody and Create Instrument are the existing workflows opened with the pass selected.
     lab = code("sample-lab.js")

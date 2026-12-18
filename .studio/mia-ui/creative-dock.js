@@ -20,14 +20,14 @@
 // `input: 'microphone'`), in an AudioContext this dock owns for the song, the click and the microphone together. A
 // finished capture becomes the page's unkept take (the one Sample Lab opens and edits), with its placement: which
 // take frame was heard at the passage start, which pass of a loop is used and the artist's adjustment in
-// milliseconds (capture-placement.js). The original take is never changed; Keep as Audio keeps the complete take as a
+// milliseconds (capture-placement.js). The original take is never changed; Add to Arrangement keeps the complete take as a
 // Recording and places one Audio Clip of the chosen pass (or of its Audio Editor edit) where it was captured.
 //
 // Beat Maker (issue 134). The third tool is beat-maker.js: a page-local rhythm looped from the insertion point as a deck
 // of the shared transport. The dock mounts it, tells it when the insertion point moves and unmounts it on leaving.
 // Its Add and Update (issue 135) are the Beat Maker's own revision-checked edits; the Draft lane shows where Add puts it.
 import {escape, icon, preference, remember, resizeHandle} from '/ui.js';
-import {timeMap} from '/musical-time.js';
+import {audioReach, timeMap} from '/musical-time.js';
 import {createTakeRecorder, dbfs, hasUnkeptTake, retainTake, retainedTake} from '/take-recorder.js';
 import {TAKE_LIMIT_SECONDS as TAKE_SECONDS, describeTake, encodeWav} from '/mic-capture.js';
 import {createOverdub} from '/overdub.js';
@@ -403,7 +403,7 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
 
   // ---- The microphone tool ----------------------------------------------------------------------------------
   // A take recorded against the song: where it was captured, the passes, the timing evidence, the placement
-  // adjustment, listening alone and with the song, the routes to Sample Lab and Keep as Audio.
+  // adjustment, listening alone and with the song, the routes to Sample Lab and Add to Arrangement.
   function voiceCard(current) {
     const v = current.voice, pass = chosenPass(current), p = detail.project, map = timeMap(p);
     const changed = editedOf(current);
@@ -419,18 +419,18 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
     if (current.missing) warnings.push(`The microphone delivered no audio for ${(current.missing / current.sampleRate * 1000).toFixed(0)} ms while recording; that time is silence in the take, so later audio keeps its place.`);
     if (current.drift > current.sampleRate * VOICE.drift) warnings.push(`The microphone input fell out of step with the song clock by up to ${Math.round(current.drift / current.sampleRate * 1000)} ms while recording: later audio may be placed early by that much.`);
     if (pass.silent) warnings.push('This pass is silent. Check the microphone input or level.');
-    if (current.clipped) warnings.push(`${current.clipped} samples reached full scale (clipping).`);
+    if (current.clipped) warnings.push(`${current.clipped} samples reached full scale (clipping). Listen before adding, or record again with less input level.`);
     if (v.sourceStatus === 'compatible') warnings.push('The accompaniment was an outdated render with the same timing.');
-    const beyond = placed.end - p.beats;
     const passes = v.split.passes.length > 1 || v.passage.loop ? `<div class="overdub-passes" role="group" aria-label="Recorded passes"><span class="quiet">Passes</span><span class="segmented">${v.split.passes.map(item =>
       `<button type="button" data-dock="voice-pass" data-value="${item.index}" aria-pressed="${item.index === v.chosen}" title="${escape(`${item.seconds.toFixed(2)} s${item.complete ? '' : ' · partial (stopped before the loop end)'}${item.silent ? ' · silent' : ''}`)}">Pass ${item.index + 1}${item.complete ? '' : ' · partial'}${item.silent ? ' · silent' : ''}</button>`).join('')}</span></div>` : '';
     const target = micTrack ? `Audio Track ${tracks.find(t => t.id === micTrack)?.name}` : 'a new Audio Track';
     const at = micWhere === 'captured' ? placed.start : anchor();
+    const reach = audioReach(p, at, pass.seconds);
     const material = micAudio === 'edited' ? 'the Audio Editor edit of the pass (kept as a derived Sample of the Recording)' : `pass ${pass.index + 1} (take frames ${pass.start}–${pass.end})`;
     return `<div class="dock-take surface" data-dock-take="voice">
       <dl class="kb-facts dock-take-facts"><dt>Take</dt><dd>${(current.frames / current.sampleRate).toFixed(2)} s · mono · ${current.sampleRate} Hz · peak ${escape(dbfs(current.peak))} · ${escape(current.device || v.device || 'the default microphone')} · page-local, not kept</dd>
         <dt>Captured</dt><dd data-dock-voice-captured>against ${escape(v.source.toLowerCase())} from ${escape(where(v.passage.start))}${v.passage.loop ? `, a loop of ${round(v.passage.end - v.passage.start)} beats` : ''}${v.countIn ? ` after ${v.countIn.toFixed(2)} s of count-in (kept in the take, not placed)` : ''}</dd>
-        <dt>Placed</dt><dd data-dock-voice-placed>${escape(describePasses(current))}: ${pass.seconds.toFixed(2)} s from ${escape(where(placed.start))}${pass.at ? ` (the take began ${(pass.at * 1000).toFixed(0)} ms after the passage start)` : ''}${beyond > 1e-6 ? ` · passes the arrangement end by ${round(beyond)} beats; the arrangement is not extended` : ''}</dd>
+        <dt>Placed</dt><dd data-dock-voice-placed>${escape(describePasses(current))}: ${pass.seconds.toFixed(2)} s from ${escape(where(placed.start))}${pass.at ? ` (the take began ${(pass.at * 1000).toFixed(0)} ms after the passage start)` : ''}</dd>
         <dt>Timing</dt><dd data-dock-voice-timing>Take frame ${v.split.zero.toFixed(1)} is the passage start: the song clock plus the latencies the browser reports (buffer ${ms(c.base)}, output ${ms(c.output)}, input ${ms(c.input)}; ${(c.seconds * 1000).toFixed(1)} ms in all)${v.offset ? `, adjusted by ${v.offset > 0 ? '+' : ''}${v.offset} ms` : ''}. The microphone, interface and headphones may add delay the browser does not report: adjust by ear.</dd></dl>
       ${warnings.map(text => `<p class="take-warning" role="alert">${escape(text)}</p>`).join('')}
       ${passes}
@@ -448,14 +448,15 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
         <button type="button" data-dock="voice-route" data-value="edit" title="Trim and edit the take with the Audio Editor; the edit appears here at the same position">${icon('audio')}<span class="label-text">Edit in Sample Lab</span></button>
         <button type="button" data-dock="voice-route" data-value="melody" title="Audio to Melody of the chosen pass in Sample Lab; its notes can be added where you sang them">${icon('pattern')}<span class="label-text">Audio to Melody</span></button>
         <button type="button" data-dock="voice-route" data-value="instrument" title="Keep the take and make a sampled Instrument of the chosen pass in Sample Lab; then play it on the Keyboard">${icon('keys')}<span class="label-text">Create Instrument</span></button></div>
-      ${writable() ? `<h3>Keep as Audio</h3>
+      ${writable() ? `<h3>Add to Arrangement</h3>
         <div class="tools">${changed ? `<label class="dock-field">Audio <select name="dock-mic-audio"><option value="original" ${micAudio === 'original' ? 'selected' : ''}>Original pass</option><option value="edited" ${micAudio === 'edited' ? 'selected' : ''}>Edited (Audio Editor)</option></select></label>` : ''}
           <label class="dock-field">Place at <select name="dock-mic-where"><option value="captured" ${micWhere === 'captured' ? 'selected' : ''}>Where it was recorded (${escape(`bar ${map.label(placed.start)}`)})</option><option value="insertion" ${micWhere === 'insertion' ? 'selected' : ''}>The insertion point (${escape(`bar ${map.label(anchor())}`)})</option></select></label>
           <label class="dock-field">Place on <select name="dock-mic-track"><option value="">New Audio Track</option>${tracks.map(t => `<option value="${escape(t.id)}" ${t.id === micTrack ? 'selected' : ''}>${escape(t.name)}</option>`).join('')}</select></label></div>
-        <p class="quiet" data-dock-mic-plan data-doc="dock.keep-take">Adds ${escape(material)} to ${escape(target)} at ${escape(where(at))}.</p>
-        ${recorder?.keepForm({submit: 'Keep and add to the arrangement'}) || ''}`
+        <p class="quiet" data-dock-mic-plan data-doc="dock.keep-take">Adds ${escape(material)} to ${escape(target)} at ${escape(where(at))}${extension(reach)}.</p>
+        ${recorder?.keepForm({submit: 'Add to Arrangement', discard: false}) || ''}`
         : `<p class="quiet">${detail.protected ? 'This reference project is protected: the take can be heard and edited, not added.' : 'Use a v2 composition to add the take.'}</p>`}</div>`;
   }
+  const extension = reach => reach.extendBy ? `, extending the song from ${where(detail.project.beats)} to ${where(reach.songEnd)} in the same edit` : '';
   function takeBodyMarkup() {
     const current = micDraft();
     let body = '';
@@ -466,29 +467,30 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
       body = voiceCard(current);
     } else if (current) {
       const seconds = current.frames / current.sampleRate, span = draftSpan(detail.project, anchor(), seconds);
-      const p = detail.project, beyond = span.end - p.beats;
+      const p = detail.project, reach = audioReach(p, span.start, seconds);
       const tracks = p.audio_tracks || [];
       if (micTrack && !tracks.some(t => t.id === micTrack)) micTrack = '';
       const target = micTrack ? `Audio Track ${tracks.find(t => t.id === micTrack)?.name}` : 'a new Audio Track';
       body = `<div class="dock-take surface" data-dock-take="ready">
         <dl class="kb-facts dock-take-facts"><dt>Take</dt><dd>${seconds.toFixed(2)} s · mono · ${current.sampleRate} Hz · peak ${escape(dbfs(current.peak))}${current.clipped ? ` · <strong class="take-clip">${current.clipped} clipped samples</strong>` : ''}${current.silent ? ' · <span class="take-warning">silent</span>' : ''}</dd>
           <dt>From</dt><dd>${escape(current.device || 'the default microphone')} · page-local, not kept</dd>
-          <dt>Draft</dt><dd data-dock-mic-span>from ${escape(where(span.start))}, ${round(span.end - span.start)} beats${beyond > 1e-6 ? ` · passes the arrangement end by ${round(beyond)} beats; the arrangement is not extended` : ''}</dd></dl>
+          <dt>Draft</dt><dd data-dock-mic-span>from ${escape(where(span.start))}, ${round(span.end - span.start)} beats</dd></dl>
+        ${current.clipped ? `<p class="take-warning" role="alert" data-take-clipping>${current.clipped} samples reached full scale (clipping). Listen before adding, or record again with less input level.</p>` : ''}
         <div class="tools">
           <button type="button" data-dock="mic-listen">${icon('play')}<span class="label-text">Listen</span></button>
           <button type="button" data-dock="expand" title="Trim, edit, turn into notes (Audio to Melody) or a sampled Instrument in Sample Lab; the take stays">${icon('audio')}<span class="label-text">Edit in Sample Lab</span></button>
           <button type="button" data-dock="mic-discard">${icon('delete')}<span class="label-text">Discard</span></button></div>
-        ${writable() ? `<h3>Add to the arrangement</h3>
+        ${writable() ? `<h3>Add to Arrangement</h3>
           <label class="dock-field">Place on <select name="dock-mic-track"><option value="">New Audio Track</option>${tracks.map(t => `<option value="${escape(t.id)}" ${t.id === micTrack ? 'selected' : ''}>${escape(t.name)}</option>`).join('')}</select></label>
-          <p class="quiet" data-dock-mic-plan data-doc="dock.keep-take">Adds the whole take to ${escape(target)} at ${escape(where(span.start))}.</p>
-          ${recorder?.keepForm({submit: 'Keep and add to the arrangement'}) || ''}`
+          <p class="quiet" data-dock-mic-plan data-doc="dock.keep-take">Adds the whole take to ${escape(target)} at ${escape(where(span.start))}${extension(reach)}.</p>
+          ${recorder?.keepForm({submit: 'Add to Arrangement', discard: false}) || ''}`
           : `<p class="quiet">${detail.protected ? 'This reference project is protected: the take can be heard and edited, not added.' : 'Use a v2 composition to add the take.'}</p>`}</div>`;
     } else if (!added && !unplaced) {
       body = `<p class="quiet dock-empty">No take yet. Its details, listening, editing and Keep appear here.</p>`;
     }
     if (unplaced) body += `<div class="dock-take surface take-warning" data-dock-unplaced><p>The take was kept as Recording ${escape(unplaced.name)} but not placed: ${escape(unplaced.error)}</p>
-      <div class="tools"><button type="button" data-dock="mic-place-again">${icon('send')}<span class="label-text">Place it at ${escape(where(anchor()))}</span></button></div></div>`;
-    if (added) body += `<div class="kb-added surface" data-dock-added><p>Added the take as one Audio Clip on ${escape(added.track)} at ${escape(where(added.beat))} (revision ${escape(short(added.revision))}). Recording ${escape(added.name)} stays registered.</p>
+      <div class="tools"><button type="button" data-dock="mic-place-again">${icon('send')}<span class="label-text">Place it at ${escape(where(unplaced.beat ?? anchor()))}</span></button></div></div>`;
+    if (added) body += `<div class="kb-added surface" data-dock-added><p>Added the take as one Audio Clip on ${escape(added.track)} at ${escape(where(added.beat))}${added.extendBy ? `, extending the song by ${round(added.extendBy)} beats to ${escape(where(added.songEnd))}` : ''} (revision ${escape(short(added.revision))}). Recording ${escape(added.name)} stays registered; its credits stay open until you settle them.</p>
       <div class="tools"><button type="button" data-dock="mic-undo">${icon('undo')}<span class="label-text">Undo adding the take</span></button></div></div>`;
     return `<div data-dock-mic-body>${body}</div>`;
   }
@@ -547,9 +549,10 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
     if (state === 'requesting') return ['Waiting for the microphone', liveText(state)];
     if (state === 'count-in') return ['Counting in', liveText(state)];
     if (state === 'recording') return ['Recording', liveText(state)];
-    if (state === 'saving') return ['Keeping the take', 'Importing the Recording, then placing it as one revision.'];
-    if (state === 'ready' && placed) return ['Take ready, not kept', `Pass ${placed.pass.index + 1} of ${current.voice.split.passes.length} · ${placed.pass.seconds.toFixed(2)} s from ${where(placed.start)}`];
-    if (state === 'ready') return ['Take ready, not kept', `${(current.frames / current.sampleRate).toFixed(2)} s · placed at ${where(anchor())} when added`];
+    if (state === 'saving') return ['Adding the take', 'Keeping the Recording, then placing it (and extending the song if needed) as one revision.'];
+    const clipping = current?.clipped ? ' · clipping' : '';
+    if (state === 'ready' && placed) return ['Take ready, not kept', `Pass ${placed.pass.index + 1} of ${current.voice.split.passes.length} · ${placed.pass.seconds.toFixed(2)} s from ${where(placed.start)}${clipping}`];
+    if (state === 'ready') return ['Take ready, not kept', `${(current.frames / current.sampleRate).toFixed(2)} s · placed at ${where(anchor())} when added${clipping}`];
     if (state === 'other') return ['Take of another project', 'Kept in this page for the project it was recorded in.'];
     if (state === 'unplaced') return ['Kept, not placed', unplaced.error];
     return ['Added', `${added.track} at ${where(added.beat)}`];
@@ -727,7 +730,7 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
         range = [Math.min(range[0], asset.frames), Math.min(range[1], asset.frames)];
         if (range[1] - range[0] < 1) throw new Error('the edit has no audio in the chosen pass');
       } catch (error) {
-        unplaced = {record, range: [placedVoice.pass.start, placedVoice.pass.end], name: record.name, error: `the edited audio was not made: ${error.message}. The project was not changed`, project: projectId()};
+        unplaced = {record, range: [placedVoice.pass.start, placedVoice.pass.end], beat, name: record.name, error: `the edited audio was not made: ${error.message}. The project was not changed`, project: projectId()};
         message = `The take was kept but not placed: ${error.message}`;
         paintMicrophone(); paintBar();
         return;
@@ -735,6 +738,7 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
     }
     await place(asset, beat, track, range, record);
   }
+  // One revision: the Audio Clip, and a Section appended first when the take reaches past the song end.
   async function place(record, beat, track, range = [0, record.frames], recording = record) {
     placing = true;
     try {
@@ -742,15 +746,20 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
       const p = current.project;
       if (track && !(p.audio_tracks || []).some(t => t.id === track)) throw new Error('the chosen Audio Track no longer exists');
       const trackName = track ? p.audio_tracks.find(t => t.id === track).name : (recording.name || `Take ${stamp()}`);
-      const result = await op('audio_clip_add', {project_id: projectId(), revision: current.revision, ...(track ? {track} : {new_track: trackName}),
-        asset: record.id, sha256: record.sha256, source_rate: record.sample_rate, source_start: range[0], source_end: range[1], start: round(beat), repeats: 1});
+      const reach = audioReach(p, round(beat), (range[1] - range[0]) / record.sample_rate);
+      const steps = [];
+      if (reach.extendBy) steps.push({action: 'section_append', args: {name: trackName.slice(0, 100), duration: reach.extendBy}});
+      steps.push({action: 'audio_clip_add', args: {...(track ? {track} : {new_track: trackName}), asset: record.id, sha256: record.sha256,
+        source_rate: record.sample_rate, source_start: range[0], source_end: range[1], start: round(beat), repeats: 1}});
+      const result = await op('composition_apply', {project_id: projectId(), revision: current.revision, steps});
       added = {revision: result.revision, beat: round(beat), track: track ? `Audio Track ${trackName}` : `the new Audio Track ${trackName}`, name: recording.name, project: projectId(),
-        asset: record.id, range, edited: record !== recording, peaks: keptPeaks};
+        asset: record.id, range, edited: record !== recording, peaks: keptPeaks, extendBy: reach.extendBy, songEnd: reach.songEnd};
       unplaced = null;
-      message = `Added the take at ${where(beat)} as one revision.`;
+      const extended = reach.extendBy ? `, extending the song to ${where(reach.songEnd)}` : '';
+      message = `Added the take at ${where(beat)}${extended} as one revision.`;
       await refresh();
     } catch (error) {
-      unplaced = {record, range, name: recording.name, error: `${error.message}. The project was not changed.`, project: projectId()};
+      unplaced = {record, range, beat, name: recording.name, error: `${error.message}. The project was not changed.`, project: projectId()};
       message = `The take was kept but not placed: ${error.message}`;
     } finally { placing = false; paintMicrophone(); paintBar(); }
   }
@@ -863,7 +872,7 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
       return;
     }
     if (action === 'mic-keep') { replaceAsked = false; message = 'The take is kept in this page.'; paintMicrophone(); paintBar(); return; }
-    if (action === 'mic-place-again') { if (unplaced && !placing) { keptPeaks = null; void place(unplaced.record, anchor(), micTrack, unplaced.range); } return; }
+    if (action === 'mic-place-again') { if (unplaced && !placing) { keptPeaks = null; void place(unplaced.record, unplaced.beat ?? anchor(), micTrack, unplaced.range); } return; }
     if (action === 'voice-pass') { choosePass(Number(target.dataset.value)); return; }
     if (action === 'voice-nudge') { const current = micDraft(); if (current?.voice) setOffset(Number(target.dataset.value) ? current.voice.offset + Number(target.dataset.value) : 0); return; }
     if (action === 'voice-with-song') { void withSong('original'); return; }
@@ -894,6 +903,11 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
     if (event.target.name === 'dock-mic-audio') { micAudio = event.target.value; paintMicrophone(); }
     if (event.target.name === 'dock-mic-where') { micWhere = event.target.value; paintMicrophone(); }
     if (event.target.name === 'dock-voice-offset') setOffset(event.target.value);
+  });
+  root.addEventListener('input', event => {
+    const field = event.target;
+    if (!recorder || !field.closest('[data-take-form=keep]') || !['name', 'attribution', 'external'].includes(field.name)) return;
+    recorder.note({[field.name]: field.type === 'checkbox' ? field.checked : field.value});
   });
   root.addEventListener('submit', event => {
     const form = event.target.closest('[data-take-form=keep]');

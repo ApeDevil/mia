@@ -431,11 +431,16 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     if (capture) stop({reason: 'The song moved (a seek or a new range): the capture stopped there and was kept.'});
   }
   function ended() {
+    if (outlasting()) { message = 'The song ended; the microphone keeps recording until you stop.'; paint(); return; }
     if (capture) stop({reason: player?.live ? 'The song stopped: the capture stopped there and was kept.' : 'The song ended: the capture stopped there and was kept.'});
     preview = preview && {...preview, state: 'done'};
     transport.refresh?.();
     paint();
   }
+
+  // A voice take without a loop runs on past the song's end until Stop or the take limit: what is sung after the
+  // last note of the song is part of the take.
+  const outlasting = () => capture?.kind === 'voice' && capture.state !== 'requesting' && !capture.passage.loop;
 
   // ---- Practice and capture ---------------------------------------------------------------------------------
   function passage() {
@@ -592,7 +597,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     if (capture.state === 'count-in' && t >= 0) { capture.state = 'recording'; message = `Recording ${voice ? 'the microphone ' : ''}from bar ${map().label(capture.passage.start)}.`; paint(); }
     const range = capture.passage;
     if (range.loop && t >= OVERDUB.passes * range.seconds) { stop({reason: `The capture stopped after ${OVERDUB.passes} passes, its limit.`}); return; }
-    if (!range.loop && player.live && t >= range.seconds) { stop({reason: 'The passage ended: the capture stopped there and was kept.'}); return; }
+    if (!range.loop && player.live && t >= range.seconds && !outlasting()) { stop({reason: 'The passage ended: the capture stopped there and was kept.'}); return; }
     if (voice && t >= TAKE_LIMIT_SECONDS) { stop({reason: `The take reached its limit of ${TAKE_LIMIT_SECONDS} s and stopped.`}); return; }
     if (t >= OVERDUB.seconds) { stop({reason: `The capture stopped at its limit of ${OVERDUB.seconds / 60} minutes.`}); return; }
     paintStatus();

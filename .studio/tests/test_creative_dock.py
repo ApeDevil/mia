@@ -26,10 +26,13 @@ def test_the_dock_module_is_served():
 def test_the_dock_uses_only_existing_operations_and_the_recording_import():
     dock = code("creative-dock.js")
     # audio_transform (#67): an edited voice pass is kept as the Audio Editor's existing sequence recipe.
-    assert set(re.findall(r"op\('([a-z_]+)'", dock)) == {"composition_inspect", "audio_clip_add", "composition_undo", "audio_transform"}
+    assert set(re.findall(r"op\('([a-z_]+)'", dock)) == {"composition_inspect", "composition_apply", "composition_undo", "audio_transform"}
     # Its one request of its own is the existing Recording import of a kept take.
     assert len(re.findall(r"\bfetch\(", dock)) == 1 and "fetch('/api/audio-import?' + new URLSearchParams({project: projectId()})" in dock
-    assert not re.search(r"XMLHttpRequest|WebSocket|sendBeacon|EventSource|composition_apply|'render[_']|melody_audition", dock)
+    assert not re.search(r"XMLHttpRequest|WebSocket|sendBeacon|EventSource|'render[_']|melody_audition", dock)
+    # Its one batch places a kept take: the Audio Clip and, when the take passes the song end, the Section before it.
+    assert dock.count("op('composition_apply'") == 1
+    assert set(re.findall(r"action: '([a-z_]+)'", dock)) == {"section_append", "audio_clip_add"}
     # Playing and capture stay the Keyboard panel's; recording stays the take recorder's.
     assert "from '/take-recorder.js'" in (UI / "creative-dock.js").read_text()
     assert "getUserMedia" not in dock

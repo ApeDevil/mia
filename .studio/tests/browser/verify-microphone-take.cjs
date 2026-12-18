@@ -233,9 +233,8 @@ async function main() {
     await selectRange(.25, 1.25);
     await page.click(`${header} [data-lab=save]`);
     check('an unedited take offers no edited sequence', !(await page.locator(`${inspector} [data-take-sequence]`).count()));
+    await page.click(`${inspector} [data-take-options] summary`);
     await page.fill(`${inspector} [data-take-form=keep] [name=name]`, 'Hum take');
-    await page.fill(`${inspector} [data-take-form=keep] [name=creator]`, 'Browser fixture');
-    await page.check(`${inspector} [data-take-form=keep] [name=attest]`);
     const keepRequests = requests.length;
     await page.click(`${inspector} [data-take-form=keep] button.primary`);
     await waitStatus(/Take kept|not kept/);
@@ -244,8 +243,8 @@ async function main() {
     const rows = await call('audio_list', {project_id: project});
     check('the take is registered once as a recording', rows.length === 1 && rows[0].category === 'recording', JSON.stringify(rows).slice(0, 200));
     const take = rows[0];
-    check('the take is declared self-recorded and private', take.rights.method === 'original' && take.rights.review_status === 'user-attested'
-      && take.rights.use && take.rights.modify && !take.rights.redistribute && take.clearance === 'private-use-review', JSON.stringify(take.rights));
+    check('the take claims nothing and stays private', take.rights.method === 'original' && take.rights.review_status === 'deferred' && take.rights.creator === ''
+      && take.rights.use && take.rights.modify && !take.rights.commercial && !take.rights.redistribute && take.clearance === 'private-use-review', JSON.stringify(take.rights));
     check('the take keeps its name and mono 24-bit working audio', take.name === 'Hum take' && take.channels === 1 && take.canonical_encoding === 'PCM_24');
     const rate = take.sample_rate;
     check('Sample Lab opens the kept take as the original lane', /Original Recording · kept/.test(await page.locator(`${lab} [data-lab-lane=source]`).textContent()));

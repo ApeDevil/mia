@@ -359,11 +359,12 @@ export const DOCS = Object.freeze({
     'Update writes the next revision of each Ring’s Pattern and moves only this placement to it; tick the other placements to move them too. Every other Clip keeps its revision. A muted Ring is left as it is, a removed Ring keeps its Clip, a new Ring is added at the rhythm’s start.',
     'Stop editing keeps the Rings in the page as a new rhythm.'], see: ['beats.add']},
   'dock.listen': {title: 'Listen', text: ['Plays the take alone on the transport, not with the arrangement.']},
-  'dock.keep-take': {title: 'Keep and add', text: [
-    'Keeping registers the complete take as a private project Recording (self-recorded, original) with the rights below; the count-in and every pass stay in it.',
-    'Then one Audio Clip is placed as one composition revision that Undo removes; the Recording stays registered.']},
+  'dock.keep-take': {title: 'Add to Arrangement', text: [
+    'One click keeps the complete take as a private project Recording, with a generated name, and places it at the chosen position; the count-in and every pass stay in the Recording.',
+    'A take that runs past the song end extends the song to the end of that bar. The Audio Clip and the extension are one revision that one Undo takes back; the Recording stays registered.',
+    'Name, attribution and Contains material I did not create are optional. Keeping claims no creator, performance, ownership or permission: credits and permissions stay open until you settle them.']},
   'take.keep': {title: 'Keep the take', text: [
-    'Keeping registers the complete take as a private project Recording (self-recorded, original); its audio never changes afterwards. Leave the edited sequence name empty to keep only the original take.']},
+    'Keeping registers the complete take as a private project Recording; its audio never changes afterwards. It claims no creator, performance, ownership or permission: credits and permissions stay open until you settle them. Leave the edited sequence name empty to keep only the original take.']},
 
   'keyboard.surface': {title: 'Musical keyboard', text: [
     'Your keyboard as an instrument: each key shows the note or control it plays and the key that plays it. Turn on musical keys, or click and hold a key.'],

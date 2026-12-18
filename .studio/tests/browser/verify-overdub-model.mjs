@@ -117,6 +117,8 @@ try {
   check('a positive placement adjustment moves the take later (an earlier frame at the passage start)', near(later.zero, voice.zero - .01 * rate, 1e-6), later.zero);
   const single = model.voicePasses({frames: rate * 3, sampleRate: rate, firstFrame: rate, origin: 2, compensation: 0, passage: whole});
   check('without a loop one pass runs to the end of the take', single.passes.length === 1 && single.passes[0].start === rate && single.passes[0].end === rate * 3 && single.passes[0].complete === false, JSON.stringify(single.passes));
+  const outlasting = model.voicePasses({frames: Math.round(rate * (whole.seconds + 6.31)), sampleRate: rate, firstFrame: 0, origin: 0, passage: whole});
+  check('without a loop a take that outlasts the passage keeps its whole length', outlasting.passes.length === 1 && outlasting.passes[0].end === Math.round(rate * (whole.seconds + 6.31)), JSON.stringify(outlasting.passes));
   const lateTake = model.voicePasses({frames: rate * 3, sampleRate: rate, firstFrame: rate * 2.1, origin: 2, compensation: 0, passage: whole});
   check('a take that began after the passage start is placed where its audio begins', lateTake.passes[0].start === 0 && near(lateTake.passes[0].at, .1), JSON.stringify(lateTake.passes[0]));
   const quietTake = new Float32Array(rate * 9); quietTake.fill(.2, 49440, 49440 + rate);
