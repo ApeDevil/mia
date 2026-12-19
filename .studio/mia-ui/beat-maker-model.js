@@ -83,9 +83,10 @@ export function heardRings(value) {
 
 const range = (n, every, from = 0) => Array.from({length: n}, (_, i) => i).filter(i => i % every === from);
 
-// Starting points that show what the circle can hold: straight eighths, a shuffled triplet whose first two steps are
-// one held stroke, and three against four.
+// Starting points that show what the circle can hold: one silent Part on the counted beats to draw or record into,
+// straight eighths, a shuffled triplet whose first two steps are one held stroke, and three against four.
 export const PRESETS = Object.freeze({
+  empty: {label: 'Empty', make: (countsPerBar = 4) => rhythm({rings: [ring({id: 'r1', steps: countsPerBar, key: TRIGGER_KEYS[0]})]})},
   straight: {label: 'Straight', make: () => rhythm({rings: [
     ring({id: 'r1', steps: 4, hits: [1, 3], accents: [0, 2], key: 36}),
     ring({id: 'r2', steps: 8, hits: range(8, 1), key: 42}),
@@ -258,6 +259,22 @@ export function setLength(current, index, length) {
   if (n < 1 || n > room) return {ring: current, refused: `This stroke can last 1 to ${room} step${room === 1 ? '' : 's'} before the next stroke.`};
   const cells = current.cells.slice();
   for (let k = 1; k < room; k++) cells[index + k] = k < n ? 'hold' : 'rest';
+  return {ring: {...current, cells}, refused: null};
+}
+
+// Moves the stroke on `from`, with its holds, to `to` on the same Part; a stroke already on `to` takes its place on
+// `from`, so the two swap and no stroke is lost. Each keeps its length as far as the next stroke allows.
+export function moveStroke(current, from, to) {
+  if (![from, to].every(i => Number.isInteger(i) && i >= 0 && i < current.steps)) return {ring: current, refused: 'There is no such step.'};
+  if (!sounding(current.cells[from])) return {ring: current, refused: 'Only a struck step can be moved.'};
+  if (from === to) return {ring: current, refused: null};
+  const strokes = current.cells.flatMap((cell, at) => sounding(cell) ? [{at, cell, length: lengthOf(current, at)}] : []);
+  const moved = strokes.find(s => s.at === from), displaced = strokes.find(s => s.at === to);
+  moved.at = to;
+  if (displaced) displaced.at = from;
+  const cells = Array(current.steps).fill('rest');
+  for (const s of strokes) cells[s.at] = s.cell;
+  for (const s of strokes) for (let k = 1; k < s.length && s.at + k < current.steps && cells[s.at + k] === 'rest'; k++) cells[s.at + k] = 'hold';
   return {ring: {...current, cells}, refused: null};
 }
 

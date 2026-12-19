@@ -1452,6 +1452,7 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .beat-division button[disabled] { opacity:.5 }
 .beat-presets { display:flex; flex-wrap:wrap; gap:4px }
 .beat-transport { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
+.beat-side > .beat-transport { position:sticky; top:-2px; z-index:2; margin:-2px -2px 0; padding:2px 2px 4px; background:var(--area-base); border-bottom:1px solid var(--border-subtle) }
 .beat-where { color:var(--text-2); font-size:var(--text-sm); font-variant-numeric:tabular-nums }
 .beat-circle { width:min(100cqw,100cqh); height:min(100cqw,100cqh); min-width:140px; min-height:140px; overflow:visible; touch-action:manipulation }
 .beat-mark { stroke:var(--text-3); stroke-width:1 }
@@ -1489,8 +1490,18 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .beat-rings-head { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); margin-top:2px }
 .beat-rings-head .beat-heading { margin:0 }
 .beat-rings { list-style:none; margin:0; padding:0; display:grid; gap:2px }
-.beat-ring-row { margin:0; display:flex; align-items:center; gap:2px }
-.beat-ring-row > .beat-ring-pick { flex:1 1 auto }
+.beat-ring-row { margin:0; display:flex; flex-wrap:wrap; align-items:center; gap:2px }
+.beat-panel button.beat-details-open.icon-only { flex:none; padding:3px; border-color:transparent; background:transparent; color:var(--text-3) }
+.beat-panel button.beat-details-open.icon-only:hover, .beat-panel button.beat-details-open.icon-only:focus-visible, .beat-panel button.beat-details-open[aria-expanded=true] { color:var(--text); background:var(--surface-hover) }
+.beat-panel button.beat-details-open:not(.icon-only) { display:inline-flex; align-items:center; gap:var(--space-1) }
+.beat-part-details { flex:1 1 100%; display:flex; flex-direction:column; gap:4px; margin:2px 0 4px; padding:6px 8px; border:1px solid var(--tag); border-inline-start-width:3px; border-radius:var(--radius); background:var(--surface-panel) }
+.beat-part-details > * { margin:0 }
+.beat-part-details .beat-setting-name { width:6.5em }
+.beat-part-details h4.beat-heading { margin-top:4px }
+.beat-move-hint { color:var(--text-2); font-size:var(--text-sm) }
+.beat-maker[data-tool=select] .beat-step:is([data-cell=hit],[data-cell=accent]) { cursor:grab }
+.beat-maker[data-tool=select] .beat-step:is([data-cell=hit],[data-cell=accent]):active { cursor:grabbing }
+.beat-ring-row > .beat-ring-pick { flex:1 1 0 }
 .beat-panel button.beat-ring-remove { flex:none; padding:3px; border-color:transparent; background:transparent; color:var(--text-3) }
 .beat-panel button.beat-ring-remove:hover:not(:disabled), .beat-panel button.beat-ring-remove:focus-visible { color:var(--text); background:var(--surface-hover) }
 .beat-panel button.beat-ring-restore { display:inline-flex; align-items:center; gap:var(--space-1); margin-top:var(--space-1) }

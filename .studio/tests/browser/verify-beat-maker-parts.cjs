@@ -138,15 +138,18 @@ async function main() {
 
     // ---- The Part inspector --------------------------------------------------------------------------------------------
     await pickRow(0);
+    await page.click(`${B} [data-ring-row="0"] [data-beat=details]`);
     const inspector = await page.evaluate(B => {
       const panel = document.querySelector(`${B} [data-beat-settings]`), has = selector => Boolean(panel.querySelector(selector));
-      return {ring: panel.dataset.ring, cells: panel.querySelectorAll('[data-beat-part-rhythm] .beat-pattern-cells > i').length, rhythm: panel.querySelector('[data-beat-part-rhythm]').textContent,
-        plays: panel.querySelector('[data-beat-part-plays]').textContent, mix: panel.querySelector('[data-beat-part-mix]').textContent,
+      const facts = document.querySelector(`${B} [data-ring-row="0"] [data-beat-part-details]`);
+      return {ring: panel.dataset.ring, cells: facts.querySelectorAll('[data-beat-part-rhythm] .beat-pattern-cells > i').length, rhythm: facts.querySelector('[data-beat-part-rhythm]').textContent,
+        plays: facts.querySelector('[data-beat-part-plays]').textContent, mix: facts.querySelector('[data-beat-part-mix]').textContent, factsInPanel: Boolean(panel.querySelector('[data-beat-part-rhythm]')),
         controls: ['[data-glyph-select=beat-sound]', '[data-beat=steps]', '[data-beat=division]', '[data-beat=patterns]', '[data-beat=solo]', '[data-beat=mute]', '[data-beat=duplicate]', '[data-beat=remove]'].filter(s => !has(s)),
         foreign: [...panel.querySelectorAll('[data-ring]')].filter(node => node.dataset.ring !== panel.dataset.ring).length};
     }, B);
-    check('the inspector shows only Part 1: its rhythm, Track, sound, steps, resolution, patterns, solo, mute, duplicate and delete', inspector.ring === '0' && inspector.cells === value.rings[0].steps
-      && /4 steps, 4 struck/.test(inspector.rhythm) && /Click, in this audition only/.test(inspector.plays) && /Mixer/.test(inspector.mix) && !inspector.controls.length && !inspector.foreign, JSON.stringify(inspector));
+    check('the inspector shows only Part 1 (its rhythm, Track and mix in its details on the left): sound, steps, resolution, patterns, solo, mute, duplicate and delete', inspector.ring === '0' && inspector.cells === value.rings[0].steps
+      && /4 steps, 4 struck/.test(inspector.rhythm) && /Click, in this audition only/.test(inspector.plays) && /Mixer/.test(inspector.mix) && !inspector.factsInPanel && !inspector.controls.length && !inspector.foreign, JSON.stringify(inspector));
+    await page.click(`${B} [data-ring-row="0"] [data-beat-part-details] [data-beat=details]`);
 
     // ---- Selecting by ring and list, stopped and playing -------------------------------------------------------------------
     const unchanged = JSON.stringify(await rhythm());
@@ -244,6 +247,7 @@ async function main() {
     check('the placed rhythm reopens with Part 1 innermost and every Part under its number and steps', same(reopened.rings.map(r => r.cells), placedValue.rings.map(r => r.cells))
       && consistent(v, 0) && same(v.parts.map(p => p.radius), [72, 102, 132]), JSON.stringify({v, steps: reopened.rings.map(r => r.steps)}));
     await pickRow(2);
+    await page.click(`${B} [data-ring-row="2"] [data-beat=details]`);
     const plays = await page.textContent(`${B} [data-beat-part-plays]`);
     check('the inspector of a placed Part names its Track', /Track .+ \(placed\)/.test(plays) && /Mixer/.test(await page.textContent(`${B} [data-beat-part-mix]`)), plays);
     await shot('reopened');
