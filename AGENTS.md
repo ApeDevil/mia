@@ -10,7 +10,7 @@ Mia runs inside its container. The host manages the container and stores persist
 
 ## Development model
 
-Main is the evolving baseline for personal use. Develop on a branch, validate, audit outgoing changes for private material, and squash-merge completed work into main once hosted CPU CI passes. Do not create tags, numbered releases or release ceremonies, and never rewrite main's history. Review consequential architectural or usability decisions with the owner. The public source history stays free of private projects, recordings, takes, screenshots and analysis of private material.
+Main is the evolving baseline for personal use. Develop on a branch, validate, audit outgoing changes for private material, and squash-merge completed work into main once the merge check passes in the cloud container (`mia test -ra --junitxml=.cache/ci/all.xml`, then `python3 .studio/tests/suite_gates.py .studio/.cache/ci/all.xml`). GitHub only hosts the repository; its `validate.yml` workflow runs only when started by hand. Do not create tags, numbered releases or release ceremonies, and never rewrite main's history. Review consequential architectural or usability decisions with the owner. The public source history stays free of private projects, recordings, takes, screenshots and analysis of private material.
 
 For colour, themes, states and Track presentation use .studio/docs/architecture/visual-language.md. Colour values live only in mia-ui/tokens.css. Track colours belong in the project presentation file and never in the score.
 
@@ -40,7 +40,7 @@ CPU production must work without DISPLAY, audio hardware or GPU, inside the root
 
 ## Branch naming
 
-Every created branch is codex/local/<short-kebab-feature> on this machine (codex/cloud/<feature> in cloud). Rename auto-named branches before first push. Repository rules determine whether a branch may be created. Audited public software development branches may be pushed to GitHub for hosted CI and squash-merging into main; every outgoing commit and blob is audited for private material first. Pushing never authorizes publishing creative work, recordings, private projects, takes, screenshots or private measurements.
+Every created branch is codex/local/<short-kebab-feature> on this machine (codex/cloud/<feature> in cloud). Rename auto-named branches before first push. Repository rules determine whether a branch may be created. Audited public software development branches may be pushed to GitHub and squash-merged into main; every outgoing commit and blob is audited for private material first. Pushing never authorizes publishing creative work, recordings, private projects, takes, screenshots or private measurements.
 
 ## Mia Alpha
 
@@ -50,7 +50,7 @@ Base public development on the published source history. Tests use synthetic fix
 
 For v2 composition edits, use the [operation contracts](.studio/docs/architecture/composition.md) and shared Core commands, always carrying the exact source hash returned by the previous operation. Read the [composition contract](.studio/docs/ontology/composition-contract.md). Preserve pinned Pattern revisions and treat undo as a new validated project revision. Preview legacy migrations without writing. MP-001 and MP-002 must remain read-only.
 
-The published 0.3.0-alpha baseline uses the v2 contract documented above. Keep all workstation reference projects and generated artifacts out of public commits. The CPU workflow requires both the CC0 reference render and persisted v2 equivalence checks. Report hosted CI separately from native and browser verification.
+The published 0.3.0-alpha baseline uses the v2 contract documented above. Keep all workstation reference projects and generated artifacts out of public commits. The CPU workflow requires both the CC0 reference render and persisted v2 equivalence checks. Report the cloud merge check separately from native and browser verification.
 
 For vocals, use .studio/docs/architecture/vocals.md and .studio/docs/architecture/vocal-ensembles.md. Check `vocal_capabilities` and the voice licensing matrix. Keep Voice identity separate from musical role. Preserve exact take checksums under project History, including renderer and attribution evidence. The voice runtimes (eSpeak NG, Piper, the OpenUtau/DiffSinger runner) are the image's vocal add-on (`MIA_PROFILE=vocal`; the default studio and the headless core profile, which CI runs, leave them out); their models are mounted from persistent storage (.studio/state/container.env, see .studio/environment/optional-vocals/README.md). Core and CI must run without the optional models. Keep MP-001 through MP-004, voice models, render artifacts and retained takes private. Technical approval and software publication authorize neither artistic acceptance nor recording distribution.
 
@@ -60,7 +60,7 @@ Use .studio/docs/architecture/creative-workspace.md for navigation, panels, sele
 
 Interactive musical gestures stage only a preview before an exact-revision shared Core transaction. Reuse the musical coordinate and gesture layer for pitched notes, triggers and vocal notes. Preserve every retained take file when intent changes and require explicit selection of a compatible performance. Synchronized monitoring must use one render and one clock, with bounded decoding and immediate release when switching audio sources. Temporary monitor controls never write the score, and applying a production change must be explicit.
 
-Use the [Creative Workspace architecture](.studio/docs/architecture/creative-workspace.md) and shared Core operations for Studio edits. Keep monitor gain, balance, mute, solo and loops temporary. Persist production changes only through an explicit revision-checked operation. Require an outgoing-history audit and hosted CPU CI before squash-merging into main.
+Use the [Creative Workspace architecture](.studio/docs/architecture/creative-workspace.md) and shared Core operations for Studio edits. Keep monitor gain, balance, mute, solo and loops temporary. Persist production changes only through an explicit revision-checked operation. Require an outgoing-history audit and the cloud merge check before squash-merging into main.
 
 For Mia 0.5.0-alpha, use the [sound construction contract](.studio/docs/architecture/sound-graphs.md) for parametric work. Keep node layout out of acoustic revisions and preserve exact graph references in derived resources. Existing Sound Objects keep their legacy renderer and identities. Private graphs remain project-owned unless explicitly promoted.
 Use the v2 composition transaction for graph sampler Instrument creation, assignment and replacement. Treat each project sample bundle as immutable and resolve it through the exact score or snapshot's Instrument asset IDs. Retain historical bundles for reproduction and undo. Make shared replacement versus a single-track Instrument variation explicit. Legacy sampler registries remain readable.

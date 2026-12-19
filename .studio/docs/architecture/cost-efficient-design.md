@@ -15,7 +15,7 @@ for the exact one: work is reused only under an exact identity, refused before i
 
 ## What cost means here
 
-Mia is a local application in a rootless container, plus one hosted CPU check per push. It calls no metered
+Mia is a local application in a rootless container, whose tests run in the cloud session; GitHub runs no check unless started by hand. It calls no metered
 service, holds no paid key and has no per-use host, so no application limit is standing in for a provider's
 spending cap. The resources that count are those of the workstation and the CI runner:
 
@@ -75,7 +75,7 @@ the ones a later change should close; they are kept here rather than hidden.
 | Browser operations | UI | one Core dispatch | 64 KiB body; 24 handler threads and a queue of 48, then 503 `busy`; changes locked per project | bounded (#83) |
 | Job events | UI page open | one event stream per page; the server checks the job folder every 0.5 s while a stream is open | 8 streams; finished jobs not read again; polling only without the stream | bounded (#83) |
 | Audio import | Lab | one upload | size, length, one at a time | bounded |
-| Hosted CPU check | every push and pull request | image restore, then tests | 90 min timeout; image cached by digest | see Deferred |
+| Hosted CPU check | started by hand only | image restore, then tests | 90 min timeout; image cached by digest | bounded (2026-12-19) |
 
 ## Measured (December 2026, issue #46)
 
@@ -98,10 +98,10 @@ unreported bytes went from 2,352 to 0. No audio, identity or equivalence changed
 
 ## Deferred, with evidence
 
-- **The hosted check runs the gated test groups twice.** On `main` at 8cf711d the `cpu` job took about 17 minutes: the seven gated groups took 394 s and the complete suite, which runs them again, 547 s. A change to `validate.yml` is a
-  protected path and a CI redesign is its own goal; proposed as a separate goal: run the suite once and gate each
-  group's minimum count from the one JUnit report (`tests/junit_gate.py` reads that report and would gain a filter by test file). Estimated saving about 390 s
-  of runner time per push, to be measured when it is made.
+- **Resolved: the hosted check ran the gated test groups twice.** Issue #47 runs the suite once and gates each
+  group from the one JUnit report (now `tests/suite_gates.py`). Since 2026-12-19 that check runs in the cloud session;
+  measured before the move (December 8–19): about 3,900 runner minutes, a third of them a second run of the same
+  commit for its pull request.
 - **Cache areas without a prune.** Previews, graph and audio previews, voice previews, Observations and job
   records are content-addressed and reproducible, but nothing removes them. They are now reported by
   `production_storage`; an explicit, reporting prune for them (never for `vocals`, which may hold an unretained

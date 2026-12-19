@@ -4,7 +4,7 @@ name: goal-driver-push-alarm
 # without an authorized pull request, open a needs-human issue.
 on:
   push:
-    branches: ['**']
+    branches: [main]
 
 permissions:
   contents: read
