@@ -211,7 +211,7 @@ export function createCompositionEditor({escape, op, redraw, notice, current, pl
   }
 
   function patternEditor(p,pattern,event,versions,editable) {
-    if(!pattern)return '<p>Select a Pattern or Clip to inspect its events.</p>';
+    if(!pattern)return '';
     return `<section class="surface"><h3>${escape(title(pattern))} · Pattern</h3>
        <p class="muted" data-doc="pattern.revision">r${pattern.revision} · ${pattern.duration} beats</p>
        <label>Revision <select id="compose-pattern-revision">${[...versions].reverse().map(a=>option(a.revision,"r"+a.revision,pattern.revision)).join('')}</select></label>
@@ -405,7 +405,6 @@ export function createCompositionEditor({escape, op, redraw, notice, current, pl
       ['Meter',p.meter+(meterPoints>1?` at the start · ${meterPoints} meter points`:'')],
       ['Tracks',`${p.tracks.length} instrumental · ${p.vocal_tracks?.length||0} vocal${p.audio_tracks?.length?` · ${p.audio_tracks.length} audio`:''}`],['Creative revision',p.revision],
       ['Render',detail.current_candidate?'Current':detail.rendered_revision==null?'No candidate':`r${detail.rendered_revision}${detail.render_stale?' · outdated':''}`]])+
-      `<p class="quiet">Select a section, track, clip or vocal phrase to inspect it.</p>`+
       (editable?`<details><summary>Tempo and meter changes</summary>
         ${form('tempo_point_set',field('At beat','beat',0,0)+field('Tempo','bpm',p.tempo,1,1200)+choose('Unit','unit',units,'1/4')+preserve,'Add tempo change')}
         ${form('meter_point_set',field('At bar','bar',2,1,'',1)+field('Beats in bar','numerator',4,1,64,1)+choose('Beat unit','denominator',[1,2,4,8,16,32].map(d=>[String(d),String(d)]),'4')+

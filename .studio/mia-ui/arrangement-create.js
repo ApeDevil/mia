@@ -56,7 +56,7 @@ export function createArrangementCreator({currentDetail, snap, begin, loadTarget
     return `<div class="arrange-row lane-row create-row${empty ? ' empty-arrangement' : ''}">
       <button type="button" class="track-head create-head" data-doc="studio.create" data-action="arrangement-create" data-shortcut="track.add" data-track="" data-beat="${beatOf(detail)}" aria-label="${escape(describe(detail.project, '', beatOf(detail)))}">
         <i class="stripe" aria-hidden="true"></i>${icon('add')}<span class="name"><strong>Add</strong><small>Voice · LYNXtone · Beat Maker</small></span></button>
-      <div class="track-lane create-lane" data-create-lane>${empty ? '<span class="create-hint" aria-hidden="true">Choose where the music starts</span>' : ''}${controlMarkup(detail, '')}</div></div>`;
+      <div class="track-lane create-lane" data-create-lane>${controlMarkup(detail, '')}</div></div>`;
   }
 
   function place(control, detail, beat) {

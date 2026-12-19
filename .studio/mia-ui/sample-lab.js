@@ -723,13 +723,12 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     for (const [button, name] of [[transformButton, 'transform'], [saveButton, 'save'], [studioButton, 'studio'], [importButton, 'import']]) button.setAttribute('aria-expanded', String(mode === name));
   }
   function drawEmpty() {
-    if (!owner.value) { empty.innerHTML = '<section class="empty lab-empty"><h2>No project selected</h2><p>Select a project to record a take or open its recorded audio.</p></section>'; return; }
+    if (!owner.value) { empty.innerHTML = '<section class="empty lab-empty"><h2>No project selected</h2></section>'; return; }
     if (timeline.state()) { empty.innerHTML = ''; return; }
     if (active?.kind === 'recording' && !active.asset.rights.use) { empty.innerHTML = `<section class="empty lab-empty"><h2>${escape(active.asset.name)}</h2><p>Playback and transformation need use permission for this audio. Its provenance is in the inspector.</p></section>`; return; }
-    if (recorder.state === 'recording' || recorder.state === 'requesting') { empty.innerHTML = '<section class="empty lab-empty"><p>Recording… The take appears here as the original lane when you stop.</p></section>'; return; }
+    if (recorder.state === 'recording' || recorder.state === 'requesting') { empty.innerHTML = '<section class="empty lab-empty"><p>Recording…</p></section>'; return; }
     empty.innerHTML = `<section class="empty lab-empty"><h2>Start with sound</h2>
-      <p data-doc="lab.lanes">Record a short whistle or hum, import an authorized file, or choose registered audio as the source.</p>
-      ${rows.length ? `<p class="quiet">This project has ${rows.length} registered ${rows.length === 1 ? 'recording or sample' : 'recordings and samples'}: choose one under Source.</p>` : ''}</section>`;
+      ${rows.length ? `<p class="quiet ui-note">This project has ${rows.length} registered ${rows.length === 1 ? 'recording or sample' : 'recordings and samples'}: choose one under Source.</p>` : ''}</section>`;
   }
 
   // ---- The inspector: properties of the selected lane, and the forms of the chosen action.
@@ -743,7 +742,7 @@ export async function mountSampleLab(root, {op, token, projects, project, assetI
     let body = '';
     if (mode === 'import') body = importPanel();
     else if (!owner.value) body = '<p class="quiet">Select a project to work with recorded audio.</p>';
-    else if (!state) body = active?.kind === 'recording' ? recordingPanel(null) : `<p class="quiet">Record a take, import a file or choose a source. The inspector then shows the selected lane.</p>`;
+    else if (!state) body = active?.kind === 'recording' ? recordingPanel(null) : '';
     else {
       const laneId = state.lane, lane = findLane(laneId);
       if (mode === 'transform') body = transformPanel(state);

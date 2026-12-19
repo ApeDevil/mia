@@ -338,7 +338,7 @@ function showInspector() {
   // Sample Lab (#39) owns the inspector while it is open: it shows the selected lane.
   if(state.tab==='Sample')return;
   const s=state.selected;
-  if(!s){inspector.innerHTML='<div class="inspector-label">Resource inspector</div><p class="quiet">Select a resource to inspect it.</p>';return;}
+  if(!s){inspector.innerHTML='<div class="inspector-label">Resource inspector</div>';return;}
   if(!s.preview){inspector.innerHTML=`<p class="eyebrow">Resource</p><h2>${escape(s.name)}</h2><p>${escape(s.engine||s.category||s.morphology)}</p>
     ${s.entity_type==='voice'?iconButton('send','Use voice in Studio','use-voice',s.id):''}<details><summary>Source and provenance</summary>${json(s)}</details>`;return;}
   const take=s.preview;
@@ -469,7 +469,7 @@ function fillLibrary() {
 }
 function lab() {
   const s=state.selected;
-  if(!s?.preview)return `<p class="empty">Select a sound to edit its synthesis parameters. ${iconButton('library','Browse sounds','browse-sounds','','primary')}</p>`;
+  if(!s?.preview)return `<p class="empty">${iconButton('library','Browse sounds','browse-sounds','','primary')}</p>`;
   const take=shapePreview(s);
   const rows=Object.entries(s.parameter_schema).map(([key,r])=>{
     const value=take.parameters[key], log=r.scale==='log';
@@ -1296,7 +1296,6 @@ function liveMixMarkup(detail){
       <button type="button" data-action="live-preview" data-value="${id}" title="Hear only ${name}; Restore mix puts the mix back">${icon('preview')}<span class="label-text">Preview</span></button></li>`;
   }).join('');
   return `<section class="live-mix" data-live-mix aria-label="Live song mix"><div class="section-heading"><h3>Live song</h3>
-      <small class="muted">${stems?'The headers monitor the loaded stems; these act on the live song.':'Temporary: the song, its renders and its saved mix stay as they are.'}</small>
       <button type="button" data-action="live-restore" ${changed?'':'disabled'} title="Every Track as the song is written${preview?', and what Play covered before the preview':''}">${icon('restart')}<span class="label-text">Restore mix</span></button></div>
     <ol class="live-mix-rows">${rows}</ol></section>`;
 }
@@ -1428,7 +1427,7 @@ async function renderWorkspace(tab) {
       area.innerHTML=workspaceBar({title:'Projects',context:projects.length?`<label class="sr-only" for="project-search">Search projects</label><input id="project-search" type="search" value="${escape(state.projectQuery||'')}" placeholder="Search projects">
         <label class="bar-field">Sort <select id="project-sort">${options([['name','Name'],['recent','Revision']],state.projectSort)}</select></label>
         ${viewTabs([['grid','Grid','grid'],['list','List','list']],state.directoryFormat,'project-format','Project layout')}`:'',actions:continueStrip(projects,state.recent)})+(located?.workspace?'':workspaceNote(located))+
-        (projects.length?'<div id="project-results"></div>':located&&!located.workspace?`<section class="empty projects-empty">${icon('folder')}<h2>No workspace yet</h2><p>Create a creative workspace outside the application, for example with <code>mia workspace init ~/Music/Mia</code>, then restart Mia.</p></section>`:`<section class="empty projects-empty">${icon('folder')}<h2>No projects yet</h2><p>Give a project a title and start composing.</p>${iconButton('add','New Project','new-project','','primary')}</section>`)+
+        (projects.length?'<div id="project-results"></div>':located&&!located.workspace?`<section class="empty projects-empty">${icon('folder')}<h2>No workspace yet</h2><p>Create a creative workspace outside the application, for example with <code>mia workspace init ~/Music/Mia</code>, then restart Mia.</p></section>`:`<section class="empty projects-empty">${icon('folder')}<h2>No projects yet</h2>${iconButton('add','New Project','new-project','','primary')}</section>`)+
         (detail?projectDetails(detail,'selected-project'): '')+(located?.workspace?workspaceNote(located):'')+
         (jobs.length?`<details class="surface production-activity"><summary>Production activity <small class="quiet" id="jobs-summary">${activitySummary(jobs)}</small></summary><div id="jobs">${jobRows(jobs.slice(0,5),projects)}</div></details>`:'');
       projectFilter();
@@ -1470,7 +1469,7 @@ async function renderWorkspace(tab) {
       area.innerHTML=workspaceBar({title:'Masters',context:masters.length?`<span class="quiet">${masters.length} accepted recording${masters.length===1?'':'s'}</span>`:''})+(masters.length?
         masters.map(m=>`<article class="surface"><h2>${escape(m.title)}</h2><p>${escape(m.project)} · r${m.revision} · ${m.intact?'Verified recording':'Integrity check required'}</p>
           ${m.intact?iconButton('play','Play accepted master','play-master',m.path.split('/').at(-1)):''}<details><summary>Recording details</summary>${json(m)}</details></article>`).join('')
-          : `<section class="empty masters-empty">${icon('master')}<h2>No accepted recordings</h2><p>Masters contains recordings after explicit artistic acceptance.</p>${iconButton('review','Open Studio Review','studio-open','review','primary')}</section>`);
+          : `<section class="empty masters-empty">${icon('master')}<h2>No accepted recordings</h2>${iconButton('review','Open Studio Review','studio-open','review','primary')}</section>`);
     }
     contextBar();renderPanels();
   } catch(error){if(turn===state.turn){area.innerHTML=title(parent);notice(error.message,true);}}

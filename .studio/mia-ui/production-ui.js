@@ -244,7 +244,7 @@ export function createProductionUI({escape, op, redraw, notice, listen = () => {
     const production = working(detail);
     const header = `<section class="surface production-header f-structure"><div class="section-heading"><div>${icon("structure")}
       <h2>${production ? escape(production.name) : "Legacy production"}</h2></div><div class="tools">${toolbar(detail)}</div></div>
-      ${production ? "" : `<p class="quiet" data-doc="production.legacy">Mixed from each Track's settings.</p>`}</section>`;
+</section>`;
     if (!production) return `<div id="production-mixer-root">${header}</div>`;
     const editable = !detail.protected;
     const source = meterSource(review, committed);
