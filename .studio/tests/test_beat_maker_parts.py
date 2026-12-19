@@ -39,8 +39,10 @@ def test_selection_never_edits_or_stops_the_loop():
 def test_the_part_inspector_names_one_part():
     editor = code("beat-maker.js")
     panel = section(editor, "function settingsMarkup()", "function compareMarkup()")
-    for hook in ("data-beat-part-rhythm", "data-beat-part-plays", "data-beat-part-mix", "data-beat-settings-ring>Part ${i + 1}"):
-        assert hook in panel, hook
+    assert "data-beat-settings-ring>Part ${i + 1}" in panel
+    facts = section(editor, "function detailsMarkup(r, i)", "function positionMarkup(")
+    for hook in ("data-beat-part-rhythm", "data-beat-part-plays", "data-beat-part-mix"):
+        assert hook in facts and hook not in panel, hook
     assert not re.search(r"\bRings?\b", editor)
 
 

@@ -278,6 +278,16 @@ try {
   check('a hit lands on the nearest step and says whether that step is still ahead', same(model.heardStep(4, 0.26), {step: 1, wraps: false, ahead: false})
     && same(model.heardStep(4, 0.2), {step: 1, wraps: false, ahead: true}) && same(model.heardStep(4, 0.9), {step: 0, wraps: true, ahead: true})
     && same(model.heardStep(4, 0.25), {step: 1, wraps: false, ahead: false}));
+  // Moving a stroke along its Part (owner request 2026-12-19): its holds go with it, a stroke there swaps places.
+  const carried = model.ring({id: 'r1', steps: 8, accents: [0], hits: [4], holds: [1]});
+  const cellCodes = r => r.cells.map(c => ({hit: 'x', accent: 'X', hold: '-', rest: '.'})[c]).join('');
+  check('a moved stroke takes its holds to an empty step', cellCodes(model.moveStroke(carried, 0, 2).ring) === '..X-x...');
+  check('a stroke moved onto another stroke swaps places with it', cellCodes(model.moveStroke(carried, 0, 4).ring) === 'x...X-..');
+  check('a moved stroke keeps its length only up to the next stroke', cellCodes(model.moveStroke(carried, 0, 3).ring) === '...Xx...');
+  check('only a struck step moves, and only to a step of its Part', Boolean(model.moveStroke(carried, 1, 3).refused) && Boolean(model.moveStroke(carried, 0, 8).refused)
+    && model.moveStroke(carried, 4, 4).ring === carried);
+  const empty = model.PRESETS.empty.make(3);
+  check('the Empty start is one silent Part on the counted beats', empty.rings.length === 1 && empty.rings[0].steps === 3 && empty.rings[0].cells.every(c => c === 'rest') && model.soundingRings(empty).length === 0);
   console.log(JSON.stringify({ok: true, checks: results.length}, null, 1));
 } catch (error) {
   console.log(JSON.stringify({ok: false, error: error.message, results}, null, 1));

@@ -18,7 +18,7 @@ import {fetchDecoded, pageContext} from '/page-audio.js';
 import {ARRANGE_LIMITS, BEAT_LIMITS, PRESETS, STROKES, arrangePlan, countMarks, countOf, cycleOf, describeRing, divisionOf, duplicateRing, freeColour, freeRingId, freshRhythm,
   percussionTracks, phaseAt, placedRhythm, placementReach, previewRing, readRingLine, resize, revisePlan, rhythmOfPlaced, ring, ringPattern, ringPatterns, ringRadius, RING_PATTERNS, scheduleWindow, soundInstrument, soundingRings,
   stepAt, strike, strokeDemo, strokeFit, suggestSound, swapDivision, timingOf, TRIGGER_KEYS, VELOCITY, heardStep, inputKeys,
-  cellChanges, drawAction, drawCell, revertCells, setCell, setLength, stepFacts, stepGrid} from '/beat-maker-model.js';
+  cellChanges, drawAction, drawCell, moveStroke, revertCells, setCell, setLength, stepFacts, stepGrid} from '/beat-maker-model.js';
 import {CLICK_SECONDS, createBeatPlayer, strokeVoice} from '/beat-maker-audio.js';
 import {createToolInput} from '/tool-input.js';
 
@@ -60,6 +60,9 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   // with the drawing stroke, a click or a drag along one Part. inspected: the step the Step inspector shows
   // ({ring: id, step}). gesture: the drag in progress, cancelled by Esc. stepEdits/redone: the step edits, for Undo and Redo.
   let tool = 'select', inspected = null, gesture = null, stepEdits = [], redone = [];
+  // details: the Part whose facts are open beside its row on the left (its id); the right side keeps to actions.
+  // swallowClick: the click that ends a drag that moved a stroke, which must not select the step it started on.
+  let details = null, swallowClick = false;
   // deleted: the last deleted Part with its sound, Track and placement, until Restore or the next change of Parts.
   let deleted = null;
   let recording = false, inputHost = null, inputShape = '';
@@ -369,10 +372,10 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   }
   async function play() {
     if (!detail) return;
-    if (!soundingRings(heardValue()).length) { message = 'Every Part is silent: strike a step first.'; paint(); return; }
     stopDemo();
     if (live?.live(detail) && (live.playing() || withSong)) { playOverSong(); return; }
     if (withSong) message = `The loop plays alone: ${live?.reason(detail) || 'the song cannot play live'}.`;
+    else if (!soundingRings(heardValue()).length) message = 'Every Part is silent: the loop turns without sound. Turn Record on and play along on the Input, or draw strokes.';
     ensurePlayer().play();
     transport.refresh();
     if (compare) paint(); else paintTransport();
@@ -693,12 +696,47 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     else for (let k = 1; k <= backward; k++) out.push((from - k + steps) % steps);
     return out;
   }
+  // ---- Select: a struck step dragged along its Part -------------------------------------------------------------
+  // In Select a struck step can be picked up and put down on any step of its own Part: the stroke takes its holds
+  // with it and a stroke already there swaps places with it. The circle follows the pointer, the loop hears each
+  // position at once, and releasing commits one step edit; Esc or a cancelled pointer puts it back. A press that never
+  // leaves its step is a click and selects it.
+  function startMove(event, node, r) {
+    const step = Number(node.dataset.step);
+    if (!['hit', 'accent'].includes(r.cells[step])) return;
+    gesture = {kind: 'move', ring: r.id, before: r, from: step, at: step, pointer: event.pointerId, captured: false};
+    node.focus({preventScroll: true});
+  }
+  function moveTo(step) {
+    const index = value.rings.findIndex(r => r.id === gesture.ring);
+    if (index < 0 || step === gesture.at) return;
+    const {ring: next, refused} = moveStroke(gesture.before, gesture.from, step);
+    if (refused) return;
+    gesture.at = step;
+    setRing(index, next);
+    cursor = {ring: index, step};
+    inspected = {ring: next.id, step};
+    fresh = false;
+    edited();
+    message = step === gesture.from ? `Part ${index + 1}, step ${step + 1}: back where it was.` : `Moving Part ${index + 1}, step ${gesture.from + 1} to step ${step + 1}: release to place it, Esc to put it back.`;
+    paint();
+  }
+  function nudge(index, step, by) {
+    const r = value.rings[index];
+    if (!r || onTrial(index)) { if (r) trialRefusal(index); return; }
+    const to = (step + by + r.steps) % r.steps, {ring: next, refused} = moveStroke(r, step, to);
+    if (refused) { message = refused; paint(); return; }
+    inspected = {ring: r.id, step: to};
+    cursor = {ring: index, step: to};
+    commitStep(index, r, next, `Part ${index + 1}: step ${step + 1} moved to step ${to + 1}.`);
+  }
   function onPointerDown(event) {
     const node = event.target.closest?.('.beat-step');
-    if (tool !== 'draw' || !node || !host.contains(node) || event.button !== 0 || gesture) return;
-    event.preventDefault();
+    if (!node || !host.contains(node) || event.button !== 0 || gesture) return;
     const index = Number(node.dataset.ring), step = Number(node.dataset.step), r = value.rings[index];
     if (!r) return;
+    if (tool !== 'draw') { if (!onTrial(index)) startMove(event, node, r); return; }
+    event.preventDefault();
     if (onTrial(index)) { trialRefusal(index); return; }
     const cell = event.shiftKey ? 'hold' : event.altKey ? 'accent' : stroke;
     gesture = {ring: r.id, before: r, cell, action: drawAction(r.cells[step], cell), visited: new Set(), last: step, pointer: event.pointerId, refused: 0};
@@ -712,6 +750,14 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   }
   function onPointerMove(event) {
     if (!gesture || event.pointerId !== gesture.pointer) return;
+    if (gesture.kind === 'move') {
+      const step = stepUnder(event);
+      if (step < 0 || step === gesture.at) return;
+      // Captured only once the stroke leaves its step: a captured press would send its click to the host, not the step.
+      if (!gesture.captured) { gesture.captured = true; host.setPointerCapture?.(event.pointerId); }
+      moveTo(step);
+      return;
+    }
     const r = value.rings.find(entry => entry.id === gesture.ring);
     for (const sample of event.getCoalescedEvents?.() || [event]) {
       const step = stepUnder(sample);
@@ -725,6 +771,14 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     const done = gesture, index = value.rings.findIndex(r => r.id === done.ring);
     gesture = null;
     if (index < 0) return;
+    if (done.kind === 'move') {
+      if (done.at === done.from) return;
+      swallowClick = true;
+      setTimeout(() => { swallowClick = false; }, 0);
+      commitStep(index, done.before, value.rings[index], `Part ${index + 1}: step ${done.from + 1} moved to step ${done.at + 1}.`);
+      host.querySelector(`.beat-step[data-ring="${index}"][data-step="${done.at}"]`)?.focus({preventScroll: true});
+      return;
+    }
     const after = value.rings[index], count = cellChanges(done.before, after)?.length || 0;
     const verb = done.action === 'erase' ? 'erased' : `drawn as ${STROKE_LABELS[done.cell]}`;
     const refused = done.refused ? ` ${done.refused} step${done.refused === 1 ? '' : 's'} could not take Hold.` : '';
@@ -736,11 +790,12 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   function cancelGesture() {
     const done = gesture, index = value.rings.findIndex(r => r.id === done?.ring);
     gesture = null;
-    if (index < 0) return;
+    if (index < 0 || (done.kind === 'move' && done.at === done.from)) return;
     const changedSteps = value.rings[index] !== done.before;
     setRing(index, done.before);
     if (changedSteps) edited();
-    message = `Drawing cancelled: Part ${index + 1} is as it was.`;
+    if (done.kind === 'move') inspected = {ring: done.ring, step: done.from};
+    message = done.kind === 'move' ? `Move cancelled: Part ${index + 1}, step ${done.from + 1} is back.` : `Drawing cancelled: Part ${index + 1} is as it was.`;
     paint();
   }
   // A new Part is selected at once, so the settings that follow are its own.
@@ -797,20 +852,32 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     message = `Part ${index + 1} is selected.`;
     paint();
   }
+  function toggleDetails(index) {
+    const r = value.rings[index];
+    if (!r) return;
+    details = details === r.id ? null : r.id;
+    paint();
+  }
+  function clearPart(index) {
+    const r = value.rings[index];
+    if (!r || r.cells.every(cell => cell === 'rest')) return;
+    if (onTrial(index)) { trialRefusal(index); return; }
+    commitStep(index, r, {...r, cells: r.cells.map(() => 'rest')}, `Part ${index + 1} cleared: every step is a rest. Draw, or Record along on the Input; Undo brings the steps back.`);
+  }
   function loadPreset(id) {
     const preset = PRESETS[id];
     if (!preset) return;
     cancelCompare(''); cancelPatterns('');
     const kept = value.rings.map(r => choices.get(r.id)), placed = value.rings.map(r => origins.get(r.id));
-    value = {...preset.make(), bars: value.bars};
+    value = {...preset.make(cycle().countsPerBar), bars: value.bars};
     choices.clear();
     origins.clear();
     trackChoice.clear();
     value.rings.forEach((r, i) => { if (kept[i]) choices.set(r.id, kept[i]); if (placed[i]) origins.set(r.id, placed[i]); });
     releaseUnused();
     cursor = {ring: 0, step: 0};
-    stepEdits = []; redone = []; inspected = null; deleted = null;
-    changed(`${preset.label} loaded.`);
+    stepEdits = []; redone = []; inspected = null; deleted = null; details = null;
+    changed(id === 'empty' ? 'Empty: one silent Part. Play the loop, turn Record on and play along on the Input, or Draw its steps.' : `${preset.label} loaded.`);
     fresh = false;
   }
 
@@ -942,7 +1009,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     cancelCompare('');
     cancelPatterns('');
     patternUndo = null;
-    stepEdits = []; redone = []; inspected = null; deleted = null;
+    stepEdits = []; redone = []; inspected = null; deleted = null; details = null;
     const kept = value.rings.map(r => choices.get(r.id));
     value = opened.value;
     origins.clear();
@@ -1043,17 +1110,39 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
         <button type="button" class="icon-only" data-beat="step-length" ${at} data-value="1" aria-label="Longer by one step" title="${escape(f.length >= f.room ? 'The next stroke or the end of the Part comes next' : 'Longer by one step')}" ${f.length >= f.room ? 'disabled' : ''}>${icon('add')}</button></span>` : '<span class="beat-part-text">Silent</span>';
     return `<section class="beat-settings beat-step-inspector ${tone(r)}" data-beat-step-inspector data-ring="${i}" data-step="${s}" aria-labelledby="beat-step-title">
       <h3 class="beat-heading beat-settings-title" id="beat-step-title"><i class="beat-swatch" aria-hidden="true"></i><span data-beat-step-name>Part ${i + 1} · Step ${s + 1} of ${r.steps}</span><span class="beat-settings-kind">${icon(kind.glyph)}${escape(kind.label)}</span></h3>
-      ${positionMarkup(positionOf(stepGrid(r.steps, c), s), c)}
       <div class="beat-setting"><span class="beat-setting-name">Listen</span><button type="button" data-beat="step-audition" ${at} ${struck ? '' : 'disabled title="A rest is silent"'}>${icon('preview')}<span class="label-text">Audition</span></button></div>
       <div class="beat-setting"><span class="beat-setting-name">Step</span><span class="beat-step-cells workspace-tabs" role="group" aria-label="${escape(`Step ${s + 1} of Part ${i + 1}`)}">
         ${base('hit', 'Hit', 'Strike this step')}${base('hold', 'Hold', f.holdable ? 'Let the stroke before it last through this step' : s === 0 ? 'The first step has no stroke before it to hold' : 'Hold continues the stroke before it; that step is a rest', f.holdable || held)}${base('rest', 'Rest', 'Silence on this step')}</span></div>
       <div class="beat-setting"><span class="beat-setting-name">Emphasis</span><button type="button" class="beat-step-accent" data-beat="step-accent" ${at} aria-pressed="${f.accent}" ${f.base === 'hit' ? '' : 'disabled title="Only a hit can be accented"'}>${icon('accent')}<span class="label-text">Accent</span></button></div>
-      <p class="beat-setting" data-beat-step-velocity><span class="beat-setting-name">Velocity</span><span class="beat-part-text">${escape(struck ? `${f.velocity} (${r.cells[f.stroke] === 'accent' ? 'Accent' : 'Hit'})${held ? `, held from step ${f.stroke + 1}` : ''}` : 'None: a rest is silent')}</span></p>
       <div class="beat-setting" data-beat-step-duration><span class="beat-setting-name">Length</span>${length}
         ${held ? `<button type="button" data-beat="step" data-ring="${i}" data-at="${f.stroke}" title="${escape(`Select step ${f.stroke + 1}, whose stroke this step holds`)}">${icon('hold')}<span class="label-text">Step ${f.stroke + 1}</span></button>` : ''}</div>
-      <p class="beat-setting muted beat-step-note">${escape('Velocity follows the stroke: Hit 92, Accent 124, as Add writes it. Length is the stroke and its holds, up to the next stroke.')}</p>
-      <div class="beat-ring-actions"><button type="button" data-beat="ring" data-ring="${i}" aria-label="${escape(`Back to Part ${i + 1}`)}" title="${escape(`Show the Part inspector of Part ${i + 1}`)}">${icon('collapse')}<span class="label-text">Part ${i + 1}</span></button></div></section>`;
+      <div class="beat-setting"><span class="beat-setting-name">Move</span><span class="beat-part-text beat-move-hint">${escape(struck && !held ? 'Drag the dot along its Part, or Alt+← →' : 'Only a struck step moves')}</span></div>
+      <div class="beat-ring-actions"><button type="button" data-beat="ring" data-ring="${i}" aria-label="${escape(`Back to Part ${i + 1}`)}" title="${escape(`Show the Part inspector of Part ${i + 1}`)}">${icon('collapse')}<span class="label-text">Part ${i + 1}</span></button>
+        ${detailsButton(i, 'Details')}</div></section>`;
   }
+  // Left, beside a Part's row: what the Part is, and where its selected step falls and how loud it is. Facts only;
+  // every action on the Part or the step stays on the right.
+  function detailsMarkup(r, i) {
+    const c = cycle(), kind = ringKind(r), looked = inspectedStep(), s = looked?.index === i ? looked.step : -1;
+    const division = divisionOf(r.steps, c.counts) === 'triplet' ? 'Triplet' : 'Straight';
+    let stepped = `<p class="muted beat-step-note">${escape(`Select a step of Part ${i + 1} on the circle to see where it falls and how loud it is.`)}</p>`;
+    if (s >= 0) {
+      const f = stepFacts(r, s, c), struck = f.stroke >= 0, held = f.cell === 'hold';
+      stepped = `<h4 class="beat-heading" data-beat-details-step>Step ${s + 1} of ${r.steps}</h4>
+        ${positionMarkup(positionOf(stepGrid(r.steps, c), s), c)}
+        <p class="beat-setting" data-beat-step-velocity><span class="beat-setting-name">Velocity</span><span class="beat-part-text">${escape(struck ? `${f.velocity} (${r.cells[f.stroke] === 'accent' ? 'Accent' : 'Hit'})${held ? `, held from step ${f.stroke + 1}` : ''}` : 'None: a rest is silent')}</span></p>
+        <p class="muted beat-step-note">${escape('Velocity follows the stroke: Hit 92, Accent 124, as Add writes it. Length is the stroke and its holds, up to the next stroke.')}</p>`;
+    }
+    return `<section class="beat-part-details ${tone(r)}" data-beat-part-details data-ring="${i}" role="dialog" aria-labelledby="beat-details-title">
+      <h3 class="beat-heading beat-settings-title" id="beat-details-title"><i class="beat-swatch" aria-hidden="true"></i><span>Part ${i + 1} details</span><span class="beat-settings-kind">${icon(kind.glyph)}${escape(kind.label)}</span>
+        <button type="button" class="icon-only beat-compare-close" data-beat="details" data-ring="${i}" aria-label="${escape(`Close the details of Part ${i + 1}`)}" title="Close (Esc)">${icon('close')}</button></h3>
+      <p class="beat-setting beat-part-rhythm" data-beat-part-rhythm><span class="beat-setting-name">Rhythm</span><span class="beat-pattern-cells" aria-hidden="true">${r.cells.map(cell => `<i data-cell="${cell}"></i>`).join('')}</span><span class="beat-part-text">${escape(describeRing(r))}</span></p>
+      <p class="beat-setting" data-beat-part-steps><span class="beat-setting-name">Steps</span><span class="beat-part-text">${r.steps} · ${division}</span></p>
+      <p class="beat-setting beat-part-plays" data-beat-part-plays><span class="beat-setting-name">Plays</span><span class="beat-part-text">${escape(playsOn(r, i))}</span></p>
+      <p class="beat-setting beat-part-mix" data-beat-part-mix><span class="beat-setting-name">Mix</span><span class="beat-part-text">${escape(mixNote(r))}</span></p>
+      ${stepped}</section>`;
+  }
+  const detailsButton = (i, text = '') => `<button type="button" class="beat-details-open${text ? '' : ' icon-only'}" data-beat="details" data-ring="${i}" aria-expanded="${details === value.rings[i]?.id}" aria-label="${escape(`Details of Part ${i + 1}`)}" title="${escape(`What Part ${i + 1} is, and where its selected step falls`)}">${icon('list')}${text ? `<span class="label-text">${escape(text)}</span>` : ''}</button>`;
   // Where the step falls, as it is counted: bar, beat of the meter, the beat's subdivision and the spoken count.
   function positionMarkup(p, c) {
     const counting = p.counting ? `<span class="beat-counting" aria-hidden="true">${p.counting.map((word, k) => `<span${k === p.countingAt ? ' class="now"' : ''}>${escape(word)}</span>`).join('')}</span>` : '';
@@ -1093,7 +1182,9 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
         <button type="button" class="beat-ring-pick" data-beat="ring" data-ring="${i}" aria-pressed="${current}" aria-label="${escape(name)}" title="${escape(`Select Part ${i + 1}`)}">
           <i class="beat-swatch" aria-hidden="true"></i><span class="beat-ring-number">${i + 1}</span>${icon(kind.glyph)}<span class="beat-ring-sound">${escape(soundName(r))}</span>
           <span class="beat-ring-flags" aria-hidden="true">${flags}</span></button>
-        <button type="button" class="beat-ring-remove icon-only" data-beat="remove" data-ring="${i}" aria-label="${escape(`Delete Part ${i + 1}`)}" title="${only ? 'The last Part stays' : `Delete Part ${i + 1} (Delete on its row)`}" ${only ? 'disabled' : ''}>${icon('delete')}</button></li>`;
+        ${detailsButton(i)}
+        <button type="button" class="beat-ring-remove icon-only" data-beat="remove" data-ring="${i}" aria-label="${escape(`Delete Part ${i + 1}`)}" title="${only ? 'The last Part stays' : `Delete Part ${i + 1} (Delete on its row)`}" ${only ? 'disabled' : ''}>${icon('delete')}</button>
+        ${details === r.id ? detailsMarkup(r, i) : ''}</li>`;
     }).join('');
     const restore = deleted && !full ? `<button type="button" class="beat-ring-restore" data-beat="restore-ring" title="${escape(`Put the deleted Part back as Part ${Math.min(deleted.index, value.rings.length) + 1}, with its steps and sound`)}">${icon('undo')}<span class="label-text">Restore Part ${Math.min(deleted.index, value.rings.length) + 1}</span></button>` : '';
     return `<div class="beat-rings-head"><h3 class="beat-heading" id="beat-rings-heading">Parts</h3>
@@ -1110,8 +1201,6 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     const toggle = (action, on, letter, word, verb) => `<button type="button" data-beat="${action}" data-ring="${i}" aria-pressed="${on}" aria-label="${escape(`${verb} Part ${i + 1}`)}" title="${escape(verb)}"><span class="beat-letter" aria-hidden="true">${letter}</span><span class="label-text">${word}</span></button>`;
     return `<section class="beat-settings ${tone(r)}" data-beat-settings data-ring="${i}" aria-labelledby="beat-settings-title">
       <h3 class="beat-heading beat-settings-title" id="beat-settings-title"><i class="beat-swatch" aria-hidden="true"></i><span data-beat-settings-ring>Part ${i + 1}</span><span class="beat-settings-kind">${icon(kind.glyph)}${escape(kind.label)}</span></h3>
-      <p class="beat-setting beat-part-rhythm" data-beat-part-rhythm><span class="beat-setting-name">Rhythm</span><span class="beat-pattern-cells" aria-hidden="true">${r.cells.map(cell => `<i data-cell="${cell}"></i>`).join('')}</span><span class="beat-part-text">${escape(describeRing(r))}</span></p>
-      <p class="beat-setting beat-part-plays" data-beat-part-plays><span class="beat-setting-name">Plays</span><span class="beat-part-text">${escape(playsOn(r, i))}</span></p>
       <div class="beat-setting"><span class="beat-setting-name">Sound</span>${soundSelect(r, i)}
         <button type="button" class="beat-compare-open" data-beat="compare" data-ring="${i}" aria-label="${escape(`Compare sounds and strokes for Part ${i + 1}`)}" title="Compare sounds and strokes">${icon('compare')}<span class="label-text">Compare</span></button></div>
       <div class="beat-setting"><span class="beat-setting-name">Steps</span><span class="beat-steps" role="group" aria-label="${escape(`Steps of Part ${i + 1}`)}" title="Steps: the subdivision of the loop">${icon('subdivision')}
@@ -1125,8 +1214,9 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       <div class="beat-ring-actions" role="group" aria-label="${escape(`Part ${i + 1}`)}">
         ${toggle('solo', r.soloed, 'S', 'Solo', r.soloed ? 'Unsolo' : 'Solo')}${toggle('mute', r.muted, 'M', 'Mute', r.muted ? 'Unmute' : 'Mute')}
         <button type="button" data-beat="duplicate" data-ring="${i}" aria-label="${escape(`Duplicate Part ${i + 1}`)}" title="${full ? `${BEAT_LIMITS.rings} Parts at most` : 'Duplicate'}" ${full ? 'disabled' : ''}>${icon('duplicate')}<span class="label-text">Duplicate</span></button>
-        <button type="button" data-beat="remove" data-ring="${i}" aria-label="${escape(`Delete Part ${i + 1}`)}" title="${only ? 'The last Part stays' : 'Delete'}" ${only ? 'disabled' : ''}>${icon('delete')}<span class="label-text">Delete</span></button></div>
-      <p class="beat-setting beat-part-mix muted" data-beat-part-mix><span class="beat-setting-name">Mix</span><span class="beat-part-text">${escape(mixNote(r))}</span></p></section>`;
+        <button type="button" data-beat="clear" data-ring="${i}" aria-label="${escape(`Clear Part ${i + 1}`)}" title="Make every step a rest, to draw or record the Part from nothing; Undo brings the steps back" ${r.cells.every(cell => cell === 'rest') ? 'disabled' : ''}>${icon('rest')}<span class="label-text">Clear</span></button>
+        <button type="button" data-beat="remove" data-ring="${i}" aria-label="${escape(`Delete Part ${i + 1}`)}" title="${only ? 'The last Part stays' : 'Delete'}" ${only ? 'disabled' : ''}>${icon('delete')}<span class="label-text">Delete</span></button>
+        ${detailsButton(i, 'Details')}</div></section>`;
   }
   // The Part's Instrument: the Track of its placement, the Track chosen for it, or the new Track Add would make.
   const trackName = id => detail.project.tracks?.find(track => track.id === id)?.name || id;
@@ -1324,6 +1414,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
 
   // ---- Events -----------------------------------------------------------------------------------------------
   function onClick(event) {
+    if (swallowClick) { swallowClick = false; return; }
     const node = event.target.closest('.beat-step');
     if (node && host.contains(node)) {
       const i = Number(node.dataset.ring), s = Number(node.dataset.step);
@@ -1365,6 +1456,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     else if (action === 'preset') loadPreset(target.dataset.value);
     else if (action === 'division') setDivision(target.dataset.value, index);
     else if (action === 'ring') select(index);
+    else if (action === 'details') toggleDetails(index);
+    else if (action === 'clear') clearPart(index);
     else if (action === 'add-ring') addRing();
     else if (action === 'duplicate') duplicate(index);
     else if (action === 'remove') removeRing(index);
@@ -1433,6 +1526,14 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   }
   function onKey(event) {
     if (gesture && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelGesture(); return; }
+    if (event.key === 'Escape' && details && event.target.closest?.('[data-beat-part-details]')) {
+      event.preventDefault(); event.stopPropagation();
+      const index = value.rings.findIndex(r => r.id === details);
+      details = null;
+      paint();
+      host.querySelector(`[data-beat=details][data-ring="${index}"]`)?.focus({preventScroll: true});
+      return;
+    }
     if (event.key === 'Escape' && inspectedStep() && event.target.closest?.('.beat-step, [data-beat-step-inspector]')) {
       event.preventDefault(); event.stopPropagation();
       inspected = null;
@@ -1468,6 +1569,12 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       if (j < 0 || j >= rings.length) return;
       move(j, Math.min(rings[j].steps - 1, Math.round(s / r.steps * rings[j].steps)));
     };
+    if (event.altKey && tool === 'select' && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+      event.preventDefault(); event.stopPropagation();
+      nudge(i, s, event.key === 'ArrowRight' ? 1 : -1);
+      host.querySelector(`.beat-step[data-ring="${cursor.ring}"][data-step="${cursor.step}"]`)?.focus({preventScroll: true});
+      return;
+    }
     const keys = {
       ArrowRight: () => move(i, (s + 1) % r.steps), ArrowLeft: () => move(i, (s - 1 + r.steps) % r.steps),
       ArrowUp: () => across(1), ArrowDown: () => across(-1), Home: () => move(i, 0), End: () => move(i, r.steps - 1),
@@ -1566,6 +1673,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       demo: () => demo && {stroke: demo.stroke, sound: demo.sound, ring: demo.ring, strokes: demo.strokes, seconds: demo.ends - demo.when},
       stroke: () => stroke,
       tool: () => tool,
+      details: () => details ? value.rings.findIndex(r => r.id === details) : null,
       inspected: () => inspectedStep(),
       gesture: () => gesture && {ring: value.rings.findIndex(r => r.id === gesture.ring), action: gesture.action, cell: gesture.cell, visited: [...gesture.visited]},
       stepHistory: () => ({undo: stepEdits.map(e => ({ring: value.rings.findIndex(r => r.id === e.ring), changes: e.changes, text: e.text})), redo: redone.length}),

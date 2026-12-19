@@ -329,8 +329,8 @@ export const DOCS = Object.freeze({
     'Keys: Left and Right along a Part, Up and Down to the Part outside or inside, Enter shows the step (Draw: strokes it), Delete rests it.',
     'The selected Part is drawn strongest. Click its ring between the dots or its number for the Part inspector; this never changes the rhythm.'], see: ['beats.step', 'beats.draw', 'beats.settings']},
   'beats.step': {title: 'Step inspector', text: [
-    'One step of the selected Part: where it falls (bar, beat, subdivision and spoken count), Audition, and Hit, Hold or Rest with Accent as the emphasis of a hit.',
-    'Velocity follows the stroke as the Pattern stores it: Hit 92, Accent 124. Length is the stroke and its holds up to the next stroke; − and + change the holds after it and no other stroke.',
+    'What you can do with one step of the selected Part: Audition, Hit, Hold or Rest with Accent as the emphasis of a hit, and its Length: − and + change the holds after it and no other stroke. Where it falls and its velocity are in the Part’s Details.',
+    'Drag a struck dot along its Part to any of its steps, or press Alt+← →: its holds go with it, a stroke already there swaps places with it, and Esc during the drag puts it back.',
     'Each change is a step edit that Undo gives back. Inspecting never changes the rhythm or the loop. Esc, the Part button or the ring between the dots returns to the Part inspector.'], see: ['beats.position', 'beats.circle', 'beats.draw', 'beats.settings']},
   'beats.position': {title: 'Where a step falls', text: [
     'Bar and Beat count the meter: a bar of 4/4 has beats 1 to 4 (in 6/8 Mia counts six eighths). Subdivision says which of the beat’s equal steps this is: a straight 16-step bar of 4/4 has four sixteenths in each beat.',
@@ -348,12 +348,12 @@ export const DOCS = Object.freeze({
     'A struck step sounds until its step and its holds end, so a rest is always silent.',
     'Keys 1 to 4 choose Hit, Accent, Hold or Rest while the focus is in the Beat Maker; Shift+R adds a Part and T switches the current Part between straight and triplet.']},
   'beats.rings': {title: 'Parts', text: [
-    'A new rhythm starts with Part 1 striking each counted beat of a bar (four in 4/4). Add Part adds one outside the others, up to four, and selects it; the others keep their numbers and colours. The last Part stays.',
-    'Each row shows a Part’s number, colour and sound (S soloed, M muted) and selects it; its bin or Delete deletes it, Restore brings it back.',
-    'Steps (1 to 24) divide the loop: 4 in 4/4 are quarters, 8 eighths, 12 eighth-note triplets, 3 three even strokes. Changing them keeps strokes that fit.',
+    'A new rhythm starts with Part 1 striking each counted beat of a bar (four in 4/4). Add Part adds one outside the others, up to four, and selects it; the others keep their numbers. The last Part stays.',
+    'Each row shows a Part’s number, colour and sound (S soloed, M muted) and selects it; Details shows its facts; its bin or Delete deletes it, Restore brings it back.',
+    'Steps (1 to 24) divide the loop: 4 in 4/4 are quarters, 8 eighths, 12 eighth-note triplets, 3 three even strokes. Strokes that fit are kept.',
     'Percussion Sound Objects can become the Part’s Instrument in the project. The click and Audition only sounds are for listening: give such a Part a percussion Sound Object or Track before Add.']},
   'beats.settings': {title: 'Part inspector', text: [
-    'One panel for the selected Part: its rhythm, the Track it plays on, sound, steps, straight or triplet, Patterns, Solo, Mute, Duplicate and Delete. Level and pan belong to its Track. Every control names its Part, so selecting another never edits the previous one.',
+    'The actions for the selected Part: sound, steps, straight or triplet, Patterns, Solo, Mute, Duplicate, Clear (every step a rest, to draw or record from nothing) and Delete; its facts open from Details. Level and pan belong to its Track. Every control names its Part.',
     'Solo is for listening: while any Part is soloed only soloed Parts play in the audition. Mute leaves a Part out of the audition and of Add. Duplicate copies the Part, its steps and sound, outside the others and selects the copy.',
     'When the rhythm is added, each new percussion Track takes its Part’s colour in the project presentation; a Track that already has a colour keeps it.'], see: ['beats.rings', 'beats.sound', 'beats.division', 'beats.stroke']},
   'beats.sound': {title: 'Sound of a Part', text: [
@@ -371,9 +371,9 @@ export const DOCS = Object.freeze({
   'beats.input': {title: 'Input', text: [
     'Play the Beat Maker from the LYNXtone. Each Part has one finger on both hands: the home key plays Hit and the key above it plays Accent, so Part 1 sits under the index fingers and Part 4 under the little fingers. Click a key, or turn on Keys on and play; Esc turns the keys off again.',
     'With Record on while the loop plays, each hit is written on the nearest step of its Part, and Undo takes each one back. The loop does not play that step again in the same pass, so nothing sounds twice. Hiding the Input is remembered in this browser.'], see: ['beats.rings', 'beats.play', 'keyboard.surface']},
-  'beats.presets': {title: 'Start from', text: ['Replaces every Part with a straight, a shuffled triplet or a three-against-four rhythm; the sounds chosen for the first Parts stay. To change one Part only, use its Patterns.'], see: ['beats.patterns']},
+  'beats.presets': {title: 'Start from', text: ['Replaces every Part with one silent Part (Empty, to record into while the loop plays), a straight, a shuffled triplet or a three-against-four rhythm; the sounds chosen for the first Parts stay. To change one Part only, use its Patterns.'], see: ['beats.patterns']},
   'beats.play': {title: 'Play the loop', text: [
-    'Loops the rhythm from the dock’s insertion point, at the tempo and meter the composition’s Tempo Map gives there. Edits are heard from the next step; Stop silences every stroke at once.',
+    'Loops the rhythm from the dock’s insertion point, at the tempo and meter the composition’s Tempo Map gives there; a silent rhythm loops too, to record into. Edits are heard from the next step; Stop silences every stroke at once. Play stays at the top of its panel.',
     'While the song plays, Play joins it as a layer on its bars and the song keeps playing; Stop takes the loop out again. With the song stopped and With the song off, the loop plays alone on the shared transport, whose Play, Stop and volume control it too.'], see: ['beats.song', 'transport', 'beats.bars']},
   'beats.bars': {title: 'Bars', text: ['How many bars of the meter at the insertion point one turn of the circle lasts. A placed rhythm keeps its length while it is open.']},
   'beats.song': {title: 'With the song', text: [
@@ -477,7 +477,7 @@ export const DOCS = Object.freeze({
     'The playable keyboard of the lesson. Marks show what sounds in a demonstration, what to play now and whether you played it.'], see: ['academy.legend', 'academy.tonal-axis']},
   'academy.counting': {title: 'Step grid', text: [
     'The lesson’s steps in a row, numbered, with the count each is said on; beats are bold and a thick line starts each bar. Filled steps sound in the demonstration, the step sounding now is lit, and dashed steps are described below the grid.',
-    'It counts exactly as the Beat Maker’s Step inspector: bar, beat, subdivision and spoken count.'], see: ['beats.position']},
+    'It counts exactly as a Part’s Details in the Beat Maker: bar, beat, subdivision and spoken count.'], see: ['beats.position']},
   'academy.legend': {title: 'Marks', text: ['What each mark on the lesson keyboard means.']},
   'academy.tonal-axis': {title: 'Tonal Axis', text: ['The lesson’s notes on one pitch line, drawn from the same state as the keyboard.']},
   'academy.status': {title: 'Lesson status', text: ['What the lesson heard you play, and what comes next.']},
@@ -661,9 +661,10 @@ export const TARGETS = Object.freeze([
   ['[data-beat=stroke]', 'beats.stroke'],
   ['[data-beat=tool], [data-beat=step-undo], [data-beat=step-redo], [data-beat-draws]', 'beats.draw'],
   ['[data-beat-step-position]', 'beats.position'],
+  ['[data-beat-part-details], [data-beat=details]', 'beats.rings'],
   ['[data-beat-step-inspector]', 'beats.step'],
   ['.beat-ring-row, [data-beat=add-ring]', 'beats.rings'],
-  ['[data-beat-settings-ring], [data-beat=solo], [data-beat=mute], [data-beat=duplicate], [data-beat=remove]', 'beats.settings'],
+  ['[data-beat-settings-ring], [data-beat=solo], [data-beat=mute], [data-beat=duplicate], [data-beat=clear], [data-beat=remove]', 'beats.settings'],
   ['[data-beat=preset]', 'beats.presets'],
   ['[data-glyph-select=beat-sound]', 'beats.sound'],
   ['[data-beat=compare], [data-beat-compare]', 'beats.compare'],

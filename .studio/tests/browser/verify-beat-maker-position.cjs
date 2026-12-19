@@ -41,6 +41,14 @@ async function main() {
     return body.result;
   }, [operation, args]);
   const B = '#creative-dock [data-beat-maker]', S = `${B} [data-beat-step-inspector]`, A = '#academy-panel';
+  const F = `${B} [data-beat-part-details]`;
+  // The facts of the selected step sit in its Part's details on the left: opened from the Step inspector when they
+  // show another Part or none.
+  const openDetails = async () => {
+    const wanted = await page.evaluate(S => document.querySelector(S)?.dataset.ring ?? null, S);
+    const shown = await page.evaluate(F => document.querySelector(F)?.dataset.ring ?? null, F);
+    if (wanted !== null && shown !== wanted) { await page.click(`${S} [data-beat=details]`); await page.waitForSelector(`${F}[data-ring="${wanted}"]`); }
+  };
   const beats = (name, ...args) => page.evaluate(([name, args]) => globalThis.miaDockProbe.beats[name](...args), [name, args]);
   const rhythm = () => beats('rhythm');
   const parts = async () => (await rhythm()).rings.map(r => codes(r.cells));
@@ -78,9 +86,9 @@ async function main() {
     await page.press(`${B} [name=beat-steps][data-ring="${ring}"]`, 'Enter');
     await settle();
   };
-  const position = async () => ({bar: await text(`${S} [data-beat-step-bar]`), beat: await text(`${S} [data-beat-step-beat]`),
-    subdivision: await text(`${S} [data-beat-step-subdivision]`), count: await text(`${S} [data-beat-step-count]`),
-    now: await page.locator(`${S} .beat-counting .now`).textContent().catch(() => null)});
+  const position = async () => (await openDetails(), {bar: await text(`${F} [data-beat-step-bar]`), beat: await text(`${F} [data-beat-step-beat]`),
+    subdivision: await text(`${F} [data-beat-step-subdivision]`), count: await text(`${F} [data-beat-step-count]`),
+    now: await page.locator(`${F} .beat-counting .now`).textContent().catch(() => null)});
   const pick = async (ring, sound) => {
     await page.click(`${B} [data-beat-rhythm] [data-beat=ring][data-ring="${ring}"]`);
     await page.click(`${B} [data-glyph-select=beat-sound][data-ring="${ring}"] .glyph-select-button`);
@@ -191,7 +199,8 @@ async function main() {
 
     // ---- Docs mode explains the position and the words -----------------------------------------------------------------
     await page.click('#docs-toggle');
-    await page.locator(`${S} [data-beat-step-position]`).click();
+    await openDetails();
+    await page.locator(`${F} [data-beat-step-position]`).click();
     await page.waitForSelector('#docs-sheet:not([hidden])');
     check('Docs mode explains where a step falls', await page.getAttribute('#docs-sheet [data-docs-entry]', 'data-docs-entry') === 'beats.position'
       && /Step 5 of 16 is beat 2 and step 7 the & of 2/.test(await text('#docs-sheet')));

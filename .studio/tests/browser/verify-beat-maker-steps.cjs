@@ -41,6 +41,14 @@ async function main() {
     return body.result;
   }, [operation, args]);
   const B = '#creative-dock [data-beat-maker]', S = `${B} [data-beat-step-inspector]`;
+  const F = `${B} [data-beat-part-details]`;
+  // The facts of the selected step sit in its Part's details on the left: opened from the Step inspector when they
+  // show another Part or none.
+  const openDetails = async () => {
+    const wanted = await page.evaluate(S => document.querySelector(S)?.dataset.ring ?? null, S);
+    const shown = await page.evaluate(F => document.querySelector(F)?.dataset.ring ?? null, F);
+    if (wanted !== null && shown !== wanted) { await page.click(`${S} [data-beat=details]`); await page.waitForSelector(`${F}[data-ring="${wanted}"]`); }
+  };
   const beats = (name, ...args) => page.evaluate(([name, args]) => globalThis.miaDockProbe.beats[name](...args), [name, args]);
   const rhythm = () => beats('rhythm');
   const parts = async () => (await rhythm()).rings.map(r => codes(r.cells));
@@ -128,9 +136,10 @@ async function main() {
       && await text(`${S} [data-beat-step-name]`) === 'Part 2 · Step 4 of 16', await text(`${S} [data-beat-step-name]`));
     check('every view agrees: the list row, the ring and the inspected dot', (await page.getAttribute(`${B} .beat-ring-row[data-ring-row="1"]`, 'class')).includes('current')
       && (await page.getAttribute(step(1, 3), 'class')).includes('inspected') && await page.locator(`${B} .beat-step.inspected`).count() === 1);
-    check('a rest shows its position, no velocity and no length, and cannot be auditioned', await text(`${S} [data-beat-step-bar]`) === '1 of 1' && await text(`${S} [data-beat-step-beat]`) === '1 of 4 (4/4)'
-      && /Say “a of 1”/.test(await text(`${S} [data-beat-step-count]`)) && /4th of 4 sixteenths in beat 1/.test(await text(`${S} [data-beat-step-subdivision]`))
-      && /None/.test(await text(`${S} [data-beat-step-velocity]`)) && /Silent/.test(await text(`${S} [data-beat-step-duration]`)) && await page.isDisabled(`${S} [data-beat=step-audition]`)
+    await openDetails();
+    check('a rest shows its position, no velocity and no length, and cannot be auditioned', await text(`${F} [data-beat-step-bar]`) === '1 of 1' && await text(`${F} [data-beat-step-beat]`) === '1 of 4 (4/4)'
+      && /Say “a of 1”/.test(await text(`${F} [data-beat-step-count]`)) && /4th of 4 sixteenths in beat 1/.test(await text(`${F} [data-beat-step-subdivision]`))
+      && /None/.test(await text(`${F} [data-beat-step-velocity]`)) && /Silent/.test(await text(`${S} [data-beat-step-duration]`)) && await page.isDisabled(`${S} [data-beat=step-audition]`)
       && await page.getAttribute(`${S} [data-beat=step-cell][data-value=rest]`, 'aria-pressed') === 'true' && await page.isDisabled(`${S} [data-beat=step-accent]`), await text(S));
     await shot('step-rest');
 
@@ -139,13 +148,14 @@ async function main() {
     await settle();
     let now = await parts();
     check('Hit strikes only the inspected step', now[1] === start[1].slice(0, 3) + 'x' + start[1].slice(4) && now[0] === start[0] && now[2] === start[2] && await history() === 1, JSON.stringify(now));
-    check('a hit shows velocity 92 and one step of length', /92 \(Hit\)/.test(await text(`${S} [data-beat-step-velocity]`)) && /1 step · 0\.25 beats/.test(await text(`${S} [data-beat-step-duration]`)));
+    await openDetails();
+    check('a hit shows velocity 92 and one step of length', /92 \(Hit\)/.test(await text(`${F} [data-beat-step-velocity]`)) && /1 step · 0\.25 beats/.test(await text(`${S} [data-beat-step-duration]`)));
     await page.click(`${S} [data-beat=step-accent]`);
     await page.click(`${S} [data-beat=step-length][data-value="1"]`);
     await settle();
     now = await parts();
     check('Accent is the emphasis of the hit and Length holds the next step only', now[1].slice(3, 6) === 'X-.' && await page.getAttribute(`${S} [data-beat=step-accent]`, 'aria-pressed') === 'true'
-      && /124 \(Accent\)/.test(await text(`${S} [data-beat-step-velocity]`)) && /2 steps · 0\.5 beats/.test(await text(`${S} [data-beat-step-duration]`))
+      && /124 \(Accent\)/.test(await text(`${F} [data-beat-step-velocity]`)) && /2 steps · 0\.5 beats/.test(await text(`${S} [data-beat-step-duration]`))
       && now[0] === start[0] && now[2] === start[2] && await history() === 3, JSON.stringify(now));
     await page.click(`${S} [data-beat=step-audition]`);
     await settle();
@@ -153,7 +163,8 @@ async function main() {
     check('Audition plays the step’s stroke at its velocity for its length', demo?.stroke === 'accent' && demo.strokes === 1 && demo.ring === 1 && same(await parts(), now), JSON.stringify(demo));
     const partTwo = now[1];
     await clickStep(1, 4, 16);
-    check('a held step names the stroke it holds and leads back to it', /held from step 4/.test(await text(`${S} [data-beat-step-velocity]`)) && await page.isVisible(`${S} [data-beat=step][data-at="3"]`));
+    await openDetails();
+    check('a held step names the stroke it holds and leads back to it', /held from step 4/.test(await text(`${F} [data-beat-step-velocity]`)) && await page.isVisible(`${S} [data-beat=step][data-at="3"]`));
     await page.click(`${S} [data-beat=step][data-at="3"]`);
     check('the held step’s stroke is selected from the inspector', same(await beats('inspected'), {index: 1, step: 3}));
 
