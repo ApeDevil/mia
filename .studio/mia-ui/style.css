@@ -1400,6 +1400,21 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .kb-key.input { cursor:pointer }
 .kb-key.input rect:not(.kb-finger) { fill:color-mix(in srgb, var(--tag) 22%, var(--surface-raised)); stroke:var(--tag); stroke-width:1.6 }
 .kb-key.input.held rect:not(.kb-finger) { fill:color-mix(in srgb, var(--tag) 70%, var(--surface-raised)); stroke:var(--tag); stroke-width:2.4 }
+.tool-input-octave { min-width:2.5ch; text-align:center; font-variant-numeric:tabular-nums; color:var(--text-2); font-size:var(--text-sm) }
+.bass-loop { display:grid; grid-template-rows:auto minmax(48px,1fr) auto; gap:var(--space-1); height:100cqh; min-height:0 }
+.bass-bar, .bass-add, .bass-edit { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
+.bass-bar label, .bass-add label, .bass-song { display:inline-flex; align-items:center; gap:4px }
+.bass-count { color:var(--text-2); font-size:var(--text-sm); font-variant-numeric:tabular-nums }
+.bass-lane { min-height:0; overflow:hidden; border:1px solid var(--border-subtle); border-radius:var(--radius-sm); background:var(--surface-lane) }
+.bass-roll { display:block; width:100%; height:100% }
+.bass-grid { stroke:var(--grid-beat); stroke-width:1; vector-effect:non-scaling-stroke }
+.bass-grid.bar { stroke:var(--grid-bar); stroke-width:2 }
+.bass-tonic { fill:color-mix(in srgb, var(--tag-blue) 10%, transparent) }
+.bass-note { fill:var(--intent-fill); stroke:var(--intent-mark); stroke-width:1; vector-effect:non-scaling-stroke; cursor:pointer }
+.bass-note.selected, .bass-note:focus-visible { fill:var(--intent-fill-hi); stroke:var(--focus); stroke-width:2; outline:none }
+.bass-playhead { stroke:var(--playhead); stroke-width:2; vector-effect:non-scaling-stroke }
+.bass-add input[type=number] { width:4.5em }
+.bass-message { flex:1 1 12rem; min-width:0; margin:0; font-size:var(--text-sm) }
 /* Beat Maker: concentric Rings of equal steps, one playhead. Struck steps fill, rests stay hollow, a hold is an arc. */
 .beat-maker { --beat-height:calc(100cqh - var(--space-1) - var(--space-2)); display:grid; grid-template-columns:minmax(200px,1fr) minmax(0,2fr) minmax(250px,1fr);
   grid-template-rows:minmax(0,1fr); grid-template-areas:"rhythm centre side"; gap:var(--space-3); height:var(--beat-height); min-height:200px }

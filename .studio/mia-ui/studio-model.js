@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-export const STUDIO_TOOLS = Object.freeze(['keyboard', 'microphone', 'beats']);
+export const STUDIO_TOOLS = Object.freeze(['keyboard', 'microphone', 'beats', 'bass']);
 export const RETIRED_VIEWS = Object.freeze({Editor: 'editor', Keyboard: 'keyboard', Mixer: 'mixer', Review: 'review'});
-export const TOOL_AREAS = Object.freeze({keyboard: 'lynxtone', microphone: 'voice', beats: 'beats'});
+export const TOOL_AREAS = Object.freeze({keyboard: 'lynxtone', microphone: 'voice', beats: 'beats', bass: 'lynxtone'});
 
 export function readStudioRoute(params) {
   const retired = RETIRED_VIEWS[params.get('view')] || null;
@@ -31,12 +31,13 @@ export const TOOL_TABS = Object.freeze([
   Object.freeze({id: 'keyboard', label: 'LYNXtone', glyph: 'lynx', area: 'lynxtone', group: 'play'}),
   Object.freeze({id: 'microphone', label: 'Voice', glyph: 'microphone', area: 'voice', group: 'play'}),
   Object.freeze({id: 'beats', label: 'Beat Maker', glyph: 'beats', area: 'beats', group: 'play'}),
+  Object.freeze({id: 'bass', label: 'Bass', glyph: 'waves', area: 'lynxtone', group: 'play'}),
   Object.freeze({id: 'editor', label: 'Clip Editor', glyph: 'notes', area: 'notes', group: 'edit'}),
   Object.freeze({id: 'sample', label: 'Sample Lab', glyph: 'audio', area: 'sample', group: 'edit'}),
   Object.freeze({id: 'mixer', label: 'Mixer', glyph: 'mixer', area: 'mixer', group: 'mix'}),
 ]);
 export const PANEL_TABS = Object.freeze(['editor', 'sample', 'mixer']);
-export const TAB_SEPARATOR = Object.freeze({keyboard: 'creative', microphone: 'creative', beats: 'creative', editor: 'editor', sample: 'sample', mixer: 'mixer'});
+export const TAB_SEPARATOR = Object.freeze({keyboard: 'creative', microphone: 'creative', beats: 'creative', bass: 'creative', editor: 'editor', sample: 'sample', mixer: 'mixer'});
 
 export function shownTool({dock, panels}) {
   if (dock.open && !dock.collapsed && STUDIO_TOOLS.includes(dock.tool)) return dock.tool;

@@ -14,8 +14,8 @@ const none = {editor: false, sample: false, mixer: false, mixerExpanded: false, 
 const at = (dock, panels = {}, focused = null) => ({dock: {...closed, ...dock}, panels: {...none, ...panels}, focused});
 
 try {
-  check('six tabs in the order LYNXtone, Voice, Beat Maker | Clip Editor, Sample Lab | Mixer',
-    same(TOOL_TABS.map(tab => tab.label), ['LYNXtone', 'Voice', 'Beat Maker', 'Clip Editor', 'Sample Lab', 'Mixer']));
+  check('seven tabs in the order LYNXtone, Voice, Beat Maker, Bass | Clip Editor, Sample Lab | Mixer',
+    same(TOOL_TABS.map(tab => tab.label), ['LYNXtone', 'Voice', 'Beat Maker', 'Bass', 'Clip Editor', 'Sample Lab', 'Mixer']));
   check('three groups, no nested categories', same([...new Set(TOOL_TABS.map(tab => tab.group))], ['play', 'edit', 'mix']));
   check('every tab names its panel area', TOOL_TABS.every(tab => tab.area) && STUDIO_TOOLS.every(id => TOOL_TABS.find(tab => tab.id === id).area === TOOL_AREAS[id]));
   check('every tab has a separator', TOOL_TABS.every(tab => TAB_SEPARATOR[tab.id]) && same(PANEL_TABS, ['editor', 'sample', 'mixer']));

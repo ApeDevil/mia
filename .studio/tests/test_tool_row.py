@@ -34,7 +34,7 @@ def test_the_row_sits_between_the_timeline_and_the_bottom_panel():
 def test_the_tabs_keep_the_existing_entry_points():
     model = code("studio-model.js")
     assert re.findall(r"id: '(\w+)', label: '([^']+)'", model) == [
-        ("keyboard", "LYNXtone"), ("microphone", "Voice"), ("beats", "Beat Maker"),
+        ("keyboard", "LYNXtone"), ("microphone", "Voice"), ("beats", "Beat Maker"), ("bass", "Bass"),
         ("editor", "Clip Editor"), ("sample", "Sample Lab"), ("mixer", "Mixer")]
     row = between(code("app.js"), "function toolRowMarkup(){", "function paintToolRow(){")
     assert 'data-action="creative-dock" data-value="${tab.id}" data-shortcut="tool.${tab.id}"' in row

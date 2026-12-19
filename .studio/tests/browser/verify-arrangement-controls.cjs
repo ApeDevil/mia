@@ -14,7 +14,7 @@ const chrome = Number(process.env.MIA_CHROME || 87);
 const sizes = (process.env.MIA_SIZES || '1366x768,1920x1080,2048x1152,3440x1440').split(',').map(size => size.split('x').map(Number));
 const screenshots = process.env.MIA_SCREENSHOTS;
 const GROUPS = ['Transport', 'View', 'Editing', 'Project'];
-const TOOLS = ['keyboard', 'microphone', 'beats'];
+const TOOLS = ['keyboard', 'microphone', 'beats', 'bass'];
 const results = [];
 const check = (name, ok, detail = '') => {
   results.push({name, ok: Boolean(ok), detail: String(detail).slice(0, 400)});
@@ -37,7 +37,7 @@ function geometry() {
     toolbarRows: rows('.arrangement-tools > .toolbar-group > button, .arrangement-tools > .toolbar-group > label, .arrangement-tools > .toolbar-group > details > summary'),
     groups: [...document.querySelectorAll('.arrangement-tools > .toolbar-group')].map(el => el.getAttribute('aria-label')),
     outside, sectionRow: Boolean(document.querySelector('.studio-center > .section-index')),
-    toolEntries: Object.fromEntries(['keyboard', 'microphone', 'beats'].map(id => [id, [...document.querySelectorAll(`[data-action=creative-dock][data-value=${id}]`)].filter(shown).length])),
+    toolEntries: Object.fromEntries(['keyboard', 'microphone', 'beats', 'bass'].map(id => [id, [...document.querySelectorAll(`[data-action=creative-dock][data-value=${id}]`)].filter(shown).length])),
     headers: [...document.querySelectorAll('.lane-row:not(.create-row) .track-header')].length,
     lanes: [...document.querySelectorAll('.lane-row:not(.create-row)')].length,
     nameWidths: names.map(el => el.getBoundingClientRect().width),
@@ -129,7 +129,7 @@ async function main() {
     await page.setViewportSize({width: 1366, height: 768 - chrome});
     await open(empty);
     const names = await page.$$eval('#tool-row .dock-action', nodes => nodes.map(n => n.textContent.trim()));
-    check('the tool switch names LYNXtone, Voice and Beat Maker', names.join() === 'LYNXtone,Voice,Beat Maker', names.join());
+    check('the tool switch names LYNXtone, Voice, Beat Maker and Bass', names.join() === 'LYNXtone,Voice,Beat Maker,Bass', names.join());
     await page.click('.create-head');
     await page.waitForSelector('.create-menu [data-create-tool]');
     const chooser = await page.$$eval('.create-menu [data-create-tool]', nodes => nodes.map(n => n.textContent.replace(/\s+/g, ' ').trim()));

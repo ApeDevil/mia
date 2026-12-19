@@ -15,7 +15,7 @@ const write = state => new URLSearchParams(studioRouteParams(state)).toString();
 
 try {
   check('the four secondary views are retired', same(Object.keys(RETIRED_VIEWS), ['Editor', 'Keyboard', 'Mixer', 'Review']));
-  check('the Arrangement has three tools', same(STUDIO_TOOLS, ['keyboard', 'microphone', 'beats']));
+  check('the Arrangement has four tools', same(STUDIO_TOOLS, ['keyboard', 'microphone', 'beats', 'bass']));
   check('no view opens the Arrangement', same(read(''), {view: 'Arrangement', project: null, tool: null, arrival: null}));
   check('an unknown view opens the Arrangement', same(read('view=Piano&project=P'), {view: 'Arrangement', project: 'P', tool: null, arrival: null}));
   check('the old Editor address arrives at the detail editor', same(read('view=Editor&project=P'), {view: 'Arrangement', project: 'P', tool: null, arrival: 'editor'}));

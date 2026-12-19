@@ -176,7 +176,7 @@ export const DOCS = Object.freeze({
   'studio.create': {title: 'Add music here', text: [
     'A + follows the pointer along each Track at the snap grid; click it, or the empty Track, to add music at that position. The Add row starts a new Track. Focus a + and use the arrow keys to move it by a beat (Shift: a bar), then Enter.',
     'Choose Voice, LYNXtone or Beat Maker: the creative dock opens with its insertion point there and the Track it will add to. Nothing is written until you add the take, notes or rhythm; Esc closes the choice.'],
-    see: ['studio.create-voice', 'studio.create-lynxtone', 'studio.create-beats', 'dock.keyboard', 'dock.microphone', 'dock.beats']},
+    see: ['studio.create-voice', 'studio.create-lynxtone', 'studio.create-beats', 'dock.keyboard', 'dock.microphone', 'dock.beats', 'dock.bass']},
   'studio.create-voice': {title: 'Voice', text: [
     'Opens the microphone in the creative dock at this position. On an Audio Track the take is added to that Track; elsewhere to a new Audio Track.'], see: ['dock.microphone', 'dock.keep-take']},
   'studio.create-lynxtone': {title: 'LYNXtone', text: [
@@ -380,6 +380,14 @@ export const DOCS = Object.freeze({
   'beats.input': {title: 'Input', text: [
     'Play the Beat Maker from the LYNXtone. Each Part has one finger on both hands: the home key plays Hit and the key above it plays Accent, so Part 1 sits under the index fingers and Part 4 under the little fingers. Click a key, or turn on Keys on and play; Esc turns the keys off again.',
     'With Record on while the loop plays, each hit is written on the nearest step of its Part, and Undo takes each one back. The loop does not play that step again in the same pass, so nothing sounds twice. Hiding the Input is remembered in this browser.'], see: ['beats.rings', 'beats.play', 'keyboard.surface']},
+  'dock.bass': {title: 'Bass loop', text: [
+    'A loop of 1 to 4 bars from the insertion point for a bass line you play yourself. Play starts the loop, alone or with the song; the notes in the lane play every pass with the chosen Sound.',
+    'Bars changes the length, Grid snaps what you record (Off keeps your timing), and Undo, Redo, Delete and Clear change only this draft. Nothing reaches the song until Add to Studio.'], see: ['bass.input', 'bass.add', 'studio.tools']},
+  'bass.input': {title: 'Input', text: [
+    'Play the bass from the LYNXtone in the key and scale of its tonal controls. The home keys play degrees 1, 3, 5 and 7, the key above plays the next degree and the key below a lowered one. − and + move both hands an octave.',
+    'With Record on while the loop plays, each note is written where you pressed it and as long as you held it, snapped to the Grid. The loop does not play it again in the same pass.'], see: ['dock.bass', 'keyboard.surface']},
+  'bass.add': {title: 'Add to Studio', text: [
+    'Places the loop as Clips at the insertion point, Times in a row, on the chosen Track or on a new Track playing the chosen Instrument, in one edit with the exact revision. The song is extended when the loop passes its end. Undo add restores the previous revision as a new one while nothing else changed.'], see: ['dock.bass', 'studio.undo']},
   'beats.presets': {title: 'Start from', text: ['Replaces every Part with one silent Part (Empty, to record into while the loop plays), a straight, a shuffled triplet or a three-against-four rhythm; the sounds chosen for the first Parts stay. To change one Part only, use its Patterns.'], see: ['beats.patterns']},
   'beats.play': {title: 'Play the loop', text: [
     'Loops the rhythm from the dock’s insertion point, at the tempo and meter the composition’s Tempo Map gives there; a silent rhythm loops too, to record into. Edits are heard from the next step; Stop silences every stroke at once. Play stays at the top of its panel.',
@@ -669,6 +677,9 @@ export const TARGETS = Object.freeze([
   ['[data-dock=focus], [data-dock=reset-size], [data-resize]', 'dock.layout'],
   ['[data-action=creative-dock][data-value=beats]', 'dock.beats'],
   ['[data-tool-input=beats]', 'beats.input'],
+  ['[data-tool-input=bass]', 'bass.input'],
+  ['.bass-add', 'bass.add'],
+  ['[data-action=creative-dock][data-value=bass]', 'dock.bass'],
   ['.beat-step, [data-beat-circle]', 'beats.circle'],
   ['[data-beat=stroke]', 'beats.stroke'],
   ['[data-beat=tool], [data-beat=step-undo], [data-beat=step-redo], [data-beat-draws]', 'beats.draw'],
@@ -733,6 +744,7 @@ export const AREAS = Object.freeze([
   ['[data-lab-timeline]', 'lab.lanes'],
   ['.graph-center', 'soundlab.canvas'],
   ['[data-beat-maker]', 'dock.beats'],
+  ['[data-bass-loop]', 'dock.bass'],
 ]);
 
 export function docEntry(id) {

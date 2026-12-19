@@ -38,12 +38,13 @@ import {assemble, recipeStep} from '/audio-edit.js';
 import {movePlacement, setPlacement} from '/capture-placement.js';
 import {pageContext} from '/page-audio.js';
 import {createBeatMaker} from '/beat-maker.js';
+import {createBassLoop} from '/bass-loop.js';
 import {TOOL_AREAS} from '/studio-model.js';
 
 const VOICE_SIDES = Object.freeze(['capture', 'takes']);
 const TRACE_LENGTH = 240;
 const WAVE_BINS = 480;
-export const DOCK_TOOLS = Object.freeze([['keyboard', 'LYNXtone', 'lynx'], ['microphone', 'Voice', 'microphone'], ['beats', 'Beat Maker', 'beats']]);
+export const DOCK_TOOLS = Object.freeze([['keyboard', 'LYNXtone', 'lynx'], ['microphone', 'Voice', 'microphone'], ['beats', 'Beat Maker', 'beats'], ['bass', 'Bass', 'waves']]);
 const EXPANDS = Object.freeze({keyboard: ['Full Keyboard', 'Give the centre to the Keyboard and show its profile in the inspector'], microphone: ['Sample Lab', 'Open Sample Lab']});
 const clock = seconds => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(2).padStart(5, '0')}`;
 const round = value => Math.round(value * 1000) / 1000;
@@ -118,6 +119,7 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
     onVoice: result => adoptVoice(result), canRecord: () => mayRecordVoice()});
   // The Beat Maker: a page-local rhythm looped from the insertion point on the shared transport.
   const beats = createBeatMaker({op, transport, live, anchor: () => anchor(), refresh: async () => { await refresh(); paintLane(); }, onRhythm: () => paintLane()});
+  const bass = createBassLoop({op, transport, live, anchor: () => anchor(), refresh: async () => { await refresh(); paintLane(); }, onDraft: () => paintLane()});
   let beatsBegin = null;               // the + menu's choice or a placed rhythm to open, applied once the tool is mounted
 
   function voiceChanged() {
@@ -140,6 +142,7 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
     if (!detail) return;
     keyboard.setAnchor(anchor());
     if (tool === 'beats') beats.anchorChanged();
+    if (tool === 'bass') bass.anchorChanged();
     paintBar(); paintLane(); paintMicrophone();
   }
   function where(beat) {
@@ -253,7 +256,15 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
       past: ` · Add extends the song by ${round(draft.extendBy)} beats to ${draft.endLabel}`});
   }
 
-  function drafts() { const others = keyboardBlock() + micBlock(); return others + beatsBlock(others); }
+  function bassBlock(others) {
+    const draft = bass.draft();
+    if (!draft) return '';
+    const rows = [...others.matchAll(/grid-row:(\d+)/g)].map(match => Number(match[1]));
+    return blockMarkup({kind: 'bass', start: draft.start, end: draft.end, label: 'Bass loop', active: tool === 'bass', state: 'ready', row: Math.max(0, ...rows) + 1,
+      detailText: `${draft.notes} note${draft.notes === 1 ? '' : 's'} · ${draft.bars} bar${draft.bars === 1 ? '' : 's'} · draft, not in the song`});
+  }
+
+  function drafts() { const others = keyboardBlock() + micBlock(); const rhythm = others + beatsBlock(others); return rhythm + bassBlock(rhythm); }
 
   // ---- Voice takes recorded against the song (#67) ------------------------------------------------------------
   // A finished capture: the take becomes the page's unkept take, its passes are derived from its clock origin.
@@ -780,7 +791,7 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
     root.classList.toggle('collapsed', collapsed);
     root.dataset.area = TOOL_AREAS[tool];
     root.innerHTML = `<div data-dock-bar></div><div class="creative-dock-body" data-dock-body ${collapsed ? 'hidden' : ''}>
-      <div id="keyboard-panel" data-dock-keyboard ${tool === 'keyboard' ? '' : 'hidden'}></div>${voiceDeskMarkup()}<div class="tool-with-input" data-dock-beats ${tool === 'beats' ? '' : 'hidden'}><div class="tool-body" data-beat-body></div><div data-beat-input></div></div></div>`;
+      <div id="keyboard-panel" data-dock-keyboard ${tool === 'keyboard' ? '' : 'hidden'}></div>${voiceDeskMarkup()}<div class="tool-with-input" data-dock-beats ${tool === 'beats' ? '' : 'hidden'}><div class="tool-body" data-beat-body></div><div data-beat-input></div></div><div class="tool-with-input" data-dock-bass ${tool === 'bass' ? '' : 'hidden'}><div class="tool-body" data-bass-body></div><div data-bass-input></div></div></div>`;
     keyboardHost = root.querySelector('[data-dock-keyboard]');
     paintBar();
   }
@@ -794,6 +805,7 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
     root.querySelector('[data-dock-keyboard]').hidden = tool !== 'keyboard';
     root.querySelector('[data-voice-desk]').hidden = tool !== 'microphone';
     root.querySelector('[data-dock-beats]').hidden = tool !== 'beats';
+    root.querySelector('[data-dock-bass]').hidden = tool !== 'bass';
     paintBar();
     if (holdsKeyboard()) {
       keyboardHeld = true;
@@ -819,6 +831,8 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
       await beats.mount(root.querySelector('[data-beat-body]'), detail, {input: root.querySelector('[data-beat-input]')});
       if (beatsBegin) { const chosen = beatsBegin; beatsBegin = null; beats.begin(chosen); }
     } else beats.unmount();
+    if (!collapsed && tool === 'bass') await bass.mount(root.querySelector('[data-bass-body]'), detail, {input: root.querySelector('[data-bass-input]')});
+    else bass.unmount();
     paintLane();
   }
   async function setTool(next, {layout = true} = {}) {
@@ -893,7 +907,7 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
     paintCentre();
   }, true);
   root.addEventListener('keydown', event => {
-    const layer = event.target.closest('.creative-dock-bar') || tool === 'beats' && event.target.closest('.creative-dock');
+    const layer = event.target.closest('.creative-dock-bar') || ['beats', 'bass'].includes(tool) && event.target.closest('.creative-dock');
     if (event.key !== 'Escape' || event.defaultPrevented || !layer || event.target.matches('input,select,textarea')) return;
     event.preventDefault();
     void api.close();
@@ -986,9 +1000,9 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
       if (!detail || !DOCK_TOOLS.some(([id]) => id === next)) return;
       if (next === 'keyboard') { if (target.value) keyboardTargets.set(projectId(), target.value); }
       else if (next === 'microphone') micTrack = target.value;
-      else beatsBegin = {target: target.value, edit};
+      else if (next === 'beats') beatsBegin = {target: target.value, edit};
       setAnchor(beat);
-      const name = {keyboard: 'LYNXtone', microphone: 'Voice', beats: 'Beat Maker'}[next];
+      const name = {keyboard: 'LYNXtone', microphone: 'Voice', beats: 'Beat Maker', bass: 'Bass'}[next];
       say(edit ? `The rhythm placed at ${where(anchor())} is open in the Beat Maker.` : `${name} at ${where(anchor())}, on ${target.label}.${target.missing ? ` ${target.missing}` : ''}`);
       if (!open) closeEditor();
       if (open && tool === next && !collapsed) {
@@ -1010,6 +1024,7 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
       overdub.release(); overdub.unmount();
       voice.release(); voice.unmount();
       beats.unmount();
+      bass.unmount();
       if (keyboardHeld) { keyboardHeld = false; keyboard.unmount(); }
       recorder?.dispose(); recorder = null;
       releaseListening();
@@ -1042,13 +1057,14 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
       overdub.release(); overdub.unmount();
       voice.release(); voice.unmount();
       beats.unmount();
+      bass.unmount();
       if (recorder) { await recorder.finish(); recorder.dispose(); recorder = null; }
       releaseListening();
       replaceAsked = false;
       root.remove();
     },
     // The detail changed without a repaint of the dock (for example a refresh of the same project).
-    update(next) { if (detail && next.project.id === detail.project.id) { detail = next; overdub.setDetail(next); if (tool === 'microphone') voice.setDetail(next); if (tool === 'beats') beats.setDetail(next); paintBar(); paintLane(); paintMicrophone(); } },
+    update(next) { if (detail && next.project.id === detail.project.id) { detail = next; overdub.setDetail(next); if (tool === 'microphone') voice.setDetail(next); if (tool === 'beats') beats.setDetail(next); if (tool === 'bass') bass.setDetail(next); paintBar(); paintLane(); paintMicrophone(); } },
     probe: Object.freeze({
       state: () => ({open, collapsed, tool, attached, anchor: anchor(), project: projectId(), message,
         keyboard: keyboardDraft(), microphone: micDraft() && {seconds: micDraft().frames / micDraft().sampleRate, project: takeProject, key: micDraft().key,
@@ -1061,6 +1077,7 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
       overdub: overdub.probe,
       voice: voice.probe,
       beats: beats.probe,
+      bass: bass.probe,
       // Tests only: the take's samples (a copy) to compare against the song.
       takeSamples: (from = 0, to = Infinity) => { const t = micDraft(); return t ? Array.from(t.samples.subarray(from, Math.min(to, t.frames))) : null; },
     }),

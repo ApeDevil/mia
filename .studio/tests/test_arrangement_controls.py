@@ -35,7 +35,7 @@ def test_project_selectors_bring_no_divider_of_their_own():
 
 def test_each_tool_has_one_name_and_one_switch():
     dock = code("creative-dock.js")
-    assert "[['keyboard', 'LYNXtone', 'lynx'], ['microphone', 'Voice', 'microphone'], ['beats', 'Beat Maker', 'beats']]" in dock
+    assert "[['keyboard', 'LYNXtone', 'lynx'], ['microphone', 'Voice', 'microphone'], ['beats', 'Beat Maker', 'beats'], ['bass', 'Bass', 'waves']]" in dock
     actions = code("actions.js")
     assert "action('tool.keyboard', 'LYNXtone'" in actions and "action('tool.microphone', 'Voice'" in actions
     assert code("app.js").count("TOOL_TABS.map(") == 1

@@ -839,7 +839,7 @@ async function openTool(tool,control){
   return dock.begin({tool,beat:dock.anchor,target:targets[tool]});
 }
 const toolRowState=()=>({dock:{open:dock.open,collapsed:dock.collapsed,tool:dock.tool},panels,focused:layout.focused});
-const PANEL_IDS={keyboard:'creative-dock',microphone:'creative-dock',beats:'creative-dock',editor:'detail-dock',sample:'sample-dock',mixer:'mixer-dock'};
+const PANEL_IDS={keyboard:'creative-dock',microphone:'creative-dock',beats:'creative-dock',bass:'creative-dock',editor:'detail-dock',sample:'sample-dock',mixer:'mixer-dock'};
 function tabState(tab,now){
   const shown=shownTool(now), open=shown===tab.id, large=maximizedTool(now)===tab.id, held=heldTool(now)===tab.id&&!open;
   const title=open?`${tab.label}: click to collapse, double-click to ${large?'restore the Timeline':'maximize'}`

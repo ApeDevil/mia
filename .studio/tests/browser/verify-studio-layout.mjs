@@ -13,8 +13,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const fresh = normalizeLayout(null);
 
 try {
-  check('the arrangement starts with 35% beside LYNXtone, 50% beside Voice and 40% beside the Beat Maker',
-    same(TOOL_SHARES, {keyboard: 0.35, microphone: 0.5, beats: 0.4}));
+  check('the arrangement starts with 35% beside LYNXtone, 50% beside Voice and 40% beside the Beat Maker and the Bass loop',
+    same(TOOL_SHARES, {keyboard: 0.35, microphone: 0.5, beats: 0.4, bass: 0.4}));
   check('the arrangement alone has the whole centre', arrangementShare(fresh, null, {open: false}) === 1);
   check('a collapsed tool leaves the arrangement the whole centre', arrangementShare(fresh, 'keyboard', {collapsed: true}) === 1);
   for (const [tool, share] of Object.entries(TOOL_SHARES)) check(`${tool} opens at its default`, arrangementShare(fresh, tool) === share);

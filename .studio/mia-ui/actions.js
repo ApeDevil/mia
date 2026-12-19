@@ -39,6 +39,8 @@ export const ACTIONS = Object.freeze([
     {kind: 'tool', doc: 'dock.microphone', hint: 'Open or collapse Voice in the Tools row', when: 'The Timeline is open'}),
   action('tool.beats', 'Beat Maker', 'beats', 'studio', ['Alt+B'],
     {kind: 'tool', doc: 'dock.beats', hint: 'Open or collapse the Beat Maker in the Tools row', when: 'The Timeline is open'}),
+  action('tool.bass', 'Bass', 'waves', 'studio', ['Alt+N'],
+    {kind: 'tool', doc: 'dock.bass', hint: 'Open or collapse the Bass loop in the Tools row', when: 'The Timeline is open'}),
   action('tool.focus', 'Focus the tool', 'focus', 'studio', ['Shift+F'],
     {kind: 'tool', doc: 'dock.layout', hint: 'Give the whole workspace to the open tool, or show the Timeline again', when: 'A tool is open and expanded in Studio'}),
   action('mixer.toggle', 'Mixer', 'mixer', 'studio', ['X'],

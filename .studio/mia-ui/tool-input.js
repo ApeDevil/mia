@@ -53,7 +53,7 @@ export function createToolInput({tool, keys, press, lift = () => {}, controls = 
       <span class="tool-input-device" data-input-device="${device.id}">${icon(device.glyph)}<span class="label-text">${escape(device.name)}</span></span>
       <button type="button" data-input="listen" aria-pressed="${listening}" title="${listening ? 'Esc leaves; text fields and shortcuts keep working' : 'Play this tool from the keyboard'}">${icon('keys')}<span class="label-text">${state}</span></button>
       ${controls()}
-      <p class="tool-input-status" data-input-status role="status" aria-live="polite">${escape(status() || note || '')}</p></div>`;
+      <p class="tool-input-status ui-note" data-input-status role="status" aria-live="polite">${escape(status() || note || '')}</p></div>`;
   }
   function paint() {
     if (!host) return;

@@ -15,8 +15,8 @@ const theme = process.env.MIA_THEME || 'dark';
 const chrome = Number(process.env.MIA_CHROME || 87);
 const sizes = (process.env.MIA_SIZES || '1366x768,1920x1080').split(',').map(size => size.split('x').map(Number));
 const screenshots = process.env.MIA_SCREENSHOTS;
-const TABS = ['keyboard', 'microphone', 'beats', 'editor', 'sample', 'mixer'];
-const LABELS = ['LYNXtone', 'Voice', 'Beat Maker', 'Clip Editor', 'Sample Lab', 'Mixer'];
+const TABS = ['keyboard', 'microphone', 'beats', 'bass', 'editor', 'sample', 'mixer'];
+const LABELS = ['LYNXtone', 'Voice', 'Beat Maker', 'Bass', 'Clip Editor', 'Sample Lab', 'Mixer'];
 const PANELS = {keyboard: '#creative-dock', microphone: '#creative-dock', beats: '#creative-dock', editor: '#detail-dock', sample: '#sample-dock', mixer: '#mixer-dock'};
 const SEPARATORS = {keyboard: 'creative', microphone: 'creative', beats: 'creative', editor: 'editor', sample: 'sample', mixer: 'mixer'};
 const READY = {keyboard: '#creative-dock [data-dock-keyboard]:not([hidden]) [data-kb-surface]', microphone: '#creative-dock [data-dock-microphone]:not([hidden])',
@@ -127,8 +127,8 @@ async function main() {
           groups: [...node.children].map(n => n.classList.contains('toolbar-divider') ? '|' : n.dataset.toolTab || n.dataset.resize).join(' '),
           names: [...node.querySelectorAll('[data-tool-tab]')].map(n => n.querySelector('.label-text')?.textContent)};
       });
-      check(`${label}: one Tools toolbar of six tabs in three groups`, row.role === 'toolbar' && row.name === 'Tools' && JSON.stringify(row.names) === JSON.stringify(LABELS)
-        && row.groups === 'keyboard microphone beats | editor sample | mixer', JSON.stringify(row));
+      check(`${label}: one Tools toolbar of seven tabs in three groups`, row.role === 'toolbar' && row.name === 'Tools' && JSON.stringify(row.names) === JSON.stringify(LABELS)
+        && row.groups === 'keyboard microphone beats bass | editor sample | mixer', JSON.stringify(row));
       let now = await facts();
       check(`${label}: collapsed, the row stays directly above the bottom transport under the Timeline, the song controls in that transport`, now.row && now.timeline && now.song
         && now.song.top >= now.transport.top - 1 && now.song.bottom <= now.transport.bottom + 1 && Math.abs(now.row.top - now.timeline.bottom) <= 2 && now.row.bottom <= now.transport.top + 1
@@ -232,7 +232,7 @@ async function main() {
     await page.click('#song-play');
     await page.waitForFunction(() => globalThis.miaSongProbe.report().playing, null, {timeout: 20000});
     const started = await page.evaluate(() => ({origin: globalThis.miaSongProbe.report().origin, number: globalThis.miaSongProbe.report().number}));
-    for (const id of ['keyboard', 'editor', 'sample', 'mixer', 'microphone', 'beats']) {
+    for (const id of ['keyboard', 'editor', 'sample', 'mixer', 'microphone', 'beats', 'bass']) {
       await open(id);
       const playing = await page.evaluate(() => globalThis.miaSongProbe.report());
       check(`the song keeps playing from the same start through the switch to ${id}`, playing.playing && playing.origin === started.origin, JSON.stringify({id, playing: playing.playing, origin: playing.origin, started}));

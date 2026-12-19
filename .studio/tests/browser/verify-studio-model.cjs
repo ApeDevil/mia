@@ -131,7 +131,7 @@ async function main() {
     check('the Keyboard works on the selected Clip\'s Track', /on Track Lead/.test(state.message), state.message);
     check('the insertion point stays where it was', state.anchor === 0, String(state.anchor));
     await sameContext('opening the Keyboard');
-    check('each tool is offered once: the action row is the only tool switch', same(await toolButtons(), ['keyboard', 'microphone', 'beats']), JSON.stringify(await toolButtons()));
+    check('each tool is offered once: the action row is the only tool switch', same(await toolButtons(), ['keyboard', 'microphone', 'beats', 'bass']), JSON.stringify(await toolButtons()));
     check('the dock bar names the open tool', (await page.textContent(`${D} [data-dock-title]`)).trim() === 'LYNXtone');
     check('the action of the open tool is pressed', await page.getAttribute('[data-action=creative-dock][data-value=keyboard]', 'aria-expanded') === 'true');
 

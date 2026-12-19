@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-export const TOOL_SHARES = Object.freeze({keyboard: 0.35, microphone: 0.5, beats: 0.4});
+export const TOOL_SHARES = Object.freeze({keyboard: 0.35, microphone: 0.5, beats: 0.4, bass: 0.4});
 export const LAYOUT = Object.freeze({
   arrangementMin: 120, toolMin: 160, centerMin: 560,
   share: Object.freeze({min: 0.1, max: 0.9, step: 0.05, page: 0.2}),

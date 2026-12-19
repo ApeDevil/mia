@@ -39,7 +39,7 @@ def test_a_placed_rhythm_opens_the_beat_maker_and_returns_to_its_clip():
     body = app[app.index("async function editInPlace(block){"):app.index("async function closeEditor(){")]
     assert "placedRhythm" in body and "creator.editRhythm(editor.id)" in body and "toolOpener=" in body
     dock = code("creative-dock.js")
-    assert "tool === 'beats' && event.target.closest('.creative-dock')" in dock
+    assert "['beats', 'bass'].includes(tool) && event.target.closest('.creative-dock')" in dock
 
 
 def test_esc_closes_the_editor_and_returns_to_the_clip_but_not_from_a_field():

@@ -26,7 +26,7 @@ def test_the_layout_is_served_and_pure():
 
 def test_the_tool_shares_follow_the_brief():
     layout = code("studio-layout.js")
-    assert "TOOL_SHARES = Object.freeze({keyboard: 0.35, microphone: 0.5, beats: 0.4})" in layout
+    assert "TOOL_SHARES = Object.freeze({keyboard: 0.35, microphone: 0.5, beats: 0.4, bass: 0.4})" in layout
 
 
 def test_every_separator_comes_from_one_helper():
