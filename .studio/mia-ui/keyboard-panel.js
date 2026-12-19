@@ -75,7 +75,7 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
   let selected = null;                    // the switch last pressed or clicked, shown in the inspector
   let inspectorEl = null;
   let calibrating = null;                 // {keys: [...ids], index}
-  let message = '', profile = null, mapped = null, codeToKey = new Map(), bound = new Map();
+  let message = '', alert = false, profile = null, mapped = null, codeToKey = new Map(), bound = new Map();
   // The hand whose register the Tonal Axis starts from: the hand that began what sounds now, so a two-hand chord keeps one axis.
   let axisHand = 'right', lastAxis = null;
   const pressedKeys = new Map();          // source → layout key id (for highlighting)
@@ -121,9 +121,9 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
     pinned: () => pinSounds(),
   };
   const editor = createTakeEditor({transport, notice, soundFor: soundOf, realizer,
-    onEdit: () => { if (plan) { plan = null; message = 'The notes changed: prepare them again to add them.'; drawStatus(); } drawTransfer(); },
+    onEdit: () => { if (plan) { plan = null; say('The notes changed: prepare them again to add them.', true); drawStatus(); } drawTransfer(); },
     onRealization: () => {
-      if (plan) { plan = null; message = 'The chosen realization changed: prepare the notes again to add them.'; drawStatus(); }
+      if (plan) { plan = null; say('The chosen realization changed: prepare the notes again to add them.', true); drawStatus(); }
       const use = editor.realization(), chosen = `${capture?.id}:${use.id || 'capture'}`;
       // Choosing a project Instrument's variation for Studio makes a new Track playing it the default target (an
       // existing route); a later change of its state never overrides the target the artist chose.
@@ -168,15 +168,16 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
     if (enabled) return;
     enabled = true;
     document.body.classList.add('musical-keys');
-    message = 'Musical keys are on. Press Esc to leave; text fields and shortcuts keep working.';
+    say('Musical keys are on. Press Esc to leave; text fields and shortcuts keep working.');
     draw();
     container?.querySelector('[data-kb-surface]')?.focus({preventScroll: true});
   }
+  function say(text, isAlert = false) { message = text; alert = isAlert; }
   function disable(text = 'Musical keys are off. All notes were released.') {
     const released = release('mode');
     enabled = false;
     document.body.classList.remove('musical-keys');
-    message = text + (released ? ` (${released} released)` : '');
+    say(text + (released ? ` (${released} released)` : ''));
     draw();
   }
   // All notes off: every held and sustained note ends now; nothing keeps sounding.
@@ -197,7 +198,7 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
     if (key.kind === 'escape') { event.preventDefault(); event.stopImmediatePropagation(); disable(); return; }
     if (key.kind === 'meta') {
       // A system shortcut can swallow later key-ups (notably with Meta), so held notes are released first.
-      if (notes.held.length) { release('modifier'); message = 'Notes released: the Meta key can hide key releases.'; drawStatus(); }
+      if (notes.held.length) { release('modifier'); say('Notes released: the Meta key can hide key releases.', true); drawStatus(); }
       return;
     }
     if (key.kind !== 'key') return;
@@ -243,7 +244,7 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
     pressedKeys.delete(source);
     paintHeld();
   }
-  const onBlur = () => { if (notes.held.length || notes.sustained.length) { release('focus'); message = 'Focus left the page: all notes were released.'; drawStatus(); } };
+  const onBlur = () => { if (notes.held.length || notes.sustained.length) { release('focus'); say('Focus left the page: all notes were released.', true); drawStatus(); } };
   const onVisibility = () => { if (document.hidden) onBlur(); };
 
   // ---- Calibration -------------------------------------------------------------------------------------------
@@ -257,16 +258,16 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
     release('calibrate');
     const keys = usedKeys();
     calibrating = {keys, index: Math.max(0, keys.indexOf(from))};
-    message = '';
+    say('');
     draw();
   }
   function calibrateKey(event) {
     if (editable(event.target)) return;
     event.preventDefault(); event.stopImmediatePropagation();
     if (event.repeat) return;
-    if (event.code === 'Escape') { calibrating = null; message = 'Calibration ended.'; draw(); return; }
+    if (event.code === 'Escape') { calibrating = null; say('Calibration ended.'); draw(); return; }
     const id = calibrating.keys[calibrating.index];
-    if (RESERVED_CODES.has(event.code)) { message = `${event.code} is reserved (shortcuts, focus or leaving musical keys) and cannot play a note. Choose another key or Skip.`; drawStatus(); return; }
+    if (RESERVED_CODES.has(event.code)) { say(`${event.code} is reserved (shortcuts, focus or leaving musical keys) and cannot play a note. Choose another key or Skip.`, true); drawStatus(); return; }
     assign(id, event.code);
     advance();
   }
@@ -278,14 +279,14 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
   }
   function advance() {
     calibrating.index++;
-    if (calibrating.index >= calibrating.keys.length) { calibrating = null; message = 'Calibration complete. Check the diagnostics below.'; }
+    if (calibrating.index >= calibrating.keys.length) { calibrating = null; say('Calibration complete. Check the diagnostics below.'); }
     draw();
   }
 
   // ---- Capture -----------------------------------------------------------------------------------------------
   // Capturing again or discarding never silently loses an edited draft: the editor asks first.
   function startCapture({confirmed = false} = {}) {
-    if (external) { message = external; drawStatus(); return; }
+    if (external) { say(external, true); drawStatus(); return; }
     if (!confirmed && edited(capture)) {
       editor.confirm({kind: 'replace', text: 'Capture again replaces this capture and its edited notes (they were not added).', yes: 'Replace and capture', no: 'Keep editing',
         noText: 'The edited capture is kept.', onYes: () => startCapture({confirmed: true})});
@@ -303,7 +304,7 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
     // Notes already sounding when the capture starts begin at its start.
     for (const note of [...notes.held, ...notes.sustained]) recorder.record({type: 'on', id: note.id, key: note.key, velocity: note.velocity, at});
     if (notes.sustain) recorder.record({type: 'sustain', down: true, at});
-    message = 'Capturing. Play your idea; Stop when it is done. Nothing is written while you play.';
+    say('Capturing. Play your idea; Stop when it is done. Nothing is written while you play.');
     if (!enabled) enable(); else draw();
   }
   // Stop: notes still held or sustained end at Stop (they are reported), and the capture editor opens below.
@@ -315,6 +316,7 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
     capture = createTake({id: ++captureId, events, length, performed: performed.notes, sound: recorder.sound,
       report: {pedal: performed.pedal, heldAtStop: performed.heldAtStop, extended, unsupported: ['key pressure and release velocity (computer keys are binary)']}});
     placement.source = 'edited';
+    alert = false;
     message = capture.original.notes.length ? `Captured ${capture.original.notes.length} notes in ${length.toFixed(2)} s. Listen, edit them below, then prepare them for the project.`
       : 'The capture has no notes. Nothing was written.';
     draw();
@@ -324,7 +326,7 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
   function limitStop(text) {
     if (!recorder.recording) return;
     stopCapture();
-    message = `${text}. ${capture?.original.notes.length || 0} notes were kept; capture again to continue the idea.`;
+    say(`${text}. ${capture?.original.notes.length || 0} notes were kept; capture again to continue the idea.`);
     drawStatus();
   }
   function discardCapture({confirmed = false} = {}) {
@@ -333,7 +335,7 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
         noText: 'The capture is kept.', onYes: () => discardCapture({confirmed: true})});
       return;
     }
-    editor.pause(); recorder.clear(); capture = null; plan = null; message = 'Capture discarded. Nothing was written.'; draw();
+    editor.pause(); recorder.clear(); capture = null; plan = null; say('Capture discarded. Nothing was written.'); draw();
   }
   // The notes a plan places: the edited draft (default) or, when explicitly chosen, the notes as played.
   const sourceNotes = () => capture ? placedNotes(placement.source === 'original' ? capture.original.notes : capture.present.notes, placement.sustain) : [];
@@ -561,7 +563,7 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
       const base = sounds.get(sound.identity.base);
       const next = base.variant(live);
       useSound(next, `${sound.identity.name} plays new notes with ${kind === 'macro' ? 'macro' : 'parameter'} ${id} at ${Number(Number(raw).toPrecision(4))} (transient; nothing is saved).`);
-    } catch (error) { picker.note = `That value was not applied: ${error.message}`; message = picker.note; }
+    } catch (error) { picker.note = `That value was not applied: ${error.message}`; say(picker.note, true); }
     const controls = inspectorEl?.querySelector('[data-kb-sound-controls]');
     if (controls) controls.innerHTML = soundControls();
   }
@@ -582,7 +584,7 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
     notes.panic(now());
     pressedKeys.clear(); controlSources.clear();
     picker.note = text + (ended ? ` ${ended} sounding note${ended === 1 ? '' : 's'} ended first.` : '');
-    message = picker.note;
+    say(picker.note);
     pinSounds();
     paintHeld(); paintSound();
     // A capture whose preview waited for its sound to be prepared again is rendered now.
@@ -683,9 +685,9 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
       <span class="badge" data-kb-voices>${audition.voices}/${audition.limit} voices${audition.stats.stolen ? ` · ${audition.stats.stolen} stolen` : ''}</span>
       <span class="badge">${DYNAMICS[settings.dynamics][0]} · velocity ${velocity()}</span>
       ${recorder.recording ? `<span class="badge live" data-kb-recording role="status" title="Recording what you play in this page; nothing is written">${icon('record')} Capturing ${recorder.seconds.toFixed(1)} s</span>` : ''}
-      ${latency.handled_ms != null ? `<span class="quiet" title="Measured in this browser: event to scheduled sound, plus the audio buffer the browser reports. Device output latency is not included unless the browser reports it.">Input → sound ${latency.handled_ms.toFixed(1)} ms${latency.base_ms != null ? ` · buffer ${latency.base_ms.toFixed(1)} ms` : ''}${latency.output_ms ? ` · output ${latency.output_ms.toFixed(1)} ms` : ''}</span>` : ''}`;
+      ${latency.handled_ms != null ? `<span class="quiet ui-note" title="Measured in this browser: event to scheduled sound, plus the audio buffer the browser reports. Device output latency is not included unless the browser reports it.">Input → sound ${latency.handled_ms.toFixed(1)} ms${latency.base_ms != null ? ` · buffer ${latency.base_ms.toFixed(1)} ms` : ''}${latency.output_ms ? ` · output ${latency.output_ms.toFixed(1)} ms` : ''}</span>` : ''}`;
     const note = container.querySelector('[data-kb-message]');
-    if (note) note.textContent = message;
+    if (note) { note.textContent = message; note.classList.toggle('ui-note', !alert); }
   }
 
   // The problems of the keys the current mapping uses: shown as one actionable line in the workspace, in full in the
@@ -853,12 +855,10 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
       ${recording ? kbButton('stop', 'Stop capture', 'capture-stop', {cls: 'primary'}) : external ? `<button type="button" data-kb="capture-start" disabled title="${escape(external)}">${icon('record')}<span class="label-text">Capture</span></button>`
         : kbButton('record', capture ? 'Capture again' : 'Capture', 'capture-start', {title: embedded ? 'Free capture: record what you play without the song; nothing is written until you add it' : 'Record what you play; nothing is written until you add it'})}
       ${embedded ? sideToggle('play', 'loop', 'Play along') : ''}
-      <p class="kb-mode-note muted ${enabled ? 'on' : ''}" data-kb-mode-note>${enabled ? '<strong>Musical keys are on.</strong> Esc leaves; text fields and Ctrl/Alt/⌘ shortcuts keep working.'
-        : 'Musical keys are off: keys type as usual. Turn them on, or click and hold a key.'}</p>
       <div class="kb-status" data-kb-status></div>`;
   }
   function soundHead() {
-    return `<span class="kb-device" data-kb-device title="${escape(LYNX_V4.origin)}">${icon('keys')}<span class="label-text">${escape(PROFILE.name)}</span></span>
+    return `<span class="kb-device" data-kb-device title="${escape(`${PROFILE.name} · ${LYNX_V4.origin}`)}">${icon('keys')}<span class="sr-only">${escape(PROFILE.name)}</span></span>
       <span class="kb-sound-host" data-kb-sound-host>${soundPicker()}</span>
       ${sideToggle('sound', 'instrument', 'Sound and scale')}`;
   }
@@ -926,7 +926,7 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
     play.querySelector('[data-kb-centre]').innerHTML = `${warningLine()}
       ${calibrationView()}
       ${playableKeys({diagram: diagram(), attrs: `tabindex="0" data-kb-surface aria-label="Musical keyboard: ${escape(profile.name)}"`})}
-      <p role="status" class="muted kb-message" data-kb-message></p>`;
+      <p role="status" class="muted kb-message ui-note" data-kb-message></p>`;
     paintHeld();
     paintInspector();
     restoreFocus(focus);
@@ -991,7 +991,7 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
   }
 
   const busy = async task => {
-    try { const text = await task(); if (text !== undefined) message = text; } catch (error) { message = error.message; }
+    try { const text = await task(); if (text !== undefined) say(text); } catch (error) { say(error.message, true); }
     draw();
   };
 
@@ -1009,15 +1009,15 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
       target.setAttribute('aria-expanded', String(sidesOpen.has(side)));
       return;
     }
-    if (action === 'panic') { const n = release('panic'); message = `All notes off${n ? ` (${n} released)` : ''}.`; drawStatus(); return; }
+    if (action === 'panic') { const n = release('panic'); say(`All notes off${n ? ` (${n} released)` : ''}.`); drawStatus(); return; }
     if (action === 'register') { const [hand, step] = target.dataset.value.split(':'); settings = applyControl(settings, {control: Number(step) < 0 ? 'register-down' : 'register-up', hand}); save(); drawKeys(); return; }
     if (action === 'sustain-latch') { notes.setSustain(!notes.latched, now(), {latch: true}); target.setAttribute('aria-pressed', String(notes.latched)); drawStatus(); return; }
-    if (action === 'project-key') { const key = parseKeyLabel(detail?.project?.key); if (key) { settings = {...settings, root: key.root, scale: key.scale}; save(); message = `Controller set to ${detail.project.key}. The project is unchanged.`; drawKeys(); } return; }
+    if (action === 'project-key') { const key = parseKeyLabel(detail?.project?.key); if (key) { settings = {...settings, root: key.root, scale: key.scale}; save(); say(`Controller set to ${detail.project.key}. The project is unchanged.`); drawKeys(); } return; }
     if (action === 'calibrate') { startCalibration(); return; }
     if (action === 'calibrate-skip') { advance(); return; }
     if (action === 'calibrate-none') { assign(calibrating.keys[calibrating.index], null); advance(); return; }
-    if (action === 'calibrate-end') { calibrating = null; message = 'Calibration ended.'; draw(); return; }
-    if (action === 'reset-calibration') { forget(profile.layout.id); message = 'Calibration reset to the LYNXgram keymap.'; draw(); return; }
+    if (action === 'calibrate-end') { calibrating = null; say('Calibration ended.'); draw(); return; }
+    if (action === 'reset-calibration') { forget(profile.layout.id); say('Calibration reset to the LYNXgram keymap.'); draw(); return; }
     if (action === 'zoom') { zoom = Math.max(0, Math.min(ZOOMS.length - 1, Number(target.dataset.value))); remember('keyboard-zoom', ZOOMS[zoom]); draw(); return; }
     if (action === 'show-diagnostics') {
       void (async () => {
@@ -1040,7 +1040,7 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
     if (action === 'capture-stop') { stopCapture(); return; }
     if (action === 'capture-discard') { discardCapture(); return; }
     if (action === 'commit') { target.disabled = true; void busy(commit); return; }
-    if (action === 'discard-plan') { plan = null; message = 'Prepared notes discarded. Nothing was written.'; draw(); return; }
+    if (action === 'discard-plan') { plan = null; say('Prepared notes discarded. Nothing was written.'); draw(); return; }
     if (action === 'undo') { void busy(undo); }
   }
   function onChange(event) {
@@ -1078,8 +1078,8 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
       calibrations = {...calibrations, [id]: {...(calibrations[id] || {}), ...calibration}};
       bindingNotes = {...bindingNotes, [id]: {source: String(file.name || 'Vial keymap').slice(0, 80), layer, emits, codes: calibration}};
       remember('keyboard-calibration', calibrations); remember('keyboard-binding-notes', bindingNotes);
-      message = `Bound ${report.bound} switches from ${file.name || 'the Vial keymap'} (layer ${layer}); ${report.unreadable.length} send no readable key${report.outside.length ? `; ${report.outside.length} cells are outside the keymap` : ''}. Nothing was uploaded.`;
-    } catch (error) { message = `The keymap was not imported: ${error.message}`; }
+      say(`Bound ${report.bound} switches from ${file.name || 'the Vial keymap'} (layer ${layer}); ${report.unreadable.length} send no readable key${report.outside.length ? `; ${report.outside.length} cells are outside the keymap` : ''}. Nothing was uploaded.`);
+    } catch (error) { say(`The keymap was not imported: ${error.message}`, true); }
     draw();
   }
   function forget(layoutId) {
@@ -1236,7 +1236,7 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
       capture.sync = sync;
       plan = null; added = null;
       placement = {...placement, anchor, source: 'edited'};
-      message = text || `Using ${capture.original.notes.length} notes from the song capture.`;
+      say(text || `Using ${capture.original.notes.length} notes from the song capture.`);
       pinSounds();
       draw();
       onAdopted();
@@ -1252,14 +1252,14 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
       const value = Math.max(0, Number(beat) || 0);
       if (Math.abs(value - placement.anchor) < 1e-9) return;
       placement = {...placement, anchor: value};
-      if (plan) { plan = null; message = 'The insertion point moved: prepare the notes again to add them.'; drawStatus(); }
+      if (plan) { plan = null; say('The insertion point moved: prepare the notes again to add them.', true); drawStatus(); }
       drawTransfer();
     },
     target: () => placement.target,
     setTarget(value) {
       if (!value || value === placement.target) return;
       placement = {...placement, target: value};
-      if (plan) { plan = null; message = 'The target changed: prepare the notes again to add them.'; drawStatus(); }
+      if (plan) { plan = null; say('The target changed: prepare the notes again to add them.', true); drawStatus(); }
       drawTransfer();
     },
     draft() {

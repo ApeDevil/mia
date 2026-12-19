@@ -154,6 +154,8 @@ Studio's places and tools have their own glyphs: Arrangement `arrangement` (lane
 
 Static information, minor form controls and plain links carry no icon.
 
+**Controls and states, not explanations.** A panel shows controls, values and states, never prose that explains them. What a control does, why it is disabled and what will happen lives in the Docs catalog (`docs-catalog.js`) and is read in Docs mode. A tool tab names its tool once: the dock heading stays only for assistive technology. Passing feedback after an action and short notes such as "Not in the project" carry the `ui-note` class: assistive technology reads them, and they appear on screen only while Docs mode is on. A refusal or failure the person must act on is said with `say(text, true)` (class `alert`) and stays visible.
+
 ## Keyboard
 
 Press `?` for the shortcut sheet.

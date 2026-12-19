@@ -48,6 +48,13 @@ def test_relocated_explanations_live_in_the_mapping_not_in_the_interface():
         "Annotations cite material and are never retargeted": "understanding.js",
         "Every lesson starts with sound": "academy.js",
         "Defaults: 96 BPM in 4/4": "index.html",
+        "keys type as usual": "keyboard-panel.js",
+        "Use headphones: the microphone records what reaches it": "overdub.js",
+        "Select a Pattern or Clip to inspect its events": "composition.js",
+        "Render the project with track stems to use synchronized monitoring": "stem-monitor.js",
+        "record a short whistle or hum": "sample-lab.js",
+        "Reusable resources live in the Library": "studio-resources.js",
+        "Give a project a title and start composing": "app.js",
     }
     catalog = (UI / "docs-catalog.js").read_text()
     for text, owner in relocated.items():
@@ -55,3 +62,14 @@ def test_relocated_explanations_live_in_the_mapping_not_in_the_interface():
         assert text not in (UI / owner).read_text(), (owner, text)
     for name in ("verify-docs-catalog.mjs", "verify-docs-mode.cjs", "verify-docs-placement.mjs"):
         assert (studio.STUDIO / "tests" / "browser" / name).is_file()
+
+
+def test_panels_show_controls_and_states_while_explanations_wait_for_docs_mode():
+    style = (UI / "style.css").read_text()
+    hidden = next(line for line in style.splitlines() if line.startswith(".sr-only,"))
+    assert ":root:not([data-docs=on]) :is(.ui-note" in hidden and ".dock-title" in hidden and "clip:rect(0,0,0,0)" in hidden
+    assert "keys type as usual" not in (UI / "academy.js").read_text()
+    for owner in ("creative-dock.js", "keyboard-panel.js", "overdub.js"):
+        source = code(owner)
+        assert "function say(text, isAlert = false)" in source, owner
+        assert "'alert' : 'ui-note'" in source or "classList.toggle('ui-note', !alert)" in source, owner

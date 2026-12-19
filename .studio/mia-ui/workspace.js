@@ -76,10 +76,10 @@ export function mixer(detail, review) {
         <details><summary>Production effects</summary>${json(track.effects)}</details>`}
       ${file?button(icon('play')+' Audition stem','render-media',JSON.stringify({run:render.run,file,revision:render.revision})):''}</article>`;
   };
-  return `<section class="workspace-section"><h2>Production mix</h2><p class="quiet">Saved settings. Render again to hear production changes.</p>
+  return `<section class="workspace-section"><h2>Production mix</h2>
     <div class="channels">${tracks.map(t=>channel(t)).join('')}
     ${[...new Set([...tracks.map(t=>t.bus),...(p.vocal_ensembles||[]).map(group=>group.bus)])].map(bus=>channel({id:'bus-'+bus,name:bus},true)).join('')}</div>
-    ${!tracks.length?'<p class="empty">Add musical tracks to see their mix settings.</p>':''}</section>`;
+</section>`;
 }
 
 const abFile = r => r.audio.find(f=>f.group==='Masters'&&f.name.endsWith('.flac'))||r.audio.find(f=>f.group==='Masters'&&f.name.endsWith('.mp3'));

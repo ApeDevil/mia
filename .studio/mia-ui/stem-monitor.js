@@ -181,7 +181,7 @@ export async function loadStemSet(manifest, selected, signal) {
 const size=bytes=>(bytes/1048576).toFixed(1)+' MiB';
 export function monitorMarkup(state, detail, production) {
   const complete = production.renders.filter(render=>render.audio.some(file=>file.group==='Stems'&&!file.name.startsWith('bus-')));
-  if(!complete.length)return '<p class="empty">Render the project with track stems to use synchronized monitoring.</p>';
+  if(!complete.length)return '';
   // Offer the inspected set, else the header's current render, else any current one: never an outdated default.
   const run=render=>render.run??null;
   const header=complete.findIndex(render=>detail.current_candidate&&run(render)===(detail.current_candidate.run??null));

@@ -278,7 +278,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
   input = 'keyboard', audioClock = null, onVoice = () => {}, canRecord = () => true, live = null, songPlaces = () => null}) {
   const voice = input === 'microphone';
   const audio = audioClock || {context: () => keyboard.audioContext(), release: () => {}};
-  let detail = null, player = null, loaded = null, loading = null, message = '', host = null, level = 0, stopping = null, holding = false;
+  let detail = null, player = null, loaded = null, loading = null, message = '', alert = false, host = null, level = 0, stopping = null, holding = false;
   // The clock is released once a voice take that is still being collected has its last audio.
   const releaseClock = () => { if (stopping) void stopping.finally(() => { if (!player && !capture && !loading) audio.release(); }); else audio.release(); };
   const saved = preference('overdub', {}) || {};
@@ -346,7 +346,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
         if (!liveNow()) throw new Error(live?.reason() || 'the song cannot play live');
         player = createLivePlayer(live, {onEnded: ended, onMoved: moved});
         loaded = {key, id, label: 'Live song', source, revision, status, renderRevision, bytes: 0, duration: player.duration, project, timing: timingKey(p)};
-        message = 'The live song is ready: it plays on the clock the keys and the microphone use, with its metronome and count-in.';
+        say('The live song is ready: it plays on the clock the keys and the microphone use, with its metronome and count-in.');
         return loaded;
       }
       if (id === 'render') {
@@ -379,13 +379,13 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
       player.setClicks(settings.metronome || id === 'click');
       loaded = {key, id, label, source, revision, status, renderRevision, bytes, duration, project, timing: timingKey(p)};
       ensureInTransport();
-      message = `${label} is ready: ${bytes ? `${(bytes / 2 ** 20).toFixed(1)} MiB decoded · ` : ''}${clock(duration)}. ${voice ? 'It plays in the audio clock the microphone records in.' : "It plays in the Keyboard's audio clock."}`;
+      say(`${label} is ready: ${bytes ? `${(bytes / 2 ** 20).toFixed(1)} MiB decoded · ` : ''}${clock(duration)}. ${voice ? 'It plays in the audio clock the microphone records in.' : "It plays in the Keyboard's audio clock."}`);
       return loaded;
     })();
     loading = {key, promise, controller};
     paint();
     try { return await promise; }
-    catch (error) { if (error.name !== 'AbortError') message = `The song is not ready: ${error.message}. Nothing else plays in its place.`; release({quiet: true}); throw error; }
+    catch (error) { if (error.name !== 'AbortError') say(`The song is not ready: ${error.message}. Nothing else plays in its place.`, true); release({quiet: true}); throw error; }
     finally { if (loading?.promise === promise) loading = null; paint(); }
   }
   // The transport's deck: the shared transport, playhead and Stop control this player.
@@ -396,7 +396,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
       play: () => { if (capture) return; player.play(); paint(); },
       pause: () => { if (capture) stop({reason: 'Paused: the capture stopped and was kept.'}); else player.pause(); paint(); },
       // Moving the position while capturing would misplace the take: refused, and said so.
-      seek: value => { if (capture) { message = 'Stop the capture before moving the playhead: the take is placed by the song position.'; paint(); return; } player.seek(value); },
+      seek: value => { if (capture) { say('Stop the capture before moving the playhead: the take is placed by the song position.', true); paint(); return; } player.seek(value); },
       time: () => player ? player.songAt(player.ctx.currentTime) : 0,
       playing: () => Boolean(player?.playing()),
       volume: value => player?.volume(value),
@@ -424,14 +424,14 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     if (capture) stop({reason: 'Released: the capture stopped and was kept.'});
     if (player && transport.deckProbe?.()?.overdub) { holding = keepClock; try { transport.release(); } finally { holding = false; } }
     else { player?.close(); player = null; loaded = null; if (!capture && !keepClock) releaseClock(); }
-    if (!quiet) message = 'The song was released; its decoded audio is freed.';
+    if (!quiet) say('The song was released; its decoded audio is freed.');
     paint();
   }
   function moved() {
     if (capture) stop({reason: 'The song moved (a seek or a new range): the capture stopped there and was kept.'});
   }
   function ended() {
-    if (outlasting()) { message = 'The song ended; the microphone keeps recording until you stop.'; paint(); return; }
+    if (outlasting()) { say('The song ended; the microphone keeps recording until you stop.'); paint(); return; }
     if (capture) stop({reason: player?.live ? 'The song stopped: the capture stopped there and was kept.' : 'The song ended: the capture stopped there and was kept.'});
     preview = preview && {...preview, state: 'done'};
     transport.refresh?.();
@@ -472,8 +472,8 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
       applyLoop(range);
       preview = null;
       player.play({at: range.startSeconds});
-      message = range.loop ? `Looping bars ${map().label(range.start)}–${map().label(range.end)} · play along; nothing is recorded.` : `Playing from bar ${map().label(range.start)} · play along; nothing is recorded.`;
-    } catch (error) { if (error.name !== 'AbortError') message = `Play along did not start: ${error.message}`; }
+      say(range.loop ? `Looping bars ${map().label(range.start)}–${map().label(range.end)} · play along; nothing is recorded.` : `Playing from bar ${map().label(range.start)} · play along; nothing is recorded.`);
+    } catch (error) { if (error.name !== 'AbortError') say(`Play along did not start: ${error.message}`, true); }
     paint();
   }
   async function record() {
@@ -482,14 +482,14 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     if (voice) return recordVoice();
     let range;
     try { range = passage(); await load(); applyLoop(range); }
-    catch (error) { if (error.name !== 'AbortError') message = `Recording did not start: ${error.message}`; paint(); return; }
-    if (!range.loop && range.startSeconds >= player.duration - 0.05) { message = 'The insertion point lies after the end of the song audio: choose an earlier point.'; paint(); return; }
+    catch (error) { if (error.name !== 'AbortError') say(`Recording did not start: ${error.message}`, true); paint(); return; }
+    if (!range.loop && range.startSeconds >= player.duration - 0.05) { say('The insertion point lies after the end of the song audio: choose an earlier point.', true); paint(); return; }
     preview = null;
     const count = countInPlan(map(), range.start, countBars());
     const ctx = player.ctx;
     let start;
     try { start = player.play({at: range.startSeconds, count}); }
-    catch (error) { message = `Recording did not start: ${error.message}`; paint(); return; }
+    catch (error) { say(`Recording did not start: ${error.message}`, true); paint(); return; }
     const events = [], alignment = {methods: {}, delay: [], handled: [], estimate: []};
     // Notes already sounding when Record is pressed count as pressed before the start.
     for (const note of keyboard.sounding().notes) events.push({type: 'on', id: note.id, key: note.key, velocity: note.velocity, t: -count.seconds - OVERDUB.lead});
@@ -509,7 +509,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     capture = {state: count.seconds ? 'count-in' : 'recording', passage: range, start, events, untap, alignment, count, project: projectId(), revision: detail.revision,
       source: loaded.label, sourceStatus: loaded.status, timing: timingKey(detail.project), anchor: range.start};
     keyboard.lock('Recording against the song: stop it first (the sound and the free capture are locked meanwhile).');
-    message = count.seconds ? `Count-in: ${countBars()} bar${countBars() === 1 ? '' : 's'}, then recording from bar ${map().label(range.start)}.` : `Recording from bar ${map().label(range.start)}.`;
+    say(count.seconds ? `Count-in: ${countBars()} bar${countBars() === 1 ? '' : 's'}, then recording from bar ${map().label(range.start)}.` : `Recording from bar ${map().label(range.start)}.`);
     tick();
     paint();
   }
@@ -517,16 +517,16 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
   // song (after the count-in) and record until Stop, the song end, the pass or take limit, or a device failure.
   async function recordVoice() {
     const support = microphoneSupport();
-    if (!support.ok) { message = `Recording did not start: ${support.reason}`; paint(); return; }
+    if (!support.ok) { say(`Recording did not start: ${support.reason}`, true); paint(); return; }
     let range;
     try { range = passage(); await load(); applyLoop(range); }
-    catch (error) { if (error.name !== 'AbortError') message = `Recording did not start: ${error.message}`; paint(); return; }
-    if (!range.loop && range.startSeconds >= player.duration - 0.05) { message = 'The insertion point lies after the end of the song audio: choose an earlier point.'; paint(); return; }
+    catch (error) { if (error.name !== 'AbortError') say(`Recording did not start: ${error.message}`, true); paint(); return; }
+    if (!range.loop && range.startSeconds >= player.duration - 0.05) { say('The insertion point lies after the end of the song audio: choose an earlier point.', true); paint(); return; }
     preview = null;
     const count = countInPlan(map(), range.start, countBars());
     const pending = {kind: 'voice', state: 'requesting', project: projectId(), events: []};
     capture = pending; level = 0;
-    message = 'Waiting for the microphone (the browser may ask for permission)…';
+    say('Waiting for the microphone (the browser may ask for permission)…');
     paint();
     let session = null;
     try {
@@ -536,7 +536,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
       const ready = await Promise.race([session.ready.then(() => true), new Promise(resolve => setTimeout(() => resolve(false), VOICE.ready * 1000))]);
       if (!ready) { session.cancel(); throw new Error(`The microphone delivered no audio within ${VOICE.ready} s. Check the input, then record again.`); }
     } catch (error) {
-      if (capture === pending) { capture = null; message = `Recording did not start: ${captureMessage(error)} The song was not started.`; }
+      if (capture === pending) { capture = null; say(`Recording did not start: ${captureMessage(error)} The song was not started.`, true); }
       paint();
       return;
     }
@@ -544,10 +544,10 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     if (capture !== pending || !player) { session.cancel(); return; }
     let start;
     try { start = player.play({at: range.startSeconds, count}); }
-    catch (error) { session.cancel(); capture = null; message = `Recording did not start: ${error.message} The microphone was closed; nothing was recorded.`; paint(); return; }
+    catch (error) { session.cancel(); capture = null; say(`Recording did not start: ${error.message} The microphone was closed; nothing was recorded.`, true); paint(); return; }
     capture = {kind: 'voice', state: count.seconds ? 'count-in' : 'recording', passage: range, start, session, events: [], count, project: projectId(), revision: detail.revision,
       source: loaded.label, sourceStatus: loaded.status, timing: timingKey(detail.project), anchor: range.start, device: session.device};
-    message = count.seconds ? `Count-in: ${countBars()} bar${countBars() === 1 ? '' : 's'}, then recording the microphone from bar ${map().label(range.start)}.` : `Recording the microphone from bar ${map().label(range.start)}.`;
+    say(count.seconds ? `Count-in: ${countBars()} bar${countBars() === 1 ? '' : 's'}, then recording the microphone from bar ${map().label(range.start)}.` : `Recording the microphone from bar ${map().label(range.start)}.`);
     tick();
     paint();
   }
@@ -564,7 +564,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     const current = capture;
     capture = null;
     clearTimeout(ticker);
-    if (current.state === 'requesting') { message = reason || 'Cancelled before recording started: nothing was recorded.'; paint(); return; }
+    if (current.state === 'requesting') { say(reason || 'Cancelled before recording started: nothing was recorded.'); paint(); return; }
     const ctx = player?.ctx;
     const stopAt = ctx ? ctx.currentTime - current.start : 0;
     if (!fromClose) player?.pause();
@@ -575,16 +575,16 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
       take = ended?.take || await current.session.stop();
     } catch (error) {
       current.session.cancel?.();
-      message = `${error.message.replace(/ The take was discarded\.$/, '')} The take was discarded; nothing was kept.`;
+      say(`${error.message.replace(/ The take was discarded\.$/, '')} The take was discarded; nothing was kept.`, true);
       paint();
       return;
     }
-    if (stopAt <= 0) { message = 'Stopped during the count-in: nothing was recorded.'; paint(); return; }
+    if (stopAt <= 0) { say('Stopped during the count-in: nothing was recorded.'); paint(); return; }
     const compensation = voiceCompensation({baseLatency: ctx?.baseLatency, outputLatency: ctx?.outputLatency, inputLatency: current.session.inputLatency});
     const result = {take, passage: current.passage, origin: current.start, stop: stopAt, compensation, project: current.project, revision: current.revision,
       timing: current.timing, source: current.source, sourceStatus: current.sourceStatus, countIn: current.count.seconds, device: current.device, serial: Date.now(),
       context: {rate: ctx?.sampleRate, base: ctx?.baseLatency ?? null, output: Number.isFinite(ctx?.outputLatency) ? ctx.outputLatency : null}};
-    message = `${reason ? reason + ' ' : ''}Recorded ${take.frames ? (take.frames / take.sampleRate).toFixed(1) : 0} s against the song.`;
+    say(`${reason ? reason + ' ' : ''}Recorded ${take.frames ? (take.frames / take.sampleRate).toFixed(1) : 0} s against the song.`);
     paint();
     onVoice(result);
   }
@@ -594,7 +594,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     clearTimeout(ticker);
     if (!capture || !player || capture.state === 'requesting') return;
     const t = player.ctx.currentTime - capture.start;
-    if (capture.state === 'count-in' && t >= 0) { capture.state = 'recording'; message = `Recording ${voice ? 'the microphone ' : ''}from bar ${map().label(capture.passage.start)}.`; paint(); }
+    if (capture.state === 'count-in' && t >= 0) { capture.state = 'recording'; say(`Recording ${voice ? 'the microphone ' : ''}from bar ${map().label(capture.passage.start)}.`); paint(); }
     const range = capture.passage;
     if (range.loop && t >= OVERDUB.passes * range.seconds) { stop({reason: `The capture stopped after ${OVERDUB.passes} passes, its limit.`}); return; }
     if (!range.loop && player.live && t >= range.seconds && !outlasting()) { stop({reason: 'The passage ended: the capture stopped there and was kept.'}); return; }
@@ -607,7 +607,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
   // Stop: the capture ends at the position heard now; held notes end there. The passes are kept for this project.
   function stop({reason = '', fromClose = false} = {}) {
     if (capture?.kind === 'voice') { void stopVoice({reason, fromClose}); return; }
-    if (!capture) { if (player?.playing()) { player.pause(); transport.refresh?.(); message = 'Stopped.'; paint(); } return; }
+    if (!capture) { if (player?.playing()) { player.pause(); transport.refresh?.(); say('Stopped.'); paint(); } return; }
     const current = capture;
     capture = null;
     clearTimeout(ticker);
@@ -618,7 +618,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     const stopAt = ctx ? heardAt(now, {stamp: ctx.getOutputTimestamp?.(), now, currentTime: ctx.currentTime, baseLatency: ctx.baseLatency, outputLatency: ctx.outputLatency}).context - current.start : 0;
     if (!fromClose) player?.pause();
     transport.refresh?.();
-    if (stopAt <= 0) { message = 'Stopped during the count-in: nothing was recorded.'; paint(); return; }
+    if (stopAt <= 0) { say('Stopped during the count-in: nothing was recorded.'); paint(); return; }
     const offset = settings.offset / 1000;
     const split = splitPasses(current.events, {passage: current.passage, stop: Math.min(stopAt, current.passage.loop ? Infinity : current.passage.seconds), offset});
     const a = current.alignment;
@@ -630,11 +630,11 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
       countIn: split.countIn, empty: split.empty, dropped: split.dropped, truncated: split.truncated,
       start: current.start,          // the context time at which the passage start was rendered (evidence)
     };
-    if (!split.passes.length) { message = `${reason ? reason + ' ' : ''}No notes were played${split.countIn ? ` after the count-in (${split.countIn} ended during it)` : ''}; nothing was kept.`; paint(); return; }
+    if (!split.passes.length) { say(`${reason ? reason + ' ' : ''}No notes were played${split.countIn ? ` after the count-in (${split.countIn} ended during it)` : ''}; nothing was kept.`); paint(); return; }
     const sound = keyboard.sound;
     const result = {passes: split.passes, chosen: null, report, passage: current.passage, project: current.project, revision: current.revision, timing: current.timing, sound, serial: Date.now()};
     results.set(current.project, result);
-    message = `${reason ? reason + ' ' : ''}Captured ${split.passes.length} pass${split.passes.length === 1 ? '' : 'es'} against the song.`;
+    say(`${reason ? reason + ' ' : ''}Captured ${split.passes.length} pass${split.passes.length === 1 ? '' : 'es'} against the song.`);
     use(defaultPass(split.passes));
     paint();
   }
@@ -650,12 +650,12 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
       report: {synchronized: true, pass: index + 1, complete: pass.complete, carried: pass.carried, clamped: pass.clamped, countIn: r.countIn},
       text: `Using pass ${index + 1}${pass.complete ? '' : ' (partial)'}: ${pass.notes} notes from bar ${map().label(result.passage.start)}, placed by what you heard. Edit, vary or add them below; nothing is written yet.`},
       {onAdopted: () => { result.chosen = index; paint(); }});
-    if (!applied) message = 'The Keyboard asks before the edited capture is replaced.';
+    if (!applied) say('The Keyboard asks before the edited capture is replaced.');
     paint();
   }
   function discardPasses() {
     results.delete(projectId());
-    message = 'The passes were discarded. The capture in the Keyboard stays until you discard or replace it.';
+    say('The passes were discarded. The capture in the Keyboard stays until you discard or replace it.');
     paint();
   }
   // Preview with the song: the current draft rendered offline with its sound (the Keyboard's own preview renderer) and
@@ -663,10 +663,10 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
   async function previewWithSong() {
     if (capture) return;
     const draft = keyboard.draft(), captured = keyboard.probe.capture();
-    if (!draft || draft.state !== 'ready' || !captured?.notes.length) { message = 'Capture or choose a pass first.'; paint(); return; }
+    if (!draft || draft.state !== 'ready' || !captured?.notes.length) { say('Capture or choose a pass first.', true); paint(); return; }
     const identity = keyboard.captureSound?.() || null;
     const sound = keyboard.soundFor(identity);
-    if (!sound?.ready) { message = `${identity?.name || 'The captured sound'} is not prepared in this page: choose it in the Keyboard again to preview.`; paint(); return; }
+    if (!sound?.ready) { say(`${identity?.name || 'The captured sound'} is not prepared in this page: choose it in the Keyboard again to preview.`, true); paint(); return; }
     preview = {state: 'rendering'};
     paint();
     try {
@@ -681,8 +681,8 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
       player.setLoop(null);
       player.play({at, until: ctx.currentTime + OVERDUB.lead + rendered.duration + 0.3, with: [{buffer, at}]});
       preview = {state: 'playing', seconds: rendered.duration};
-      message = `Previewing the draft with ${loaded.label.toLowerCase()} from bar ${map().label(draft.anchor)} (the draft reconstructed with ${sound.identity.name}).`;
-    } catch (error) { preview = {state: 'error', error: error.message}; if (error.name !== 'AbortError') message = `The preview did not start: ${error.message}`; }
+      say(`Previewing the draft with ${loaded.label.toLowerCase()} from bar ${map().label(draft.anchor)} (the draft reconstructed with ${sound.identity.name}).`);
+    } catch (error) { preview = {state: 'error', error: error.message}; if (error.name !== 'AbortError') say(`The preview did not start: ${error.message}`, true); }
     paint();
   }
 
@@ -701,12 +701,12 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
       player.setLoop(null);
       player.play({at: from, until: ctx.currentTime + OVERDUB.lead + (seconds - from) + buffer.duration + 0.3, with: [{buffer, at: seconds}]});
       preview = {state: 'playing', seconds: buffer.duration, at};
-      message = `Playing ${label} with ${loaded.label.toLowerCase()} from bar ${map().label(at)}, one bar of the song before it.`;
+      say(`Playing ${label} with ${loaded.label.toLowerCase()} from bar ${map().label(at)}, one bar of the song before it.`);
       paint();
       return true;
     } catch (error) {
       preview = {state: 'error', error: error.message};
-      if (error.name !== 'AbortError') message = `Listening with the song did not start: ${error.message}`;
+      if (error.name !== 'AbortError') say(`Listening with the song did not start: ${error.message}`, true);
       paint();
       return false;
     }
@@ -741,25 +741,24 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
         ${loaded ? `<span class="badge ${sourceState}" data-overdub-source="${escape(loaded.id)}" title="${escape(loaded.label)}">${escape(loaded.status === 'compatible' ? 'Outdated · same timing' : loaded.id === 'click' ? 'Click' : loaded.id === 'song' ? 'Live' : 'Current')}</span>
           <button type="button" class="icon-only" data-overdub="release" ${recording ? 'disabled' : ''} aria-label="Release the song" title="Release the song (frees its decoded audio)">${icon('silence')}</button>` : ''}
       </div>
-      <p class="overdub-status muted" role="status" data-overdub-status>${escape(statusText(state, stateText, loopText))}</p>
-      ${voice ? `<p class="quiet overdub-note" data-overdub-headphones>${icon('microphone')} Use headphones: the microphone records what reaches it, including the song from speakers, and Mia does not remove it. The microphone is recorded on its own, never the song or the click, and is never played back.</p>` : ''}
-      ${noRender && !loaded ? `<p class="quiet overdub-note" data-overdub-norender>${detail.newest_render ? 'The project has no current render. Its newest render can accompany you only when its timing matches (it is checked when you choose it).' : 'The project has no render yet.'}
-        Render the project to hear the song while you ${voice ? 'sing' : 'play'}, practise against the click, or ${voice ? 'record a free take without the song below' : 'use Capture for a free take without the song'}.
-        <button type="button" data-action="render-project">${icon('render')}<span class="label-text">Render the project</span></button></p>` : ''}
+      <p class="overdub-status muted" role="status" data-overdub-status><span data-overdub-state-text>${escape(statusText(state, stateText, loopText))}</span>
+        <span class="${alert ? 'alert' : 'ui-note'}" data-overdub-message>${escape(message)}</span></p>
+      ${noRender && !loaded ? `<p class="overdub-note" data-overdub-norender><button type="button" data-action="render-project" title="${detail.newest_render ? 'No current render: render to hear the song while you play' : 'No render yet: render to hear the song while you play'}">${icon('render')}<span class="label-text">Render the project</span></button></p>` : ''}
       ${result && !voice ? passesView(result) : ''}`;
   }
   function statusText(state, stateText, loopText) {
     if (capture) {
       const t = player ? player.ctx.currentTime - capture.start : 0;
       const range = capture.passage;
-      if (capture.state === 'requesting') return message;
-      if (capture.state === 'count-in') return `Counting in · ${Math.max(0, -t).toFixed(1)} s · ${message}`;
+      if (capture.state === 'requesting') return 'Waiting for the microphone';
+      if (capture.state === 'count-in') return `Counting in · ${Math.max(0, -t).toFixed(1)} s`;
       if (voice) return `Recording the microphone${range.loop ? ` · pass ${Math.floor(t / range.seconds) + 1} of up to ${OVERDUB.passes}` : ''} · ${Math.max(0, t).toFixed(1)} of ${TAKE_LIMIT_SECONDS} s${loopText ? ` · ${loopText}` : ''}${capture.device ? ` · ${capture.device}` : ''}`;
       const pass = range.loop ? Math.floor(t / range.seconds) + 1 : 1;
       return `Recording${range.loop ? ` pass ${pass} of up to ${OVERDUB.passes}` : ''} · ${Math.max(0, t).toFixed(1)} s · ${capture.events.filter(e => e.type === 'on').length} notes${loopText ? ` · ${loopText}` : ''}`;
     }
-    return `${stateText}${loaded ? ` · ${loaded.label}` : ''}${loopText ? ` · loop ${loopText}` : ''}${message ? ` · ${message}` : ''}`;
+    return `${stateText}${loaded ? ` · ${loaded.label}` : ''}${loopText ? ` · loop ${loopText}` : ''}`;
   }
+  function say(text, isAlert = false) { message = text; alert = isAlert; }
   function passesView(result) {
     const r = result.report;
     const align = `Placed by ${r.method}; measured output delay ${ms(r.delay.median)} (largest ${ms(r.delay.max)}), event handling ${ms(r.handled.median)}, difference to the reported-latency estimate ${ms(r.estimate.median)}${r.output != null ? `; browser output latency ${ms(r.output)}` : ''}${r.base != null ? `, buffer ${ms(r.base)}` : ''}${r.offset ? `; offset ${r.offset > 0 ? '+' : ''}${r.offset} ms applied` : ''}. Keyboard and device latency beyond what the browser reports is not measured.`;
@@ -774,7 +773,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
       <details class="overdub-alignment"><summary>Timing</summary><p class="quiet" data-overdub-alignment>${escape(align)}${notes ? ` ${escape(notes)}.` : ''}</p></details></div>`;
   }
   function paintStatus() {
-    const box = host?.querySelector('[data-overdub-status]');
+    const box = host?.querySelector('[data-overdub-state-text]');
     if (!box) return;
     const state = capture ? capture.state : player?.playing() ? 'playing' : loaded ? 'ready' : 'idle';
     box.textContent = statusText(state, {idle: 'Ready to load', ready: 'Stopped', playing: 'Playing along'}[state] || '', '');
@@ -803,7 +802,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
   function onChangeEvent(event) {
     const {name, value, checked} = event.target;
     if (!name?.startsWith('overdub-')) return;
-    if (name === 'overdub-source') { settings.source = value; remembered(); if (loaded && loaded.id !== value) release({quiet: true}); message = ''; }
+    if (name === 'overdub-source') { settings.source = value; remembered(); if (loaded && loaded.id !== value) release({quiet: true}); say(''); }
     if (name === 'overdub-loop') settings.loop = checked;
     if (name === 'overdub-bars') settings.bars = Number(value);
     if (name === 'overdub-count') { if (liveSource()) live.setCountIn(Number(value)); else settings.countIn = Number(value); }
@@ -811,7 +810,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     if (name === 'overdub-offset') settings.offset = Math.max(-OVERDUB.offset, Math.min(OVERDUB.offset, Math.round(Number(value) || 0)));
     remembered();
     if ((name === 'overdub-loop' || name === 'overdub-bars') && player?.playing() && !capture) {
-      try { applyLoop(passage()); } catch (error) { message = error.message; }
+      try { applyLoop(passage()); } catch (error) { say(error.message, true); }
     }
     paint();
   }
@@ -835,7 +834,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
         const text = 'The composition changed, so the loaded song may no longer match it: it was released. Choose Play along or Record to load it again.';
         if (capture) stop({reason: 'The composition changed during the capture: it stopped and was kept.'});
         release({quiet: true});
-        message = text;
+        say(text);
       }
       paint();
     },

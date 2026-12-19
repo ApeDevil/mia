@@ -1138,8 +1138,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
         <button type="button" class="icon-only beat-compare-close" data-beat="details" data-ring="${i}" aria-label="${escape(`Close the details of Part ${i + 1}`)}" title="Close (Esc)">${icon('close')}</button></h3>
       <p class="beat-setting beat-part-rhythm" data-beat-part-rhythm><span class="beat-setting-name">Rhythm</span><span class="beat-pattern-cells" aria-hidden="true">${r.cells.map(cell => `<i data-cell="${cell}"></i>`).join('')}</span><span class="beat-part-text">${escape(describeRing(r))}</span></p>
       <p class="beat-setting" data-beat-part-steps><span class="beat-setting-name">Steps</span><span class="beat-part-text">${r.steps} · ${division}</span></p>
-      <p class="beat-setting beat-part-plays" data-beat-part-plays><span class="beat-setting-name">Plays</span><span class="beat-part-text">${escape(playsOn(r, i))}</span></p>
-      <p class="beat-setting beat-part-mix" data-beat-part-mix><span class="beat-setting-name">Mix</span><span class="beat-part-text">${escape(mixNote(r))}</span></p>
+      <p class="beat-setting beat-part-plays" data-beat-part-plays><span class="beat-setting-name">Plays</span><span class="beat-part-text">${playsOn(r, i)}</span></p>
+      <p class="beat-setting beat-part-mix ${origins.get(r.id) ? '' : 'ui-note'}" data-beat-part-mix><span class="beat-setting-name">Mix</span><span class="beat-part-text">${escape(mixNote(r))}</span></p>
       ${stepped}</section>`;
   }
   const detailsButton = (i, text = '') => `<button type="button" class="beat-details-open${text ? '' : ' icon-only'}" data-beat="details" data-ring="${i}" aria-expanded="${details === value.rings[i]?.id}" aria-label="${escape(`Details of Part ${i + 1}`)}" title="${escape(`What Part ${i + 1} is, and where its selected step falls`)}">${icon('list')}${text ? `<span class="label-text">${escape(text)}</span>` : ''}</button>`;
@@ -1222,9 +1222,9 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   const trackName = id => detail.project.tracks?.find(track => track.id === id)?.name || id;
   function playsOn(r, index) {
     const placed = origins.get(r.id), chosen = !placed && chosenTrack(r, index), item = soundItem(choices.get(r.id));
-    if (placed) return `Track ${trackName(placed.track)} (placed)`;
-    if (chosen) return `Track ${trackName(chosen)}`;
-    return item?.graph ? `a new percussion Track playing ${item.name}, once added` : `${item ? item.name : 'the Click'}, in this audition only`;
+    if (placed) return escape(`Track ${trackName(placed.track)} (placed)`);
+    if (chosen) return escape(`Track ${trackName(chosen)}`);
+    return item?.graph ? escape(`a new percussion Track playing ${item.name}, once added`) : `${escape(item ? item.name : 'the Click')}<span class="ui-note">, in this audition only</span>`;
   }
   // The rhythm carries no level or pan of its own: loudness is each stroke's velocity, and level and pan belong to the
   // Track the Part plays on.
@@ -1329,15 +1329,15 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   const ringList = indices => indices.map(i => `Part ${i + 1}`).join(indices.length === 2 ? ' and ' : ', ');
   function missingMarkup({index, plays, offer}) {
     const loading = !library && !libraryError;
-    return `<p class="beat-missing" data-beat-missing="${index}">${icon('warn')}<span>Plays ${escape(plays)}, which sounds only in this audition.${loading ? ' Listing the percussion sounds…' : offer ? '' : ' No percussion Sound Object yet: make one in Sound Lab, or choose a percussion Track.'}</span>
+    return `<p class="beat-missing" data-beat-missing="${index}">${icon('warn')}<span class="ui-note">Plays ${escape(plays)}, which sounds only in this audition.${loading ? ' Listing the percussion sounds…' : offer ? '' : ' No percussion Sound Object yet: make one in Sound Lab, or choose a percussion Track.'}</span>
       ${offer ? `<button type="button" data-beat="use-sound" data-ring="${index}" data-value="${escape(offer.id)}" title="${escape(`Part ${index + 1} plays ${offer.name} and becomes a new percussion Track`)}">${icon(offer.kind.glyph)}<span class="label-text">Use ${escape(offer.name)}</span></button>` : ''}
       <button type="button" data-beat="choose-sound" data-ring="${index}" title="${escape(`Open the sound list of Part ${index + 1}`)}">${icon('list')}<span class="label-text">Choose a sound</span></button></p>`;
   }
   // Draft or placed: the Parts are only in this page until Add, then they are the song's Clips.
   function stateMarkup(start) {
     return editing
-      ? `<p class="beat-state placed" data-beat-state="placed">${icon('pin')}<span><strong>Placed</strong> · in the song at ${escape(where(start))}; Update writes it again.</span></p>`
-      : `<p class="beat-state draft" data-beat-state="draft">${icon('preview')}<span><strong>Draft</strong> · only in this page; Play auditions it, Add puts it in the song.</span></p>`;
+      ? `<p class="beat-state placed" data-beat-state="placed">${icon('pin')}<span><strong>Placed</strong><span class="ui-note"> · in the song at ${escape(where(start))}; Update writes it again.</span></span></p>`
+      : `<p class="beat-state draft" data-beat-state="draft">${icon('preview')}<span><strong>Draft</strong><span class="ui-note"> · only in this page; Play auditions it, Add puts it in the song.</span></span></p>`;
   }
   function arrangeMarkup() {
     if (!writable()) return `<section class="beat-arrange" data-beat-arrange aria-label="Add to Studio"><h3 class="beat-heading">Timeline</h3><p class="muted">${detail.protected ? 'This reference project is protected: the rhythm can be played here but not added.' : 'Adding a rhythm needs a v2 composition.'}</p></section>`;
@@ -1373,8 +1373,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       ${stateMarkup(start)}
       <p class="beat-arrange-where" data-beat-placement>${icon('pin')}<span>${editing ? `Editing the rhythm placed at ${escape(where(start))}` : `From ${escape(where(start))} to ${escape(where(reach.end))} · ${c.bars} bar${c.bars === 1 ? '' : 's'} of ${escape(c.signature)}${repeats === 1 ? '' : ` × ${repeats}`}`}</span></p>
       ${songEnd}
-      ${rows ? `<ul class="beat-targets">${rows}</ul>` : '<p class="muted">Strike a step to add the rhythm.</p>'}
-      ${blocked ? `<p class="beat-blocked" id="beat-blocked" data-beat-blocked>${escape(blocked)}</p>` : ''}
+      ${rows ? `<ul class="beat-targets">${rows}</ul>` : '<p class="muted ui-note">Strike a step to add the rhythm.</p>'}
+      ${blocked ? `<p class="beat-blocked ui-note" id="beat-blocked" data-beat-blocked>${escape(blocked)}</p>` : ''}
       <div class="beat-arrange-actions">${actions}</div>${done}</section>`;
   }
   function paintTransport() {

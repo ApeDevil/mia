@@ -123,9 +123,8 @@ export function resourcesMarkup(project, items, {escape, icon, track = null, bea
       ${section.kind === 'pattern' ? patternForm : ''}</details>`).join('');
   const shared = `<details class="resource-section" data-resource-section="shared">
       <summary>${icon('library')}<span>Shared</span></summary>
-      <p class="quiet">Reusable resources live in the Library; promote one there to use it across projects.</p>
       <div class="resource-shared">${SHARED_RESOURCES.map(entry => `<button type="button" data-action="resource-kind" data-value="${entry.kind}" title="Open ${entry.label} in the Library">${icon(entry.glyph)}<span class="label-text">${entry.label}</span></button>`).join('')}</div></details>`;
-  const hint = editable ? `<p class="resource-target quiet" id="resource-target">Drag onto a Track, or use the buttons: they place at ${escape(placeTarget(project, {track, beat}))}.</p>`
+  const hint = editable ? `<p class="resource-target quiet ui-note" id="resource-target">Drag onto a Track, or use the buttons: they place at ${escape(placeTarget(project, {track, beat}))}.</p>`
     : '<p class="resource-target quiet" id="resource-target">This song is read-only: browse its resources here.</p>';
   return hint + sections + shared;
 }

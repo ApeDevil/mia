@@ -397,8 +397,6 @@ export function createAcademy({op}) {
         <span class="kb-device" title="${escape(layout.origin || '')}">${icon('keys')}<span class="label-text" data-ac-layout>LYNXtone · ${escape(layout.name)}</span></span>
         <span class="quiet">${escape(mapped.scale.name)} from ${escape(noteName(12 * (settings.right + 1) + settings.root, mapped.flats).replace(/\d+$/, ''))} · reference tone</span>
       </div>
-      <p class="kb-mode-note muted ${enabled ? 'on' : ''}">${enabled ? '<strong>Musical keys are on.</strong> Esc leaves; text fields and Ctrl/Alt/⌘ shortcuts keep working.'
-        : 'Musical keys are off: keys type as usual. Turn them on, or click and hold a key below.'}</p>
       ${playableKeys({diagram: diagram(), classes: 'ac-keys', attrs: `tabindex="0" data-ac-surface aria-label="Musical keyboard: ${escape(layout.name)}"`, axisAttrs: 'data-ac-axis'})}
       <ul class="ac-legend" aria-label="What the marks mean">
         <li><svg viewBox="0 0 14 14" aria-hidden="true"><circle class="ac-mark-demo" cx="7" cy="7" r="4.5"/></svg>Sounding in a demonstration</li>

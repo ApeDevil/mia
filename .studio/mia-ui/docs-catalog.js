@@ -7,7 +7,8 @@ export const DOCS = Object.freeze({
 
   'destination.projects': {title: 'Projects', text: [
     'The starting workspace: every project in the creative workspace, with its title, kind and revision. Open one to make it the active project for Studio, Lab and Masters.',
-    'The creative workspace lives outside the application; its location is shown under the projects.'], see: ['header.new-project', 'project.select']},
+    'The creative workspace lives outside the application; its location is shown under the projects.',
+    'Give a project a title and start composing.'], see: ['header.new-project', 'project.select']},
   'destination.studio': {title: 'Studio', text: [
     'The workspace of the active project. Its Timeline arranges the song: Sections along the ruler, Tracks down the side and the Clips placed on them. The Clip Editor, the creative tools and the Mixer open under the Timeline; Review and the selection open beside it.',
     'Every edit is applied to the exact current revision and validated; undo and redo create new validated revisions.'],
@@ -16,7 +17,8 @@ export const DOCS = Object.freeze({
     'Reusable resources: Sound Objects, Primitives and voices, shown as a grid, an Atlas of measured features or a Matrix of morphology against frequency bands.'],
     see: ['library.matrix', 'project.select']},
   'destination.lab': {title: 'Lab', text: [
-    'Where material is made: Experiments render sound variations, Sound Lab builds parametric graphs and Sample Lab records, imports and edits audio in page-local lanes.'],
+    'Where material is made: Experiments render sound variations, Sound Lab builds parametric graphs and Sample Lab records, imports and edits audio in page-local lanes.',
+    'Sound Lab edits the synthesis parameters of a sound you choose with Browse sounds.'],
     see: ['lab.lanes', 'soundlab.canvas']},
   'destination.academy': {title: 'Academy', text: [
     'Learn music by ear on your keyboard. Lessons need no project and never touch one; progress stays in this browser.'],
@@ -67,7 +69,8 @@ export const DOCS = Object.freeze({
   'song.mix': {title: 'Live mix and Preview', text: [
     'Temporary listening on the live song, while it keeps playing: Mute, Solo and a volume trim per Track (the Mixer’s Live song rows and the Track headers), and Preview.',
     'Preview (P) hears the selected Clip alone, looped as the selection, or the selected Track alone; P again or Restore mix puts back the mix and what Play covered. Preview in a Mixer row hears that Track alone.',
-    'Nothing here is saved: the song, its renders and its saved mix stay as they are. Saved gain and pan are the Track mix in the inspector.'],
+    'Nothing here is saved: the song, its renders and its saved mix stay as they are. Saved gain and pan are the Track mix in the inspector.',
+    'With stems loaded, the Track headers monitor the stems and the Live song rows act on the live song.'],
     see: ['studio.track-monitor', 'song.range', 'studio.mixer']},
   'song.record': {title: 'Record, metronome and count-in', text: [
     'Arm a Track with the record button in its header: it opens LYNXtone for an instrument Track or Voice for an audio Track. Record (R) in the song transport then counts in and records against the live song from the insertion point; Record again stops and keeps the take. Nothing is written until you Add or place it, and Undo removes it again as a new revision.',
@@ -125,7 +128,8 @@ export const DOCS = Object.freeze({
     'The live peak of the Track\'s stem after its monitor controls, while the Mixer plays the stems of a render. It is empty while nothing is monitored and faint when the loaded render has no stem of the Track.']},
   'studio.mixer': {title: 'Mixer', text: [
     'The full Mixer opens under the Timeline, so the song, the transport and the selection stay in view. Monitor stems loads the stems of the chosen render on one clock; their Mute, Solo, gain and balance are temporary listening.',
-    'Saved mixing (the Track mix, or the selected Production\'s channels, buses and master) is applied only by its own Apply button as a new revision, and heard after the next render. Expand gives the whole centre to the Mixer; X opens or closes it.'], see: ['studio.track-monitor', 'stems.monitor', 'production.mixer']},
+    'Saved mixing (the Track mix, or the selected Production\'s channels, buses and master) is applied only by its own Apply button as a new revision, and heard after the next render. Expand gives the whole centre to the Mixer; X opens or closes it.',
+    'The Production mix shows the saved settings: render again to hear production changes. Add musical Tracks to see their mix settings.'], see: ['studio.track-monitor', 'stems.monitor', 'production.mixer']},
   'studio.review': {title: 'Review', text: [
     'Shows the review of this project in the inspector beside the song: the render state with its checks (validation, loudness, true peak, targets, realizations, charts and files), every render with Play, A and B for comparison and Stems, the render jobs, retained performances, Realization, retained evidence, annotations, preview storage and sessions.',
     'Selecting a Clip, Track or Section shows the selection again; V or Review switches back. Playing a render, comparing and loading stems are temporary listening; only Use in production and Stop using the selected take change the project, as revision-checked edits.'],
@@ -143,7 +147,8 @@ export const DOCS = Object.freeze({
     'It is drawn only for audio whose timing is verified against the open composition: the current render, or an outdated one with the same timing (shown faint). A render with different or unverifiable timing says so instead of drawing a level that would not line up.'],
     see: ['understanding.overlay', 'studio.playhead']},
   'studio.inspector': {title: 'Inspector', text: ['Shows and edits what is selected: a Section, Track, Clip, Pattern, tempo or meter point. With nothing selected it shows Song settings: the song facts, tempo and meter.']},
-  'studio.resources': {title: 'Resources', text: ['The song’s Instruments, the project’s recordings and Samples, and its Patterns, beside the Timeline on the left. Drag one onto a Track that accepts it (dashed while dragging): a Pattern places a Clip, a Sample adds an Audio Clip, an Instrument plays on that Track. Each row’s + does the same at the insertion point on the selected Track, or makes a new Track. Esc or a drop elsewhere changes nothing; every placement is one revision and one Undo.', 'Shared opens the reusable resources of the Library. v2 compositions only.']},
+  'studio.resources': {title: 'Resources', text: ['The song’s Instruments, the project’s recordings and Samples, and its Patterns, beside the Timeline on the left. Drag one onto a Track that accepts it (dashed while dragging): a Pattern places a Clip, a Sample adds an Audio Clip, an Instrument plays on that Track. Each row’s + does the same at the insertion point on the selected Track, or makes a new Track. Esc or a drop elsewhere changes nothing; every placement is one revision and one Undo.', 'Shared opens the reusable resources of the Library. v2 compositions only.',
+    'Reusable resources live in the Library; promote one there to use it across projects.']},
   'studio.revision': {title: 'Creative revision', text: [
     'The number of the composition revision you are editing. Every validated edit, undo and redo makes a new revision; renders and analyses name the revision they came from.']},
   'studio.render-state': {title: 'Render state', text: [
@@ -158,7 +163,8 @@ export const DOCS = Object.freeze({
     see: ['song.record', 'dock.keyboard', 'dock.microphone', 'shortcuts']},
   'studio.undo': {title: 'Undo and redo', text: ['Undo and redo create new validated revisions from the exact current one; nothing is erased from the history.']},
   'studio.snap': {title: 'Snap', text: ['The grid that moves and new events align to, in beats or triplets. Hold Alt while dragging to bypass it.']},
-  'studio.detail-editor': {title: 'Clip Editor', text: ['Its tab in the Tools row opens the editor for the selected Pattern, Clip, vocal phrase or Audio Clip under the Timeline and collapses it again; Close in its heading or Esc inside it returns to the Clip.'], see: ['studio.edit-in-place', 'studio.tools']},
+  'studio.detail-editor': {title: 'Clip Editor', text: ['Its tab in the Tools row opens the editor for the selected Pattern, Clip, vocal phrase or Audio Clip under the Timeline and collapses it again; Close in its heading or Esc inside it returns to the Clip.',
+    'Select a Pattern or Clip to inspect its events.'], see: ['studio.edit-in-place', 'studio.tools']},
   'studio.tools': {title: 'Tools', text: [
     'One row above the bottom panel, always there: LYNXtone, Voice and Beat Maker make music; Clip Editor and Sample Lab edit it; the Mixer balances it. One panel shows at a time, in the tone of its tab.',
     'Click a tab to open its panel and again to collapse it into the row; drafts stay in this page. A tool folded to its bar shows a dot. Drag the line above the row, or focus it and use the arrow keys, to resize the panel. Double-click a tab, or press Shift+Enter on it, to give the panel the whole centre and again to restore the Timeline. Esc inside a panel collapses it once nothing inside it takes Esc first.'],
@@ -288,7 +294,8 @@ export const DOCS = Object.freeze({
   'production.jobs': {title: 'Production activity', text: ['Renders and other long jobs. A pulsing dot is running; a queued job starts when the one before it is done.']},
 
   'stems.monitor': {title: 'Stem monitor', text: [
-    'Post-track stems with monitor trim and stereo balance. The master has its own audio and processing. Everything here is temporary listening.']},
+    'Post-track stems with monitor trim and stereo balance. The master has its own audio and processing. Everything here is temporary listening.',
+    'Render the project with track stems to use synchronized monitoring.']},
   'review.measurements': {title: 'Delivery measurements', text: [
     'Measurements of each delivered master: integrated loudness (LUFS, BS.1770), true peak (4× oversampled), loudness range, peak-to-loudness ratio and stereo correlation.',
     'They describe the signal; they do not rank artistic quality. Play keeps the listening position between renders of one composition.']},
@@ -314,7 +321,9 @@ export const DOCS = Object.freeze({
 
   'dock.microphone': {title: 'Voice', text: [
     'Record against the song (up to 30 s from the insertion point, placed where you sang), or a free take of up to 30 s without the song.',
-    'The microphone is never played back while recording. The take appears in the Draft lane.'], see: ['dock.listen', 'dock.keep-take', 'dock.voice-take']},
+    'The microphone is never played back while recording. The take appears in the Draft lane; nothing is kept until you add it.',
+    'Use headphones: the microphone records what reaches it, including the song from speakers, and Mia does not remove it. The microphone is recorded on its own, never the song or the click.',
+    'Without a current render, Render the project gives the song to play or sing along with; practise against the click, or record a free take without the song. An older render can accompany you only when its timing matches, checked when you choose it.'], see: ['dock.listen', 'dock.keep-take', 'dock.voice-take']},
   'dock.voice-take': {title: 'The take in the centre', text: [
     'Capture and input are on the left, the take’s waveform in the centre, the take with listening, editing and Keep on the right.',
     'The centre always says what the microphone is doing: waiting for permission, counting in, recording with the live level and Stop, a take ready but not kept, or added and where. It also says what you hear; the microphone itself is never played back.',
@@ -393,7 +402,8 @@ export const DOCS = Object.freeze({
     'A take that runs past the song end extends the song to the end of that bar. The Audio Clip and the extension are one revision that one Undo takes back; the Recording stays registered.',
     'Name, attribution and Contains material I did not create are optional. Keeping claims no creator, performance, ownership or permission: credits and permissions stay open until you settle them.']},
   'take.keep': {title: 'Keep the take', text: [
-    'Keeping registers the complete take as a private project Recording; its audio never changes afterwards. It claims no creator, performance, ownership or permission: credits and permissions stay open until you settle them. Leave the edited sequence name empty to keep only the original take.']},
+    'Keeping registers the complete take as a private project Recording; its audio never changes afterwards. It claims no creator, performance, ownership or permission: credits and permissions stay open until you settle them. Leave the edited sequence name empty to keep only the original take.',
+    'A take recorded for another project stays in this page for that project.']},
 
   'keyboard.surface': {title: 'Musical keyboard', text: [
     'Your keyboard as an instrument: each key shows the note or control it plays and the key that plays it. Turn on musical keys, or click and hold a key.'],
@@ -402,7 +412,8 @@ export const DOCS = Object.freeze({
     'One octave of the current scale from the tonic of the hand that began what sounds, spaced by half steps, with its degrees and note names. The notes you hold or sustain are marked on it; a chord shows its intervals. A note in another octave is marked with an arrow, a note outside the scale with its name.'],
     see: ['keyboard.tonal', 'keyboard.register']},
   'keyboard.musical-keys': {title: 'Musical keys', text: [
-    'While musical keys are on, keys play notes. Esc leaves; text fields and Ctrl/Alt/⌘ shortcuts keep working.']},
+    'While musical keys are on, keys play notes. Esc leaves; text fields and Ctrl/Alt/⌘ shortcuts keep working.',
+    'Musical keys are off: keys type as usual. Turn them on, or click and hold a key.']},
   'keyboard.make-instrument': {title: 'Make your own Instrument', text: [
     'Record or import audio in Sample Lab and turn it into a sample Instrument; or build a graph in Sound Lab, save it and create a native Instrument from it (it plays synthesized live when its nodes qualify), or render it into a sample Instrument; then choose it here.',
     'Nothing is registered from this menu.']},
@@ -423,7 +434,8 @@ export const DOCS = Object.freeze({
   'lab.lanes': {title: 'Lanes', text: [
     'The chosen source becomes the original lane; edits and transformations appear as lanes below it on one time ruler.',
     'Lanes, edits and previews live in this page: they survive switching project or workspace, and reloading or closing the page discards them (Mia asks first).',
-    'Keep, Save and Add to Studio are the only actions that write.']},
+    'Keep, Save and Add to Studio are the only actions that write.',
+    'Start with sound: record a short whistle or hum, import an authorized file, or choose registered audio as the source. The inspector then shows the selected lane.']},
   'lab.import': {title: 'Import a recording', text: [
     'Registers an authorized local audio file. The original bytes are kept unchanged with their rights declaration; Mia works on a PCM copy.']},
   'lab.keep-edits': {title: 'Keep the edits', text: [
@@ -676,7 +688,6 @@ export const TARGETS = Object.freeze([
   ['[data-beat=add], [data-beat-arrange], [data-glyph-select=beat-track], [name=beat-repeats], [data-beat-reach], [data-beat-state], [data-beat-missing], [data-beat-blocked], [data-beat=undo]', 'beats.add'],
   ['[data-beat=update], [data-beat=edit-stop], [name=beat-everywhere], [data-action=beat-edit]', 'beats.edit'],
   ['[data-take-form=keep]', 'take.keep'],
-  ['.kb-mode-note', 'keyboard.musical-keys'],
   ['.kb-params', 'keyboard.transient-values'],
   ['[data-kb-diagnostics] > summary', 'keyboard.calibration'],
   ['[data-kb-recording]', 'keyboard.recording'],

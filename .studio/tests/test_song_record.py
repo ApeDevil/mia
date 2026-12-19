@@ -36,7 +36,7 @@ def test_recording_uses_the_live_song_and_writes_nothing():
     live = between(overdub, "export function createLivePlayer(", "const clickContexts")
     assert not re.search(r"\bop\(|fetch\(|decodeShared", live)
     assert "function livePassage()" in overdub and "here.loop" in overdub
-    assert "message = 'Stopped during the count-in: nothing was recorded.'" in overdub
+    assert "say('Stopped during the count-in: nothing was recorded.')" in overdub
     dock = code("creative-dock.js")
     assert "live, songPlaces" in dock and "toggleRecord()" in dock
     assert "mayRecordVoice()" in dock
