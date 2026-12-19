@@ -368,6 +368,9 @@ export const DOCS = Object.freeze({
     'Choosing one plays it at once on that Part with the other Parts at the song’s tempo, starting the loop if needed. Use gives the Part the pattern, and Undo beside Patterns takes it back; Cancel or Esc keeps the steps. Add waits until you decide.'], see: ['beats.settings', 'beats.presets']},
   'beats.division': {title: 'Straight or triplet', text: [
     'Switches the current Part between straight steps and triplet steps of the same span: 8 eighths become 12 eighth-note triplets and back. Strokes on steps both divisions share stay. A step count without a counterpart between 1 and 24 cannot switch.']},
+  'beats.input': {title: 'Input', text: [
+    'Play the Beat Maker from the LYNXtone. Each Part has one finger on both hands: the home key plays Hit and the key above it plays Accent, so Part 1 sits under the index fingers and Part 4 under the little fingers. Click a key, or turn on Keys on and play; Esc turns the keys off again.',
+    'With Record on while the loop plays, each hit is written on the nearest step of its Part, and Undo takes each one back. The loop does not play that step again in the same pass, so nothing sounds twice. Hiding the Input is remembered in this browser.'], see: ['beats.rings', 'beats.play', 'keyboard.surface']},
   'beats.presets': {title: 'Start from', text: ['Replaces every Part with a straight, a shuffled triplet or a three-against-four rhythm; the sounds chosen for the first Parts stay. To change one Part only, use its Patterns.'], see: ['beats.patterns']},
   'beats.play': {title: 'Play the loop', text: [
     'Loops the rhythm from the dock’s insertion point, at the tempo and meter the composition’s Tempo Map gives there. Edits are heard from the next step; Stop silences every stroke at once.',
@@ -653,6 +656,7 @@ export const TARGETS = Object.freeze([
   ['[data-dock=expand][data-tool=keyboard]', 'dock.full-keyboard'],
   ['[data-dock=focus], [data-dock=reset-size], [data-resize]', 'dock.layout'],
   ['[data-action=creative-dock][data-value=beats]', 'dock.beats'],
+  ['[data-tool-input=beats]', 'beats.input'],
   ['.beat-step, [data-beat-circle]', 'beats.circle'],
   ['[data-beat=stroke]', 'beats.stroke'],
   ['[data-beat=tool], [data-beat=step-undo], [data-beat=step-redo], [data-beat-draws]', 'beats.draw'],

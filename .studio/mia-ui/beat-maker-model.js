@@ -585,3 +585,21 @@ export function soundInstrument(project, assets, sound) {
     && (asset.sound_owner ?? null) === (sound.owner ?? null) && asset.sample_pitch?.mode === 'native').map(asset => asset.id));
   return (project.instruments || []).find(item => item.engine === 'sfizz' && item.sample_pitch?.mode === 'native' && item.assets?.length === 1 && made.has(item.assets[0])) || null;
 }
+
+export const INPUT_FINGERS = Object.freeze(['index', 'middle', 'ring', 'pinky']);
+export const INPUT_STROKES = Object.freeze({home: 'hit', reach: 'accent'});
+
+export function inputKeys(layout, rings) {
+  const keys = new Map();
+  for (const key of layout.keys) {
+    const part = INPUT_FINGERS.indexOf(key.finger), stroke = INPUT_STROKES[key.role];
+    if (part < 0 || !stroke || !key.hand || part >= rings.length) continue;
+    keys.set(key.id, {part, ring: rings[part].id, stroke, hand: key.hand});
+  }
+  return keys;
+}
+
+export function heardStep(steps, fraction) {
+  const nearest = Math.round(fraction * steps);
+  return {step: nearest % steps, wraps: nearest >= steps, ahead: nearest / steps > fraction + 1e-9};
+}

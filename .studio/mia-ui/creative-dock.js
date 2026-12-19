@@ -778,7 +778,7 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
     root.classList.toggle('collapsed', collapsed);
     root.dataset.area = TOOL_AREAS[tool];
     root.innerHTML = `<div data-dock-bar></div><div class="creative-dock-body" data-dock-body ${collapsed ? 'hidden' : ''}>
-      <div id="keyboard-panel" data-dock-keyboard ${tool === 'keyboard' ? '' : 'hidden'}></div>${voiceDeskMarkup()}<div data-dock-beats ${tool === 'beats' ? '' : 'hidden'}></div></div>`;
+      <div id="keyboard-panel" data-dock-keyboard ${tool === 'keyboard' ? '' : 'hidden'}></div>${voiceDeskMarkup()}<div class="tool-with-input" data-dock-beats ${tool === 'beats' ? '' : 'hidden'}><div class="tool-body" data-beat-body></div><div data-beat-input></div></div></div>`;
     keyboardHost = root.querySelector('[data-dock-keyboard]');
     paintBar();
   }
@@ -814,7 +814,7 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
       if (recorder) await recorder.finish();
     }
     if (!collapsed && tool === 'beats') {
-      await beats.mount(root.querySelector('[data-dock-beats]'), detail);
+      await beats.mount(root.querySelector('[data-beat-body]'), detail, {input: root.querySelector('[data-beat-input]')});
       if (beatsBegin) { const chosen = beatsBegin; beatsBegin = null; beats.begin(chosen); }
     } else beats.unmount();
     paintLane();

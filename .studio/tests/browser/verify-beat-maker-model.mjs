@@ -7,6 +7,7 @@
 //   node .studio/tests/browser/verify-beat-maker-model.mjs
 import {positionOf, timeMap} from '../../mia-ui/musical-time.js';
 import * as model from '../../mia-ui/beat-maker-model.js';
+import {LYNX_V4} from '../../mia-ui/lynx-v4-layout.js';
 
 const results = [];
 const check = (name, ok, detail = '') => {
@@ -268,6 +269,15 @@ try {
   check('undo writes back only the steps its edit changed', undone.cells[3] === 'accent' && undone.cells[6] === 'rest' && same(model.revertCells(undone, changes, 2).cells, later.cells));
   check('a different step count has no cell changes', model.cellChanges(eight, model.resize(eight, 4)) === null);
 
+  const parts = [1, 2, 3].map(n => model.ring({id: `p${n}`, steps: 4, hits: []}));
+  const keys = model.inputKeys(LYNX_V4, parts), byId = id => keys.get(id);
+  check('the Input gives each Part one finger on both hands: home plays Hit, the key above plays Accent', keys.size === 12
+    && byId('Ri2').part === 0 && byId('Ri2').stroke === 'hit' && byId('Ri1').stroke === 'accent' && byId('Li2').part === 0
+    && byId('Rm2').part === 1 && byId('Lr1').part === 2 && byId('Lr1').stroke === 'accent' && !keys.has('Rp2') && !keys.has('Ri3'), JSON.stringify([...keys]));
+  check('a Part the rhythm does not have leaves its finger unused', model.inputKeys(LYNX_V4, parts.slice(0, 1)).size === 4);
+  check('a hit lands on the nearest step and says whether that step is still ahead', same(model.heardStep(4, 0.26), {step: 1, wraps: false, ahead: false})
+    && same(model.heardStep(4, 0.2), {step: 1, wraps: false, ahead: true}) && same(model.heardStep(4, 0.9), {step: 0, wraps: true, ahead: true})
+    && same(model.heardStep(4, 0.25), {step: 1, wraps: false, ahead: false}));
   console.log(JSON.stringify({ok: true, checks: results.length}, null, 1));
 } catch (error) {
   console.log(JSON.stringify({ok: false, error: error.message, results}, null, 1));

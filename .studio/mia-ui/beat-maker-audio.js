@@ -58,7 +58,7 @@ export function strokeVoice(ctx, destination, event, when, sound) {
 
 // The loop player. timing(): the current timing (beat-maker-model timingOf); sounds(ringIndex): {buffer, gain} or
 // null for the click. Exposes a transport deck.
-export function createBeatPlayer({context, timing, sounds, map, onState = () => {}, timer = globalThis}) {
+export function createBeatPlayer({context, timing, sounds, map, onState = () => {}, timer = globalThis, skip = () => false}) {
   const ctx = context();
   const output = ctx.createGain();
   output.connect(ctx.destination);
@@ -72,6 +72,7 @@ export function createBeatPlayer({context, timing, sounds, map, onState = () => 
     const due = scheduleWindow(timing(), origin, Math.max(horizon, now), until);
     stats.maxWindow = Math.max(stats.maxWindow, due.length);
     for (const event of due) {
+      if (skip(event)) continue;
       const voice = strokeVoice(ctx, output, event, event.at, sounds(event.ring));
       if (voice) { voice.event = event; voices.push(voice); stats.scheduled++; }
     }
@@ -151,6 +152,7 @@ export function createBeatPlayer({context, timing, sounds, map, onState = () => 
   return {
     deck, play, stop: () => pause({rewind: true}), pause: () => pause(), edited, playing, time,
     phase: () => origin === null ? phaseAt(timing(), 0, position, map()) : phaseAt(timing(), origin, ctx.currentTime, map()),
+    phaseAtTime: t => origin === null ? null : phaseAt(timing(), origin, t, map()),
     get closed() { return closed; },
     get origin() { return origin; },
     context: ctx,

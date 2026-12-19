@@ -17,9 +17,10 @@ import {positionOf, songReach, timeMap} from '/musical-time.js';
 import {fetchDecoded, pageContext} from '/page-audio.js';
 import {ARRANGE_LIMITS, BEAT_LIMITS, PRESETS, STROKES, arrangePlan, countMarks, countOf, cycleOf, describeRing, divisionOf, duplicateRing, freeColour, freeRingId, freshRhythm,
   percussionTracks, phaseAt, placedRhythm, placementReach, previewRing, readRingLine, resize, revisePlan, rhythmOfPlaced, ring, ringPattern, ringPatterns, ringRadius, RING_PATTERNS, scheduleWindow, soundInstrument, soundingRings,
-  stepAt, strike, strokeDemo, strokeFit, suggestSound, swapDivision, timingOf, TRIGGER_KEYS,
+  stepAt, strike, strokeDemo, strokeFit, suggestSound, swapDivision, timingOf, TRIGGER_KEYS, VELOCITY, heardStep, inputKeys,
   cellChanges, drawAction, drawCell, revertCells, setCell, setLength, stepFacts, stepGrid} from '/beat-maker-model.js';
 import {CLICK_SECONDS, createBeatPlayer, strokeVoice} from '/beat-maker-audio.js';
+import {createToolInput} from '/tool-input.js';
 
 const STROKE_LABELS = Object.freeze({hit: 'Hit', accent: 'Accent', hold: 'Hold', rest: 'Rest'});
 const PERCUSSIVE = Object.freeze(['impulse', 'attack-decay']);
@@ -61,6 +62,12 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   let tool = 'select', inspected = null, gesture = null, stepEdits = [], redone = [];
   // deleted: the last deleted Part with its sound, Track and placement, until Restore or the next change of Parts.
   let deleted = null;
+  let recording = false, inputHost = null, inputShape = '';
+  const skipped = new Set(), played = new Set(), struck = [];
+  const skipKey = (pass, ringId, step) => `${pass}.${ringId}.${step}`;
+  const skips = event => skipped.has(skipKey(event.pass, event.id, event.step));
+  const input = createToolInput({tool: 'beats', keys: layout => inputLabels(inputKeys(layout, value.rings)), press: playPart,
+    controls: inputControls, onControl: inputControl, status: inputStatus});
 
   const map = () => timeMap(detail.project);
   const origin = () => editing ? editing.start : anchor();
@@ -352,7 +359,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   // ---- Playback ---------------------------------------------------------------------------------------------
   function ensurePlayer() {
     if (player && !player.closed) return player;
-    player = createBeatPlayer({context: pageContext, timing, sounds: ringSound, map, onState: state => {
+    player = createBeatPlayer({context: pageContext, timing, sounds: ringSound, map, skip: skips, onState: state => {
       if (state === 'closed') { player = null; stopFrames(); paintTransport(); return; }
       if (state === 'playing') startFrames(); else stopFrames();
       paintTransport();
@@ -390,7 +397,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     id: 'beat-maker',
     due(from, until) {
       if (!detail) return [];
-      return scheduleWindow(timing(), map().seconds(origin()), from, until)
+      return scheduleWindow(timing(), map().seconds(origin()), from, until).filter(event => !skips(event))
         .map(event => ({...event, id: `${event.pass}.${event.ring}.${event.step ?? Math.round(event.seconds * 1e6)}`}));
     },
     sound: (ctx, destination, event, when) => strokeVoice(ctx, destination, event, when, ringSound(event.ring)),
@@ -463,6 +470,77 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       const sub = focus && playing() ? countOf(focus.steps, c, stepAt(focus.steps, fraction)) : null;
       center.innerHTML = playing() ? `<tspan class="beat-count-main" x="0" dy="0">${escape(String((count % c.countsPerBar) + 1))}</tspan><tspan class="beat-count-sub" x="0" dy="22">${escape(sub && !sub.onCount && sub.scheme === 'subdivision' ? sub.label : c.bars > 1 ? `bar ${Math.floor(count / c.countsPerBar) + 1}` : ' ')}</tspan>` : '';
     }
+  }
+
+  // ---- Input: the LYNXtone plays and records the Parts --------------------------------------------------------
+  function inputLabels(keys) {
+    for (const [id, action] of keys) {
+      const r = value.rings[action.part];
+      keys.set(id, {...action, label: String(action.part + 1), detail: action.stroke === 'hit' ? 'Hit' : 'Acc',
+        name: `Part ${action.part + 1}, ${soundName(r)}: ${STROKE_LABELS[action.stroke]}`, tone: tone(r)});
+    }
+    return keys;
+  }
+  function inputControls() {
+    const loop = playing();
+    return `<button type="button" data-input="loop" aria-pressed="${loop}">${icon(loop ? 'stop' : 'play')}<span class="label-text">${loop ? 'Stop loop' : 'Play loop'}</span></button>
+      <button type="button" class="tool-input-record" data-input="record" aria-pressed="${recording}" title="While the loop plays, each hit lands on the nearest step of its Part">${icon('record')}<span class="label-text">Record</span></button>`;
+  }
+  function inputStatus() {
+    if (!recording) return '';
+    return playing() ? 'Recording: each hit lands on the nearest step of its Part.' : 'Record is armed: play the loop and play along.';
+  }
+  function inputControl(name) {
+    if (name === 'loop') { if (playing()) stop(); else void play(); }
+    if (name === 'record') {
+      recording = !recording;
+      if (!recording) skipped.clear();
+      message = recording ? 'Record is on: hits on the keys write the nearest step while the loop plays; Undo takes each back.' : 'Record is off: the keys only play.';
+      paint();
+    }
+    input.repaint();
+    input.paintStatus();
+  }
+  function heardDelay(ctx) {
+    const stamp = ctx.getOutputTimestamp?.();
+    if (stamp?.performanceTime > 0) return stamp.contextTime - stamp.performanceTime / 1000 - ctx.currentTime;
+    return -((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) - performance.now() / 1000;
+  }
+  function heardPhase(ctx, at) {
+    const offset = heardDelay(ctx) + at / 1000;
+    if (layered) return phaseAt(timing(), map().seconds(origin()), live.time() + offset, map());
+    return player?.playing() ? player.phaseAtTime(ctx.currentTime + offset) : null;
+  }
+  function playPart(action, at) {
+    const index = action.part, r = value.rings[index];
+    if (!r || !detail) return;
+    const ctx = pageContext();
+    if (ctx.state === 'suspended') void ctx.resume();
+    const destination = player?.playing() ? player.output : ctx.destination;
+    const voice = strokeVoice(ctx, destination, {ring: index, velocity: VELOCITY[action.stroke], gateSeconds: 4}, ctx.currentTime, ringSound(index));
+    played.add(voice);
+    struck.push({part: index, stroke: action.stroke, sound: heardSound(r.id) || ''});
+    if (struck.length > 64) struck.shift();
+    voice.source.addEventListener('ended', () => played.delete(voice));
+    if (recording) recordHit(index, action.stroke, heardPhase(ctx, at));
+  }
+  function recordHit(index, chosen, phaseNow) {
+    if (!phaseNow) return;
+    const current = value.rings[index];
+    if (onTrial(index)) { trialRefusal(index); return; }
+    const {step, wraps, ahead} = heardStep(current.steps, phaseNow.fraction), pass = phaseNow.pass + (wraps ? 1 : 0);
+    for (const key of skipped) if (Number(key.split('.')[0]) < phaseNow.pass - 1) skipped.delete(key);
+    if (ahead) skipped.add(skipKey(pass, current.id, step));
+    const cell = current.cells[step];
+    if (cell === chosen || (chosen === 'hit' && cell === 'accent')) { if (ahead) edited(); return; }
+    const {ring: next, refused} = setCell(current, step, chosen);
+    if (refused || next === current) return;
+    cursor = {ring: index, step};
+    commitStep(index, current, next, `Recorded Part ${index + 1}, step ${step + 1}: ${CELL_TEXT[next.cells[step]]}.`);
+  }
+  function paintInput() {
+    const shape = value.rings.map(r => `${r.id}:${r.colour}:${soundName(r)}`).join('|') + `|${playing()}|${recording}`;
+    if (shape !== inputShape) { inputShape = shape; input.repaint(); } else input.paintStatus();
   }
 
   // ---- Editing ----------------------------------------------------------------------------------------------
@@ -1214,6 +1292,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     if (!bar || !detail) return;
     const focused = bar.contains(document.activeElement);
     bar.innerHTML = transportMarkup();
+    if (inputHost) paintInput();
     if (focused) bar.querySelector('[data-beat=play], [data-beat=stop]')?.focus({preventScroll: true});
   }
   function paint() {
@@ -1232,6 +1311,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     host.querySelectorAll('.beat-panel').forEach((panel, i) => { panel.scrollTop = scroll[i] || 0; });
     painted = null;
     paintFrame();
+    if (inputHost) paintInput();
     onRhythm();
     if (keep) {
       const target = keep.step !== undefined ? host.querySelector(`.beat-step[data-ring="${keep.ring}"][data-step="${keep.step}"]`)
@@ -1406,7 +1486,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   function listen(node, on) { for (const [name, handler] of LISTENERS) node?.[on ? 'addEventListener' : 'removeEventListener'](name, handler); }
 
   return {
-    async mount(next, nextDetail) {
+    async mount(next, nextDetail, {input: nextInput = null} = {}) {
+      if (nextInput !== inputHost) { if (inputHost && !nextInput) input.unmount(); inputHost = nextInput; inputShape = ''; if (inputHost) input.mount(inputHost); }
       if (host !== next) {
         listen(host, false);
         detachSelects?.();
@@ -1451,6 +1532,10 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       if (layered) leaveSong();
       if (player) { transport.release(); player = null; }
       stopFrames();
+      if (inputHost) { input.unmount(); inputHost = null; inputShape = ''; }
+      for (const voice of played) voice.stop(pageContext().currentTime);
+      played.clear();
+      skipped.clear();
       for (const entry of sounds.values()) entry.handle?.release();
       sounds.clear();
       gesture = null;
@@ -1486,6 +1571,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       stepHistory: () => ({undo: stepEdits.map(e => ({ring: value.rings.findIndex(r => r.id === e.ring), changes: e.changes, text: e.text})), redo: redone.length}),
       patterns: () => trial && {ring: trialIndex(), pattern: trial.pattern, started: trial.started, status: trial.status,
         options: ringPatterns(value.rings[trialIndex()], cycle()).map(p => ({id: p.id, steps: p.ring?.steps ?? null, refused: p.refused || ''}))},
+      input: () => ({...Object.fromEntries(Object.entries(input.probe).map(([name, fn]) => [name, fn()])), recording, skipped: [...skipped], struck: struck.map(hit => ({...hit}))}),
       patternUndo: () => patternUndo && {ring: value.rings.findIndex(r => r.id === patternUndo.ring), label: patternUndo.label, undoable: undoable(value.rings.findIndex(r => r.id === patternUndo.ring))},
     }),
   };

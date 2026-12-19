@@ -117,6 +117,12 @@ The Studio window reads from top to bottom: navigation and the project, the Time
 
 Checks: `tests/browser/verify-tool-row.mjs` (the model), `tests/browser/verify-tool-row.cjs` (the running Studio: placement, groups, tones, open and collapse, resize, maximize, Esc, drafts and playback through switches) and `tests/test_tool_row.py`.
 
+## Tools and their Input
+
+A tool that makes music has two halves: the tool itself on top, where music is made and generated with the mouse, and its **Input** underneath, where the artist performs into the tool. The Input names its device and only the device decides what reaches the tool, so the same tool can later be played from another keyboard or controller. The first device is the LYNXtone keyboard (the built-in LYNX v4 layout with this browser's calibration); the first tool with an Input is the Beat Maker. `mia-ui/tool-input.js` owns the frame: the fold (remembered per tool in this browser), the device name, **Keys on** (musical mode: assigned keys go to the tool, Esc leaves, text fields and shortcuts keep their keys, focus loss and hiding the page release every key), pointer presses on the keys and the tool's own controls. The tool decides what each key means and what a press does; the Input makes no request and writes nothing.
+
+**Beat Maker.** Each Part has one finger on both hands: index for Part 1, middle for Part 2, ring for Part 3, little finger for Part 4; the home key plays Hit and the key above it Accent (`inputKeys` in `beat-maker-model.js`). A press plays the Part's sound at once on the page's audio clock. With **Record** on while the loop plays, alone or over the song, the press is placed at the moment it was heard (the output timestamp of the page's AudioContext) and written on the nearest step of its Part (`heardStep`) as one step edit, so Undo takes each hit back. A hit that lands just before its step keeps the loop from playing that step again in the same pass, so nothing sounds twice. Record without a running loop writes nothing. Checks: `tests/browser/verify-beat-maker-model.mjs`, `tests/browser/verify-beat-input.cjs` and `tests/test_tool_input.py`.
+
 ## Resources and the Inspector
 
 Studio keeps what goes into the song on the left and what is known about it on the right ([issue #210](https://github.com/ApeDevil/mia/issues/210), piece 3 of program #207). Both side areas collapse from the Studio row (**Resources**) and the header (inspector), fold as [Side areas fold first](#panels-and-proportions) describes, and keep their widths as browser preferences.
@@ -165,7 +171,7 @@ Every action that has keys is declared once in [`mia-ui/actions.js`](../../mia-u
 | X | Open or close the Mixer under the arrangement | Studio | Paused while musical keys are on; X is not a browser shortcut |
 | V | Show Review in the inspector, or the selection again | Studio | Paused while musical keys are on; Alt+V stays Voice; V is not a browser shortcut |
 | ? | The keyboard reference | Everywhere | |
-| 1, 2, 3, 4 | Stroke: Hit, Accent, Hold, Rest | Beat Maker | Only with the focus inside the Beat Maker and outside a field; elsewhere the digits stay free (LYNX musical keys never reach them, the Beat Maker has no musical mode) |
+| 1, 2, 3, 4 | Stroke: Hit, Accent, Hold, Rest | Beat Maker | Only with the focus inside the Beat Maker and outside a field; elsewhere the digits stay free (LYNX musical keys never reach them; while the Beat Maker's Input has Keys on, the keys it assigns play Parts instead) |
 | Shift+R | Add a Part | Beat Maker | R stays Record in Studio; Ctrl+Shift+R is the browser's hard reload |
 | T | Switch the current Part between straight and triplet steps | Beat Maker | Shift+T keeps adding a Track in every Studio scope |
 | D | Switch between Select and Draw on the beat circle | Beat Maker | Ctrl+D stays Duplicate or Docs; D alone is free in every Studio scope |

@@ -126,6 +126,10 @@ def test_the_tonal_axis_shows_the_lesson_state_in_pitch_space():
         assert (studio.STUDIO / "tests" / "browser" / name).is_file()
 
 
+# A tool's Input whose keys play Parts, not pitches, has no scale to show.
+UNPITCHED_SURFACES = ("tool-input.js",)
+
+
 def test_every_lynxtone_surface_draws_the_tonal_axis_above_its_keys():
     # Issue 140: the axis is part of the shared keyboard frame, ahead of the diagram, and every LYNXtone surface (Studio
     # Keyboard, which the Arrangement dock mounts, and the Academy) draws its keys through it; none draws the axis itself.
@@ -138,5 +142,5 @@ def test_every_lynxtone_surface_draws_the_tonal_axis_above_its_keys():
     for path in UI.glob("*.js"):
         if path.name not in ("keyboard-surface.js", "tonal-axis.js"):
             assert "from '/tonal-axis.js'" not in code(path.name), path.name
-            assert "keyDiagram(" not in code(path.name) or path.name in callers, path.name
+            assert "keyDiagram(" not in code(path.name) or path.name in (*callers, *UNPITCHED_SURFACES), path.name
     assert (studio.STUDIO / "tests" / "browser" / "verify-tonal-axis-surfaces.cjs").is_file()
