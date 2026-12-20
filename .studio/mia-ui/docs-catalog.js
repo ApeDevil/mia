@@ -404,7 +404,7 @@ export const DOCS = Object.freeze({
     'Opens a rhythm the Beat Maker placed, with every Part placed at the same position, at its start. Edit it and listen as before.',
     'Update writes the next revision of each Part’s Pattern and moves only this placement to it; tick the other placements to move them too. Every other Clip keeps its revision. A muted Part is left as it is, a removed Part keeps its Clip, a new Part is added at the rhythm’s start.',
     'Stop editing keeps the Parts in the page as a new rhythm.'], see: ['beats.add']},
-  'dock.listen': {title: 'Listen', text: ['Plays the take alone on the transport, not with the song.']},
+  'dock.listen': {title: 'Play', text: ['Plays the take alone on the transport, not with the song. The whole song plays only from the bottom bar.']},
   'dock.keep-take': {title: 'Add to Studio', text: [
     'One click keeps the complete take as a private project Recording, with a generated name, and places it at the chosen position; the count-in and every pass stay in the Recording.',
     'A take that runs past the song end extends the song to the end of that bar. The Audio Clip and the extension are one revision that one Undo takes back; the Recording stays registered.',

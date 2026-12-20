@@ -450,9 +450,9 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
         <button type="button" class="icon-only" data-dock="voice-nudge" data-value="-10" aria-label="10 ms earlier" title="10 ms earlier">−</button><button type="button" class="icon-only" data-dock="voice-nudge" data-value="10" aria-label="10 ms later" title="10 ms later">+</button>
         <button type="button" data-dock="voice-nudge" data-value="0" ${v.offset ? '' : 'disabled'}>Reset</button></div>
       <div class="tools">
-        <button type="button" data-dock="mic-listen">${icon('play')}<span class="label-text">Listen</span></button>
+        <button type="button" data-dock="mic-listen">${icon('play')}<span class="label-text">Play</span></button>
         <button type="button" data-dock="voice-with-song" ${voice.recording ? 'disabled' : ''} title="Play the pass with the song from one bar before it">${icon('preview')}<span class="label-text">With song</span></button>
-        ${changed ? `<button type="button" data-dock="voice-listen-edited">${icon('play')}<span class="label-text">Listen edited</span></button>
+        ${changed ? `<button type="button" data-dock="voice-listen-edited">${icon('play')}<span class="label-text">Play edited</span></button>
           <button type="button" data-dock="voice-edited-with-song" ${voice.recording ? 'disabled' : ''}>${icon('preview')}<span class="label-text">Edited with song</span></button>` : ''}
         <button type="button" data-dock="mic-discard">${icon('delete')}<span class="label-text">Discard</span></button></div>
       <h3>Transform</h3>
@@ -489,7 +489,7 @@ export function createCreativeDock({op, token, keyboard, transport, places, play
           <dt>Draft</dt><dd data-dock-mic-span>from ${escape(where(span.start))}, ${round(span.end - span.start)} beats</dd></dl>
         ${current.clipped ? `<p class="take-warning" role="alert" data-take-clipping>${current.clipped} samples reached full scale (clipping). Listen before adding, or record again with less input level.</p>` : ''}
         <div class="tools">
-          <button type="button" data-dock="mic-listen">${icon('play')}<span class="label-text">Listen</span></button>
+          <button type="button" data-dock="mic-listen">${icon('play')}<span class="label-text">Play</span></button>
           <button type="button" data-dock="expand" title="Trim, edit, turn into notes (Audio to Melody) or a sampled Instrument in Sample Lab; the take stays">${icon('audio')}<span class="label-text">Edit in Sample Lab</span></button>
           <button type="button" data-dock="mic-discard">${icon('delete')}<span class="label-text">Discard</span></button></div>
         ${writable() ? `<h3>Add to Studio</h3>

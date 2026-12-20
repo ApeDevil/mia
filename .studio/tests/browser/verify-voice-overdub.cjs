@@ -3,7 +3,7 @@
 // on every beat, 120 BPM stepping to 96 BPM at beat 8, is rendered once. The microphone is a synthetic loopback: the
 // browser's getUserMedia is replaced by a stream of the song itself, delayed by a known 150 ms inside the song's own
 // AudioContext (a known time offset on known signals). In Arrangement's creative dock, Microphone tool:
-//   - nothing is fetched until Play along or Record; permission denial starts nothing; a silent input records
+//   - nothing is fetched until Record; permission denial starts nothing; a silent input records
 //     silence while the song plays (the input alone is recorded, never the song or the click); a device lost while
 //     recording discards the partial take and stops the song;
 //   - a take recorded at beat 10 (after the tempo change) is placed there: the song's beat onsets inside the take are
@@ -195,7 +195,8 @@ async function main() {
     let mark = requests.length;
     await openMicDock(project, true, () => { mark = requests.length; });
     const buttons = await page.$$eval(`${V} .overdub-bar button[data-overdub]`, nodes => nodes.map(n => ({action: n.dataset.overdub, icon: Boolean(n.querySelector('svg.icon')), label: n.querySelector('.label-text')?.textContent || ''})));
-    check('the microphone strip has Play along, Record and Stop with icon and label', ['practice', 'record', 'stop'].every(a => buttons.some(b => b.action === a && b.icon && b.label)), JSON.stringify(buttons));
+    check('the microphone strip has Record and Stop with icon and label', ['record', 'stop'].every(a => buttons.some(b => b.action === a && b.icon && b.label)), JSON.stringify(buttons));
+    check('the microphone strip has no Play along: the whole song plays only from the bottom bar', !buttons.some(b => b.action === 'practice'), JSON.stringify(buttons));
     const microphoneDoc = (await page.evaluate(async () => (await import('/docs-catalog.js')).DOCS['dock.microphone'].text.join(' ')));
     check('headphones guidance and the no-monitoring promise live in Docs, not in the strip', /headphones/i.test(microphoneDoc) && /never played back/.test(microphoneDoc) && !(await page.$(`${V} [data-overdub-headphones]`)));
     check('opening the Microphone tool fetches no song, opens no microphone and runs nothing', !requests.slice(mark).some(r => r.path === '/audio') && (await mic()).calls === 0 && !opsSince(mark).some(op => ACTIVE.test(op)), JSON.stringify(opsSince(mark)));

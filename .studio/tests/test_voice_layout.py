@@ -45,3 +45,11 @@ def test_the_check_exists_and_the_desk_is_documented():
     assert (BROWSER / "verify-voice-layout.cjs").is_file()
     catalog = (UI / "docs-catalog.js").read_text()
     assert "'dock.voice-take'" in catalog and "[data-voice-wave]" in catalog
+
+
+def test_the_voice_plays_its_take_and_leaves_the_song_to_the_bottom_bar():
+    overdub = (UI / "overdub.js").read_text()
+    dock = (UI / "creative-dock.js").read_text()
+    assert "${voice ? '' : `<button type=\"button\" data-overdub=\"practice\"" in overdub
+    assert "if (action === 'practice' && !voice) void practice();" in overdub
+    assert '<button type="button" data-dock="mic-listen">${icon(\'play\')}<span class="label-text">Play</span></button>' in dock

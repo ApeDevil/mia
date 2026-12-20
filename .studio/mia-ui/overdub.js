@@ -723,10 +723,10 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     const stateText = {idle: 'Ready to load', loading: 'Loading the song…', ready: 'Stopped', playing: 'Playing along', preview: 'Previewing', requesting: 'Waiting for the microphone', 'count-in': 'Counting in', recording: 'Recording'}[state];
     const sourceState = loaded ? (loaded.status === 'compatible' ? 'warning' : 'good') : '';
     const noRender = !detail.current_candidate && !stems.available(detail) && !liveNow();
-    return `<div class="overdub-bar tools" role="toolbar" aria-label="Play along with the song" data-overdub-state="${state}">
+    return `<div class="overdub-bar tools" role="toolbar" aria-label="${voice ? 'Record against the song' : 'Play along with the song'}" data-overdub-state="${state}">
         <label class="overdub-source" title="What plays while you play">${icon('audio')}<span class="sr-only">Accompaniment</span>
           <select name="overdub-source" ${recording || busy ? 'disabled' : ''} aria-label="Accompaniment">${list.map(c => `<option value="${c.id}" ${c.id === id ? 'selected' : ''} title="${escape(c.detail)}">${escape(c.label)}</option>`).join('')}</select></label>
-        <button type="button" data-overdub="practice" ${recording || busy ? 'disabled' : ''} aria-pressed="${state === 'playing'}" title="${voice ? 'Play the song from the insertion point (or the loop) to rehearse; the microphone stays closed' : 'Play the song from the insertion point (or the loop) and play the keys over it; nothing is recorded'}">${icon('play')}<span class="label-text">Play along</span></button>
+        ${voice ? '' : `<button type="button" data-overdub="practice" ${recording || busy ? 'disabled' : ''} aria-pressed="${state === 'playing'}" title="Play the song from the insertion point (or the loop) and play the keys over it; nothing is recorded">${icon('play')}<span class="label-text">Play along</span></button>`}
         <button type="button" class="${recording ? 'primary' : ''}" data-overdub="record" data-shortcut="tool.record" ${recording || busy ? 'disabled' : ''} aria-pressed="${recording}" title="${voice ? 'Open the microphone, count in, then record it against the song (the microphone is never played back)' : 'Count in, then record what you play against the song'}">${icon('record')}<span class="label-text">Record</span></button>
         <button type="button" data-overdub="stop" data-shortcut="tool.record" ${state === 'idle' || state === 'ready' || state === 'loading' ? 'disabled' : ''} title="${state === 'requesting' ? 'Cancel: nothing is recorded' : 'Stop (a capture is kept)'}">${icon('stop')}<span class="label-text">${state === 'requesting' ? 'Cancel' : 'Stop'}</span></button>
         ${voice && recording && state !== 'requesting' ? `<meter data-overdub-level min="0" max="1" low=".5" high=".9" optimum=".3" value="${level.toFixed(3)}" aria-label="Microphone input level"></meter>` : ''}
@@ -791,7 +791,7 @@ export function createOverdub({op, keyboard, transport, stems = {available: () =
     const target = event.target.closest('[data-overdub]');
     if (!target || !host?.contains(target)) return;
     const action = target.dataset.overdub;
-    if (action === 'practice') void practice();
+    if (action === 'practice' && !voice) void practice();
     else if (action === 'record') void record();
     else if (action === 'stop') stop();
     else if (action === 'release') release();
