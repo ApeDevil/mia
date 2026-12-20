@@ -496,9 +496,9 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     return {pending: '<small class="lab-badge warning">Rendering…</small>', stale: '<small class="lab-badge warning">Earlier edit · updating</small>',
       current: '<small class="lab-badge good" title="Rendered from the current edit with ${escape(soundName())}">Current edit</small>', same: ''}[state];
   }
-  function hearHead(id, glyph, name, status, {cls = '', height = VIEW.audio, title = ''} = {}) {
+  function hearHead(id, glyph, name, status, {cls = '', height = VIEW.audio, title = '', variation = false} = {}) {
     const on = t.heard.includes(id);
-    return `<button type="button" class="kb-take-lane-head hear ${cls}${on ? ' heard' : ''}" data-take="hear" data-lane="${escape(id)}" aria-pressed="${on}" style="height:${height}px"
+    return `<button type="button" class="kb-take-lane-head hear ${cls}${on ? ' heard' : ''}" data-take="hear" data-lane="${escape(id)}"${variation ? ` data-take-variation-head="${escape(id)}"` : ''} aria-pressed="${on}" style="height:${height}px"
       title="${escape(title || `${on ? 'Heard' : 'Not heard'}: click to switch`)}">${icon(on ? 'volume' : 'silence')}<span><strong>${escape(name)}</strong>${status}</span>${icon(glyph)}</button>`;
   }
   function pieceMarks(pps, height) {
@@ -520,7 +520,7 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
       ${hearHead('original', 'waves', 'Original', laneStatus('original'))}
       <div class="kb-take-lane-head notes" style="height:${geometry.height}px">${icon('keys')}<span><strong>Notes</strong></span><div class="kb-take-keys">${laneLabels(geometry)}</div></div>
       ${hearHead('edited', 'waves', 'Edited', laneStatus('edited'), {cls: 'take-strip', height: VIEW.strip})}
-      ${t.variations.map(v => hearHead(v.id, 'instrument', v.row.name, variationBadge(v), {cls: 'variation', title: `${v.name}: ${v.row.name}`})).join('')}</div>`;
+      ${t.variations.map(v => hearHead(v.id, 'instrument', v.row.name, variationBadge(v), {cls: 'variation', title: `${v.name}: ${v.row.name}`, variation: true})).join('')}</div>`;
     const span = t.range ? `<rect class="take-span" data-take-span x="${toX(t.range.start, pps).toFixed(1)}" y="0" width="${Math.max(1, toX(t.range.end - t.range.start, pps)).toFixed(1)}" height="100%"/>` : '';
     const scroll = `<div class="kb-take-scroll tool-${t.tool}" data-take-scroll data-take-tool="${t.tool}" data-kb-timeline tabindex="0" aria-label="Capture timeline">
       <div class="kb-take-canvas" style="width:${width}px">
