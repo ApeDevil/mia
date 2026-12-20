@@ -14,20 +14,45 @@
 export const TAKE = Object.freeze({notes: 400, seconds: 600, minimum: 0.02, history: 200});
 const exact = value => Math.round(value * 1e6) / 1e6;
 let copies = 0;
+const freshId = (draft, prefix) => { let id; do id = `${prefix}${++copies}`; while (draft.notes.some(n => n.id === id)); return id; };
 
 const sorted = notes => notes.slice().sort((a, b) => a.onset - b.onset || a.key - b.key || (a.id < b.id ? -1 : 1));
 const extentOf = notes => notes.reduce((most, n) => Math.max(most, n.end), 0);
-function made(previous, notes, {length = null} = {}) {
+const byStart = pieces => pieces.slice().sort((a, b) => a.start - b.start || (a.id < b.id ? -1 : 1));
+let pieceSerial = 0;
+const newPieceId = () => `p${++pieceSerial}`;
+const holds = (piece, at) => at >= piece.start - 1e-9 && at < piece.end - 1e-9;
+
+function homeOf(pieces, at) {
+  const inside = byStart(pieces).filter(p => holds(p, at));
+  if (inside.length) return inside[inside.length - 1].id;
+  const distance = p => at < p.start ? p.start - at : at - p.end;
+  return pieces.slice().sort((a, b) => distance(a) - distance(b))[0]?.id ?? null;
+}
+function fitted(pieces, notes) {
+  return pieces.map(p => {
+    const onsets = notes.filter(n => n.piece === p.id).map(n => n.onset);
+    if (!onsets.length) return p;
+    const start = Math.min(p.start, ...onsets), end = Math.max(p.end, Math.max(...onsets) + TAKE.minimum);
+    return start === p.start && end === p.end ? p : {...p, start: exact(start), end: exact(end)};
+  });
+}
+function made(previous, notes, {pieces = previous.pieces} = {}) {
   if (notes.length > TAKE.notes) throw new RangeError(`A take holds at most ${TAKE.notes} notes`);
   const extent = extentOf(notes);
   if (extent > TAKE.seconds + 1e-6) throw new RangeError(`A take lasts at most ${TAKE.seconds} s`);
-  return Object.freeze({notes: Object.freeze(sorted(notes).map(n => Object.freeze(n))), length: exact(Math.max(length ?? previous.length, extent)), rev: previous.rev + 1});
+  const known = new Set(pieces.map(p => p.id));
+  const homed = notes.map(n => known.has(n.piece) ? n : {...n, piece: homeOf(pieces, n.onset)});
+  const kept = byStart(fitted(pieces, homed)).map(p => Object.freeze({...p}));
+  return Object.freeze({notes: Object.freeze(sorted(homed).map(n => Object.freeze(n))), pieces: Object.freeze(kept),
+    length: exact(Math.max(extent, ...kept.map(p => p.end), 0)), rev: previous.rev + 1});
 }
 
-// The first draft: the performed notes as they were played.
+// The first draft: the performed notes as they were played, in one piece as long as the take.
 export function initial(performed, length) {
+  const piece = Object.freeze({id: 'p0', start: 0, end: exact(Math.max(length, extentOf(performed)))});
   return Object.freeze({notes: Object.freeze(sorted(performed.map(n => Object.freeze({id: n.id, from: n.id, key: n.key, velocity: n.velocity,
-    onset: n.onset, release: n.release, end: n.end})))), length: exact(Math.max(length, extentOf(performed))), rev: 0});
+    onset: n.onset, release: n.release, end: n.end, piece: piece.id})))), pieces: Object.freeze([piece]), length: piece.end, rev: 0});
 }
 
 const same = (a, b) => a.id === b.id && a.key === b.key && a.velocity === b.velocity && Math.abs(a.onset - b.onset) < 1e-9
@@ -49,6 +74,12 @@ export const inRange = (draft, start, end) => draft.notes.filter(n => n.onset >=
 function shifted(n, dt, dk = 0) {
   return {...n, onset: exact(n.onset + dt), release: exact(n.release + dt), end: exact(n.end + dt), key: n.key + dk};
 }
+function rehomed(pieces, n) {
+  const own = pieces.find(p => p.id === n.piece);
+  if (own && holds(own, n.onset)) return n;
+  const inside = byStart(pieces).filter(p => holds(p, n.onset));
+  return inside.length ? {...n, piece: inside[inside.length - 1].id} : n;
+}
 
 // Moves notes in time (seconds) and pitch (semitones) together; they stay inside the take's start and MIDI range.
 export function move(draft, ids, {dt = 0, dk = 0} = {}) {
@@ -60,7 +91,7 @@ export function move(draft, ids, {dt = 0, dk = 0} = {}) {
   dk = Math.round(Math.max(-low, Math.min(127 - high, dk)));
   if (Math.abs(dt) < 1e-9 && !dk) return draft;
   const set = new Set(ids);
-  return made(draft, draft.notes.map(n => set.has(n.id) ? shifted(n, dt, dk) : n));
+  return made(draft, draft.notes.map(n => set.has(n.id) ? rehomed(draft.pieces, shifted(n, dt, dk)) : n));
 }
 
 // Sets a note's key length by its release; the sustained tail after the release (end − release) is kept.
@@ -80,7 +111,7 @@ export function setNote(draft, id, {onset, duration, key, velocity} = {}) {
   let next = {...note};
   if (onset != null) {
     if (!Number.isFinite(onset) || onset < 0) throw new RangeError('A note starts at 0 s or later');
-    next = shifted(next, onset - note.onset);
+    next = rehomed(draft.pieces, shifted(next, onset - note.onset));
   }
   if (duration != null) {
     if (!Number.isFinite(duration) || duration < TAKE.minimum) throw new RangeError(`A note lasts at least ${TAKE.minimum * 1000} ms`);
@@ -91,6 +122,16 @@ export function setNote(draft, id, {onset, duration, key, velocity} = {}) {
   if (velocity != null) { if (!Number.isInteger(velocity) || velocity < 1 || velocity > 127) throw new RangeError('Velocity is from 1 to 127'); next.velocity = velocity; }
   if (same(next, note)) return draft;
   return made(draft, draft.notes.map(n => n.id === id ? next : n));
+}
+
+export function addNote(draft, {onset, key, duration = 0.25, velocity = 80}) {
+  if (!Number.isFinite(onset) || onset < 0) throw new RangeError('A note starts at 0 s or later');
+  if (!Number.isInteger(key) || key < 0 || key > 127) throw new RangeError('The key is a MIDI note from 0 to 127');
+  if (!Number.isFinite(duration) || duration < TAKE.minimum) throw new RangeError(`A note lasts at least ${TAKE.minimum * 1000} ms`);
+  if (!Number.isInteger(velocity) || velocity < 1 || velocity > 127) throw new RangeError('Velocity is from 1 to 127');
+  const id = freshId(draft, 'd'), start = exact(onset), release = exact(onset + duration);
+  const note = {id, from: null, key, velocity, onset: start, release, end: release, piece: homeOf(draft.pieces, start)};
+  return {draft: made(draft, [...draft.notes, note]), id};
 }
 
 export function setVelocity(draft, ids, velocity) {
@@ -107,51 +148,76 @@ export function remove(draft, ids) {
   return made(draft, kept);
 }
 
-// Copies notes so that the copy starts at `at` (default: where the copied passage ends). `room`: later notes move
-// right by the copy's length, so the copy is inserted rather than laid over them. Returns {draft, ids} (the copies).
+// Copies notes so that the copy starts at `at` (default: where the copied passage ends). `room`: later notes and pieces
+// move right by the copy's length, so the copy is inserted rather than laid over them. Returns {draft, ids} (the copies).
 export function duplicate(draft, ids, {at = null, room = false} = {}) {
   const chosen = byIds(draft, ids);
   if (!chosen.length) throw new RangeError('Select notes to duplicate');
   const passage = span(chosen), length = passage.end - passage.start;
   const start = at ?? passage.end;
   const dt = start - passage.start;
-  const copiesMade = chosen.map(n => ({...shifted(n, dt), id: `c${++copies}`, from: n.from}));
-  const rest = room ? draft.notes.map(n => n.onset >= start - 1e-9 ? shifted(n, length) : n) : draft.notes;
-  return {draft: made(draft, [...rest, ...copiesMade], {length: room ? draft.length + length : null}), ids: copiesMade.map(n => n.id)};
+  const copiesMade = chosen.map(n => ({...shifted(n, dt), id: freshId(draft, 'c'), from: n.from}));
+  const notes = room ? draft.notes.map(n => n.onset >= start - 1e-9 ? shifted(n, length) : n) : draft.notes;
+  const pieces = room ? draft.pieces.map(p => p.start >= start - 1e-9 ? {...p, start: exact(p.start + length), end: exact(p.end + length)}
+    : p.end > start + 1e-9 ? {...p, end: exact(p.end + length)} : p) : draft.pieces;
+  return {draft: made(draft, [...notes, ...copiesMade], {pieces}), ids: copiesMade.map(n => n.id)};
 }
 
-// Cuts the passage [start, end): notes that start inside it are removed; a note that started before it and still sounds
-// into it is shortened to end at `start` (its sustained tail too). `close`: later material moves left by the passage's
-// length (the take gets shorter); otherwise a silent gap stays. Returns {draft, removed, shortened, moved}.
+export const pieceAt = (draft, at) => { const id = draft.pieces.some(p => holds(p, at)) ? homeOf(draft.pieces, at) : null; return draft.pieces.find(p => p.id === id) || null; };
+export const notesOf = (draft, ids) => { const set = new Set(ids); return draft.notes.filter(n => set.has(n.piece)).map(n => n.id); };
+
+export function split(draft, at) {
+  const inside = draft.pieces.filter(p => at > p.start + TAKE.minimum - 1e-9 && at < p.end - TAKE.minimum + 1e-9);
+  if (!inside.length) throw new RangeError('Cut inside a piece, at least 20 ms from its edges');
+  const right = new Map(inside.map(p => [p.id, newPieceId()]));
+  const pieces = draft.pieces.flatMap(p => right.has(p.id) ? [{...p, end: exact(at)}, {id: right.get(p.id), start: exact(at), end: p.end}] : [p]);
+  const notes = draft.notes.map(n => right.has(n.piece) && n.onset >= at - 1e-9 ? {...n, piece: right.get(n.piece)} : n);
+  return made(draft, notes, {pieces});
+}
+
+export function movePieces(draft, ids, dt) {
+  const set = new Set(ids), chosen = draft.pieces.filter(p => set.has(p.id));
+  if (!chosen.length) throw new RangeError('Select pieces to move');
+  dt = Math.max(dt, -Math.min(...chosen.map(p => p.start)));
+  if (Math.abs(dt) < 1e-9) return draft;
+  return made(draft, draft.notes.map(n => set.has(n.piece) ? shifted(n, dt) : n),
+    {pieces: draft.pieces.map(p => set.has(p.id) ? {...p, start: exact(p.start + dt), end: exact(p.end + dt)} : p)});
+}
+
+export function removePieces(draft, ids, {close = false} = {}) {
+  const set = new Set(ids), gone = draft.pieces.filter(p => set.has(p.id));
+  if (!gone.length) throw new RangeError('Select pieces to delete');
+  if (gone.length === draft.pieces.length) throw new RangeError('Keep at least one piece; Discard removes the whole capture');
+  let pieces = draft.pieces.filter(p => !set.has(p.id)), notes = draft.notes.filter(n => !set.has(n.piece));
+  const removed = draft.notes.length - notes.length, shortenedIds = new Set();
+  let moved = 0;
+  for (const g of gone.slice().sort((a, b) => b.start - a.start)) {
+    const home = new Map(pieces.map(p => [p.id, p]));
+    notes = notes.map(n => {
+      const p = home.get(n.piece);
+      if (!p || p.end > g.start + 1e-6 || n.onset >= g.start || n.end <= g.start + 1e-9) return n;
+      shortenedIds.add(n.id);
+      return {...n, release: exact(Math.max(n.onset + 0.001, Math.min(n.release, g.start))), end: exact(Math.max(n.onset + 0.001, g.start))};
+    });
+    if (!close || pieces.some(p => p.start < g.end - 1e-9 && p.end > g.start + 1e-9)) continue;
+    const width = g.end - g.start, later = new Set(pieces.filter(p => p.start >= g.end - 1e-9).map(p => p.id));
+    moved += later.size;
+    pieces = pieces.map(p => later.has(p.id) ? {...p, start: exact(p.start - width), end: exact(p.end - width)} : p);
+    notes = notes.map(n => later.has(n.piece) ? shifted(n, -width) : n);
+  }
+  return {draft: made(draft, notes, {pieces}), removed, shortened: shortenedIds.size, moved};
+}
+
 export function cut(draft, start, end, {close = false} = {}) {
   start = Math.max(0, start); end = Math.min(draft.length, end);
   if (end - start < TAKE.minimum) throw new RangeError('Select a passage of at least 20 ms to cut');
-  const width = end - start;
-  let removed = 0, shortened = 0, moved = 0;
-  const notes = [];
-  for (const n of draft.notes) {
-    if (n.onset >= start - 1e-9 && n.onset < end - 1e-9) { removed++; continue; }
-    if (n.onset < start && n.end > start + 1e-9) {
-      shortened++;
-      notes.push({...n, release: exact(Math.max(n.onset + 0.001, Math.min(n.release, start))), end: exact(Math.max(n.onset + 0.001, start))});
-      continue;
-    }
-    if (close && n.onset >= end - 1e-9) { moved++; notes.push(shifted(n, -width)); continue; }
-    notes.push(n);
-  }
-  if (!removed && !shortened && !moved && !close) throw new RangeError('Nothing sounds in this passage');
-  return {draft: made(draft, notes, {length: close ? draft.length - width : null}), removed, shortened, moved};
-}
-
-// Removes the silence before the first press and after the last sound. Returns {draft, lead, tail}.
-export function trimSilence(draft) {
-  if (!draft.notes.length) throw new RangeError('The take has no notes');
-  const lead = Math.min(...draft.notes.map(n => n.onset));
-  const moved = draft.notes.map(n => shifted(n, -lead));
-  const extent = extentOf(moved), tail = draft.length - lead - extent;
-  if (lead < 1e-6 && tail < 1e-6) throw new RangeError('There is no silence to trim');
-  const next = made(draft, moved, {length: extent});
-  return {draft: Object.freeze({...next, length: exact(extent)}), lead: exact(lead), tail: exact(Math.max(0, tail))};
+  let next = draft;
+  for (const at of [start, end]) if (next.pieces.some(p => at > p.start + TAKE.minimum - 1e-9 && at < p.end - TAKE.minimum + 1e-9)) next = split(next, at);
+  const inside = next.pieces.filter(p => p.start >= start - TAKE.minimum && p.end <= end + TAKE.minimum).map(p => p.id);
+  if (!inside.length) throw new RangeError('Nothing lies in this passage');
+  const result = removePieces(next, inside, {close});
+  if (!result.removed && !result.shortened && !result.moved && !close) throw new RangeError('Nothing sounds in this passage');
+  return {...result, draft: Object.freeze({...result.draft, rev: draft.rev + 1})};
 }
 
 // What the artist should know before preparing: equal keys that overlap (a re-strike while the earlier one still

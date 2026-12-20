@@ -42,7 +42,7 @@ async function main() {
   await context.addInitScript(() => { globalThis.__longTasks = []; try { new PerformanceObserver(list => { for (const e of list.getEntries()) globalThis.__longTasks.push(e.duration); }).observe({type: 'longtask', buffered: false}); } catch {} });
   const page = await context.newPage();
   const errors = [], requests = [], foreign = [];
-  page.on('pageerror', error => errors.push(error.message));
+  page.on('pageerror', error => { errors.push(error.message); if (process.env.MIA_DEBUG) console.error('PAGEERROR', error.stack); });
   page.on('console', message => { if (message.type() === 'error' && !/status of (400|409)/.test(message.text())) errors.push(message.text()); });
   context.on('request', request => {
     const url = new URL(request.url());
@@ -451,7 +451,7 @@ async function main() {
     check('playback and selection made no request', ops() === opsBeforeEditing, JSON.stringify(requests.filter(r => r.path === '/api/operation').slice(opsBeforeEditing)));
 
     // Edits: cut the passage (closing the gap), undo/redo, move and resize a note, duplicate, set a velocity.
-    await page.click(`${takeBox} [data-take=cut]`);
+    await page.click(`${takeBox} [data-take=remove]`);
     state = await take();
     const passage = looped && (await page.evaluate(() => globalThis.miaPlaybackProbe.context().range)) || null;
     check('cutting the passage removes its notes and closes the gap', state.notes.length === 4 && state.edited && passage
@@ -497,12 +497,64 @@ async function main() {
     await page.click(`${takeBox} [data-take=play]`);
     await page.waitForFunction(() => globalThis.miaPlaybackProbe.active());
     const decksBefore = (await take()).stats.decks;
-    await page.check(`${takeBox} input[name=take-hear][value=original]`);
+    await page.click(`${takeBox} [data-take=hear][data-lane=original]`);
+    await page.click(`${takeBox} [data-take=hear][data-lane=edited]`);
     await settle(150);
     const gains = (await page.evaluate(() => globalThis.miaPlaybackProbe.deck())).gains;
     check('comparing switches lanes without restarting playback', gains.original > 0.5 && gains.edited < 0.05 && (await take()).stats.decks === decksBefore && await page.evaluate(() => globalThis.miaPlaybackProbe.active()), JSON.stringify(gains));
-    await page.check(`${takeBox} input[name=take-hear][value=edited]`);
+    check('the lane heads show what is heard', await page.locator(`${takeBox} [data-take=hear][data-lane=original]`).getAttribute('aria-pressed') === 'true'
+      && await page.locator(`${takeBox} [data-take=hear][data-lane=edited]`).getAttribute('aria-pressed') === 'false');
+    await page.click(`${takeBox} [data-take=hear][data-lane=edited]`);
+    await page.click(`${takeBox} [data-take=hear][data-lane=original]`);
     await page.click(`${takeBox} [data-take=stop]`);
+
+    // One Cut tool: cut the capture into pieces where you click, select, delete and move pieces, draw notes; all undoable.
+    const beforePieces = await take(), strip = `${takeBox} [data-take-lane=edited]`;
+    const onsets = beforePieces.notes.map(n => n.onset).sort((a, b) => a - b);
+    const gapAt = onsets.slice(1).map((o, i) => [o - onsets[i], (o + onsets[i]) / 2]).sort((a, b) => b[0] - a[0])[0][1];
+    const leadCut = onsets[0] / 2;
+    await page.click(`${takeBox} [data-take=tool-cut]`);
+    let sb = await page.locator(strip).boundingBox();
+    await page.mouse.click(await xAt(leadCut), sb.y + sb.height / 2);
+    await page.mouse.click(await xAt(gapAt), sb.y + sb.height / 2);
+    state = await take();
+    check('the Cut tool cuts the capture where you click, changing no note', state.tool === 'cut' && state.pieces.length === beforePieces.pieces.length + 2
+      && JSON.stringify(state.notes.map(n => [n.onset, n.key])) === JSON.stringify(beforePieces.notes.map(n => [n.onset, n.key]))
+      && await page.locator(`${strip} [data-piece]`).count() === state.pieces.length, JSON.stringify(state.pieces));
+    await page.click(`${takeBox} [data-take=tool-select]`);
+    sb = await page.locator(strip).boundingBox();
+    await page.mouse.click(await xAt(leadCut / 2), sb.y + sb.height / 2);
+    state = await take();
+    check('clicking a piece selects it', state.chosenPieces.length === 1 && state.chosenPieces[0] === state.pieces[0].id && await page.locator(`${takeBox} [data-take-selection=pieces]`).count() === 1);
+    await page.keyboard.press('Delete');
+    state = await take();
+    check('deleting the first piece trims the start', state.pieces.length === beforePieces.pieces.length + 1 && Math.abs(Math.min(...state.notes.map(n => n.onset)) - (onsets[0] - leadCut)) < 1e-4,
+      JSON.stringify([state.pieces, onsets[0], leadCut]));
+    const lastPiece = state.pieces[state.pieces.length - 1], lastNotes = state.notes.filter(n => n.piece === lastPiece.id);
+    sb = await page.locator(strip).boundingBox();
+    const grab = await xAt(lastPiece.start + 0.03);
+    await page.mouse.move(grab, sb.y + sb.height / 2);
+    await page.mouse.down(); await page.mouse.move(grab + 0.3 * state.scale, sb.y + sb.height / 2, {steps: 8}); await page.mouse.up();
+    let afterPiece = await take();
+    check('dragging a piece moves it with its notes', lastNotes.every(n => Math.abs(afterPiece.notes.find(m => m.id === n.id).onset - n.onset - 0.3) < 0.02)
+      && Math.abs(afterPiece.pieces.find(p => p.id === lastPiece.id).start - lastPiece.start - 0.3) < 0.02, JSON.stringify([lastPiece, afterPiece.pieces]));
+    await shot('pieces');
+    await page.click(`${takeBox} [data-take=tool-draw]`);
+    const notesLane = await page.locator(`${takeBox} [data-take-lane=notes]`).boundingBox();
+    await page.mouse.click(await xAt(0.05), notesLane.y + 3);
+    afterPiece = await take();
+    const drawn = afterPiece.notes.find(n => !beforePieces.notes.some(b => b.id === n.id));
+    check('the Draw tool adds a note where you click', afterPiece.notes.length === beforePieces.notes.length + 1 && drawn && Math.abs(drawn.onset - 0.05) < 0.02
+      && afterPiece.selection.join() === drawn.id, JSON.stringify([drawn, afterPiece.notes.length, beforePieces.notes.length, afterPiece.selection, afterPiece.tool]));
+    await page.click(`${takeBox} [data-take=tool-select]`);
+    await page.mouse.dblclick(await xAt(0.6), notesLane.y + 3);
+    check('double-clicking empty space in the notes adds a note too', (await take()).notes.length === beforePieces.notes.length + 2);
+    check('cutting, moving and drawing made no request', ops() === opsBeforeEditing);
+    for (let i = 0; i < 6; i++) await page.click(`${takeBox} [data-take=undo]`);
+    state = await take();
+    check('undo takes back every cut, delete, move and drawn note', JSON.stringify(state.notes) === JSON.stringify(beforePieces.notes) && JSON.stringify(state.pieces) === JSON.stringify(beforePieces.pieces),
+      JSON.stringify([state.notes.length, state.pieces]));
+    await page.waitForFunction(() => globalThis.miaKeyboardProbe.take().preview === 'current', null, {timeout: 10000});
 
     // Capturing again keeps edited notes unless the artist confirms.
     await page.click(`${panel} [data-kb=capture-start]`);
@@ -576,6 +628,15 @@ async function main() {
     await page.click(`${panel} [data-kb=undo]`);
     await page.waitForFunction(() => /^Undone/.test(document.querySelector('#keyboard-panel [data-kb-message]')?.textContent || ''));
     check('undo restores the previous score as a new revision', !(await inspect()).project.patterns.some(p => p.name === 'Played idea'));
+    // Add to Studio in the capture's head: one click prepares and adds the edited notes when nothing needs a decision.
+    await page.click(`${takeBox} [data-take-add]`);
+    await page.waitForFunction(() => document.querySelector('#keyboard-panel [data-kb-added], #keyboard-panel [data-kb-plan]'), null, {timeout: 15000});
+    const oneClick = (await inspect()).project.patterns.find(p => p.name === 'Played idea');
+    check('Add to Studio adds the edited notes in one click', oneClick && oneClick.events.length === 5 && await page.locator(`${takeBox} [data-take-add]`).isDisabled()
+      && /Added/.test(await page.locator(`${takeBox} [data-take-add]`).textContent()) && await page.locator(`${takeBox} [data-kb-take-status=added]`).count() === 1);
+    await page.click(`${panel} [data-kb=undo]`);
+    await page.waitForFunction(() => /^Undone/.test(document.querySelector('#keyboard-panel [data-kb-message]')?.textContent || ''));
+    check('Add to Studio is offered again after Undo', await page.locator(`${takeBox} [data-take-add]`).isEnabled());
 
     // ---- Leaving the workspace releases everything.
     await enable();

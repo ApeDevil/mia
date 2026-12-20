@@ -260,17 +260,21 @@ async function main() {
     await setSelect('variation-octave', v2, 0);
     await waitState(v2, 'current', 120000);
 
-    // ---- Listening: one variation isolated, then every realization together on one clock.
-    await page.check(`${panel} input[name=take-hear][value="${v1}"]`);
+    // ---- Listening: one variation isolated, then every realization together on one clock (the lane heads switch them).
+    const hearOnly = async ids => { for (const head of await page.locator(`${panel} [data-take=hear]`).all()) {
+      const lane = await head.getAttribute('data-lane'), on = await head.getAttribute('aria-pressed') === 'true';
+      if (ids.includes(lane) !== on) await head.click(); } };
+    await page.click(`${panel} [data-take=hear][data-lane="${v1}"]`);
+    await hearOnly([v1]);
     await page.click(`${panel} [data-take=play]`);
     await settle(400);
     let context2 = await page.evaluate(() => globalThis.miaTransport?.context?.() || null);
     t = await probe('take');
-    check('the variation is heard alone on the shared transport', t.ours && t.hearing === v1);
-    await page.check(`${panel} input[name=take-hear][value=both]`);
+    check('the variation is heard alone on the shared transport', t.ours && t.hearing.join() === v1);
+    await hearOnly(['original', 'edited', ...t.variations.map(v => v.id)]);
     await settle(300);
     t = await probe('take');
-    check('all realizations can be heard together within the monitor budget', t.ours && t.hearing === null && t.bytes < 256 * 1048576, String(t.bytes));
+    check('all realizations can be heard together within the monitor budget', t.ours && t.hearing.length === 1 + t.variations.length + (t.edited ? 1 : 0) && t.bytes < 256 * 1048576, JSON.stringify([t.hearing, t.bytes]));
     measurements.take_bytes = t.bytes;
     await page.click(`${panel} [data-take=play]`);
     await shot('variations');

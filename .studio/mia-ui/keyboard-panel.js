@@ -120,7 +120,16 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
     },
     pinned: () => pinSounds(),
   };
-  const editor = createTakeEditor({transport, notice, soundFor: soundOf, realizer,
+  const adder = {
+    state: () => {
+      if (!capture?.present.notes.length || recorder.recording) return {disabled: true};
+      if (added?.capture === capture.id && added.rev === capture.present.rev) return {label: 'Added', disabled: true, title: `Added ${added.events} notes to ${added.target}`};
+      if (!detail || detail.protected || detail.project.schema_version !== 2) return {disabled: true, title: 'Adding needs an editable v2 project'};
+      return {};
+    },
+    run: () => void busy(quickAdd),
+  };
+  const editor = createTakeEditor({transport, notice, soundFor: soundOf, realizer, adder,
     onEdit: () => { if (plan) { plan = null; say('The notes changed: prepare them again to add them.', true); drawStatus(); } drawTransfer(); },
     onRealization: () => {
       if (plan) { plan = null; say('The chosen realization changed: prepare the notes again to add them.', true); drawStatus(); }
@@ -411,6 +420,21 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
       timing: placement.snap ? `snapped to ${placement.snap}` : 'performed timing'};
     return '';
   }
+  async function quickAdd() {
+    if (!capture?.present.notes.length) throw new Error('There are no notes to add.');
+    if (!detail || detail.protected || detail.project.schema_version !== 2) throw new Error('Use an editable v2 project to add the notes.');
+    targets ||= await loadTargets();
+    const {tracks, instruments} = targets.melodyTargets(detail.project);
+    const usable = [...tracks.map(t => [`track:${t.id}`, t.reason]), ...instruments.map(i => [`instrument:${i.id}`, i.reason])].filter(([, reason]) => !reason).map(([value]) => value);
+    if (!usable.includes(placement.target)) placement = {...placement, target: usable[0] || ''};
+    if (!placement.target) throw new Error('No Instrument in this project can play these notes yet: create one under Instruments, then Add to Studio.');
+    await prepare({target: placement.target, anchor: placement.anchor, snap: placement.snap, sustain: placement.sustain, extend: placement.extend ? 'on' : '', name: placement.name, source: 'edited'});
+    if (plan.warnings.length) {
+      setTimeout(() => container?.querySelector('[data-kb-plan]')?.scrollIntoView({block: 'nearest'}), 0);
+      return `Check the ${plan.warnings.length === 1 ? 'warning' : `${plan.warnings.length} warnings`} below, then Add ${plan.events.length} notes.`;
+    }
+    return commit();
+  }
   async function commit() {
     if (!plan || plan.capture !== capture?.id) { plan = null; throw new Error('The prepared notes belong to an earlier capture. Prepare them again.'); }
     if (plan.rev !== capture.present.rev || plan.source !== placement.source) { plan = null; throw new Error('The notes changed after they were prepared. Prepare them again.'); }
@@ -425,7 +449,7 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
       throw new Error(`Nothing was added: ${error.message}. If the project changed, prepare the notes again.`);
     }
     plan = null;
-    added = {revision: result.revision, events: prepared.events.length, target: prepared.targetLabel, instrument: prepared.instrument, heard: prepared.heard};
+    added = {capture: prepared.capture, rev: prepared.rev, revision: result.revision, events: prepared.events.length, target: prepared.targetLabel, instrument: prepared.instrument, heard: prepared.heard};
     detail = result;
     await refresh?.();
     return `Added ${added.events} notes to ${added.target} as one revision (${short(result.revision)}).`;

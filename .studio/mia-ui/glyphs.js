@@ -43,6 +43,7 @@ export const GLYPHS = Object.freeze({
   minus: line('M5 12h14'),
   duplicate: line('M8 8h12v12h-12z M16 8V4H4v12h4'),
   copy: line('M9 9h11v11H9z M5 15H4V4h11v1'),
+  pointer: line('M5 3l14 7-6 2-2 6z'),
   cut: line(`${dot(6, 18, 3)} ${dot(18, 18, 3)} M8 16 19 4 M16 16 5 4`),
   paste: line('M8 4H5v17h14V4h-3 M8 2h8v4H8z M9 12h6m-6 4h4'),
   link: line('M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1 M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1'),
