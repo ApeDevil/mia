@@ -329,6 +329,23 @@ class CompositionState(BaseModel):
     invalidated_takes: list[Any] | None = None
 
 
+class KitMember(Arguments):
+    sound_id: StrictStr = Field(description="A graph Sound Object of the project or Shared")
+    owner_id: StrictStr | None = Field(default=None, description="The owning project of a private Sound Object")
+    graph_revision: Sha256 | None = None
+    key: StrictInt = Field(ge=0, le=127, description="The trigger key that plays this sound; one sound per key")
+
+
+class GraphKitArguments(RevisionArguments):
+    members: list[KitMember] = Field(min_length=1, max_length=16)
+    name: StrictStr | None = Field(default=None, min_length=1, max_length=120)
+    track_id: StrictStr | None = Field(default=None, description="An existing Track that changes to the kit")
+
+
+class GraphKitState(CompositionState):
+    reused: StrictBool | None = Field(default=None, description="An identical kit Instrument existed; nothing was written")
+
+
 class PatternState(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: Sha256
@@ -341,7 +358,7 @@ BATCH_ACTIONS = (
     "pattern_create", "pattern_edit", "pattern_duplicate", "pattern_derive",
     "event_add", "event_edit", "event_duplicate", "event_remove",
     "clip_place", "clip_move", "clip_duplicate", "clip_remove", "clip_resize", "clip_update",
-    "clip_update_many", "clip_unique", "track_mix_edit", "instrument_track_create",
+    "clip_update_many", "clip_unique", "track_mix_edit", "instrument_track_create", "instrument_track_assign",
     "annotation_add", "annotation_edit", "annotation_remove", "track_context_set",
     "performance_create", "performance_edit", "performance_duplicate", "performance_remove", "performance_select",
     "directive_add", "directives_add", "directive_edit", "directive_remove",

@@ -210,8 +210,9 @@ async function main() {
     await page.waitForFunction(() => /Added|not changed|registered/.test(document.querySelector('#creative-dock [data-beat-message]')?.textContent || ''), null, {timeout: 180000});
     await settle(400);
     const placed = (await inspect(project)).project;
-    const snaps = placed.patterns.find(p => p.name === 'Beat · Part 2');
-    check('Add places the applied pattern as Ring 2’s Pattern', placed.revision > before.project.revision && snaps && snaps.events.map(e => e.beat).join() === '0,1.5,3' && snaps.description.includes('8 steps · X..x..x.'), JSON.stringify(snaps?.events));
+    const snaps = placed.patterns.find(p => p.name === 'Beat');
+    const snapKey = Number(/ring 2 · .* · key (\d+)/.exec(snaps?.description || '')?.[1]);
+    check('Add places the applied pattern as Part 2 of the beat', placed.revision > before.project.revision && snaps && snaps.events.filter(e => e.key === snapKey).map(e => e.beat).join() === '0,1.5,3' && snaps.description.includes('8 steps · X..x..x.'), JSON.stringify(snaps?.events));
     await page.click(`${B} [data-beat=edit-stop]`);
     await settle();
     const clip = placed.clips.find(c => c.pattern === snaps.id);
@@ -236,7 +237,7 @@ async function main() {
     await tryPattern('straight');
     const after = await song();
     check('over the song a pattern changes the layer, not the song: same start, still playing, the placed copy muted', after.playing && after.start === under.start && after.layers.includes('beat-maker')
-      && (await beats('song')).hidden.length === 2 && await heard(0) === 'Xxxxxxxx' && /over the song/.test(await page.textContent(`${P} [data-patterns-status]`)), JSON.stringify({under: under.start, after: after.start, layers: after.layers}));
+      && (await beats('song')).hidden.length === 1 && await heard(0) === 'Xxxxxxxx' && /over the song/.test(await page.textContent(`${P} [data-patterns-status]`)), JSON.stringify({under: under.start, after: after.start, layers: after.layers}));
     await page.click(`${P} [data-beat=patterns-apply]`);
     await settle();
     check('Apply over the song keeps the song and the layer playing', (await song()).playing && (await song()).start === under.start && await beats('playing') && await written(0) === 'Xxxxxxxx');
@@ -247,10 +248,10 @@ async function main() {
     await page.click(`${B} [data-beat=update]`);
     await page.waitForFunction(() => /Updated|not changed|Nothing to update/.test(document.querySelector('#creative-dock [data-beat-message]')?.textContent || ''), null, {timeout: 120000});
     await settle(400);
-    const updated = (await inspect(project)).project, kick = placed.patterns.find(p => p.name === 'Beat · Part 1');
+    const updated = (await inspect(project)).project, kick = snaps, kickKey = Number(/ring 1 · .* · key (\d+)/.exec(snaps.description)[1]);
     const kickNow = updated.patterns.filter(p => p.id === kick.id).sort((a, b) => a.revision - b.revision).at(-1);
-    check('Update writes the applied pattern as the next revision of Ring 1 only', updated.revision === opened.project.revision + 1 && kickNow.revision > kick.revision && updated.patterns.filter(p => p.id === kick.id).length === 2
-      && kickNow.events.length === 8 && updated.patterns.filter(p => p.id === snaps.id).length === 1 && /Part 2 unchanged/.test(await message()), JSON.stringify({rev: [opened.project.revision, updated.revision], kick: [kick.revision, kickNow.revision, kickNow.events.length]}));
+    check('Update writes the applied pattern into the next revision of the beat, Part 2 as it was', updated.revision === opened.project.revision + 1 && kickNow.revision > kick.revision && updated.patterns.filter(p => p.id === kick.id).length === 2
+      && kickNow.events.filter(e => e.key === kickKey).length === 8 && kickNow.events.filter(e => e.key === snapKey).map(e => e.beat).join() === '0,1.5,3' && /Updated the beat/.test(await message()), JSON.stringify({rev: [opened.project.revision, updated.revision], kick: [kick.revision, kickNow.revision, kickNow.events.length]}));
 
     // ---- Docs mode ------------------------------------------------------------------------------------------------------
     await page.click('#docs-toggle');

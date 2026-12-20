@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Beat Maker in the arrangement (issue 135), end to end on synthetic projects: the + choice opens it at the chosen
-// position; Add writes each sounding Ring as a Pattern of trigger Events on a percussion Track (a native-speed sampler
-// of its graph Sound Object) with its Clips, in one revision; the render sounds the strokes where the Tempo Map puts
-// them and the loop can be auditioned as a layer of the live song; a placed rhythm opens again, Update moves only the chosen Clips to the
-// new revision (every other Clip keeps its pinned one), Undo restores the previous revision, and cancelling writes
-// nothing. A second project in 3/4 with a tempo change inside the loop checks mixed subdivisions, holds and rests,
-// adding to an existing percussion Track, layering on one Track and its Undo. Docs mode explains Add and
-// edits nothing; Voice and LYNXtone stay in the choice. Run against a disposable workspace:
+// The Beat Maker in the arrangement (issue 135; one Beat Track per beat, owner request 2026-12-20), end to end on
+// synthetic projects: the + choice opens it at the chosen position; Add writes the whole beat as one Pattern of trigger
+// Events on one Beat Track, whose kit Instrument plays each Part's graph Sound Object on the Part's key, with one Clip
+// per pass, in one revision; the render sounds the strokes where the Tempo Map puts them and the loop can be auditioned
+// as a layer of the live song; a placed beat opens again from its one Clip, Update moves only the chosen Clips to the
+// new revision (every other Clip, a copy included, keeps its pinned one), Undo restores the previous revision, and
+// cancelling writes nothing. A second project in 3/4 with a tempo change inside the loop checks mixed subdivisions,
+// holds and rests, a second beat on the same Beat Track, a kit that grows without changing the earlier Clip, and its
+// Undo. Docs mode explains Add and edits nothing; Voice and LYNXtone stay in the choice. Run against a disposable workspace:
 //   MIA_UI_URL=http://127.0.0.1:8791/ MIA_THEME=dark MIA_VIEWPORT=1280x900 node verify-beat-maker-arrangement.cjs
 // It creates two projects titled "Rhythm <time>" and "Waltz <time>".
 const fs = require('node:fs');
@@ -23,7 +24,10 @@ const check = (name, ok, detail = '') => {
   if (!ok) throw new Error(`${name} failed ${detail}`);
 };
 const near = (a, b, tolerance = 1e-6) => Math.abs(a - b) <= tolerance;
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const LINE = /^Beat Maker rhythm · ring (\d) · (\d) bars? · (\d+) steps? · ([xX.-]+) · key (\d+)/;
+const LINES = text => String(text || '').split('\n').map(line => LINE.exec(line)).filter(Boolean);
+const KIT = 'project:Assets/GraphKits/';
 
 async function main() {
   const browser = await chromium.launch({args: ['--autoplay-policy=no-user-gesture-required']});
@@ -72,7 +76,6 @@ async function main() {
     || document.querySelector('#creative-dock [data-beat-message]')?.textContent.match(/not changed|Added|Updated|Undone|registered/), null, {timeout: 120000});
   const add = async () => { await page.click(`${B} [data-beat=add]`); await page.waitForFunction(() => /Added|not changed|registered/.test(document.querySelector('#creative-dock [data-beat-message]')?.textContent || ''), null, {timeout: 180000}); await settle(400); };
   const update = async () => { await page.click(`${B} [data-beat=update]`); await page.waitForFunction(() => /Updated|not changed|Nothing to update/.test(document.querySelector('#creative-dock [data-beat-message]')?.textContent || ''), null, {timeout: 120000}); await settle(400); };
-  const ringOf = (p, clip) => { const c = p.clips.find(x => x.id === clip); const pattern = p.patterns.find(x => x.id === c.pattern && x.revision === c.pattern_revision); return LINE.exec(pattern.description || ''); };
   const openClip = async clip => {
     await page.click(`.music-block[data-command=clip][data-value="${clip}"]`);
     await page.waitForSelector('[data-action=beat-edit]');
@@ -96,7 +99,7 @@ async function main() {
     await page.waitForSelector('.create-menu');
     const items = await page.$$eval('.create-menu [data-create-tool]', nodes => nodes.map(n => [n.dataset.createTool, n.textContent.replace(/\s+/g, ' ').trim()]));
     check('the + choice offers Voice, LYNXtone and Beat Maker', items.map(i => i[0]).join() === 'microphone,keyboard,beats', JSON.stringify(items));
-    check('the Beat Maker choice names its target: new percussion Tracks', items[2][1].includes('new percussion Tracks'), items[2][1]);
+    check('the Beat Maker choice names its target: a new Beat Track', items[2][1].includes('a new Beat Track'), items[2][1]);
     await page.keyboard.press('Escape');
     check('Esc closes the choice without an edit', !(await page.$('.create-menu')) && (await inspect(project)).revision === empty.revision);
     await page.click('.create-row [data-action=arrangement-create]');
@@ -132,37 +135,41 @@ async function main() {
     const beforeAdd = operations.length;
     await add();
     const added = await inspect(project), p1 = added.project;
-    const writes = operations.slice(beforeAdd).filter(op => /^(graph_instrument_|composition_(apply|undo|redo)|clip_|pattern_|event_|instrument_|track_|section_|tempo_|meter_)/.test(op));
-    check('Add registers one native-speed sampler per sound, then writes the rhythm in one composition_apply',
-      writes.filter(op => op === 'graph_instrument_create').length === 2 && writes.filter(op => op === 'composition_apply').length === 1 && writes.at(-1) === 'composition_apply', writes.join());
-    check('the project went three revisions on: two Instruments, then the rhythm', p1.revision === empty.project.revision + 3, `${empty.project.revision} → ${p1.revision}`);
-    check('two percussion Tracks, each authored as percussion and unpitched', p1.tracks.length === 2 && p1.track_context.length === 2
-      && p1.track_context.every(c => c.roles.includes('percussion') && c.pitchedness === 'unpitched') && p1.tracks.map(t => t.name).join() === 'Low Punch,Paper Snap', JSON.stringify(p1.tracks.map(t => t.name)));
-    check('each Track plays its Sound Object as a sampler at its own pitch', p1.tracks.every(t => { const i = p1.instruments.find(x => x.id === t.instrument); return i.engine === 'sfizz' && i.sample_pitch.mode === 'native'; }));
+    const writes = operations.slice(beforeAdd).filter(op => /^(graph_(instrument|kit)_|composition_(apply|undo|redo)|clip_|pattern_|event_|instrument_|track_|section_|tempo_|meter_)/.test(op));
+    check('Add registers one kit for the beat, then writes the beat in one composition_apply',
+      same(writes, ['graph_kit_create', 'composition_apply']), writes.join());
+    check('the project went two revisions on: the kit, then the beat', p1.revision === empty.project.revision + 2, `${empty.project.revision} → ${p1.revision}`);
+    const beatTrack = p1.tracks[0], kit = p1.instruments.find(x => x.id === beatTrack?.instrument);
+    check('one Beat Track for the whole beat, authored as percussion and unpitched', p1.tracks.length === 1 && beatTrack.name === 'Beat' && p1.track_context.length === 1
+      && p1.track_context.every(c => c.roles.includes('percussion') && c.pitchedness === 'unpitched'), JSON.stringify(p1.tracks.map(t => t.name)));
+    check('the Track plays a kit: both Sound Objects as one native-speed sampler', kit.engine === 'sfizz' && kit.sample_pitch.mode === 'native' && kit.path.startsWith(KIT) && kit.assets.length === 2, JSON.stringify(kit));
     check('the arrangement was extended by exactly the loop', p1.beats === 8 && p1.sections.length === 2, `${p1.beats}`);
-    const kick = p1.patterns.find(x => x.name === 'Beat · Part 1'), hats = p1.patterns.find(x => x.name === 'Beat · Part 2');
-    check('Ring 1 is a Pattern of four trigger Events on the beats, accents louder', kick.duration === 4 && kick.events.map(e => e.beat).join() === '0,1,2,3'
-      && kick.events.every(e => e.kind === 'trigger' && e.duration === 1 && e.key === 36) && kick.events[0].velocity > kick.events[1].velocity, JSON.stringify(kick.events));
-    check('Ring 2 is eight eighth-note triggers', hats.events.map(e => e.beat).join() === '0,0.5,1,1.5,2,2.5,3,3.5' && hats.events.every(e => e.duration === 0.5 && e.kind === 'trigger'));
-    check('each Pattern carries its Ring for the Beat Maker', LINE.test(kick.description) && kick.description.includes('sound graph-low-punch') && hats.description.includes('8 steps · xxxxxxxx'), kick.description);
+    const beat = p1.patterns.find(x => x.name === 'Beat'), lines = LINES(beat.description);
+    const keyOf = part => Number(lines.find(line => line[1] === String(part))[5]), on = (pattern, key) => pattern.events.filter(e => e.key === key);
+    check('one Pattern carries both Parts, each on its own key and with its sound', p1.patterns.length === 1 && lines.length === 2 && keyOf(1) !== keyOf(2)
+      && beat.description.includes('sound graph-low-punch') && beat.description.includes('sound graph-paper-snap'), beat.description);
+    check('Part 1 is four trigger Events on the beats, accents louder', beat.duration === 4 && on(beat, keyOf(1)).map(e => e.beat).join() === '0,1,2,3'
+      && on(beat, keyOf(1)).every(e => e.kind === 'trigger' && e.duration === 1) && on(beat, keyOf(1))[0].velocity > on(beat, keyOf(1))[1].velocity, JSON.stringify(beat.events));
+    check('Part 2 is eight eighth-note triggers', on(beat, keyOf(2)).map(e => e.beat).join() === '0,0.5,1,1.5,2,2.5,3,3.5' && on(beat, keyOf(2)).every(e => e.duration === 0.5 && e.kind === 'trigger'));
+    check('the Part lines read back as the Beat Maker wrote them', lines[1][4] === 'xxxxxxxx' && lines[0][3] === '4', beat.description);
     const clipsOf = pattern => p1.clips.filter(c => c.pattern === pattern.id).sort((a, b) => a.start - b.start);
-    check('each Ring is placed twice, one cycle apart, on its own Track', clipsOf(kick).map(c => c.start).join() === '0,4' && clipsOf(hats).map(c => c.start).join() === '0,4'
-      && new Set(clipsOf(kick).map(c => c.track)).size === 1 && clipsOf(kick)[0].track !== clipsOf(hats)[0].track);
-    check('the Beat Maker keeps the placed rhythm open for editing; the Draft lane no longer shows it', (await beats('editing'))?.clip && !(await page.textContent('#draft-lane')).includes('Beat Maker loop'));
-    check('the Arrangement draws the new Clips as rhythmic', await page.locator('.music-block.rhythmic').count() === 4);
+    check('the beat is placed twice, one cycle apart, as one Clip per pass on its one Track', p1.clips.length === 2 && clipsOf(beat).map(c => c.start).join() === '0,4'
+      && clipsOf(beat).every(c => c.track === beatTrack.id));
+    check('the Beat Maker keeps the placed beat open for editing; the Draft lane no longer shows it', (await beats('editing'))?.clip && !(await page.textContent('#draft-lane')).includes('Beat Maker loop'));
+    check('Studio draws one lane of rhythmic Clips for the beat', await page.locator('.music-block.rhythmic').count() === 2 && await page.locator('#arrangement-scroll .track-lane[data-track]').count() === 1);
     await shot('added');
 
     // ---- Undo, and Add again ------------------------------------------------------------------------------------
     await page.click(`${B} [data-beat=undo]`);
     await page.waitForFunction(() => /Undone/.test(document.querySelector('#creative-dock [data-beat-message]')?.textContent || ''));
     const undone = await inspect(project);
-    check('Undo restores the previous revision as a new one; the Instruments stay registered', undone.project.clips.length === 0 && undone.project.patterns.length === 0
-      && undone.project.tracks.length === 0 && undone.project.instruments.length === 2 && undone.project.beats === 4, JSON.stringify({clips: undone.project.clips.length, inst: undone.project.instruments.length}));
-    check('after Undo the Rings stay in the page as a new rhythm', !(await beats('editing')) && (await page.textContent('#draft-lane')).includes('Beat Maker loop'));
-    const again = operations.length;
+    check('Undo restores the previous revision as a new one; the kit stays registered', undone.project.clips.length === 0 && undone.project.patterns.length === 0
+      && undone.project.tracks.length === 0 && undone.project.instruments.length === 1 && undone.project.beats === 4, JSON.stringify({clips: undone.project.clips.length, inst: undone.project.instruments.length}));
+    check('after Undo the Parts stay in the page as a new beat', !(await beats('editing')) && (await page.textContent('#draft-lane')).includes('Beat Maker loop'));
+    const before = (await inspect(project)).project.revision;
     await add();
     const p2 = (await inspect(project)).project;
-    check('adding again reuses the registered Instruments', !operations.slice(again).includes('graph_instrument_create') && p2.instruments.length === 2 && p2.clips.length === 4, operations.slice(again).join());
+    check('adding again reuses the registered kit: only the beat is a new revision', p2.instruments.length === 1 && p2.clips.length === 2 && p2.revision === before + 1, `${before} → ${p2.revision}`);
 
     // ---- The render and the loop over the song -------------------------------------------------------------------
     const job = await call('render', {project_id: project});
@@ -203,49 +210,51 @@ async function main() {
     check('Stop silences the loop and the song it started', !quiet.playing && quiet.layers.length === 0 && quiet.layerPending === 0 && !(await beats('playing')));
     await page.evaluate(() => globalThis.miaDockProbe.setAnchor(0));
 
-    // ---- Reopen a placed rhythm and update one placement -------------------------------------------------------
-    const second = p2.clips.filter(c => c.start === 4);
-    const hatSecond = second.find(c => ringOf(p2, c.id)[1] === '2'), kickSecond = second.find(c => ringOf(p2, c.id)[1] === '1');
-    await openClip(hatSecond.id);
+    // ---- Reopen a placed beat and update one placement (a copy of the beat, changed on its own) --------------------
+    const second = p2.clips.find(c => c.start === 4);
+    const beatId = second.pattern, beatLines = LINES(p2.patterns.find(x => x.id === beatId).description);
+    const hatKey = Number(beatLines.find(line => line[1] === '2')[5]);
+    await openClip(second.id);
     const opened = await beats('editing');
     const rhythm = await beats('rhythm');
-    check('Edit in Beat Maker opens both Rings placed there, at their position, with their revisions', opened.start === 4 && opened.origins.length === 2
-      && rhythm.rings.map(r => r.steps).join() === '4,8' && rhythm.rings[0].cells.join() === 'accent,hit,accent,hit' && opened.origins.every(o => o.others.length === 1), JSON.stringify(opened));
-    check('the sounds of the Rings come back from their Patterns', JSON.stringify(Object.values(await beats('choices'))) === '["graph-low-punch","graph-paper-snap"]', JSON.stringify(await beats('choices')));
-    check('a placed rhythm keeps its length while open', await page.isDisabled(`${B} [name=beat-bars]`));
+    check('Edit in Beat Maker opens both Parts of the beat from its one Clip, at its position', opened.start === 4 && opened.origins.length === 2
+      && opened.origins.every(o => o.clip === second.id && o.others.length === 1) && rhythm.rings.map(r => r.steps).join() === '4,8' && rhythm.rings[0].cells.join() === 'accent,hit,accent,hit', JSON.stringify(opened));
+    check('the sounds of the Parts come back from the beat', JSON.stringify(Object.values(await beats('choices'))) === '["graph-low-punch","graph-paper-snap"]', JSON.stringify(await beats('choices')));
+    check('the placed beat names its one Track', await beats('beatTrack') === second.track && (await page.textContent(`${B} [data-beat-beat-track]`)).includes('Beat'));
+    check('a placed beat keeps its length while open', await page.isDisabled(`${B} [name=beat-bars]`));
     await page.click(`${B} [data-beat=tool][data-value=draw]`);
     await stepClick(1, 3);
     await page.click(`${B} [data-beat=stroke][data-value=hold]`);
     await stepClick(1, 5);
     await page.click(`${B} [data-beat=stroke][data-value=hit]`);
     const beforeUpdate = await inspect(project);
+    const updateOps = operations.length;
     await update();
     const p3 = (await inspect(project)).project;
-    const hatsNow = p3.patterns.filter(x => x.id === hatSecond.pattern).sort((a, b) => a.revision - b.revision);
-    const latest = hatsNow.at(-1);
-    check('Update writes one revision: the next revision of the changed Ring only', p3.revision === beforeUpdate.project.revision + 1 && hatsNow.length === 2
-      && p3.patterns.filter(x => x.id === kickSecond.pattern).length === 1 && (await message()).includes('Part 1 unchanged'), await message());
-    check('the new revision rests step 4 and holds step 5 into step 6', latest.events.map(e => `${e.beat}:${e.duration}`).join() === '0:0.5,0.5:0.5,1:0.5,2:1,3:0.5,3.5:0.5', JSON.stringify(latest.events));
-    const original = hatsNow[0].events.map(e => e.id);
-    check('every Event still struck at its onset keeps its identity in the new revision (the held one too)', latest.events.every(e => original.includes(e.id)) && latest.events.length === 6, JSON.stringify(latest.events.map(e => e.id)));
-    check('only this placement moved to the new revision; the other keeps its pinned one', p3.clips.find(c => c.id === hatSecond.id).pattern_revision === latest.revision
-      && p3.clips.find(c => c.pattern === hatSecond.pattern && c.id !== hatSecond.id).pattern_revision === hatsNow[0].revision);
+    const beatNow = p3.patterns.filter(x => x.id === beatId).sort((a, b) => a.revision - b.revision);
+    const latest = beatNow.at(-1);
+    check('Update writes one revision: the next revision of the beat, and no new kit for the same sounds', p3.revision === beforeUpdate.project.revision + 1 && beatNow.length === 2
+      && !operations.slice(updateOps).includes('graph_kit_create') && (await message()).includes('Updated the beat'), await message());
+    check('the new revision rests step 4 and holds step 5 into step 6 of Part 2', on(latest, hatKey).map(e => `${e.beat}:${e.duration}`).join() === '0:0.5,0.5:0.5,1:0.5,2:1,3:0.5,3.5:0.5', JSON.stringify(on(latest, hatKey)));
+    const original = beatNow[0].events.map(e => e.id);
+    check('every Event still struck at its onset keeps its identity in the new revision (the held one and Part 1 too)', latest.events.every(e => original.includes(e.id)) && latest.events.length === 10, JSON.stringify(latest.events.map(e => e.id)));
+    check('only this placement moved to the new revision; the other keeps its pinned one', p3.clips.find(c => c.id === second.id).pattern_revision === latest.revision
+      && p3.clips.find(c => c.pattern === beatId && c.id !== second.id).pattern_revision === beatNow[0].revision && p3.tracks.length === 1);
     await page.click(`${B} [data-beat=undo]`);
     await page.waitForFunction(() => /Undone/.test(document.querySelector('#creative-dock [data-beat-message]')?.textContent || ''));
     const p4 = (await inspect(project)).project;
-    check('Undo puts the placement back on its earlier revision and keeps the rhythm open', p4.clips.find(c => c.id === hatSecond.id).pattern_revision === hatsNow[0].revision
-      && (await beats('editing'))?.clip === hatSecond.id);
+    check('Undo puts the placement back on its earlier revision and keeps the beat open', p4.clips.find(c => c.id === second.id).pattern_revision === beatNow[0].revision
+      && (await beats('editing'))?.clip === second.id);
     await stepClick(1, 7);
     await page.check(`${B} [name=beat-everywhere]`);
     await settle();
     await update();
     const p5 = (await inspect(project)).project;
-    const hatRevision = Math.max(...p5.patterns.filter(x => x.id === hatSecond.pattern).map(x => x.revision));
-    check('with the other placements chosen, every Clip of the Pattern moves to the new revision', p5.clips.filter(c => c.pattern === hatSecond.pattern).every(c => c.pattern_revision === hatRevision)
-      && p5.clips.filter(c => c.pattern === kickSecond.pattern).every(c => c.pattern_revision === 1));
+    const beatRevision = Math.max(...p5.patterns.filter(x => x.id === beatId).map(x => x.revision));
+    check('with the other placements chosen, every Clip of the beat moves to the new revision', p5.clips.filter(c => c.pattern === beatId).every(c => c.pattern_revision === beatRevision) && p5.clips.length === 2);
     await page.click(`${B} [data-beat=edit-stop]`);
     await settle();
-    check('Stop editing writes nothing and keeps the Rings as a new rhythm', (await inspect(project)).revision === (await inspect(project)).revision && !(await beats('editing'))
+    check('Stop editing writes nothing and keeps the Parts as a new beat', !(await beats('editing'))
       && (await inspect(project)).project.revision === p5.revision && !(await page.isDisabled(`${B} [name=beat-bars]`)));
 
     // ---- Docs mode ---------------------------------------------------------------------------------------------
@@ -254,7 +263,7 @@ async function main() {
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await settle(300);
     check('Docs mode explains Add to Studio and writes nothing', (await page.textContent('#docs-sheet')).includes('Add to Studio') && (await inspect(project)).project.revision === p5.revision);
-    await page.click('#docs-toggle');
+    await page.evaluate(() => document.getElementById('docs-toggle').click());
 
     // ---- 3/4 with a tempo change inside the loop, an existing percussion Track -----------------------------------
     const waltz = (await call('create', {title: `Waltz ${stamp}`, kind: 'composition', schema_version: 2, tempo: 90})).project;
@@ -275,55 +284,59 @@ async function main() {
     const t = await beats('timing');
     check('in 3/4 the loop is one bar of three beats from bar 2', t.cycle.beats === 3 && t.cycle.signature === '3/4' && t.cycle.label === '2.1', JSON.stringify(t.cycle));
     check('the tempo change inside the loop stretches its seconds, not its beats', near(t.cycle.seconds, 60 / 90 + 2 * 1, 1e-9), `${t.cycle.seconds}`);
+    await page.fill(`${B} [name=beat-repeats]`, '1');
+    await page.press(`${B} [name=beat-repeats]`, 'Tab');
+    await settle();
     const v0 = (await inspect(waltz)).project;
     await add();
     const w1 = (await inspect(waltz)).project;
-    const brush = w1.patterns.find(x => x.description.includes('graph-dust-brush')), low = w1.patterns.find(x => x.description.includes('graph-low-punch'));
-    check('mixed subdivisions: the 12-step Ring strikes at exact quarter beats with held gates, rests silent', brush.duration === 3
-      && brush.events.map(e => `${e.beat}:${e.duration}`).join() === '0:0.5,0.5:0.25,0.75:0.5,1.25:0.25,1.5:0.5,2:0.25,2.25:0.5,2.75:0.25', JSON.stringify(brush.events.map(e => `${e.beat}:${e.duration}`)));
-    check('the 4-step Ring divides the bar of 3/4 into four equal strokes', low.events.map(e => e.beat).join() === '0,1.5' && low.events.every(e => e.duration === 0.75), JSON.stringify(low.events));
-    check('beats are written, never seconds: the Clips start at beat 3 whatever the tempo', w1.clips.every(c => c.start === 3 && c.duration === 3));
+    const waltzBeat = w1.patterns[0], waltzLines = LINES(waltzBeat.description);
+    const keyFor = sound => Number(waltzLines.find(line => line.input.includes(`sound ${sound}`))[5]);
+    const brush = on(waltzBeat, keyFor('graph-dust-brush')), low = on(waltzBeat, keyFor('graph-low-punch'));
+    check('mixed subdivisions: the 12-step Part strikes at exact quarter beats with held gates, rests silent', waltzBeat.duration === 3 && w1.patterns.length === 1
+      && brush.map(e => `${e.beat}:${e.duration}`).join() === '0:0.5,0.5:0.25,0.75:0.5,1.25:0.25,1.5:0.5,2:0.25,2.25:0.5,2.75:0.25', JSON.stringify(brush.map(e => `${e.beat}:${e.duration}`)));
+    check('the 4-step Part divides the bar of 3/4 into four equal strokes', low.map(e => e.beat).join() === '0,1.5' && low.every(e => e.duration === 0.75), JSON.stringify(low));
+    check('beats are written, never seconds: the one Clip starts at beat 3 whatever the tempo', w1.clips.length === 1 && w1.clips.every(c => c.start === 3 && c.duration === 3), JSON.stringify(w1.clips));
     check('nothing else changed in the project', JSON.stringify(w1.time) === JSON.stringify(v0.time) && w1.sections.length === v0.sections.length && w1.beats === v0.beats);
     await page.click(`${B} [data-beat=edit-stop]`);
     await page.evaluate(() => globalThis.miaDockProbe.setAnchor(6));
     await settle();
-    const lowTrack = w1.clips.find(c => c.pattern === low.id).track;
+    const waltzTrack = w1.clips[0].track, firstKit = w1.tracks[0].instrument;
     await page.click('[data-action=creative-dock][data-value=beats]');
     await settle(300);
-    const lane = page.locator(`.lane-create[data-track="${lowTrack}"]`);
+    const lane = page.locator(`.lane-create[data-track="${waltzTrack}"]`);
     await lane.focus();
     await page.keyboard.press('End');
     await page.keyboard.press('Home');
     for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Enter');
     await page.waitForSelector('.create-menu');
-    check('on a percussion Track the Beat Maker choice adds to that Track', (await page.textContent('.create-menu [data-create-tool=beats]')).includes('Track Low Punch'));
+    check('on a Beat Track the Beat Maker choice adds to that Track', (await page.textContent('.create-menu [data-create-tool=beats]')).includes('Track Beat'));
     await page.click('[data-create-tool=beats]');
     await page.waitForSelector(`${B} [data-beat-arrange]`);
     await settle(400);
-    const targets = await beats('targets');
-    check('the first Ring goes to that Track, the second to a new one', targets[0].track === lowTrack && targets[1].track === '', JSON.stringify(targets));
+    check('the beat goes to that Beat Track; no Part is sent elsewhere', await beats('beatTrack') === waltzTrack && (await beats('targets')).every(t => t.track === ''), JSON.stringify(await beats('targets')));
     await add();
     const w2 = (await inspect(waltz)).project;
-    const onLow = w2.clips.filter(c => c.track === lowTrack).sort((a, b) => a.start - b.start);
-    check('the rhythm joins the existing percussion Track at beat 6 and leaves its earlier Clip as it was', onLow.map(c => c.start).join() === '3,6'
-      && JSON.stringify(onLow[0]) === JSON.stringify(w1.clips.find(c => c.track === lowTrack)) && w2.tracks.length === 3, JSON.stringify(onLow));
-    await page.click(`${B} [data-beat=edit-stop]`);
-    await page.evaluate(() => globalThis.miaDockProbe.setAnchor(6));
-    await pick('beat-track', 0, lowTrack);
-    await settle();
-    await pick('beat-track', 1, lowTrack);
-    await settle();
-    await add();
+    const onBeat = w2.clips.filter(c => c.track === waltzTrack).sort((a, b) => a.start - b.start);
+    check('a second beat joins the Beat Track at beat 6, the same kit plays it, and the earlier Clip stays as it was', onBeat.map(c => c.start).join() === '3,6'
+      && JSON.stringify(onBeat[0]) === JSON.stringify(w1.clips[0]) && w2.tracks.length === 1 && w2.tracks[0].instrument === firstKit, JSON.stringify(onBeat));
+    await choose(1, 'graph-paper-snap');
+    await update();
     const w3 = (await inspect(waltz)).project;
-    check('both Rings can layer on one chosen percussion Track, beside the Clip already there', w3.clips.filter(c => c.track === lowTrack && c.start === 6).length === 3 && w3.tracks.length === 3, await message());
+    const grown = w3.instruments.find(x => x.id === w3.tracks[0].instrument);
+    const firstLines = LINES(w3.patterns.find(x => x.id === w1.clips[0].pattern && x.revision === w1.clips[0].pattern_revision).description);
+    const secondLines = LINES(w3.patterns.find(x => x.id === onBeat[1].pattern && x.revision === w3.clips.find(c => c.id === onBeat[1].id).pattern_revision).description);
+    check('a new sound grows the kit: the Track plays the larger kit, the earlier beat keeps its keys and sounds', grown.id !== firstKit && grown.path.startsWith(KIT) && grown.assets.length === 3
+      && w3.tracks.length === 1 && firstLines.map(line => line[5]).join() === waltzLines.map(line => line[5]).join()
+      && secondLines.find(line => line.input.includes('graph-paper-snap')) && !waltzLines.some(line => line[5] === secondLines.find(l => l.input.includes('graph-paper-snap'))[5]), await message());
     await page.click(`${B} [data-beat=undo]`);
-    await page.waitForFunction(() => /Undone/.test(document.querySelector('#creative-dock [data-beat-message]')?.textContent || ''));
+    for (const until = Date.now() + 30000; (await inspect(waltz)).project.revision === w3.revision && Date.now() < until;) await settle(200);
     const w4 = (await inspect(waltz)).project;
-    check('Undo leaves the clips exactly as before that Add', JSON.stringify(w4.clips) === JSON.stringify(w2.clips) && w4.patterns.length === w2.patterns.length);
+    check('Undo puts back the smaller kit and the beat as they were', JSON.stringify(w4.clips) === JSON.stringify(w2.clips) && w4.tracks[0].instrument === firstKit);
 
     // ---- The other tools stay ------------------------------------------------------------------------------------
-    await page.click(`.lane-create[data-track="${lowTrack}"]`, {force: true}).catch(() => {});
+    await page.click(`.lane-create[data-track="${waltzTrack}"]`, {force: true}).catch(() => {});
     await page.keyboard.press('Escape');
     await page.click('.create-row [data-action=arrangement-create]');
     await page.click('[data-create-tool=keyboard]');

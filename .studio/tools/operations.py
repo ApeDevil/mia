@@ -282,6 +282,8 @@ def _declarations():
         _composition("instrument_track_assign", "Assign an Instrument to an instrumental Track."),
         _composition("instrument_track_create", "Create an instrumental Track for an Instrument."),
         o("graph_instrument_create", "graph_instruments:graph_instrument_create", "Create a sampler Instrument from a graph Sound Object in a v2 score.", M),
+        o("graph_kit_create", "graph_instruments:graph_kit_create", "Create one native-speed sampler Instrument that plays several graph Sound Objects, each on its own trigger key.", M,
+          arguments=contracts.GraphKitArguments, result=contracts.GraphKitState),
         o("graph_instrument_replace", "graph_instruments:graph_instrument_replace", "Replace an Instrument's graph source for all Tracks or make a Track variation.", M),
         o("graph_instrument_revisions", "graph_instruments:graph_instrument_revisions", "List graph revisions usable for an Instrument.", R),
         # Vocal authoring
@@ -558,7 +560,7 @@ IN_WORKER = frozenset({
     "preview", "sweep", "sound", "coverage", "variant", "add_sound", "graph_sample_assign",
     "graph_render", "graph_sound_preview", "graph_sound_save", "graph_sweep",
     "melody_audition", "native_audition", "voice_audition", "vocal_phrase_audition",
-    "graph_instrument_create", "graph_instrument_replace",
+    "graph_instrument_create", "graph_instrument_replace", "graph_kit_create",
     # Audio analysis, transformation and charts
     "audio_measure", "audio_waveform", "audio_transform", "audio_slice_sample",
     "audio_instrument_create", "audio_instrument_replace",

@@ -10,6 +10,7 @@ import tempfile
 from pydantic import TypeAdapter
 
 from . import composition_ops, paths, studio
+from .graph_kits import NATIVE, kit_members, materialize_kit
 from .composition import ProjectV2, read_project
 from .mia_sound import atomic_json, digest
 from .model import SamplePitch, sampler_region
@@ -107,6 +108,27 @@ def graph_instrument_create(project_id, revision, sound_id, sample_pitch, owner_
     resource = resolve_sound(project, sound_id, owner_id, graph_revision)
     instrument = materialize(project, resource, mapping)
     return composition_ops.mutate(project_id, revision, "graph_instrument_create", instrument=instrument)
+
+
+def graph_kit_create(project_id, revision, members, name=None, track_id=None):
+    """One sampler Instrument that plays several graph Sound Objects, each at native speed on its own trigger key,
+    so a whole beat sounds from one Track. track_id: an existing Track that changes to the kit."""
+    project = checked_project(project_id, revision)
+    mapping = TypeAdapter(SamplePitch).validate_python(NATIVE)
+    placed = []
+    for member in kit_members(members):
+        resource = resolve_sound(project, member.get("sound_id"), member.get("owner_id"), member.get("graph_revision"))
+        placed.append({"key": member["key"], "asset": materialize(project, resource, mapping)["assets"][0]})
+    instrument = materialize_kit(project, placed)
+    if name is not None:
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 120:
+            raise ValueError("Enter a kit name between 1 and 120 characters")
+        instrument["name"] = name.strip()
+    same = next((item for item in project.instruments if track_id is None and item.path == instrument["path"]
+                 and item.assets == instrument["assets"] and item.model_dump().get("sample_pitch") == NATIVE), None)
+    if same is not None:
+        return {**composition_ops.inspect(project_id), "changed": same.model_dump(), "diff": [], "reused": True}
+    return composition_ops.mutate(project_id, revision, "graph_instrument_create", instrument=instrument, assign_track=track_id)
 
 
 def graph_instrument_replace(project_id, revision, instrument_id, scope, track_id=None,

@@ -429,9 +429,10 @@ export function describeRing(current) {
 }
 
 // ---- The rhythm in the arrangement ---------------------------------------------------------------------------
-// Each sounding Part becomes one Pattern of trigger Events on its own percussion Track, placed as Clips from the
-// insertion point. The Pattern's description carries the Part in a line the Beat Maker reads back, so a placed
-// rhythm can be opened again; the Events stay the authority for what sounds.
+// A beat is one Pattern of trigger Events on one Beat Track, whose kit Instrument plays each Part's sound on the
+// Part's own trigger key; it is placed as Clips from the insertion point. A Part sent to a chosen percussion Track is
+// its own Pattern there instead, as every Part was before kits. The Pattern's description carries one line per Part
+// that the Beat Maker reads back, so a placed beat can be opened again; the Events stay the authority for what sounds.
 
 export const ARRANGE_LIMITS = Object.freeze({repeats: 8});
 export const RHYTHM_MARK = 'Beat Maker rhythm';
@@ -466,6 +467,64 @@ export function ringTriggers(current, beats) {
   });
 }
 
+export function readRingLines(text) {
+  return String(text || '').split('\n').map(readRingLine).filter(Boolean);
+}
+
+export const KIT_PATH = 'project:Assets/GraphKits/';
+export const KIT_LIMITS = Object.freeze({members: 16});
+export const KIT_KEYS = Object.freeze([...TRIGGER_KEYS, ...Array.from({length: 47}, (_, i) => 35 + i).filter(key => !TRIGGER_KEYS.includes(key))]);
+export const isKitInstrument = instrument => instrument?.engine === 'sfizz' && String(instrument.path || '').startsWith(KIT_PATH);
+const trackInstrument = (project, trackId) => {
+  const track = (project.tracks || []).find(item => item.id === trackId);
+  return (project.instruments || []).find(item => item.id === track?.instrument) || null;
+};
+export const isKitTrack = (project, trackId) => isKitInstrument(trackInstrument(project, trackId));
+export const kitTracks = project => (project.tracks || []).filter(track => isKitTrack(project, track.id)).map(track => ({id: track.id, name: track.name || track.id}));
+const patternOfClip = (project, clip) => (project.patterns || []).find(item => item.id === clip.pattern && item.revision === clip.pattern_revision);
+
+// The kit a Beat Track plays, as the Beat Maker wrote it: trigger key → sound, from the lines of every Pattern placed
+// on the Track.
+export function trackKit(project, trackId) {
+  const kit = new Map();
+  for (const clip of project.clips || []) {
+    if (clip.track !== trackId) continue;
+    for (const line of readRingLines(patternOfClip(project, clip)?.description)) if (line.sound && !kit.has(line.key)) kit.set(line.key, line.sound);
+  }
+  return kit;
+}
+
+// Trigger keys for the Parts of one beat on a kit. A Part keeps its key while the kit plays its sound there or the key
+// is free; otherwise it takes a key the kit already plays its sound on, or the next free key, so the kit only grows and
+// every other Clip on the Track keeps sounding as it did. parts: [{index, key, sound}].
+export function allocateKit(parts, kit = new Map()) {
+  const next = new Map(kit), used = new Set(), keys = {};
+  for (const {index, key, sound} of parts) {
+    const fits = candidate => !used.has(candidate) && (!next.has(candidate) || next.get(candidate) === sound);
+    let chosen = fits(key) ? key : [...next].find(([candidate, plays]) => plays === sound && !used.has(candidate))?.[0];
+    if (chosen === undefined) chosen = KIT_KEYS.find(candidate => !next.has(candidate) && !used.has(candidate));
+    if (chosen === undefined || (!next.has(chosen) && next.size >= KIT_LIMITS.members)) throw new RangeError(`The Beat Track's kit plays ${KIT_LIMITS.members} sounds at most: place this beat on a new Beat Track.`);
+    used.add(chosen);
+    next.set(chosen, sound);
+    keys[index] = chosen;
+  }
+  const grown = next.size !== kit.size || [...next].some(([key, sound]) => kit.get(key) !== sound);
+  return {keys, kit: next, grown};
+}
+
+// The Events and Part lines of one beat. parts: [{index, ring, key, sound}] in Part order; a part with `kept` (the
+// Events of a muted placed Part) keeps them as they are.
+function beatContent(parts, {bars, beats}) {
+  const events = [], lines = [];
+  for (const part of parts) {
+    const r = {...part.ring, key: part.key};
+    events.push(...(part.kept || ringTriggers(r, beats)));
+    lines.push(ringLine(r, {index: part.index, bars, sound: part.sound}));
+  }
+  events.sort((a, b) => a.beat - b.beat || a.key - b.key);
+  return {events, description: lines.join('\n')};
+}
+
 export const soundingRings = value => value.rings.map((r, index) => ({ring: r, index})).filter(({ring: r}) => sounds(r));
 
 // Where `repeats` placements of a `beats`-long loop from `anchor` end, and the song end that holds them: the
@@ -480,7 +539,9 @@ export function placementReach({beats, anchor, arrangement, repeats = 1, songEnd
 // One revision that adds the rhythm: per sounding Part a new percussion Track (or the chosen Track), its Pattern and
 // `repeats` Clips one cycle apart from `anchor`. targets[index]: {track} or {instrument, trackName}. A loop that passes
 // the arrangement's end is refused unless `extend`, which appends one Section exactly long enough.
-export function arrangePlan({value, beats, anchor, arrangement, repeats = 1, extend = false, songEnd, targets, sounds: soundOf = () => '', name = 'Beat'}) {
+// targets[index] may also be {kit: true}: the Part joins the beat on `beat`, {track, assign?, keys} (a Beat Track,
+// changed to the kit Instrument `assign` when its kit grows) or {instrument, trackName, keys} (a new Beat Track).
+export function arrangePlan({value, beats, anchor, arrangement, repeats = 1, extend = false, songEnd, targets, beat = null, sounds: soundOf = () => '', name = 'Beat'}) {
   const rings = soundingRings(value);
   if (!rings.length) throw new RangeError('Every Part is silent or muted: strike a step first.');
   const times = Math.round(Number(repeats));
@@ -490,8 +551,25 @@ export function arrangePlan({value, beats, anchor, arrangement, repeats = 1, ext
   const steps = [];
   if (extendBy) steps.push({action: 'section_append', args: {name: name.slice(0, 100), duration: extendBy}});
   const placed = [];
+  const kitted = rings.filter(({index}) => targets[index]?.kit);
+  if (kitted.length) {
+    if (!beat || (!beat.track && !beat.instrument)) throw new RangeError('The beat has no Beat Track to play on.');
+    let track = beat.track;
+    if (!track) {
+      steps.push({action: 'instrument_track_create', args: {instrument_id: beat.instrument, changes: {name: (beat.trackName || name).slice(0, 80)}}});
+      track = {$ref: [steps.length - 1, 'id']};
+      steps.push({action: 'track_context_set', args: {track_id: track, roles: ['percussion'], pitchedness: 'unpitched'}});
+    } else if (beat.assign) steps.push({action: 'instrument_track_assign', args: {instrument_id: beat.assign, track_id: track}});
+    const content = beatContent(kitted.map(({ring: r, index}) => ({index, ring: r, key: beat.keys[index], sound: soundOf(index)})), {bars: value.bars, beats});
+    steps.push({action: 'pattern_create', args: {name: name.slice(0, 100), duration: micro(beats), ...content}});
+    const pattern = steps.length - 1;
+    for (let pass = 0; pass < times; pass++)
+      steps.push({action: 'clip_place', args: {pattern: {$ref: [pattern, 'id']}, pattern_revision: 1, track, start: micro(start + pass * beats)}});
+    for (const {index} of kitted) placed.push({ring: index, pattern});
+  }
   for (const {ring: r, index} of rings) {
     const target = targets[index];
+    if (target?.kit) continue;
     if (!target || (!target.track && !target.instrument)) throw new RangeError(`Part ${index + 1} has no Track to play on.`);
     let track = target.track;
     if (!track) {
@@ -514,9 +592,46 @@ export function arrangePlan({value, beats, anchor, arrangement, repeats = 1, ext
 // An opened Part becomes the next revision of its Pattern, keeping the identity of every Event that is unchanged in
 // onset and key; a Part without an origin is added at `anchor` like a new rhythm; a muted or unchanged Part is left as
 // it is (`kept`).
-export function revisePlan({value, beats, anchor, origins, sources, targets = [], everywhere = false, sounds: soundOf = () => '', name = 'Beat'}) {
+// beat: the opened beat on its Beat Track, {origin, keys, assign?}: every Part in `keys` is written into the next
+// revision of its one Pattern (a muted placed Part keeps its Events), and the Track changes to the kit `assign` first.
+export function revisePlan({value, beats, anchor, origins, sources, targets = [], beat = null, everywhere = false, sounds: soundOf = () => '', name = 'Beat'}) {
   const steps = [], revised = [], added = [], kept = [];
+  if (beat) {
+    const {origin} = beat, source = origin.source || {events: []};
+    const parts = value.rings.map((r, index) => ({r, index})).filter(({index}) => index in beat.keys).map(({r, index}) => {
+      const placed = origins[index];
+      if (r.muted && placed?.line) {
+        const line = placed.line;
+        kept.push(index);
+        return {index, ring: {...ring({id: r.id, steps: line.steps, key: line.key}), cells: line.cells}, key: line.key, sound: line.sound,
+          kept: source.events.filter(event => event.key === line.key)};
+      }
+      if (placed) revised.push({ring: index, clips: 0}); else added.push(index);
+      return {index, ring: r, key: beat.keys[index], sound: soundOf(index) || placed?.line?.sound || ''};
+    });
+    const content = beatContent(parts, {bars: value.bars, beats});
+    const unused = [...source.events];
+    const events = content.events.map(event => {
+      if (event.id) { const at = unused.findIndex(old => old.id === event.id); if (at >= 0) unused.splice(at, 1); return event; }
+      const same = unused.findIndex(old => old.key === event.key && Math.abs(old.beat - event.beat) < 1e-6);
+      return same < 0 ? event : {id: unused.splice(same, 1)[0].id, ...event};
+    });
+    const same = (a, b) => a.length === b.length && a.every((e, i) => e.beat === b[i].beat && e.duration === b[i].duration && e.key === b[i].key && e.velocity === b[i].velocity && e.kind === b[i].kind);
+    if (beat.assign) steps.push({action: 'instrument_track_assign', args: {instrument_id: beat.assign, track_id: origin.track}});
+    if (beat.assign || content.description !== source.description || !same(events, source.events)) {
+      steps.push({action: 'pattern_derive', args: {pattern_id: origin.pattern, pattern_revision: origin.revision, mode: 'revision', events, description: content.description}});
+      const derived = {$ref: [steps.length - 1, 'revision']};
+      const clips = everywhere ? [origin.clip, ...(origin.others || [])] : [origin.clip];
+      steps.push(clips.length > 1 ? {action: 'clip_update_many', args: {clip_ids: clips, pattern_revision: derived}}
+        : {action: 'clip_update', args: {clip_id: origin.clip, pattern_revision: derived}});
+      revised.forEach(entry => { entry.clips = clips.length; });
+    } else {
+      kept.push(...revised.map(entry => entry.ring), ...added);
+      revised.length = 0; added.length = 0;
+    }
+  }
   value.rings.forEach((r, index) => {
+    if (beat && index in beat.keys) return;
     const origin = origins[index];
     if (r.muted) { kept.push(index); return; }
     if (!origin) {
@@ -563,6 +678,14 @@ export function placedRhythm(project, clipId) {
   const pattern = (id, revision) => (project.patterns || []).find(item => item.id === id && item.revision === revision);
   const own = readRingLine(pattern(clip.pattern, clip.pattern_revision)?.description);
   if (!own) return null;
+  if (isKitTrack(project, clip.track)) {
+    const source = pattern(clip.pattern, clip.pattern_revision);
+    const others = (project.clips || []).filter(other => other.pattern === clip.pattern && other.id !== clip.id).map(other => other.id);
+    const lines = readRingLines(source.description).filter(line => line.bars === own.bars).sort((a, b) => a.index - b.index);
+    const rings = lines.filter((line, i) => i === 0 || line.index !== lines[i - 1].index)
+      .map(line => ({clip: clip.id, track: clip.track, pattern: clip.pattern, revision: clip.pattern_revision, source, line, others, kit: true}));
+    return {start: clip.start, bars: own.bars, beats: clip.duration, rings, kit: {track: clip.track, clip: clip.id}};
+  }
   const members = new Map();
   for (const item of project.clips || []) {
     if (Math.abs(item.start - clip.start) > 1e-9 || Math.abs(item.duration - clip.duration) > 1e-9) continue;
@@ -590,6 +713,7 @@ export function percussionTracks(project) {
   const context = new Map((project.track_context || []).map(item => [item.track, item]));
   return (project.tracks || []).filter(track => {
     const instrument = instruments.get(track.instrument);
+    if (isKitInstrument(instrument)) return false;
     if (instrument?.sample_pitch) return instrument.sample_pitch.mode === 'native';
     return context.get(track.id)?.pitchedness === 'unpitched';
   }).map(track => ({id: track.id, name: track.name || track.id}));

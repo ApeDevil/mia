@@ -288,6 +288,49 @@ try {
     && model.moveStroke(carried, 4, 4).ring === carried);
   const empty = model.PRESETS.empty.make(3);
   check('the Empty start is one silent Part on the counted beats', empty.rings.length === 1 && empty.rings[0].steps === 3 && empty.rings[0].cells.every(c => c === 'rest') && model.soundingRings(empty).length === 0);
+  // A whole beat on one Beat Track (owner request 2026-12-20): one Pattern and one Clip per pass, each Part on a key of the kit.
+  const trio = model.rhythm({rings: [model.ring({id: 'r1', steps: 4, hits: [0, 2], key: 36}), model.ring({id: 'r2', steps: 4, hits: [1, 3], key: 38}),
+    model.ring({id: 'r3', steps: 8, hits: [0, 1, 2, 3, 4, 5, 6, 7], key: 42})]});
+  const kitSounds = ['kick-a', 'snare-a', 'hat-a'];
+  const fresh = model.allocateKit(model.soundingRings(trio).map(({ring: r, index}) => ({index, key: r.key, sound: kitSounds[index]})));
+  check('a new kit keeps each Part on its own key', same(fresh.keys, {0: 36, 1: 38, 2: 42}) && fresh.grown && fresh.kit.size === 3);
+  const beatPlan = model.arrangePlan({value: trio, beats: 4, anchor: 0, arrangement: 8, repeats: 2, targets: [{kit: true}, {kit: true}, {kit: true}],
+    beat: {instrument: 'kit-1', trackName: 'Beat', keys: fresh.keys}, sounds: i => kitSounds[i]});
+  const actions = beatPlan.steps.map(step => step.action);
+  check('a beat is one Track, one Pattern and one Clip per pass', same(actions, ['instrument_track_create', 'track_context_set', 'pattern_create', 'clip_place', 'clip_place'])
+    && beatPlan.rings.length === 3 && new Set(beatPlan.rings.map(r => r.pattern)).size === 1, JSON.stringify(actions));
+  const beatPattern = beatPlan.steps[2].args;
+  check('the beat Pattern carries every Part as a line and every stroke on its key', model.readRingLines(beatPattern.description).length === 3
+    && beatPattern.events.length === 12 && beatPattern.events.filter(e => e.key === 42).length === 8 && beatPattern.events.every((e, i, all) => !i || all[i - 1].beat <= e.beat),
+    beatPattern.description);
+  const kitProject = {beats: 8, instruments: [{id: 'kit-1', engine: 'sfizz', path: 'project:Assets/GraphKits/graph-kit-x/kit.sfz', assets: [], sample_pitch: {mode: 'native'}},
+      {id: 'snare', engine: 'sfizz', path: 'project:Assets/GraphSamples/s/sound.sfz', assets: ['s'], sample_pitch: {mode: 'native'}}],
+    tracks: [{id: 'beat', name: 'Beat', instrument: 'kit-1'}, {id: 'snares', name: 'Snares', instrument: 'snare'}],
+    patterns: [{id: 'p', revision: 1, duration: 4, description: beatPattern.description, events: beatPattern.events.map((e, i) => ({...e, id: `e${i}`}))}],
+    clips: [{id: 'k1', track: 'beat', pattern: 'p', pattern_revision: 1, start: 0, duration: 4}, {id: 'k2', track: 'beat', pattern: 'p', pattern_revision: 1, start: 4, duration: 4}]};
+  check('Beat Tracks are kit Tracks, not single percussion Tracks', same(model.kitTracks(kitProject), [{id: 'beat', name: 'Beat'}])
+    && same(model.percussionTracks(kitProject).map(t => t.id), ['snares']));
+  const beatOpen = model.placedRhythm(kitProject, 'k2');
+  check('a placed beat opens as all its Parts from its one Clip', beatOpen.rings.length === 3 && beatOpen.rings.every(r => r.kit && r.clip === 'k2')
+    && same(beatOpen.rings[0].others, ['k1']) && same(beatOpen.kit, {track: 'beat', clip: 'k2'}));
+  check('the Beat Track\'s kit is read from the lines of its Patterns', same([...model.trackKit(kitProject, 'beat')], [[36, 'kick-a'], [38, 'snare-a'], [42, 'hat-a']]));
+  const beatOpened = model.rhythmOfPlaced(beatOpen);
+  const swapped = model.allocateKit([{index: 0, key: 36, sound: 'kick-b'}, {index: 1, key: 38, sound: 'snare-a'}, {index: 2, key: 42, sound: 'hat-a'}], model.trackKit(kitProject, 'beat'));
+  check('a changed sound takes a new key, so the other Clips keep theirs', swapped.keys[0] !== 36 && swapped.keys[1] === 38 && swapped.grown && swapped.kit.get(36) === 'kick-a' && swapped.kit.size === 4);
+  const kEdited = {...beatOpened.value, rings: beatOpened.value.rings.map((r, i) => i === 1 ? {...r, muted: true} : i === 2 ? model.resize(r, 4) : r)};
+  const revised = model.revisePlan({value: kEdited, beats: 4, anchor: 4, origins: beatOpen.rings, sources: beatOpen.rings.map(r => r.source),
+    beat: {origin: beatOpen.rings[0], keys: swapped.keys, assign: 'kit-2'}, sounds: i => ['kick-b', 'snare-a', 'hat-a'][i]});
+  const derive = revised.steps.find(step => step.action === 'pattern_derive')?.args;
+  check('Update writes one revision of the beat Pattern for this Clip only, after the Track takes the larger kit', same(revised.steps.map(step => step.action), ['instrument_track_assign', 'pattern_derive', 'clip_update'])
+    && revised.steps[2].args.clip_id === 'k2' && revised.steps[0].args.track_id === 'beat', JSON.stringify(revised.steps.map(step => step.action)));
+  check('a muted placed Part keeps its strokes and an unchanged stroke keeps its Event', derive.events.filter(e => e.key === 38).length === 2
+    && derive.events.filter(e => e.key === 38).every(e => e.id) && derive.events.filter(e => e.key === swapped.keys[0]).every(e => !e.id) && derive.events.filter(e => e.key === 42).length === 4
+    && same(revised.kept, [1]), JSON.stringify(derive.events));
+  let unchanged = '';
+  try { model.revisePlan({value: beatOpened.value, beats: 4, anchor: 4, origins: beatOpen.rings, sources: beatOpen.rings.map(r => r.source), beat: {origin: beatOpen.rings[0], keys: fresh.keys}, sounds: i => kitSounds[i]}); }
+  catch (error) { unchanged = error.message; }
+  check('an unchanged beat is not written again', /Nothing to update/.test(unchanged), unchanged);
+  check('a full kit is refused rather than changing other Clips', (() => { try { model.allocateKit([{index: 0, key: 36, sound: 'new'}], new Map(Array.from({length: 16}, (_, i) => [40 + i, `s${i}`]))); return false; } catch (error) { return /16 sounds/.test(error.message); } })());
   console.log(JSON.stringify({ok: true, checks: results.length}, null, 1));
 } catch (error) {
   console.log(JSON.stringify({ok: false, error: error.message, results}, null, 1));

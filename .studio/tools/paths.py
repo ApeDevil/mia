@@ -314,6 +314,12 @@ def graph_sample_reference(asset_id, filename):
     return f'project:Assets/GraphSamples/{asset_id}/{filename}'
 
 
+def graph_kit_reference(kit_id, filename):
+    if not re.fullmatch(r'graph-kit-[a-f0-9]{64}',kit_id):
+        raise ValueError('Invalid graph kit identity')
+    return f'project:Assets/GraphKits/{kit_id}/{filename}'
+
+
 def graph_instrument_reference(asset_id, filename):
     if not re.fullmatch(r'graph-instrument-[a-f0-9]{64}',asset_id):
         raise ValueError('Invalid graph instrument identity')

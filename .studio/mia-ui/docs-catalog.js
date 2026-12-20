@@ -182,7 +182,7 @@ export const DOCS = Object.freeze({
   'studio.create-lynxtone': {title: 'LYNXtone', text: [
     'Opens the keyboard in the creative dock at this position. On a pitched Track the notes are added to that Track; elsewhere to a new Track playing a project Instrument. Without a project Instrument you can capture, but adding waits for one.'], see: ['dock.keyboard']},
   'studio.create-beats': {title: 'Beat Maker', text: [
-    'Opens the Beat Maker in the creative dock with its loop starting at this position. On a percussion Track the first Part is added to that Track; every other Part gets a new percussion Track playing its sound.'], see: ['dock.beats', 'beats.add']},
+    'Opens the Beat Maker in the creative dock with its loop starting at this position. On a Beat Track the beat is added to that Track; on another percussion Track the first Part goes there; otherwise the beat gets a new Beat Track.'], see: ['dock.beats', 'beats.add']},
   'dock.keyboard': {title: 'LYNXtone in Studio', text: [
     'Opens the creative dock with the musical keyboard: play along with the song or a loop, capture what you play and add it as notes at the insertion point.',
     'With a Track or Clip selected, the tool works on that Track. Its tab in the Tools row collapses it again and keeps the draft; Esc on the dock’s bar closes it, and the focus returns to where you opened it.'], see: ['studio.tools']},
@@ -348,7 +348,7 @@ export const DOCS = Object.freeze({
   'beats.terms': {title: 'Beat Maker words', text: [
     'A Part is one layer of the rhythm with one sound; the circle draws it as a ring. Its steps divide the loop equally. A Beat is the counted pulse of the meter and a Bar one measure of it.',
     'Each step is a Hit, an Accent (a louder hit), a Hold (the stroke before it lasts through it) or a Rest (silence).',
-    'Add turns each sounding Part into one Pattern of trigger Events on a percussion Track, whose Instrument sounds it, and places that Pattern in the song as Clips. Song, Track, Clip and Pattern belong to the project; Part and step are how the Beat Maker draws a rhythm, and they come back when it reopens a placed one.'], see: ['beats.position', 'beats.add', 'beats.rings']},
+    'Add turns the sounding Parts into one Pattern of trigger Events on one Beat Track, whose kit Instrument sounds each Part on its own key, and places that Pattern in the song as Clips. Song, Track, Clip and Pattern belong to the project; Part and step are how the Beat Maker draws a rhythm, and they come back when it reopens a placed one.'], see: ['beats.position', 'beats.add', 'beats.rings']},
   'beats.draw': {title: 'Select and Draw', text: [
     'Select is the default: clicking a step only shows it. Draw (D) makes a click or a drag along one Part add the chosen stroke, or erase where the first step already has it; passing a step again in the same drag changes nothing, and the Parts beside it are never touched.',
     'Esc during a drag puts the Part back as it was. Undo (Ctrl+Z) and Redo above the circle give back exactly the steps one edit changed, a whole drag at once.'], see: ['beats.stroke', 'beats.step']},
@@ -364,7 +364,7 @@ export const DOCS = Object.freeze({
   'beats.settings': {title: 'Part inspector', text: [
     'The actions for the selected Part: sound, steps, straight or triplet, Patterns, Solo, Mute, Duplicate, Clear (every step a rest, to draw or record from nothing) and Delete; its facts open from Details. Level and pan belong to its Track. Every control names its Part.',
     'Solo is for listening: while any Part is soloed only soloed Parts play in the audition. Mute leaves a Part out of the audition and of Add. Duplicate copies the Part, its steps and sound, outside the others and selects the copy.',
-    'When the rhythm is added, each new percussion Track takes its Part’s colour in the project presentation; a Track that already has a colour keeps it.'], see: ['beats.rings', 'beats.sound', 'beats.division', 'beats.stroke']},
+    'When the beat is added, a new Track takes the colour of its first Part in the project presentation; a Track that already has a colour keeps it.'], see: ['beats.rings', 'beats.sound', 'beats.division', 'beats.stroke']},
   'beats.sound': {title: 'Sound of a Part', text: [
     'Each choice shows a glyph for what the sound is (kick, snare, tom, hi-hat, cymbal, clap, snap, drop, shaker or click) beside its name; a sound Mia cannot place gets the plain percussion glyph. The same glyph marks the Part in the circle and its percussion Track on the Timeline.',
     'Open the list with Enter, Space or the arrow keys; move with the arrow keys, Home, End or by typing the name; Enter chooses and Esc closes.'], see: ['beats.rings', 'beats.compare']},
@@ -397,7 +397,7 @@ export const DOCS = Object.freeze({
     'Plays the loop as a layer over the live song from the insertion point, without rendering: the song starts there and the loop sounds on its bars, through its Loop and selection, edits and seeks. Stop ends both.',
     'While a placed rhythm is open, its Clips from there on are muted in the song, so the beat is heard once, as you edit it. Layering ends when the song stops.']},
   'beats.add': {title: 'Add to Studio', text: [
-    'Each sounding Part becomes one Pattern of percussion triggers on its own Track, placed as Clips from the loop’s start, Times in a row. A new Track plays the Part’s percussion Sound Object as a sampler Instrument, one per sound in the project. Its row under Timeline can choose an existing percussion Track instead.',
+    'The whole beat becomes one Pattern on one Beat Track, placed as one Clip per pass from the loop’s start, Times in a row. The Track’s kit plays each Part’s Sound Object on its own key; it only grows, so other beats on the Track keep their sounds. A Part’s row can send it to another percussion Track instead.',
     'Everything is one revision and one Undo step; a new Instrument is registered just before it. Song end shows whether the loop fits; when it passes the end, Add extends the song by a Section just long enough in the same revision.',
     'A Part on the Click or an audition-only sound needs a percussion Sound Object or Track first; its row offers one. Muted and silent Parts are left out.'], see: ['beats.edit', 'beats.terms', 'studio.clip']},
   'beats.edit': {title: 'Edit in Beat Maker', text: [

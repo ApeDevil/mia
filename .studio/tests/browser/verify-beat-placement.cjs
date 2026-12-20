@@ -20,7 +20,7 @@ const check = (name, ok, detail = '') => {
   results.push({name, ok: Boolean(ok), detail: String(detail).slice(0, 500)});
   if (!ok) throw new Error(`${name} failed ${detail}`);
 };
-const WRITES = /^(graph_instrument_|composition_(apply|undo|redo)|clip_|pattern_|event_|instrument_|track_|section_|tempo_|meter_)/;
+const WRITES = /^(graph_(instrument|kit)_|composition_(apply|undo|redo)|clip_|pattern_|event_|instrument_|track_|section_|tempo_|meter_)/;
 
 async function main() {
   const browser = await chromium.launch({args: ['--autoplay-policy=no-user-gesture-required']});
@@ -117,14 +117,14 @@ async function main() {
     await add();
     const placed = await inspect(project);
     const writes = operations.slice(before).filter(op => WRITES.test(op));
-    check('Add writes the rhythm and the extension in one composition_apply after registering the Instruments',
-      writes.filter(op => op === 'composition_apply').length === 1 && writes.at(-1) === 'composition_apply' && writes.filter(op => op === 'graph_instrument_create').length === 2, writes.join());
+    check('Add writes the beat and the extension in one composition_apply after registering its kit',
+      writes.filter(op => op === 'composition_apply').length === 1 && writes.at(-1) === 'composition_apply' && writes.filter(op => op === 'graph_kit_create').length === 1, writes.join());
     check('the song is exactly 28 beats longer: 32 beats, a second Section of 28', placed.beats === 32 && placed.sections.length === 2
       && placed.sections[1].end - placed.sections[1].start === 28, JSON.stringify(placed.sections));
-    check('two percussion Tracks with eight Clips each, one cycle apart', placed.tracks.length === 2 && placed.clips.length === 16
+    check('one Beat Track with eight Clips, one cycle apart', placed.tracks.length === 1 && placed.clips.length === 8
       && placed.tracks.every(track => placed.clips.filter(c => c.track === track.id).map(c => c.start).join() === '0,4,8,12,16,20,24,28'));
     const lanes = await visibleLanes();
-    check('the new Tracks are drawn and visible in the arrangement', lanes.length === 2 && lanes.every(lane => lane.visible)
+    check('the new Beat Track is drawn and visible in the arrangement', lanes.length === 1 && lanes.every(lane => lane.visible)
       && placed.tracks.every(track => lanes.some(lane => lane.track === track.id)), JSON.stringify(lanes));
     check('the panel now says the rhythm is placed, and the Draft lane no longer shows it', await page.getAttribute(`${B} [data-beat-state]`, 'data-beat-state') === 'placed'
       && !(await text('#draft-lane')).includes('Beat Maker loop') && (await text(`${B} [data-beat-message]`)).includes('extending the song by 28 beats to bar 9'), await text(`${B} [data-beat-message]`));
@@ -135,14 +135,14 @@ async function main() {
     await page.click(`${B} [data-beat=undo]`);
     await page.waitForFunction(() => /Undone/.test(document.querySelector('#creative-dock [data-beat-message]')?.textContent || ''));
     const undone = await inspect(project);
-    check('one Undo restores one bar, no Tracks and no Clips; the Instruments stay', undone.beats === 4 && undone.sections.length === 1 && undone.tracks.length === 0
-      && undone.clips.length === 0 && undone.instruments.length === 2 && undone.revision === placed.revision + 1, JSON.stringify({beats: undone.beats, rev: undone.revision}));
+    check('one Undo restores one bar, no Tracks and no Clips; the kit stays', undone.beats === 4 && undone.sections.length === 1 && undone.tracks.length === 0
+      && undone.clips.length === 0 && undone.instruments.length === 1 && undone.revision === placed.revision + 1, JSON.stringify({beats: undone.beats, rev: undone.revision}));
     check('after Undo the Rings are a Draft again with the same preview', await page.getAttribute(`${B} [data-beat-state]`, 'data-beat-state') === 'draft' && await reach() === '28');
 
     // ---- Add again, reload and reopen --------------------------------------------------------------------------
     await add();
     const again = await inspect(project);
-    check('adding again extends again and reuses the Instruments', again.beats === 32 && again.instruments.length === 2 && again.clips.length === 16);
+    check('adding again extends again and reuses the kit', again.beats === 32 && again.instruments.length === 1 && again.clips.length === 8);
     const rhythm = await beats('rhythm');
     await page.reload();
     await page.waitForSelector('#arrangement-scroll .track-lane[data-track]');
@@ -156,7 +156,7 @@ async function main() {
     check('after a reload a placed Clip reopens the same Rings, marked as placed', await page.getAttribute(`${B} [data-beat-state]`, 'data-beat-state') === 'placed'
       && JSON.stringify(reopened.rings.map(r => r.cells)) === JSON.stringify(rhythm.rings.map(r => r.cells)), JSON.stringify(reopened.rings.map(r => r.cells)));
     check('reopening previews no extension and offers no Extend control', !(await page.$(`${B} [data-beat-reach]`)) && !(await page.$(`${B} [name=beat-extend]`)));
-    check('the reloaded arrangement shows both Tracks', (await visibleLanes()).filter(lane => lane.visible).length === 2);
+    check('the reloaded arrangement shows the one Beat Track', (await visibleLanes()).filter(lane => lane.visible).length === 1);
 
     // ---- Shorter placements that fit leave the end where it is -------------------------------------------------
     await page.click(`${B} [data-beat=edit-stop]`);
@@ -165,14 +165,14 @@ async function main() {
     check('four placements from bar 5 end exactly at the song end: no extension previewed', await reach() === '0' && (await text(`${B} [data-beat-reach]`)).includes('Fits in the song'), await text(`${B} [data-beat-reach]`));
     await add();
     const fits = await inspect(project);
-    check('Add of a placement that fits does not extend the song', fits.beats === 32 && fits.sections.length === 2 && fits.clips.length === 24, JSON.stringify({beats: fits.beats, clips: fits.clips.length}));
+    check('Add of a placement that fits does not extend the song', fits.beats === 32 && fits.sections.length === 2 && fits.clips.length === 12, JSON.stringify({beats: fits.beats, clips: fits.clips.length}));
     await page.click(`${B} [data-beat=undo]`);
     await page.waitForFunction(() => /Undone/.test(document.querySelector('#creative-dock [data-beat-message]')?.textContent || ''));
     await page.evaluate(() => globalThis.miaDockProbe.setAnchor(0));
     await times(1);
     await add();
     const short = await inspect(project);
-    check('one placement at bar 1 does not extend the song either', short.beats === 32 && short.sections.length === 2 && short.clips.length === 18);
+    check('one placement at bar 1 does not extend the song either', short.beats === 32 && short.sections.length === 2 && short.clips.length === 9);
 
     check('no page errors', errors.length === 0, errors.join(' | '));
     console.log(JSON.stringify({ok: true, viewport: `${width}x${height}`, theme, checks: results.length, project}, null, 1));

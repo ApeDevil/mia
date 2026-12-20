@@ -253,8 +253,9 @@ async function main() {
     await page.waitForFunction(() => Boolean(globalThis.miaDockProbe.beats.added()?.revision), null, {timeout: 180000});
     await settle(600);
     const placed = (await call('composition_inspect', {project_id: project})).project;
-    const clip = placed.clips.find(c => placed.patterns.some(p => p.id === c.pattern && p.name === 'Beat · Part 2'));
-    const part2 = placed.patterns.find(p => p.id === clip.pattern);
+    const clip = placed.clips.find(c => placed.patterns.some(p => p.id === c.pattern && p.name === 'Beat'));
+    const beat = placed.patterns.find(p => p.id === clip.pattern), key2 = Number(/ring 2 · .* · key (\d+)/.exec(beat.description)[1]);
+    const part2 = {events: beat.events.filter(e => e.key === key2)};
     check('the accented, held step is placed with velocity 124 and a two-step gate', part2.events.some(e => e.beat === 0.75 && e.velocity === 124 && e.duration === 0.5), JSON.stringify(part2.events));
     await page.click(`${B} [data-beat=edit-stop]`).catch(() => {});
     await page.click('[data-dock=close]');

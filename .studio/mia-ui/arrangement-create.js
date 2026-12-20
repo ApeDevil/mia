@@ -2,7 +2,7 @@
 import {escape, icon} from '/ui.js';
 import {beatAt, clamp, snapBeat} from '/musical-edit.js';
 import {timeMap} from '/musical-time.js';
-import {percussionTracks, placedRhythm} from '/beat-maker-model.js';
+import {kitTracks, percussionTracks, placedRhythm} from '/beat-maker-model.js';
 
 export const CREATE_TOOLS = Object.freeze([
   Object.freeze({id: 'microphone', label: 'Voice', glyph: 'microphone', does: 'Record with the microphone'}),
@@ -20,9 +20,9 @@ export function creationTargets(project, trackId, melodyTargets) {
   const playable = instruments.filter(instrument => !instrument.reason);
   const ownInstrument = (project.tracks || []).find(track => track.id === trackId)?.instrument;
   const instrument = playable.find(item => item.id === ownInstrument) || playable[0];
-  const percussion = percussionTracks(project).find(track => track.id === trackId);
+  const percussion = [...kitTracks(project), ...percussionTracks(project)].find(track => track.id === trackId);
   return {
-    beats: percussion ? {value: `track:${percussion.id}`, label: `Track ${percussion.name}`} : {value: '', label: 'new percussion Tracks'},
+    beats: percussion ? {value: `track:${percussion.id}`, label: `Track ${percussion.name}`} : {value: '', label: 'a new Beat Track'},
     microphone: audio ? {value: audio.id, label: `Audio Track ${audio.name}`} : {value: '', label: 'a new Audio Track'},
     keyboard: pitched ? {value: `track:${pitched.id}`, label: `Track ${pitched.name}`}
       : instrument ? {value: `instrument:${instrument.id}`, label: `a new Track playing ${instrument.name}`}

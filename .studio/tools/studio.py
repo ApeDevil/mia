@@ -52,8 +52,10 @@ def validate(p, *, allow_empty=False):
     if not p.tracks and not allow_empty:raise ValueError("Nothing to render yet: place Clips, Audio Clips or vocal phrases on a Track first")
     assets=registry(p)
     checked={}
+    from .graph_kits import is_kit, kit_dependencies
     for i in p.instruments:
         path=safe_path(i.path,p)
+        kit=is_kit(i)
         if not path.exists() and i.engine=='surge':
             from .runtime_identity import unavailable_engines
             reason=unavailable_engines().get('surge_xt')
@@ -62,7 +64,9 @@ def validate(p, *, allow_empty=False):
         if path.is_file():checked[i.path]=sha(path)
         if i.engine=='sfizz':
             definition = path.read_text()
-            if i.sample_pitch is not None and definition.strip() != sampler_region(i.sample_pitch):
+            if kit:
+                checked.update(kit_dependencies(p, i, path))
+            elif i.sample_pitch is not None and definition.strip() != sampler_region(i.sample_pitch):
                 raise ValueError("SFZ does not match the project's sample pitch mapping")
             mapped=[]
             for line in definition.splitlines():
@@ -103,7 +107,7 @@ def validate(p, *, allow_empty=False):
                 checked[graph_ref] = a["graph_snapshot_sha256"]
                 if aid.startswith("graph-sample-"):
                     asset_ref = paths.graph_sample_reference(aid, "asset.json")
-                    if path != paths.resolve(paths.graph_sample_reference(aid, "sound.sfz"), p):
+                    if not kit and path != paths.resolve(paths.graph_sample_reference(aid, "sound.sfz"), p):
                         raise ValueError(f"Graph sampler mapping differs for {aid}")
                     if digest({key: value for key, value in a.items()
                                if key not in {"id", "path", "graph_snapshot","graph_snapshot_sha256"}}) != aid.removeprefix("graph-sample-"):

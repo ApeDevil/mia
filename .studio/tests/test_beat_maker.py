@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The Beat Maker (issues 134 and 135): a circular rhythm editor, loop audition and its rhythm in the arrangement.
 
-It adds no Core operation, schema or route. The rhythm is page-local until Add or Update, which write it only through
-existing revision-checked composition operations (a graph sample Instrument per sound, then one composition_apply);
+The rhythm is page-local until Add or Update, which write it only through revision-checked operations (the beat's
+kit Instrument, `graph_kit_create`, then one composition_apply; a rhythm placed before kits keeps its graph sample
+Instrument per sound);
 the loop plays on the page's one AudioContext as a deck of the shared transport, alone or over the current render.
 Its model is checked without a browser by tests/browser/verify-beat-maker-model.mjs and its behaviour by
 tests/browser/verify-beat-maker.cjs and tests/browser/verify-beat-maker-arrangement.cjs."""
@@ -35,10 +36,11 @@ def test_the_beat_maker_writes_only_through_existing_revision_checked_operations
     editor = code("beat-maker.js")
     assert set(re.findall(r"op\('([a-z_]+)'", editor)) == {
         "library", "sound", "graph_sound_preview",
-        "composition_inspect", "graph_instrument_create", "composition_apply", "composition_undo",
+        "composition_inspect", "graph_instrument_create", "graph_kit_create", "composition_apply", "composition_undo",
         "presentation_inspect", "presentation_edit"}
     # Every write carries the exact revision it was prepared against.
     for call in ("op('graph_instrument_create', {project_id: current.project.id, revision: current.revision",
+                 "op('graph_kit_create', {project_id: current.project.id, revision: current.revision, members",
                  "op('composition_apply', {project_id: project, revision: current.revision, steps: plan.steps})",
                  "op('composition_undo', {project_id: added.project, revision: added.revision})",
                  "op('presentation_edit', {project_id: project, revision: state.revision, tracks})"):
@@ -54,7 +56,7 @@ def test_the_beat_maker_writes_only_through_existing_revision_checked_operations
 
 def test_the_rhythm_becomes_trigger_patterns_on_percussion_tracks():
     model = code("beat-maker-model.js")
-    for action in ("'instrument_track_create'", "'track_context_set'", "'pattern_create'", "'clip_place'", "'section_append'",
+    for action in ("'instrument_track_create'", "'instrument_track_assign'", "'track_context_set'", "'pattern_create'", "'clip_place'", "'section_append'",
                    "'pattern_derive'", "'clip_update'", "'clip_update_many'"):
         assert action in model
     assert "kind: 'trigger'" in model

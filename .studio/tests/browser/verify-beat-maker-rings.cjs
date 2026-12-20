@@ -207,19 +207,18 @@ async function main() {
     check('Delete removes only the selected Ring and selects the one before it', same(after.rings, before.rings) && await selected() === 1);
     await shot('two-rings');
 
-    // ---- Add: new Tracks take their Ring’s colour ----------------------------------------------------------------------
+    // ---- Add: the beat's new Track takes its first Part's colour ---------------------------------------------------------
     const ringColours = after.rings.map(r => r.colour);
     await commit();
     let placed = await inspect(project), state = await call('presentation_inspect', {project_id: project});
     const tracks = placed.tracks.map(t => t.id);
-    check('Add makes one Track per Ring, each coloured like its Ring in the presentation file', tracks.length === 2 && same(tracks.map(id => state.tracks[id]?.color), ringColours), JSON.stringify({tracks, state: state.tracks, ringColours}));
+    check('Add makes one Beat Track for the beat, coloured like its first Part in the presentation file', tracks.length === 1 && state.tracks[tracks[0]]?.color === ringColours[0], JSON.stringify({tracks, state: state.tracks, ringColours}));
     await page.waitForSelector(`#arrangement-scroll .arrange-row.tag-${ringColours[0]}`);
-    check('the arrangement shows each new Track in its Ring’s colour', await page.locator(`#arrangement-scroll .arrange-row.tag-${ringColours[0]}`).count() >= 1
-      && await page.locator(`#arrangement-scroll .arrange-row.tag-${ringColours[1]}`).count() >= 1);
+    check('the arrangement shows the Beat Track in that colour', await page.locator(`#arrangement-scroll .arrange-row.tag-${ringColours[0]}`).count() >= 1);
     const firstPatterns = JSON.stringify(placed.patterns);
 
-    // A Track with a colour of its own keeps it when a new rhythm plays on it; the Ring takes the Track's colour.
-    await call('presentation_edit', {project_id: project, revision: state.revision, tracks: {[tracks[1]]: {color: 'red'}}});
+    // A Track with a colour of its own keeps it when another beat joins it.
+    await call('presentation_edit', {project_id: project, revision: state.revision, tracks: {[tracks[0]]: {color: 'red'}}});
     await page.reload();
     await page.waitForSelector('#arrangement-scroll');
     if (!(await page.isVisible(`${B}`))) await page.click('[data-action=creative-dock][data-value=beats]');
@@ -228,29 +227,27 @@ async function main() {
     value = await rhythm();
     check('a fresh Beat Maker after a reload opens on one Ring again and leaves the placed Patterns as they are', value.rings.length === 1 && !(await beats('editing'))
       && JSON.stringify((await inspect(project)).patterns) === firstPatterns);
-    // The second rhythm goes one bar later, so each placed rhythm reopens on its own.
+    // The second beat goes one bar later, so each placed beat reopens on its own.
     await page.fill('#creative-dock [name=dock-insert]', '4');
     await page.press('#creative-dock [name=dock-insert]', 'Tab');
     await settle();
     await page.click(`${B} [data-beat=add-ring]`);
     await settle();
-    await pickRow(0);
-    await page.click(`${B} [data-glyph-select=beat-track][data-ring="0"] .glyph-select-button`);
-    await page.click(`${B} [data-glyph-select=beat-track][data-ring="0"] [role=option][data-value="${tracks[1]}"]`);
+    await pick(0, 'graph-low-punch');
+    await pick(1, 'graph-paper-snap');
+    await page.click(`${B} [data-glyph-select=beat-kit-track] .glyph-select-button`);
+    await page.click(`${B} [data-glyph-select=beat-kit-track] [role=option][data-value="${tracks[0]}"]`);
     await settle();
-    check('a Ring placed on a coloured Track takes that colour', (await rhythm()).rings[0].colour === 'red' && (await colours())[0].name === 'red');
-    await pick(1, 'graph-low-punch');
     await page.fill(`${B} [name=beat-repeats]`, '1');
     await page.press(`${B} [name=beat-repeats]`, 'Tab');
     await settle();
     await commit();
     placed = await inspect(project);
     state = await call('presentation_inspect', {project_id: project});
-    const added = placed.tracks.map(t => t.id).filter(id => !tracks.includes(id));
-    check('the coloured Track keeps its colour and the new Track takes its Ring’s', state.tracks[tracks[1]]?.color === 'red' && state.tracks[tracks[0]]?.color === ringColours[0]
-      && added.length === 1 && state.tracks[added[0]]?.color === (await rhythm()).rings[1].colour, JSON.stringify(state.tracks));
+    check('the second beat joins the chosen Beat Track, which keeps its own colour', placed.tracks.length === 1 && state.tracks[tracks[0]]?.color === 'red'
+      && placed.clips.filter(c => c.track === tracks[0]).length === 2, JSON.stringify(state.tracks));
 
-    // ---- The first rhythm reopens with its Rings ------------------------------------------------------------------------
+    // ---- The first beat reopens with its Parts in their own colours ---------------------------------------------------------
     await page.click(`${B} [data-beat=edit-stop]`);
     await page.click('[data-dock=close]');
     await settle(400);
@@ -259,8 +256,8 @@ async function main() {
     await page.waitForFunction(() => Boolean(globalThis.miaDockProbe.beats.editing()), null, {timeout: 20000});
     await settle(400);
     const reopened = await rhythm();
-    check('the placed rhythm reopens with both Rings, their steps and their Tracks’ colours', reopened.rings.length === 2 && same(reopened.rings.map(r => r.steps), after.rings.map(r => r.steps))
-      && same(reopened.rings.map(r => r.cells), after.rings.map(r => r.cells)) && same(reopened.rings.map(r => r.colour), [ringColours[0], 'red']), JSON.stringify(reopened.rings.map(r => [r.steps, r.colour])));
+    check('the placed beat reopens with both Parts, their steps and a colour each', reopened.rings.length === 2 && same(reopened.rings.map(r => r.steps), after.rings.map(r => r.steps))
+      && same(reopened.rings.map(r => r.cells), after.rings.map(r => r.cells)) && same(reopened.rings.map(r => r.colour), ringColours), JSON.stringify(reopened.rings.map(r => [r.steps, r.colour])));
     await shot('reopened');
     check('no page errors', errors.length === 0, errors.join(' | '));
     console.log(JSON.stringify({ok: true, viewport: `${width}x${height}`, theme, checks: results.length, project}, null, 1));

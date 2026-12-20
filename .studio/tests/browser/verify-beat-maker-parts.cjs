@@ -233,12 +233,12 @@ async function main() {
     await commit();
     const placed = await inspect(project);
     const names = placed.patterns.map(p => p.name).sort();
-    const lines = placed.patterns.map(p => /ring (\d)/.exec(p.description)?.[1]).sort();
-    check('each Part becomes a Pattern named for its number, read back under the same number', same(names, ['Beat · Part 1', 'Beat · Part 2', 'Beat · Part 3']) && same(lines, ['1', '2', '3']), JSON.stringify({names, lines}));
+    const lines = placed.patterns.flatMap(p => p.description.split('\n').map(line => /ring (\d)/.exec(line)?.[1])).sort();
+    check('the beat becomes one Pattern that carries every Part under its number', same(names, ['Beat']) && same(lines, ['1', '2', '3']), JSON.stringify({names, lines}));
     await page.click(`${B} [data-beat=edit-stop]`);
     await page.click('[data-dock=close]');
     await settle(400);
-    const third = placed.patterns.find(p => p.name === 'Beat · Part 3'), clip = placed.clips.find(c => c.pattern === third.id);
+    const third = placed.patterns.find(p => p.name === 'Beat'), clip = placed.clips.find(c => c.pattern === third.id);
     await page.dblclick(`#arrangement-scroll .music-block[data-command=clip][data-value="${clip.id}"]`);
     await page.waitForFunction(() => Boolean(globalThis.miaDockProbe.beats.editing()), null, {timeout: 20000});
     await settle(400);
@@ -249,7 +249,7 @@ async function main() {
     await pickRow(2);
     await page.click(`${B} [data-ring-row="2"] [data-beat=details]`);
     const plays = await page.textContent(`${B} [data-beat-part-plays]`);
-    check('the inspector of a placed Part names its Track', /Track .+ \(placed\)/.test(plays) && /Mixer/.test(await page.textContent(`${B} [data-beat-part-mix]`)), plays);
+    check('the inspector of a placed Part names its Track, the beat\'s Beat Track', /Track .+ \(placed\)/.test(plays) && /Beat Track/.test(await page.textContent(`${B} [data-beat-part-mix]`)), plays);
     await shot('reopened');
     check('no page errors', errors.length === 0, errors.join(' | '));
     console.log(JSON.stringify({ok: true, viewport: `${width}x${height}`, theme, checks: results.length, project}, null, 1));

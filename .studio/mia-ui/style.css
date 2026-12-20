@@ -1600,6 +1600,8 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .beat-targets li { display:flex; align-items:center; gap:6px; min-width:0 }
 .beat-targets .glyph-select { flex:1 1 auto; min-width:0; max-width:20rem }
 .beat-target-text { color:var(--text-2); font-size:var(--text-sm) }
+.beat-beat-track { display:flex; align-items:center; gap:6px; min-width:0; margin:0 }
+.beat-beat-track .glyph-select { flex:1 1 auto; min-width:0; max-width:20rem }
 .beat-arrange-actions, .beat-added { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0 }
 .beat-added { font-size:var(--text-sm) }
 .beat-state, .beat-reach, .beat-missing, .beat-blocked { display:flex; align-items:flex-start; gap:6px; font-size:var(--text-sm) }
