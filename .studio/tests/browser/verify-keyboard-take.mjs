@@ -4,7 +4,8 @@
 // A capture with a sustained chord, a rest, a melody, an equal-key re-strike and a key held at Stop: performed notes
 // from the recorded events; moving, resizing (the sustained tail kept), precise values, velocity, removal, duplication
 // with and without making room, cutting a passage with and without closing the gap (notes sounding into it shortened),
-// trimming silence, limits, change counts, overlap reporting, the bounded voice plan, and the plan's input from edited
+// cutting the take into pieces, selecting, moving and deleting pieces (the start and the end trimmed), drawing a note,
+// limits, change counts, overlap reporting, the bounded voice plan, and the plan's input from edited
 // notes. The recorded events are never changed.
 import {performedNotes, placedNotes, captureNotes, buildCapturePlan, MAX_CAPTURE_NOTES, MAX_CAPTURE_SECONDS} from '../../mia-ui/keyboard-capture.js';
 import * as take from '../../mia-ui/keyboard-take.js';
@@ -80,11 +81,40 @@ check('cutting a passage removes notes starting in it and shortens notes soundin
   && near(cut.draft.notes.find(n => n.id === 'a').end, 0.5) && near(cut.draft.notes.find(n => n.id === 'a').release, 0.4) && !cut.draft.notes.some(n => n.id === 'd'));
 check('without closing, a silent gap remains', near(cut.draft.notes.find(n => n.id === 'e').onset, 1.5) && near(cut.draft.length, 2.5));
 cut = take.cut(original, 0.5, 1.3, {close: true});
-check('closing the gap moves later notes left and shortens the take', near(cut.draft.notes.find(n => n.id === 'e').onset, 0.7) && cut.moved === 3 && near(cut.draft.length, 1.7));
+check('closing the gap moves later notes left and shortens the take', near(cut.draft.notes.find(n => n.id === 'e').onset, 0.7) && cut.moved === 1 && near(cut.draft.length, 1.7));
 check('a passage of under 20 ms is refused', throws(() => take.cut(original, 1, 1.01), /at least 20 ms/));
 
-const trimmed = take.trimSilence(original);
-check('trimming silence starts the take at its first press', near(trimmed.lead, 0.1) && near(trimmed.draft.notes[0].onset, 0) && near(trimmed.draft.length, 2.4));
+// ---- Pieces: one Cut action, then select, move or delete the parts -------------------------------------------------
+check('a capture starts as one piece as long as the take', original.pieces.length === 1 && near(original.pieces[0].start, 0) && near(original.pieces[0].end, 2.5)
+  && original.notes.every(n => n.piece === original.pieces[0].id));
+let pieces = take.split(original, 1.0);
+check('a cut splits the piece in two and changes no note', pieces.pieces.length === 2 && near(pieces.pieces[0].end, 1.0) && near(pieces.pieces[1].start, 1.0)
+  && pieces.notes.every((n, i) => near(n.onset, original.notes[i].onset) && near(n.end, original.notes[i].end)) && take.unchanged(pieces, original));
+check('notes belong to the piece they start in', take.notesOf(pieces, [pieces.pieces[1].id]).join() === 'd,e,f,g' && take.pieceAt(pieces, 0.5).id === pieces.pieces[0].id);
+check('a cut needs a piece around it', throws(() => take.split(pieces, 1.005), /inside a piece/) && throws(() => take.split(original, 3), /inside a piece/));
+pieces = take.split(take.split(pieces, 0.08), 2.4);
+const [lead, , , tail] = pieces.pieces;
+let trimmed = take.removePieces(pieces, [lead.id], {close: true});
+check('deleting the first piece trims the silence before the notes', near(trimmed.draft.notes[0].onset, 0.02) && near(trimmed.draft.length, 2.42) && trimmed.removed === 0);
+trimmed = take.removePieces(trimmed.draft, [trimmed.draft.pieces[trimmed.draft.pieces.length - 1].id], {close: true});
+check('deleting the last piece cuts off the end: a note sounding into it ends at the cut', near(trimmed.draft.length, 2.32)
+  && near(trimmed.draft.notes.find(n => n.id === 'g').end, 2.32) && trimmed.shortened === 1, JSON.stringify(trimmed.draft.pieces));
+check('the last piece cannot go: Discard removes the whole capture', throws(() => take.removePieces(original, [original.pieces[0].id]), /at least one piece/));
+const middle = pieces.pieces[2];
+let gap = take.removePieces(pieces, [pieces.pieces[1].id]);
+check('deleting a piece without closing keeps a silent gap', gap.removed === 3 && near(gap.draft.notes.find(n => n.id === 'd').onset, 1.2) && gap.moved === 0);
+gap = take.removePieces(pieces, [pieces.pieces[1].id], {close: true});
+check('closing the gap moves the later pieces left', near(gap.draft.notes.find(n => n.id === 'd').onset, 0.28) && gap.moved === 2 && gap.draft.pieces.length === 3);
+let moved = take.movePieces(pieces, [middle.id], 0.5);
+check('moving a piece moves its notes with it', near(moved.notes.find(n => n.id === 'd').onset, 1.7) && near(moved.pieces.find(p => p.id === middle.id).start, 1.5)
+  && near(moved.notes.find(n => n.id === 'a').onset, 0.1));
+check('a piece never moves before the start', near(take.movePieces(pieces, [middle.id], -9).pieces.find(p => p.id === middle.id).start, 0));
+moved = take.move(pieces, ['d'], {dt: -0.5});
+check('a note moved into another piece joins it', moved.notes.find(n => n.id === 'd').piece === pieces.pieces[1].id);
+const drawn = take.addNote(pieces, {onset: 1.9, key: 65});
+check('a drawn note gets a new id, a default length and the piece it starts in', drawn.draft.notes.length === 8 && near(drawn.draft.notes.find(n => n.id === drawn.id).release, 2.15)
+  && drawn.draft.notes.find(n => n.id === drawn.id).piece === middle.id && take.changes(drawn.draft, original).added === 1);
+check('a drawn note is validated', throws(() => take.addNote(original, {onset: 1, key: 128}), /0 to 127/) && throws(() => take.addNote(original, {onset: -1, key: 60}), /0 s or later/));
 
 const overlaps = take.issues(original).overlaps;
 check('an equal-key re-strike while sounding is reported', overlaps.length === 1 && overlaps[0].join() === 'e,f');

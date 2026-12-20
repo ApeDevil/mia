@@ -19,8 +19,8 @@ import {pageContext, reserve} from '/page-audio.js';
 import {peaks, range as peakRange} from '/audio-edit.js';
 import {noteName, DYNAMICS} from '/keyboard-model.js';
 
-export const VIEW = Object.freeze({ruler: 22, audio: 56, row: 9, minNotes: 108, maxNotes: 260, width: 24000, edge: 7, move: 4, debounce: 220});
-const HEAR = [['original', 'Original'], ['edited', 'Edited']];
+export const VIEW = Object.freeze({ruler: 22, audio: 56, strip: 64, row: 9, draw: 0.25, minNotes: 108, maxNotes: 260, width: 24000, edge: 7, move: 4, double: 400, debounce: 220});
+const TOOLS = [['select', 'pointer', 'Select', 'capture.select'], ['cut', 'cut', 'Cut', 'capture.cut'], ['draw', 'edit', 'Draw', 'capture.draw']];
 const MODES = {live: 'Live reconstruction', offline: 'Offline engine'};
 const STATE_TEXT = {preparing: 'preparing the Instrument', pending: 'rendering', superseded: 'rendering an earlier setting', current: 'current', failed: 'failed',
   unprepared: 'not prepared in this page', queued: 'waiting to render', stale: 'earlier notes or settings', needed: 'not rendered yet'};
@@ -36,7 +36,7 @@ const tool = (glyph, label, action, {title = '', disabled = false, pressed = nul
 export function createTake({id, events, length, performed, report, sound = {...referenceSound.identity, family: referenceSound.family}}) {
   const original = take.initial(performed, length);
   return {id, sound: Object.freeze({...sound}), events: Object.freeze(events.map(e => Object.freeze({...e}))), length, report, original, past: [], future: [], present: original,
-    selection: [], range: null, hear: 'edited', zoom: 0, scroll: 0, follow: true, close: true,
+    selection: [], chosenPieces: [], range: null, heard: ['edited'], tool: 'select', zoom: 0, scroll: 0, follow: true, close: true,
     audio: {original: null, edited: null}, pending: {original: false, edited: false}, error: '', message: '',
     // Instrument variations (#60) of these notes, and which realization an Add to Studio uses ('capture' or a variation id).
     variations: [], variationSerial: 0, use: 'capture'};
@@ -49,9 +49,10 @@ export const edited = t => Boolean(t) && !take.unchanged(t.present, t.original);
 // realizer (#60) realizes Instrument variations: listing() → the live_instruments listing; live(row) → a prepared live
 // sound (a deliberate choice); offline(row, notes) → {channels, sampleRate, result} from Core's offline realization;
 // busy() → why the shared sound library cannot prepare now ('' when it can). onRealization(t) runs when the
-// realization chosen for Add to Studio, or its state, changes.
+// realization chosen for Add to Studio, or its state, changes. adder (optional) puts Add to Studio in the capture's
+// head: state(t) → {label, disabled, title}; run(t) adds the chosen notes.
 export function createTakeEditor({transport, onEdit = () => {}, notice = () => {}, soundFor = identity => identity?.kind === 'sampled' ? null : referenceSound,
-  realizer = null, onRealization = () => {}}) {
+  realizer = null, onRealization = () => {}, adder = null}) {
   let host = null, t = null, frame = 0, gesture = null, deck = null, rendering = null, timer = 0;
   const stats = {renders: 0, renderMs: [], edits: 0, decks: 0, variations: {live: 0, offline: 0, reused: 0, discarded: 0, refused: 0, ms: []}};
 
@@ -70,6 +71,7 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
   }
   function changed(text) {
     say(text);
+    t.chosenPieces = t.chosenPieces.filter(id => t.present.pieces.some(p => p.id === id));
     onEdit(t);
     schedulePreview();
     // Live variations follow the notes in this page; an offline one waits for an explicit Render (no request per edit).
@@ -228,7 +230,7 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     const v = {id, name: `Variation ${t.variationSerial}`, row: Object.freeze({...row, live: row.live && {...row.live}}), mode, octave: 0, velocity: null,
       soundKey: null, preparing: false, want: true, job: null, audio: null, error: '', errorFor: ''};
     t.variations.push(v);
-    t.hear = id;
+    t.heard = [id];
     if (mode === 'live') void prepareLive(t, v); else schedulePump(0);
     say(`${v.name} realizes the same ${t.present.notes.length} notes with ${row.name} (${MODES[mode].toLowerCase()}). The notes and the capture are unchanged.`);
     draw();
@@ -277,7 +279,8 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     t.variations = t.variations.filter(item => item !== v);
     if (v.job) stats.variations.discarded++;
     v.job = null; v.audio = null;
-    if (t.hear === v.id) t.hear = edited(t) ? 'edited' : 'original';
+    t.heard = t.heard.filter(id => id !== v.id);
+    if (!t.heard.length) t.heard = ['edited'];
     if (t.use === v.id) t.use = 'capture';
     say(`${v.name} removed; its preview audio was released. The notes are unchanged.`);
     realizer?.pinned?.();
@@ -298,15 +301,21 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
 
   // ---- Playback on the shared transport.
   const ours = () => Boolean(deck) && transport.context()?.capture === t?.id && transport.context()?.deck === deck.serial;
-  // What is heard: one lane soloed (original, edited or a variation), or every playable lane together ('both').
-  function heardLane() {
-    if (t.hear === 'both') return null;
-    if (t.hear === 'edited') return edited(t) ? 'edited' : 'original';
-    return t.variations.some(v => v.id === t.hear) ? t.hear : 'original';
+  function heardLanes() {
+    const lanes = t.heard.map(id => id === 'edited' && !edited(t) ? 'original' : id).filter(id => ['original', 'edited'].includes(id) || t.variations.some(v => v.id === id));
+    return [...new Set(lanes.length ? lanes : ['original'])];
   }
+  const laneName = id => id === 'original' ? 'original' : id === 'edited' ? 'edited' : (v => `${v.name} · ${v.row.name}`)(t.variations.find(v => v.id === id));
   function controls() {
-    const solo = heardLane();
-    return Object.fromEntries(['original', 'edited', ...t.variations.map(v => v.id)].map(id => [id, {solo: solo === id}]));
+    const solo = new Set(heardLanes());
+    return Object.fromEntries(['original', 'edited', ...t.variations.map(v => v.id)].map(id => [id, {solo: solo.has(id)}]));
+  }
+  function toggleHeard(id) {
+    const next = t.heard.includes(id) ? t.heard.filter(h => h !== id) : [...t.heard, id];
+    if (!next.length) return;
+    t.heard = next;
+    refreshDeck('hear');
+    draw();
   }
   function deckLanes() {
     const lanes = [{id: 'original', name: 'Original', channels: t.audio.original.channels, sampleRate: t.audio.original.sampleRate, offset: 0}];
@@ -321,9 +330,9 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
   // Loads the original and (when it differs and is current) the edited audio as one deck; range/loop/once as asked.
   function listen({at = null, autoplay = true, passage = false, loop = false} = {}) {
     if (!t.audio.original) { say(t.original.notes.length ? 'The preview audio is still being prepared…' : 'This capture has no notes to play.'); draw(); return false; }
-    const lanes = deckLanes(), current = edited(t) ? editedAudio() : null, solo = heardLane();
-    if (solo && !lanes.some(lane => lane.id === solo)) {
-      const v = t.variations.find(item => item.id === solo);
+    const lanes = deckLanes(), heard = heardLanes().filter(id => lanes.some(lane => lane.id === id));
+    if (!heard.length) {
+      const v = t.variations.find(item => heardLanes().includes(item.id));
       say(v ? `${v.name} has no current preview to play yet (${STATE_TEXT[variationState(v)] || variationState(v)}).` : 'The edited preview is still being prepared…');
       draw();
       return false;
@@ -334,10 +343,9 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     catch (error) { say(error.message); draw(); return false; }
     next.serial = ++stats.decks;
     deck = next;
-    const heard = !solo ? (lanes.length > 2 ? 'all realizations' : 'original and edited') : solo === 'edited' && current ? 'edited'
-      : solo === 'original' ? 'original' : (() => { const v = t.variations.find(item => item.id === solo); return `${v.name} · ${v.row.name}`; })();
-    transport.loadDeck(next, {name: `Keyboard capture · ${heard}${region ? (loop ? ' · loop' : ' · passage') : ''}`, kind: 'Keyboard capture',
-      identity: heard, capture: t.id, deck: next.serial, rev: t.present.rev, range: region, loop: Boolean(region) && loop});
+    const names = heard.map(laneName).join(' + ');
+    transport.loadDeck(next, {name: `Keyboard capture · ${names}${region ? (loop ? ' · loop' : ' · passage') : ''}`, kind: 'Keyboard capture',
+      identity: names, capture: t.id, deck: next.serial, rev: t.present.rev, range: region, loop: Boolean(region) && loop});
     const start = at ?? (region ? region.start : 0);
     if (start) transport.jump(Math.max(0, Math.min(start, next.duration)));
     if (autoplay) transport.toggle();
@@ -448,47 +456,39 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     return `<div class="kb-take-head">
       <h2>Capture</h2>
       <span class="badge" data-kb-take-sound="${escape(t.sound.key)}" title="The sound this capture was played on; its previews use the same sound">${icon('instrument')} ${escape(t.sound.kind === 'reference' ? 'Reference tone' : t.sound.name)}</span>
-      <span class="badge proposal" data-kb-take-status="${diff ? 'edited' : 'captured'}">${diff ? 'Edited draft · not added' : 'Captured · not added'}</span>
+      ${adder?.state(t)?.label === 'Added' ? '<span class="badge good" data-kb-take-status="added">Added to Studio</span>'
+        : `<span class="badge proposal" data-kb-take-status="${diff ? 'edited' : 'captured'}">${diff ? 'Edited draft · not added' : 'Captured · not added'}</span>`}
       <span data-kb-capture="${draft.notes.length}">${draft.notes.length} notes · ${fixed(draft.length, 2)} s${diff ? ` <span class="quiet">(original ${t.original.notes.length} notes · ${fixed(t.original.length, 2)} s${parts.length ? '; ' + parts.join(', ') : ''})</span>` : ''}</span>
       ${r.pedal ? `<span class="quiet">sustain pressed ${r.pedal}×</span>` : ''}${r.heldAtStop ? `<span class="quiet">${r.heldAtStop} still held at Stop (ended there)</span>` : ''}
       <span class="kb-take-spacer"></span>
-      ${tool('delete', 'Discard capture', 'discard', {title: 'Discard this capture and its edits (asks first when edited)'})}</div>`;
+      ${tool('delete', 'Discard capture', 'discard', {title: 'Discard this capture and its edits (asks first when edited)'})}
+      ${adder ? (a => `<button type="button" class="primary" data-take="add" data-take-add title="${escape(a.title || 'Add these notes to the song at the insertion point')}"${a.disabled ? ' disabled' : ''}>${icon('add')}<span class="label-text">${escape(a.label || 'Add to Studio')}</span></button>`)(adder.state(t) || {}) : ''}</div>`;
   }
   function toolbar() {
-    const sel = t.selection.length, playing = ours() && transport.active(), diff = edited(t);
-    const context = ours() ? transport.context() : null;
+    const playing = ours() && transport.active(), diff = edited(t);
+    const context = ours() ? transport.context() : null, anything = t.selection.length || t.chosenPieces.length || t.range;
     return `<div class="kb-take-tools" role="toolbar" aria-label="Capture editor">
       <span class="lab-group" role="group" aria-label="Playback">
         ${tool(playing ? 'pause' : 'play', playing ? 'Pause' : 'Play', 'play', {title: 'Play or pause the capture (Space when the timeline has focus)'})}
         ${tool('stop', 'Stop', 'stop', {text: false, title: 'Stop and return to the start'})}
-        <span class="editor-mode" role="radiogroup" aria-label="Hear">${hearChoices().map(([value, label, title, disabled]) =>
-          `<label title="${escape(title)}"><input type="radio" name="take-hear" value="${escape(value)}" ${hearValue() === value ? 'checked' : ''} ${disabled ? 'disabled' : ''}> ${escape(label)}</label>`).join('')}</span>
         ${tool('play-range', 'Passage', 'passage', {disabled: !t.range, title: 'Play the selected passage once'})}
         ${tool('loop', 'Loop', 'loop', {disabled: !t.range, pressed: Boolean(context?.loop), title: 'Loop the selected passage while you edit'})}
         <output class="editor-time" data-take-time>${clock(position())}</output></span>
       <span class="toolbar-divider"></span>
-      <span class="lab-group" role="group" aria-label="Edit the notes">
+      <span class="lab-group kb-take-modes" role="group" aria-label="Tool">${TOOLS.map(([id, glyph, label, shortcut]) =>
+        tool(glyph, label, `tool-${id}`, {pressed: t.tool === id, shortcut})).join('')}</span>
+      <span class="toolbar-divider"></span>
+      <span class="lab-group" role="group" aria-label="Edit">
         ${tool('undo', 'Undo', 'undo', {text: false, disabled: !t.past.length, title: 'Undo the last local edit', shortcut: 'capture.undo'})}
         ${tool('redo', 'Redo', 'redo', {text: false, disabled: !t.future.length, title: 'Redo', shortcut: 'capture.redo'})}
-        ${tool('restart', 'Restore', 'restore', {disabled: !diff, title: 'Return to the notes as played (one undoable edit)'})}
-        ${tool('delete', 'Remove', 'remove', {disabled: !sel, title: 'Remove the selected notes (Delete)'})}
-        ${tool('duplicate', 'Duplicate', 'duplicate', {disabled: !sel, title: 'Copy the selected notes to just after them', shortcut: 'capture.duplicate'})}
-        ${tool('split', 'Cut passage', 'cut', {disabled: !t.range, title: 'Remove the selected passage: notes starting in it go, notes sounding into it end at its start'})}
-        <label class="choice" title="After a cut or a duplicate, move later notes so no gap or overlap is left"><input type="checkbox" name="take-close" ${t.close ? 'checked' : ''}> Close gap</label>
-        ${tool('end', 'Trim silence', 'trim', {disabled: !t.present.notes.length, title: 'Remove the silence before the first note and after the last'})}</span>
+        ${tool('restart', 'Restore', 'restore', {disabled: !diff && t.present.pieces.length < 2, title: 'Return to the notes as played, in one piece (one undoable edit)'})}
+        ${tool('delete', 'Delete', 'remove', {disabled: !anything, title: 'Delete the selected notes, pieces or passage'})}
+        ${tool('duplicate', 'Duplicate', 'duplicate', {disabled: !t.selection.length, title: 'Copy the selected notes to just after them', shortcut: 'capture.duplicate'})}
+        <label class="choice" title="Deleting a piece or duplicating notes moves what follows, so no gap or overlap is left"><input type="checkbox" name="take-close" ${t.close ? 'checked' : ''}> Close gap</label></span>
       <span class="toolbar-divider"></span>
       <span class="editor-zoom" role="group" aria-label="Zoom">${tool('zoom-out', 'Zoom out', 'zoom', {text: false, disabled: t.zoom <= 0})}${tool('zoom-in', 'Zoom in', 'zoom-in', {text: false, disabled: scale() * 1.5 > VIEW.width / extent()})}${tool('fit', 'Fit', 'fit', {disabled: !t.zoom, title: 'Show the whole capture'})}</span>
       <label class="choice" title="Keep the playhead in view while playing"><input type="checkbox" name="take-follow" ${t.follow ? 'checked' : ''}> Follow</label></div>`;
   }
-  // The Hear choices: the original, the edited notes, each variation, and every realization together on one clock.
-  function hearChoices() {
-    const diff = edited(t);
-    const rows = HEAR.map(([value, label]) => [value, label, `Hear the ${label.toLowerCase()} performance on ${soundName()}`, value === 'edited' && !diff]);
-    for (const v of t.variations) rows.push([v.id, v.name.replace('Variation ', 'V'), `Hear ${v.name}: ${v.row.name} (${MODES[v.mode].toLowerCase()})`, false]);
-    rows.push(['both', t.variations.length ? 'All' : 'Both', 'Every realization together, on one clock', !diff && !t.variations.length]);
-    return rows;
-  }
-  const hearValue = () => t.hear === 'both' ? (edited(t) || t.variations.length ? 'both' : 'original') : heardLane() || 'original';
   const soundName = () => t.sound.kind === 'reference' ? 'the reference tone' : t.sound.name;
   function laneStatus(which) {
     if (which === 'original') return t.audio.original ? `<small class="lab-badge" data-take-sound="${escape(t.sound.key)}" title="Rendered from the recorded events with ${escape(soundName())}">${escape(t.sound.kind === 'reference' ? 'Reference tone' : t.sound.name)} preview</small>` : t.original.notes.length ? '<small class="lab-badge warning">Rendering…</small>' : '';
@@ -496,26 +496,42 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     return {pending: '<small class="lab-badge warning">Rendering…</small>', stale: '<small class="lab-badge warning">Earlier edit · updating</small>',
       current: '<small class="lab-badge good" title="Rendered from the current edit with ${escape(soundName())}">Current edit</small>', same: ''}[state];
   }
+  function hearHead(id, glyph, name, status, {cls = '', height = VIEW.audio, title = ''} = {}) {
+    const on = t.heard.includes(id);
+    return `<button type="button" class="kb-take-lane-head hear ${cls}${on ? ' heard' : ''}" data-take="hear" data-lane="${escape(id)}" aria-pressed="${on}" style="height:${height}px"
+      title="${escape(title || `${on ? 'Heard' : 'Not heard'}: click to switch`)}">${icon(on ? 'volume' : 'silence')}<span><strong>${escape(name)}</strong>${status}</span>${icon(glyph)}</button>`;
+  }
+  function pieceMarks(pps, height) {
+    const chosen = new Set(t.chosenPieces), list = t.present.pieces;
+    return list.map((p, i) => `<g class="take-piece${chosen.has(p.id) ? ' selected' : ''}" data-piece="${escape(p.id)}" role="button" tabindex="-1" aria-label="${escape(`Piece ${i + 1}: ${fixed(p.start)} to ${fixed(p.end)} s`)}">
+      <rect class="take-piece-body" x="${toX(p.start, pps).toFixed(1)}" y="1" width="${Math.max(2, toX(p.end - p.start, pps) - 1).toFixed(1)}" height="${height - 2}"/>
+      ${list.length > 1 ? `<text x="${(toX(p.start, pps) + 4).toFixed(1)}" y="12">${i + 1}</text>` : ''}</g>`).join('');
+  }
+  function cutLines(pps, height) {
+    const at = [...new Set(t.present.pieces.flatMap(p => [p.start, p.end]).filter(x => x > 1e-6 && x < t.present.length - 1e-6).map(x => x.toFixed(6)))];
+    return at.map(x => `<path class="take-cut" d="M${toX(Number(x), pps).toFixed(1)} 0V${height}"/>`).join('');
+  }
   function lanes() {
     const pps = scale(), width = Math.max(viewport(), Math.ceil(toX(extent(), pps))), geometry = pitchRange();
-    const diff = edited(t), editedLane = diff;
-    const audioRow = (which, audio, name, hint) => `<div class="kb-take-lane audio ${which}" data-take-lane="${which}" style="height:${VIEW.audio}px">
-      <svg width="${width}" height="${VIEW.audio}" role="img" aria-label="${escape(hint)}"><path class="take-mid" d="M0 ${VIEW.audio / 2}H${width}"/>${wave(audio, toX(audio ? audio.duration : 0, pps), VIEW.audio, `take-wave ${which}`)}</svg></div>`;
+    const diff = edited(t);
+    const audioRow = (which, audio, hint, height = VIEW.audio, extra = '') => `<div class="kb-take-lane audio ${which}" data-take-lane="${which}" style="height:${height}px">
+      <svg width="${width}" height="${height}" role="img" aria-label="${escape(hint)}"><path class="take-mid" d="M0 ${height / 2}H${width}"/>${wave(audio, toX(audio ? audio.duration : 0, pps), height, `take-wave ${which}`)}${extra}</svg></div>`;
     const heads = `<div class="kb-take-heads"><div class="kb-take-head-ruler" style="height:${VIEW.ruler}px"></div>
-      <div class="kb-take-lane-head" style="height:${VIEW.audio}px">${icon('waves')}<span><strong>Original audio</strong>${laneStatus('original')}</span></div>
-      <div class="kb-take-lane-head notes" style="height:${geometry.height}px">${icon('keys')}<span><strong>Notes</strong><small>${diff ? 'edited · original outlined' : 'as played'}</small></span><div class="kb-take-keys">${laneLabels(geometry)}</div></div>
-      ${editedLane ? `<div class="kb-take-lane-head" style="height:${VIEW.audio}px">${icon('waves')}<span><strong>Edited audio</strong>${laneStatus('edited')}</span></div>` : ''}
-      ${t.variations.map(v => `<div class="kb-take-lane-head variation" data-take-variation-head="${escape(v.id)}" style="height:${VIEW.audio}px">${icon('instrument')}<span><strong title="${escape(`${v.name}: ${v.row.name}`)}">${escape(v.row.name)}</strong>${variationBadge(v)}</span></div>`).join('')}</div>`;
+      ${hearHead('original', 'waves', 'Original', laneStatus('original'))}
+      <div class="kb-take-lane-head notes" style="height:${geometry.height}px">${icon('keys')}<span><strong>Notes</strong></span><div class="kb-take-keys">${laneLabels(geometry)}</div></div>
+      ${hearHead('edited', 'waves', 'Edited', laneStatus('edited'), {cls: 'take-strip', height: VIEW.strip})}
+      ${t.variations.map(v => hearHead(v.id, 'instrument', v.row.name, variationBadge(v), {cls: 'variation', title: `${v.name}: ${v.row.name}`})).join('')}</div>`;
     const span = t.range ? `<rect class="take-span" data-take-span x="${toX(t.range.start, pps).toFixed(1)}" y="0" width="${Math.max(1, toX(t.range.end - t.range.start, pps)).toFixed(1)}" height="100%"/>` : '';
-    const scroll = `<div class="kb-take-scroll" data-take-scroll data-kb-timeline tabindex="0" aria-label="Capture timeline: arrows move the selected notes, Delete removes them">
+    const scroll = `<div class="kb-take-scroll tool-${t.tool}" data-take-scroll data-take-tool="${t.tool}" data-kb-timeline tabindex="0" aria-label="Capture timeline">
       <div class="kb-take-canvas" style="width:${width}px">
-        <svg class="kb-take-ruler" data-take-ruler width="${width}" height="${VIEW.ruler}" aria-label="Elapsed time: click to seek, drag to scrub, Shift-drag to select a passage"><rect class="take-ruler-bg" x="0" y="0" width="${width}" height="${VIEW.ruler}"/>${rulerMarks(width, pps)}${t.range ? `<rect class="take-span" x="${toX(t.range.start, pps).toFixed(1)}" y="0" width="${Math.max(1, toX(t.range.end - t.range.start, pps)).toFixed(1)}" height="${VIEW.ruler}"/>` : ''}</svg>
-        ${audioRow('original', t.audio.original, 'Original audio', `The original performance rendered with ${soundName()}`)}
+        <svg class="kb-take-ruler" data-take-ruler width="${width}" height="${VIEW.ruler}" aria-label="Elapsed time"><rect class="take-ruler-bg" x="0" y="0" width="${width}" height="${VIEW.ruler}"/>${rulerMarks(width, pps)}${t.range ? `<rect class="take-span" x="${toX(t.range.start, pps).toFixed(1)}" y="0" width="${Math.max(1, toX(t.range.end - t.range.start, pps)).toFixed(1)}" height="${VIEW.ruler}"/>` : ''}</svg>
+        ${audioRow('original', t.audio.original, `The original performance rendered with ${soundName()}`)}
         <div class="kb-take-lane notes" data-take-lane="notes" style="height:${geometry.height}px">
-          <svg width="${width}" height="${geometry.height}" data-take-notes>${pitchRows(geometry, width)}${span}
+          <svg width="${width}" height="${geometry.height}" data-take-notes>${pitchRows(geometry, width)}${span}${cutLines(pps, geometry.height)}
             ${diff ? noteRects(t.original, geometry, pps, {editable: false, cls: 'ghost'}) : ''}${noteRects(t.present, geometry, pps, {editable: true, cls: ''})}</svg></div>
-        ${editedLane ? audioRow('edited', editedAudio() || t.audio.edited, 'Edited audio', `The edited notes rendered with ${soundName()}`) : ''}
+        ${audioRow('edited', diff ? editedAudio() || t.audio.edited : t.audio.original, `The edited notes rendered with ${soundName()}, cut into pieces`, VIEW.strip, pieceMarks(pps, VIEW.strip))}
         ${t.variations.map(v => variationRow(v, width, pps)).join('')}
+        <div class="kb-take-blade" data-take-blade aria-hidden="true" hidden></div>
         <div class="kb-take-playhead" data-take-playhead aria-hidden="true"></div>
       </div></div>`;
     return `<div class="kb-take-lanes">${heads}${scroll}</div>`;
@@ -580,7 +596,13 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
   function selectionBar() {
     const chosen = take.byIds(t.present, t.selection);
     const rangeText = t.range ? `<span class="lab-span-scope">Passage ${fixed(t.range.start)}–${fixed(t.range.end)} s</span>` : '';
-    if (!chosen.length) return `<div class="kb-take-selection quiet" data-take-selection="0">${rangeText} ${t.range ? '' : 'Click a note to select it; drag across the notes to select a passage. Drag a note to move it, its right edge to change its length.'}</div>`;
+    const pieces = t.present.pieces.filter(p => t.chosenPieces.includes(p.id));
+    if (pieces.length) {
+      const order = id => t.present.pieces.findIndex(p => p.id === id) + 1, notes = take.notesOf(t.present, t.chosenPieces).length;
+      return `<div class="kb-take-selection" data-take-selection="pieces" data-take-pieces="${pieces.length}"><strong>${pieces.length === 1 ? `Piece ${order(pieces[0].id)}` : `${pieces.length} pieces`}</strong>
+        <span>${fixed(Math.min(...pieces.map(p => p.start)))}–${fixed(Math.max(...pieces.map(p => p.end)))} s · ${notes} note${notes === 1 ? '' : 's'}</span></div>`;
+    }
+    if (!chosen.length) return `<div class="kb-take-selection quiet" data-take-selection="0">${rangeText}</div>`;
     if (chosen.length === 1) {
       const n = chosen[0];
       return `<form class="kb-take-selection tools" data-take-form="note" data-take-selection="1">${rangeText}<strong>${escape(noteName(n.key))}</strong>
@@ -673,19 +695,53 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     if (!scroller) return;
     const at = secondsAt(event, scroller), geometry = pitchRange();
     const ruler = event.target.closest('[data-take-ruler]');
-    const note = event.target.closest('[data-note]:not(.ghost)');
+    const note = event.target.closest('[data-note]:not(.ghost)'), piece = event.target.closest('[data-piece]');
+    const additive = event.shiftKey || event.ctrlKey || event.metaKey;
     scroller.focus({preventScroll: true});
     if (ruler) gesture = {type: event.shiftKey ? 'span' : 'seek', origin: at, x: event.clientX, y: event.clientY, scroller};
+    else if (t.tool === 'cut') { event.preventDefault(); attempt(() => cutAt(at)); return; }
     else if (note) {
-      const id = note.dataset.note, additive = event.shiftKey || event.ctrlKey || event.metaKey;
+      const id = note.dataset.note;
+      t.chosenPieces = [];
+      if (!additive) t.range = null;
       if (additive) t.selection = t.selection.includes(id) ? t.selection.filter(s => s !== id) : [...t.selection, id];
       else if (!t.selection.includes(id)) t.selection = [id];
       gesture = {type: event.target.closest('[data-edge]') ? 'resize' : 'move', id, origin: at, x: event.clientX, y: event.clientY, scroller, row: geometry.row, additive};
-    } else gesture = {type: 'select', origin: at, x: event.clientX, y: event.clientY, scroller};
+    } else if (piece) {
+      const id = piece.dataset.piece;
+      t.selection = []; t.range = null;
+      if (additive) t.chosenPieces = t.chosenPieces.includes(id) ? t.chosenPieces.filter(s => s !== id) : [...t.chosenPieces, id];
+      else if (!t.chosenPieces.includes(id)) t.chosenPieces = [id];
+      gesture = {type: 'piece', id, origin: at, x: event.clientX, y: event.clientY, scroller, additive};
+    } else if (t.tool === 'draw' && event.target.closest('[data-take-lane=notes]')) {
+      gesture = {type: 'draw', origin: at, key: keyAt(event), x: event.clientX, y: event.clientY, scroller};
+    } else gesture = {type: 'select', origin: at, x: event.clientX, y: event.clientY, scroller, inNotes: Boolean(event.target.closest('[data-take-lane=notes]'))};
     gesture.pointer = event.pointerId;
     scroller.setPointerCapture?.(event.pointerId);
     event.preventDefault();
-    if (note) { paintSelection(); }
+    if (note || piece) paintSelection();
+  }
+  function keyAt(event) {
+    const lane = host.querySelector('[data-take-lane=notes]'), {high, low, row} = pitchRange();
+    const y = event.clientY - lane.getBoundingClientRect().top;
+    return Math.max(low, Math.min(high, high - Math.floor(y / row)));
+  }
+  function cutAt(at) {
+    const next = take.split(t.present, at);
+    commit(next, `Cut at ${fixed(at)} s.`);
+  }
+  function addNoteAt(at, key, duration = VIEW.draw) {
+    const velocity = take.byIds(t.present, t.selection)[0]?.velocity ?? 80;
+    const result = take.addNote(t.present, {onset: at, key, duration: Math.max(take.TAKE.minimum, duration), velocity});
+    t.chosenPieces = [];
+    commit(result.draft, `Added ${noteName(key)} at ${fixed(at)} s.`, [result.id]);
+  }
+  function onHover(event) {
+    const blade = host?.querySelector('[data-take-blade]');
+    if (!blade || !t) return;
+    const scroller = event.target.closest?.('[data-take-scroll]');
+    blade.hidden = !(t.tool === 'cut' && scroller && !event.target.closest('[data-take-ruler]'));
+    if (!blade.hidden) blade.style.transform = `translateX(${toX(secondsAt(event, scroller)).toFixed(1)}px)`;
   }
   function onPointerMove(event) {
     if (!gesture || event.pointerId !== gesture.pointer) return;
@@ -711,7 +767,22 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
       return;
     }
     const dt = at - gesture.origin;
-    if (gesture.type === 'move') {
+    if (gesture.type === 'piece') {
+      gesture.dt = dt;
+      const chosen = new Set(t.chosenPieces), shift = `translate(${(dt * pps).toFixed(1)} 0)`;
+      for (const node of host.querySelectorAll('[data-piece]')) if (chosen.has(node.dataset.piece)) node.setAttribute('transform', shift);
+      for (const id of take.notesOf(t.present, t.chosenPieces)) host.querySelector(`[data-note="${CSS.escape(id)}"]:not(.ghost)`)?.setAttribute('transform', shift);
+      say(`Move ${t.chosenPieces.length === 1 ? 'the piece' : `${t.chosenPieces.length} pieces`} by ${dt >= 0 ? '+' : ''}${fixed(dt)} s`);
+    } else if (gesture.type === 'draw') {
+      const {high, row} = pitchRange(), svg = host.querySelector('[data-take-notes]');
+      const rect = svg.querySelector('[data-take-drawing]') || (() => {
+        const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        r.setAttribute('class', 'take-drawing'); r.dataset.takeDrawing = ''; svg.append(r); return r; })();
+      gesture.length = Math.max(take.TAKE.minimum, dt);
+      rect.setAttribute('x', toX(gesture.origin, pps).toFixed(1)); rect.setAttribute('y', ((high - gesture.key) * row + 0.5).toFixed(1));
+      rect.setAttribute('width', Math.max(2, toX(gesture.length, pps)).toFixed(1)); rect.setAttribute('height', String(row - 1));
+      say(`${noteName(gesture.key)} · ${fixed(gesture.length)} s`);
+    } else if (gesture.type === 'move') {
       gesture.dt = dt;
       gesture.dk = -Math.round((event.clientY - gesture.y) / gesture.row);
       for (const sid of t.selection) {
@@ -736,8 +807,13 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     if (event.type === 'pointercancel') { draw(); return; }
     const at = secondsAt(event, g.scroller);
     if (g.type === 'scrub') { if (g.scrubbing) transport.endScrub(true); paintPlayhead(); return; }
+    if (g.type === 'select' && !g.moved && g.inNotes) {
+      const again = lastTap && event.timeStamp - lastTap.time < VIEW.double && Math.abs(event.clientX - lastTap.x) + Math.abs(event.clientY - lastTap.y) < VIEW.move * 2;
+      lastTap = again ? null : {time: event.timeStamp, x: event.clientX, y: event.clientY};
+      if (again) return attempt(() => addNoteAt(at, keyAt(event)));
+    }
     if (g.type === 'seek' || (g.type === 'select' && !g.moved)) {
-      if (g.type === 'select') { t.selection = []; t.range = null; }
+      if (g.type === 'select') { t.selection = []; t.chosenPieces = []; t.range = null; }
       t.cursor = at;
       if (ours()) transport.jump(at);
       draw();
@@ -748,23 +824,29 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
       if (!r || r.end - r.start < MONITOR.minRange) { t.range = null; draw(); return; }
       t.range = {start: Number(r.start.toFixed(6)), end: Number(r.end.toFixed(6))};
       t.selection = take.inRange(t.present, t.range.start, t.range.end);
+      t.chosenPieces = [];
       say(`Passage ${fixed(t.range.start)}–${fixed(t.range.end)} s: ${t.selection.length} notes start in it.`);
       if (ours() && transport.context().range) deck.setRange(t.range, transport.context().loop);
       draw();
       return;
     }
+    if (g.type === 'draw') return attempt(() => addNoteAt(g.origin, g.key, g.moved ? g.length : VIEW.draw));
     if (!g.moved) {
-      if (!g.additive) t.selection = [g.id];
+      if (g.type === 'piece') { if (!g.additive) t.chosenPieces = [g.id]; }
+      else if (!g.additive) t.selection = [g.id];
       say('');
       draw();
       return;
     }
+    if (g.type === 'piece') return attempt(() => commit(take.movePieces(t.present, t.chosenPieces, g.dt || 0), `Moved ${t.chosenPieces.length === 1 ? 'the piece' : `${t.chosenPieces.length} pieces`} (local edit).`));
     if (g.type === 'move') attempt(() => commit(take.move(t.present, t.selection, {dt: g.dt || 0, dk: g.dk || 0}), `Moved ${t.selection.length} note${t.selection.length === 1 ? '' : 's'} (local edit).`));
     else if (g.type === 'resize') attempt(() => commit(take.resize(t.present, g.id, g.release), 'Changed the key length (local edit).'));
   }
   function paintSelection() {
     const chosen = new Set(t.selection);
     for (const node of host.querySelectorAll('[data-note]:not(.ghost)')) node.classList.toggle('selected', chosen.has(node.dataset.note));
+    const pieces = new Set(t.chosenPieces);
+    for (const node of host.querySelectorAll('[data-piece]')) node.classList.toggle('selected', pieces.has(node.dataset.piece));
   }
 
   // ---- Actions.
@@ -778,18 +860,15 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     }
     if (name === 'undo') return undo();
     if (name === 'redo') return redo();
-    if (name === 'restore') return attempt(() => commit(Object.freeze({...t.original, rev: t.present.rev + 1}), 'Restored the notes as played (one undoable edit).'));
-    if (name === 'remove') return attempt(() => { const n = t.selection.length; commit(take.remove(t.present, t.selection), `Removed ${n} note${n === 1 ? '' : 's'} (local edit).`, []); });
+    if (name === 'restore') return attempt(() => { t.chosenPieces = []; commit(Object.freeze({...t.original, rev: t.present.rev + 1}), 'Restored the notes as played (one undoable edit).'); });
+    if (name === 'remove') return attempt(deleteSelected);
+    if (name.startsWith('tool-')) return setTool(name.slice(5));
+    if (name === 'hear') return toggleHeard(target.dataset.lane);
+    if (name === 'add') { target.disabled = true; return adder?.run(t); }
     if (name === 'duplicate') return attempt(() => {
       const result = take.duplicate(t.present, t.selection, {room: t.close});
       commit(result.draft, `Duplicated ${result.ids.length} note${result.ids.length === 1 ? '' : 's'} after the selection${t.close ? ', moving later notes along' : ' (laid over what follows)'}.`, result.ids);
     });
-    if (name === 'cut') return attempt(() => {
-      const r = t.range, result = take.cut(t.present, r.start, r.end, {close: t.close});
-      t.range = t.close ? null : r;
-      commit(result.draft, `Cut ${fixed(r.end - r.start)} s: ${result.removed} notes removed, ${result.shortened} shortened at the cut${t.close ? `, ${result.moved} moved left to close the gap` : ', a silent gap kept'}.`, []);
-    });
-    if (name === 'trim') return attempt(() => { const result = take.trimSilence(t.present); t.range = null; commit(result.draft, `Trimmed ${fixed(result.lead)} s before and ${fixed(result.tail)} s after the notes.`); });
     if (name === 'zoom' || name === 'zoom-in' || name === 'fit') {
       const scroller = host.querySelector('[data-take-scroll]'), anchor = position(), before = toX(anchor) - (scroller?.scrollLeft || 0);
       t.zoom = name === 'fit' ? 0 : Math.max(0, t.zoom + (name === 'zoom-in' ? 1 : -1));
@@ -812,7 +891,29 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     if (name === 'confirm-yes') { const c = t.confirm; t.confirm = null; c.onYes(); return; }
     if (name === 'confirm-no') { const c = t.confirm; t.confirm = null; say(c.noText || ''); draw(); return; }
   }
-  let requestDiscard = null;
+  let requestDiscard = null, lastTap = null;
+  function setTool(id) {
+    if (!TOOLS.some(([tool]) => tool === id)) return;
+    t.tool = id;
+    say('');
+    draw();
+  }
+  function deleteSelected() {
+    if (t.range) {
+      const r = t.range, result = take.cut(t.present, r.start, r.end, {close: t.close});
+      t.range = t.close ? null : r;
+      commit(result.draft, `Cut ${fixed(r.end - r.start)} s: ${result.removed} notes removed, ${result.shortened} shortened at the cut${t.close ? ', the gap closed' : ', a silent gap kept'}.`, []);
+      return;
+    }
+    if (t.selection.length) { const n = t.selection.length; commit(take.remove(t.present, t.selection), `Removed ${n} note${n === 1 ? '' : 's'} (local edit).`, []); return; }
+    if (t.chosenPieces.length) {
+      const n = t.chosenPieces.length, result = take.removePieces(t.present, t.chosenPieces, {close: t.close});
+      t.chosenPieces = [];
+      commit(result.draft, `Deleted ${n === 1 ? 'the piece' : `${n} pieces`}: ${result.removed} notes removed${result.shortened ? `, ${result.shortened} ended at the cut` : ''}${result.moved ? ', the gap closed' : ''}.`, []);
+      return;
+    }
+    throw new RangeError('Select notes, a piece or a passage to delete');
+  }
   function onClick(event) {
     const target = event.target.closest('[data-take]');
     if (!target || !t) return;
@@ -821,14 +922,7 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
   function onChange(event) {
     if (!t) return;
     const {name, value, checked} = event.target;
-    if (name === 'take-hear') {
-      t.hear = value;
-      const v = t.variations.find(item => item.id === value);
-      refreshDeck('hear');
-      say(`Hearing ${value === 'both' ? 'every realization together on one clock' : v ? `${v.name} (${v.row.name})` : `the ${value} notes`}.`);
-      draw();
-    }
-    else if (name === 'take-use') {
+    if (name === 'take-use') {
       t.use = value;
       const v = t.variations.find(item => item.id === value);
       say(v ? `Add to Studio will use ${v.name}: ${v.row.name}${v.octave || v.velocity ? ' with its octave and dynamics written into the notes' : ''}.` : 'Add to Studio will use the Instrument the capture was played on.');
@@ -864,9 +958,17 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     else if (matches(event, 'capture.redo')) redo();
     else if (matches(event, 'capture.duplicate')) act('duplicate');
     else if (mod && key.toLowerCase() === 'a') { t.selection = t.present.notes.map(n => n.id); draw(); }
-    else if (key === 'Delete' || key === 'Backspace') { if (t.selection.length) act('remove'); else if (t.range) act('cut'); }
-    else if (key === 'Escape') { t.selection = []; t.range = null; say(''); draw(); }
+    else if (key === 'Delete' || key === 'Backspace') attempt(deleteSelected);
+    else if (key === 'Escape') { t.selection = []; t.chosenPieces = []; t.range = null; say(''); draw(); }
     else if (matches(event, 'capture.play')) playPause();
+    else if (matches(event, 'capture.select')) setTool('select');
+    else if (matches(event, 'capture.cut')) setTool('cut');
+    else if (matches(event, 'capture.draw')) setTool('draw');
+    else if (matches(event, 'capture.split')) attempt(() => cutAt(position()));
+    else if (['ArrowLeft', 'ArrowRight'].includes(key) && t.chosenPieces.length) {
+      const dt = (key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.1 : 0.01);
+      attempt(() => commit(take.movePieces(t.present, t.chosenPieces, dt), `Moved ${fixed(dt)} s (local edit).`));
+    }
     else if (['ArrowLeft', 'ArrowRight'].includes(key) && t.selection.length) {
       const dt = (key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.1 : 0.01);
       attempt(() => commit(take.move(t.present, t.selection, {dt}), `Moved ${fixed(dt)} s (local edit).`));
@@ -884,9 +986,11 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
       if (host !== element) {
         host?.removeEventListener('click', onClick); host?.removeEventListener('change', onChange); host?.removeEventListener('submit', onSubmit);
         host?.removeEventListener('pointerdown', onPointerDown); host?.removeEventListener('keydown', onKeyDown, true);
+        host?.removeEventListener('pointermove', onHover);
         host = element;
         host.addEventListener('click', onClick); host.addEventListener('change', onChange); host.addEventListener('submit', onSubmit);
         host.addEventListener('pointerdown', onPointerDown); host.addEventListener('keydown', onKeyDown, true);
+        host.addEventListener('pointermove', onHover);
         for (const type of ['pointermove']) host.addEventListener(type, onPointerMove);
         for (const type of ['pointerup', 'pointercancel']) host.addEventListener(type, onPointerUp);
       }
@@ -915,7 +1019,8 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
     ours,
     get take() { return t; },
     probe: () => t && {id: t.id, rev: t.present.rev, edited: edited(t), length: t.present.length, notes: t.present.notes.map(n => ({...n})),
-      original: t.original.notes.map(n => ({...n})), events: t.events.length, selection: t.selection.slice(), range: t.range && {...t.range}, hear: t.hear,
+      original: t.original.notes.map(n => ({...n})), events: t.events.length, selection: t.selection.slice(), range: t.range && {...t.range}, heard: t.heard.slice(),
+      pieces: t.present.pieces.map(p => ({...p})), chosenPieces: t.chosenPieces.slice(), tool: t.tool,
       history: {undo: t.past.length, redo: t.future.length}, preview: previewState(), sound: {...t.sound}, error: t.error,
       // Goertzel level (linear) of each frequency in a rendered lane between two times: pitch evidence of the PCM.
       tones: (which, start, end, freqs) => { const audio = laneAudio(which); if (!audio) return null;
@@ -924,7 +1029,7 @@ export function createTakeEditor({transport, onEdit = () => {}, notice = () => {
           for (let i = 0; i < n; i++) { const win = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n); const s0 = data[a + i] * win + c * s1 - s2; s2 = s1; s1 = s0; }
           return Math.sqrt(Math.max(0, s1 * s1 + s2 * s2 - c * s1 * s2)) / (n / 4); }); },
       audio: Object.fromEntries(['original', 'edited'].map(k => [k, t.audio[k] && {rev: t.audio[k].rev, sound: t.audio[k].sound?.key, silent: t.audio[k].silent, duration: t.audio[k].duration, peak: t.audio[k].peak, stolen: t.audio[k].stolen, frames: t.audio[k].channels[0].length, sampleRate: t.audio[k].sampleRate, ms: t.audio[k].ms}])),
-      ours: ours(), scale: host ? scale() : null, use: t.use, hearing: heardLane(),
+      ours: ours(), scale: host ? scale() : null, use: t.use, hearing: heardLanes(),
       variations: t.variations.map(v => ({id: v.id, name: v.name, instrument: {source: v.row.source, id: v.row.id, name: v.row.name, digest: v.row.digest, engine: v.row.engine},
         mode: v.mode, octave: v.octave, velocity: v.velocity, state: variationState(v), soundKey: v.soundKey, error: v.error,
         audio: v.audio && {rev: v.audio.rev, mode: v.audio.mode, engine: v.audio.engine, reused: v.audio.reused, key: v.audio.key || null, sha256: v.audio.sha256 || null, peak: v.audio.peak,
