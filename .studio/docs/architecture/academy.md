@@ -1,6 +1,6 @@
 # Academy
 
-The Academy teaches music by ear on the artist's own keyboard, and sound itself through [sound lessons](#sound-lessons) ([program #106](https://github.com/ApeDevil/mia/issues/106)). It is a top-level destination beside Projects, Studio, Library, Lab and Masters, and it needs no project: it never opens, reads or edits one. The research, curriculum and decisions behind it are in the [A0 report](../roadmap/academy-a0.md); this page describes what is built. A1 ([#108](https://github.com/ApeDevil/mia/issues/108)) is the foundation: the destination, the lesson model and runner, the shared playable surface and one introductory lesson. A2 ([#109](https://github.com/ApeDevil/mia/issues/109)) adds the musical orientation lessons and the recognition, by-name and practise-again forms they need. A3 ([#110](https://github.com/ApeDevil/mia/issues/110)) adds the musical combinations (scales, intervals, chords and progressions) with steps in their own key, chord progressions as targets, explicit chord rules and recall from memory. A4 ([#111](https://github.com/ApeDevil/mia/issues/111)) adds adaptive practice: a deterministic review scheduler over the lessons' own steps that keeps finding keys, playing what you hear and naming what you hear apart, separates guided success from independent recall over days, brings weaker items back sooner and checks secure ones in keys they were not learned in.
+The Academy teaches music by ear on the artist's own keyboard, sound itself through [sound lessons](#sound-lessons) and rhythm through [rhythm lessons](#rhythm-lessons) ([program #106](https://github.com/ApeDevil/mia/issues/106)). It is a top-level destination beside Projects, Studio, Library, Lab and Masters, and it needs no project: it never opens, reads or edits one. The research, curriculum and decisions behind it are in the [A0 report](../roadmap/academy-a0.md); this page describes what is built. A1 ([#108](https://github.com/ApeDevil/mia/issues/108)) is the foundation: the destination, the lesson model and runner, the shared playable surface and one introductory lesson. A2 ([#109](https://github.com/ApeDevil/mia/issues/109)) adds the musical orientation lessons and the recognition, by-name and practise-again forms they need. A3 ([#110](https://github.com/ApeDevil/mia/issues/110)) adds the musical combinations (scales, intervals, chords and progressions) with steps in their own key, chord progressions as targets, explicit chord rules and recall from memory. A4 ([#111](https://github.com/ApeDevil/mia/issues/111)) adds adaptive practice: a deterministic review scheduler over the lessons' own steps that keeps finding keys, playing what you hear and naming what you hear apart, separates guided success from independent recall over days, brings weaker items back sooner and checks secure ones in keys they were not learned in.
 
 The first scope follows the A0 recommendations D1 to D9, which the owner had not yet answered when A1 was built: a sixth destination (D1), the LYNX v4 as the only keyboard with pointer and touch on the diagram as the generic input (D2), text explanations with reading aloud only through voices that run on this device (D3), progress in the browser (D4), lessons as app-owned data in the repository (D5), degree numbers first and letter names second (D6), Academy key settings separate from the Keyboard's (D7), Academy checks run by the implementing thread rather than in hosted CI (D8) and the lower row off in early lessons (D9).
 
@@ -163,15 +163,38 @@ Every step can be skipped. There are no points, streaks or rewards: the kept sou
 | `mia-ui/sound-sketch-model.js` | Pure: the Sound Sketch (`mia-sound-sketch/1`), a small parametric sound of source, speed, pitch, level, attack, length, hold, harmonics, brightness, noise and pitch drop; its scales; the waveform, spectrum and envelope computed from it; the four roles (kick, hi-hat, bass, lead) as ranges; matching tolerances |
 | `mia-ui/sound-sketch-voice.js` | The sketch as Web Audio nodes on the page's one audio context: a sustained sound whose values change while it sounds, and one-shot strikes |
 | `mia-ui/sound-pictures.js` | Pure: the pictures as SVG text (air, wave, spectrum, shape, pitch ladder, roles map) and the hidden placeholder |
-| `mia-ui/academy-sound-model.js` | Pure: validation of the `mia-sound-lesson/1` format and the runner as one reducer. A target the starting sound already matches is refused |
+| `mia-ui/academy-loop-model.js` | Pure: the lesson steps shared by sound and rhythm lessons: validation and the runner as one reducer over a surface (its material, controls, pictures and comparison). A target the start already matches is refused |
+| `mia-ui/academy-loop.js` | The shared view of one strand: cards, steps, answers, progress, keeping |
+| `mia-ui/academy-sound-model.js` | Pure: the sound surface and the `mia-sound-lesson/1` format |
 | `mia-ui/academy-sound-lessons.js` | The five lessons as data |
-| `mia-ui/academy-sound.js` | The view inside the Academy: cards, steps, pictures, controls |
-| `mia-ui/kept-sounds.js` | Pure: the collection of kept sounds (`mia-kept-sounds/1`), each with its name, day, sketch and the lesson and step it came from |
+| `mia-ui/academy-sound.js` | What the learner hears, sees and moves in a sound lesson |
+| `mia-ui/kept-sounds.js` | Pure: the collection of kept sounds (`mia-kept-sounds/1`), each with its name, day, sketch and the lesson and step it came from; the collection rules are `mia-ui/kept-collection.js` |
 | `mia-ui/kept-sounds-view.js` | The Lab's **From lessons** list: picture, name, origin, Play, Remove |
 
-Picture and sound come from the same sketch values, so what is seen is what is heard. The pictures are computed, not measured from the audio. The lessons share the keyboard lessons' progress record (`mia:academy-progress`); kept sounds live in this browser under `mia:kept-sounds` and are not yet Sound Objects. Turning a kept sound into a Sound Object needs a project or a workspace owner and is an open owner decision.
+Picture and sound come from the same sketch values, so what is seen is what is heard. The pictures are computed, not measured from the audio. The lessons share the keyboard lessons' progress record (`mia:academy-progress`); kept sounds live in this browser under `mia:kept-sounds` and are not yet Sound Objects. The owner decided on 2026-12-23 that they stay in the browser for now, so the lessons work on a machine without the workspace.
 
 The five lessons are *Sound is movement* (clicks become a tone), *High and low, loud and soft* (pitch, octave, loudness), *The shape of a sound* (attack, length, hold), *The colour of a sound* (harmonics, brightness, noise) and *Drum, bass or melody* (register, length, noise and pitch drop decide the role).
+
+## Rhythm lessons
+
+The rhythm lessons follow the sound lessons and use the same six kinds of step (owner request of 2026-12-23, no issue). The learner's material is a beat: one bar of 4/4 with a tempo and one to four parts. The ring is the Beat Maker's own circle, drawn by one module for both; beside it the same bar runs from left to right, or six seconds of time show how tempo moves the strokes apart.
+
+| Module | Role |
+| --- | --- |
+| `mia-ui/rhythm-surface.js` | The circle shared by the Beat Maker and the Academy: its markup, the turning hand and count, and the step under a point. It draws state and reports steps; it knows no project |
+| `mia-ui/rhythm-pictures.js` | Pure: the bar as a row, the time line, and the shape that joins the strokes of a ring |
+| `mia-ui/lesson-beat.js` | Pure: the lesson beat, its five drums as Sound Sketches, its edits, evenly spread strokes, and what differs between two beats |
+| `mia-ui/lesson-beat-player.js` | A lesson beat on the Beat Maker's loop player and the page's one audio context; each drum is rendered once from its sketch |
+| `mia-ui/academy-rhythm-model.js` | Pure: the rhythm surface and the `mia-rhythm-lesson/1` format |
+| `mia-ui/academy-rhythm-lessons.js` | The six lessons as data |
+| `mia-ui/academy-rhythm.js` | What the learner hears, sees and moves in a rhythm lesson |
+| `mia-ui/kept-beats.js` | Pure: the collection of kept beats (`mia-kept-beats/1`, `mia:kept-beats` in this browser), listed in the Lab with the kept sounds |
+
+A step is changed by a tap on the ring or the row, or from the keyboard with the arrows and Enter or Space. The beat keeps running through every change; a tempo change keeps the hand where it is in the bar. Drums ring to their own end, where the Beat Maker ends a stroke with its step.
+
+In the `match` step the learner's own beat stays visible, because it is what they work on, and only the target fades: shown, shown after the first check, by ear until found. The own hand stands still while a target sounds, so a covered tempo cannot be read from it. The first miss counts the missing and extra strokes, the next names their places. A tempo within 6 percent is a match.
+
+The six lessons are *Pulse and tempo*, *Kick, snare and hat*, *Dividing the beat*, *Off the beat*, *Even and uneven patterns* (strokes spread as evenly as the steps allow, as shapes that can be turned) and *Two patterns against each other* (three against four). *Counting a bar* stays with the keyboard lessons. Swing has no lesson, because neither the lesson beat nor the Beat Maker can place a step between two equal divisions. In two of the `make` steps a part can play a sound kept from a sound lesson.
 
 ## Checks
 
@@ -190,5 +213,7 @@ The five lessons are *Sound is movement* (clicks become a tone), *High and low, 
 * `tests/test_academy.py` (in `mia test`): the modules are served, the model and lessons have no imports, nothing in the Academy makes a request besides the app's one scale read, and the app loads the Academy lazily.
 * `node .studio/tests/browser/verify-academy-sound.mjs`: the sketch scales and their slider ends, harmonics, spectrum, envelope, pitch drop, the four roles and their advice, matching tolerances, the five lessons' order and limits, every picture of every step, each lesson run to completion through the reducer with misses, Show me and skipping, a target equal to its start refused, the kept collection, purity.
 * `node .studio/tests/browser/verify-academy-sound.cjs` against a running Mia: all five lessons by real clicks and slider input, the signal of 110 clicks a second as a harmonic series on 110 Hz, a sustained sound changed without restarting, pictures hidden and shown as declared, silence on leaving, progress and kept sounds, no request from a lesson, the Lab list after a reload with Play and Remove.
+* `node .studio/tests/browser/verify-academy-rhythm.mjs`: evenly spread and turned strokes, the lesson beat and its edits, places as counted, pattern and tempo comparison, the six lessons' order, limits and texts, each run to completion with misses, Show me and skipping, the words of a miss, refused lessons, the ring, row, time line and shapes, the kept collection.
+* `node .studio/tests/browser/verify-academy-rhythm.cjs` against a running Mia: all six lessons by real clicks and slider input, the hand on ring and row, targets shown and covered as declared, the beat running through every change without a doubled stroke, a tempo change that keeps the hand's place, the level of three drums, steps from the row and the keyboard, a kept sound as a drum, silence on leaving, and the Lab list after a reload with Play and Remove.
 
 Hosted CI runs `mia test` only; the Node and browser checks are run by the implementing thread (D8).

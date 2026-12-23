@@ -25,7 +25,7 @@ def test_part_one_is_innermost_and_parts_are_appended_outward():
     duplicate = section(model, "export function duplicateRing(", "export function freeRingId(")
     assert "rings: [...value.rings, copy]" in duplicate and "splice" not in duplicate
     editor = code("beat-maker.js")
-    assert "ringRadius(i, value.rings.length, RADIUS)" in editor
+    assert "ringRadius(i, rings.length, RADIUS)" in code("rhythm-surface.js") and "rings = value.rings.map(" in editor
     assert "ArrowUp: () => across(1), ArrowDown: () => across(-1)" in editor
 
 

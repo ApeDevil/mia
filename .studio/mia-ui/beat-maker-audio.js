@@ -117,6 +117,13 @@ export function createBeatPlayer({context, timing, sounds, map, onState = () => 
     horizon = now;
     tick();
   }
+  function keepPhaseThrough(change) {
+    if (origin === null) { change(); return; }
+    const now = ctx.currentTime, before = timing().cycle.seconds, fraction = before > 0 ? phaseAt(timing(), origin, now).seconds / before : 0;
+    change();
+    origin = now - fraction * timing().cycle.seconds;
+    edited();
+  }
   // Strokes of one Part scheduled twice for the same moment, which an edit must never leave behind.
   function doubled() {
     const live = voices.filter(v => !v.done && v.when > ctx.currentTime).map(v => `${v.event.ring}@${v.when.toFixed(6)}`);
@@ -150,7 +157,7 @@ export function createBeatPlayer({context, timing, sounds, map, onState = () => 
     onState('closed');
   }
   return {
-    deck, play, stop: () => pause({rewind: true}), pause: () => pause(), edited, playing, time,
+    deck, play, stop: () => pause({rewind: true}), pause: () => pause(), edited, keepPhaseThrough, playing, time,
     phase: () => origin === null ? phaseAt(timing(), 0, position, map()) : phaseAt(timing(), origin, ctx.currentTime, map()),
     phaseAtTime: t => origin === null ? null : phaseAt(timing(), origin, t, map()),
     get closed() { return closed; },

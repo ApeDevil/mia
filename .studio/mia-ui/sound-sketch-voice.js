@@ -39,7 +39,8 @@ export function createSketchVoice({context: given = null, gain = VOICE.gain} = {
     buffers = {click: clickBuffer(context), noise: noiseBuffer(context)};
     return context;
   }
-  const resume = () => { if (context.state === 'suspended') void context.resume(); };
+  const live = () => !('startRendering' in context);
+  const resume = () => { if (live() && context.state === 'suspended') void context.resume(); };
 
   function noisePath(sketch, destination) {
     const source = context.createBufferSource(); source.buffer = buffers.noise; source.loop = true;

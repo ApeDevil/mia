@@ -16,20 +16,17 @@ import {attachGlyphSelects, glyphSelectMarkup} from '/glyph-select.js';
 import {CLICK_KIND, soundKind, trackSoundKind} from '/sound-identity.js';
 import {positionOf, songReach, timeMap} from '/musical-time.js';
 import {fetchDecoded, pageContext} from '/page-audio.js';
-import {ARRANGE_LIMITS, BEAT_LIMITS, PRESETS, STROKES, arrangePlan, countMarks, countOf, cycleOf, describeRing, divisionOf, duplicateRing, freeColour, freeRingId, freshRhythm,
-  allocateKit, isKitTrack, kitTracks, percussionTracks, phaseAt, trackKit, placedRhythm, placementReach, previewRing, readRingLine, resize, revisePlan, rhythmOfPlaced, ring, ringPattern, ringPatterns, ringRadius, RING_PATTERNS, scheduleWindow, soundInstrument, soundingRings,
-  stepAt, strike, strokeDemo, strokeFit, suggestSound, swapDivision, timingOf, TRIGGER_KEYS, VELOCITY, heardStep, inputKeys,
+import {ARRANGE_LIMITS, BEAT_LIMITS, PRESETS, STROKES, arrangePlan, cycleOf, describeRing, divisionOf, duplicateRing, freeColour, freeRingId, freshRhythm,
+  allocateKit, isKitTrack, kitTracks, percussionTracks, phaseAt, trackKit, placedRhythm, placementReach, previewRing, readRingLine, resize, revisePlan, rhythmOfPlaced, ring, ringPattern, ringPatterns, RING_PATTERNS, scheduleWindow, soundInstrument, soundingRings,
+  strike, strokeDemo, strokeFit, suggestSound, swapDivision, timingOf, TRIGGER_KEYS, VELOCITY, heardStep, inputKeys,
   cellChanges, drawAction, drawCell, moveStroke, revertCells, setCell, setLength, stepFacts, stepGrid} from '/beat-maker-model.js';
 import {CLICK_SECONDS, createBeatPlayer, strokeVoice} from '/beat-maker-audio.js';
+import {CELL_TEXT, RADIUS, circleMarkup, circlePoint, fixed, paintCircleFrame, stepAtPoint} from '/rhythm-surface.js';
 import {createToolInput} from '/tool-input.js';
 
 const STROKE_LABELS = Object.freeze({hit: 'Hit', accent: 'Accent', hold: 'Hold', rest: 'Rest'});
 const PERCUSSIVE = Object.freeze(['impulse', 'attack-decay']);
-const RADIUS = Object.freeze({outer: 132, gap: 30, marks: 150, centre: 26});
-const CELL_TEXT = Object.freeze({hit: 'hit', accent: 'accented hit', hold: 'held', rest: 'rest'});
 const STEP_HISTORY = 50;
-const polar = (r, fraction) => [r * Math.sin(2 * Math.PI * fraction), -r * Math.cos(2 * Math.PI * fraction)];
-const fixed = value => Number(value.toFixed(2));
 const songEndOf = project => end => songReach(project, end).songEnd;
 
 // op: Core operations. transport: the shared transport. anchor(): the dock's insertion point (the loop's origin).
@@ -458,22 +455,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     const svg = host?.querySelector('[data-beat-circle]');
     if (!svg || !detail) return;
     const fraction = playing() || player ? phase().fraction : 0;
-    svg.querySelector('[data-beat-playhead]')?.setAttribute('transform', `rotate(${fixed(360 * fraction)})`);
-    const identity = svg.querySelector('[data-beat-identity]'), shown = playing() ? 'hidden' : 'visible';
-    if (identity && identity.getAttribute('visibility') !== shown) identity.setAttribute('visibility', shown);
-    const now = shownRings().map(r => playing() ? stepAt(r.steps, fraction) : -1);
-    const key = now.join(',');
-    if (key === painted) return;
-    painted = key;
-    svg.querySelectorAll('.beat-step.now').forEach(node => node.classList.remove('now'));
-    now.forEach((s, i) => { if (s >= 0) svg.querySelector(`.beat-step[data-ring="${i}"][data-step="${s}"]`)?.classList.add('now'); });
-    const c = cycle(), count = Math.min(c.counts - 1, Math.floor(fraction * c.counts + 1e-9));
-    const center = host.querySelector('[data-beat-count]');
-    if (center) {
-      const focus = shownRings()[cursor.ring] || value.rings[0];
-      const sub = focus && playing() ? countOf(focus.steps, c, stepAt(focus.steps, fraction)) : null;
-      center.innerHTML = playing() ? `<tspan class="beat-count-main" x="0" dy="0">${escape(String((count % c.countsPerBar) + 1))}</tspan><tspan class="beat-count-sub" x="0" dy="22">${escape(sub && !sub.onCount && sub.scheme === 'subdivision' ? sub.label : c.bars > 1 ? `bar ${Math.floor(count / c.countsPerBar) + 1}` : ' ')}</tspan>` : '';
-    }
+    painted = paintCircleFrame(svg, {cycle: cycle(), steps: shownRings().map(r => r.steps), fraction, playing: playing(),
+      focusSteps: (shownRings()[cursor.ring] || value.rings[0])?.steps}, painted);
   }
 
   // ---- Input: the LYNXtone plays and records the Parts --------------------------------------------------------
@@ -662,21 +645,9 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   // The first step decides whether the drag adds the drawing stroke or erases; the pointer's angle picks the step on
   // that Part only, so the Parts beside it are never touched, and every step passed between two pointer events is
   // drawn too. Releasing commits the drag as one step edit; Esc or a cancelled pointer restores the Part.
-  function circlePoint(event) {
-    const svg = host?.querySelector('[data-beat-circle]');
-    const matrix = svg?.getScreenCTM();
-    if (!matrix) return null;
-    const point = svg.createSVGPoint();
-    point.x = event.clientX; point.y = event.clientY;
-    return point.matrixTransform(matrix.inverse());
-  }
   function stepUnder(event) {
-    const at = circlePoint(event), index = value.rings.findIndex(r => r.id === gesture.ring), r = value.rings[index];
-    if (!at || !r) return -1;
-    const radius = ringRadius(index, value.rings.length, RADIUS), distance = Math.hypot(at.x, at.y);
-    if (Math.abs(distance - radius) > RADIUS.gap / 2) return -1;
-    const fraction = ((Math.atan2(at.x, -at.y) / (2 * Math.PI)) + 1) % 1;
-    return Math.round(fraction * r.steps) % r.steps;
+    const at = circlePoint(host?.querySelector('[data-beat-circle]'), event), index = value.rings.findIndex(r => r.id === gesture.ring), r = value.rings[index];
+    return at && r ? stepAtPoint(at, {index, count: value.rings.length, steps: r.steps}) : -1;
   }
   function drawAt(step) {
     const index = value.rings.findIndex(r => r.id === gesture.ring), r = value.rings[index];
@@ -1100,40 +1071,10 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   }
   // Each Part wears its colour on its ring, its struck points and its number chip, which sits in the half step before
   // the top; the selected Part is drawn last and strongest. Its ring between the dots selects it; its steps take strokes.
-  function circleMarkup() {
-    const c = cycle();
-    const marks = countMarks(c).map(m => {
-      const [x1, y1] = polar(RADIUS.marks - (m.bar ? 8 : 4), m.fraction), [x2, y2] = polar(RADIUS.marks, m.fraction), [tx, ty] = polar(RADIUS.marks + 9, m.fraction);
-      return `<line class="beat-mark${m.bar ? ' bar' : ''}" x1="${fixed(x1)}" y1="${fixed(y1)}" x2="${fixed(x2)}" y2="${fixed(y2)}"/><text class="beat-mark-label" x="${fixed(tx)}" y="${fixed(ty)}">${escape(m.label)}</text>`;
-    }).join('');
-    const tried = candidate(), looked = inspectedStep();
-    const rings = value.rings.map(r => tried && r.id === tried.id ? tried : r).map((r, i) => {
-      const radius = ringRadius(i, value.rings.length, RADIUS), size = Math.max(3.5, Math.min(9, Math.PI * radius / r.steps * 0.55));
-      const holds = [];
-      r.cells.forEach((cell, s) => {
-        if (cell !== 'hold') return;
-        const [x1, y1] = polar(radius, (s - 1) / r.steps), [x2, y2] = polar(radius, s / r.steps);
-        holds.push(`<path class="beat-hold" d="M${fixed(x1)} ${fixed(y1)} A${radius} ${radius} 0 0 1 ${fixed(x2)} ${fixed(y2)}"/>`);
-      });
-      const kind = ringKind(r), current = cursor.ring === i, grid = stepGrid(r.steps, c);
-      const steps = r.cells.map((cell, s) => {
-        const [x, y] = polar(radius, s / r.steps), count = countOf(r.steps, c, s), shown = looked?.index === i && looked.step === s, at = positionOf(grid, s);
-        const label = `Part ${i + 1} (${kind.label}), step ${s + 1} of ${r.steps}, ${at.text.toLowerCase()}: ${CELL_TEXT[cell]}${shown ? ' (selected)' : ''}`;
-        const focus = current && cursor.step === s;
-        return `<g class="beat-step${shown ? ' inspected' : ''}" data-cell="${cell}" data-ring="${i}" data-step="${s}" role="button" tabindex="${focus ? 0 : -1}" aria-pressed="${cell !== 'rest'}" aria-label="${escape(label)}">
-          <title>${escape(label)}</title><circle class="beat-hit-area" cx="${fixed(x)}" cy="${fixed(y)}" r="${fixed(Math.max(size + 4, 11))}"/>
-          <circle class="beat-dot${count.onCount ? ' on-count' : ''}" cx="${fixed(x)}" cy="${fixed(y)}" r="${fixed(cell === 'hold' ? size * 0.55 : size)}"/></g>`;
-      }).join('');
-      const [lx, ly] = polar(radius, -0.5 / r.steps);
-      const chip = `<g class="beat-ring-chip" data-beat="ring" data-ring="${i}" aria-hidden="true"><circle cx="${fixed(lx)}" cy="${fixed(ly)}" r="6.5"/><text x="${fixed(lx)}" y="${fixed(ly)}">${i + 1}</text></g>`;
-      return `<g class="beat-ring ${tone(r)}${r.muted ? ' muted' : ''}${current ? ' current' : ''}${r === tried ? ' trial' : ''}" data-ring-index="${i}" ${r === tried ? `data-trial="${escape(trial.pattern)}"` : ''} data-ring-colour="${escape(r.colour || '')}" data-sound-kind="${kind.id}" role="group" aria-label="${escape(`Part ${i + 1}${current ? ' (selected)' : ''}${r === tried ? `, trying ${patternLabel(trial.pattern)}` : ''}, ${kind.label}: ${describeRing(r)}${r.muted ? ', muted' : ''}${r.soloed ? ', soloed' : ''}`)}">
-        <circle class="beat-track" r="${radius}"/><circle class="beat-track-hit" data-beat="ring" data-ring="${i}" r="${radius}"><title>${escape(`Select Part ${i + 1}`)}</title></circle>${chip}${holds.join('')}${steps}</g>`;
-    });
-    const order = rings.map((markup, i) => [markup, i]).sort((a, b) => (a[1] === cursor.ring) - (b[1] === cursor.ring)).map(([markup]) => markup).join('');
-    return `<svg class="beat-circle" data-beat-circle viewBox="-168 -168 336 336" role="group" aria-label="${escape(`Beat circle: ${c.bars} bar${c.bars === 1 ? '' : 's'} of ${c.signature}`)}">
-      <g aria-hidden="true">${marks}</g>${order}${identityMarkup()}
-      <line class="beat-playhead" data-beat-playhead x1="0" y1="-30" x2="0" y2="${-RADIUS.marks}" aria-hidden="true"/>
-      <text class="beat-count" data-beat-count aria-hidden="true" x="0" y="-4"></text></svg>`;
+  function rhythmCircle() {
+    const tried = candidate();
+    const rings = value.rings.map(r => (tried && r.id === tried.id ? {ring: tried, kind: ringKind(tried), trial: {id: trial.pattern, label: patternLabel(trial.pattern)}} : {ring: r, kind: ringKind(r)}));
+    return circleMarkup({cycle: cycle(), rings, focus: cursor, inspected: inspectedStep(), centre: identityMarkup()});
   }
   // Above the circle: what a click on a step does, and the step history.
   function toolsMarkup() {
@@ -1460,7 +1401,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     const looked = inspectedStep();
     host.innerHTML = `<div class="beat-maker" data-beat-maker data-tool="${tool}" ${compare || trial ? 'data-comparing' : ''}>
       ${rhythmMarkup()}
-      <div class="beat-centre" data-beat-centre>${toolsMarkup()}${circleMarkup()}</div>
+      <div class="beat-centre" data-beat-centre>${toolsMarkup()}${rhythmCircle()}</div>
       <section class="beat-panel beat-side" data-beat-side aria-label="Audition, the selected Part and arrangement">
         <div class="beat-transport" data-beat-transport role="group" aria-label="Audition">${transportMarkup()}</div>
         ${compare ? compareMarkup() : trial ? patternsMarkup() : looked ? stepMarkup(looked) : settingsMarkup()}

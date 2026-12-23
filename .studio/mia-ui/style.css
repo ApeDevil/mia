@@ -2052,6 +2052,26 @@ body.clip-dragging .music-block.moving-together:not(.moving) { transform:transla
 .sp-region.wanted rect,.sp-region.wanted ellipse { stroke:var(--intent-mark); stroke-width:2 }
 .sp-hidden { fill:var(--surface-raised); stroke:var(--border); stroke-dasharray:4 4 }
 .sp-hidden-text { fill:var(--text-2); font-size:11px }
+.rp-circle { container-type:inline-size; display:grid; place-items:center; margin:0; padding:var(--space-2) }
+.rp-circle .beat-circle { width:min(100cqw,380px,44vh); height:auto; aspect-ratio:1 }
+.rp-circle .beat-step:not([role=button]),.as-compare .beat-step,.rp-figure .beat-ring-chip,.rp-circle .beat-ring-chip { cursor:default }
+.rp-circle .beat-ring .beat-step[data-cell] .beat-dot { opacity:1 }
+.as-own:has(.rp-circle) { grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr)) }
+.as-pictures:has(.rp-circle) { grid-template-columns:minmax(0,1fr) }
+.as-pictures:has(.rp-circle):has(.as-compare) { grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)) }
+.as-pictures:has(.rp-circle) .as-compare { grid-template-columns:minmax(0,1fr) }
+.rp-shape { fill:var(--tag); fill-opacity:.12; stroke:var(--tag); stroke-width:1.5; stroke-linejoin:round; pointer-events:none }
+.rp-name { fill:var(--text); font-size:12px; dominant-baseline:central }
+.rp-term-mark { stroke:var(--text-2); stroke-width:1.5; fill:none }
+.rp-stroke { stroke:var(--tag); stroke-width:4; stroke-linecap:round }
+.rp-round { fill:var(--surface-raised); stroke:var(--border) }
+.rp-hidden { margin:0; padding:var(--space-4) var(--space-3); text-align:center }
+.as-choice { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-1); min-height:44px }
+.as-choice .as-control-name { min-width:5em }
+.as-choice button { min-width:44px; min-height:36px }
+.as-choice button[aria-pressed=true] { border-color:var(--focus); background:var(--surface-hover); color:var(--text); font-weight:650 }
+.as-sound { grid-template-columns:7em 1fr }
+.kept-beat .kept-picture { grid-column:1/-1 }
 .kept-sounds h2 { margin:0 0 var(--space-2) }
 .kept-list { list-style:none; margin:0; padding:0; display:grid; gap:var(--space-2); grid-template-columns:repeat(auto-fill,minmax(320px,1fr)) }
 .kept-sound { display:grid; grid-template-columns:96px 1fr auto; gap:var(--space-2); align-items:center; padding:var(--space-1); border:1px solid var(--border); border-radius:var(--radius-sm) }

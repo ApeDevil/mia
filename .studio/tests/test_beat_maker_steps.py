@@ -33,7 +33,8 @@ def test_select_is_the_default_and_inspecting_writes_nothing():
 def test_a_drag_stays_on_its_part_and_commits_once():
     editor = code("beat-maker.js")
     under = section(editor, "function stepUnder(event)", "function drawAt(step)")
-    assert "value.rings.findIndex(r => r.id === gesture.ring)" in under and "RADIUS.gap / 2" in under
+    assert "value.rings.findIndex(r => r.id === gesture.ring)" in under and "stepAtPoint(at, {index," in under
+    assert "RADIUS.gap / 2" in section(code("rhythm-surface.js"), "export function stepAtPoint(", "return Math.round(")
     drawing = section(editor, "function drawAt(step)", "function between(")
     assert "gesture.visited.has(step)" in drawing and "commitStep(" not in drawing
     assert "commitStep(index, done.before, after" in section(editor, "function onPointerUp(event)", "function onPointerCancel(")

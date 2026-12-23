@@ -31,6 +31,7 @@ import {validateLesson, lessonSettings, startLesson, remapLesson, step as advanc
   targetDemonstration, question, replayShows, readProgress, recordStep, recordComplete, resumeIndex, today, placeText} from '/academy-model.js';
 import {LESSONS} from '/academy-lessons.js';
 import {createSoundLessons} from '/academy-sound.js';
+import {createRhythmLessons} from '/academy-rhythm.js';
 import {gridOf, positionOf} from '/musical-time.js';
 import {SKILLS, SKILL_LABELS, catalogue, itemId, readSkills, recordGuided, recordCheck, outcomeOf, status, isDue, summary, weakest,
   planSession, helpSession, sessionLesson, exportProgress, importProgress, PRACTICE_ID} from '/academy-practice.js';
@@ -59,8 +60,12 @@ export function createAcademy({op}) {
   let practice = null, confirming = null, dayOverride = null;
   const day = () => dayOverride || today();
   const save = () => { progress = {...progress, skills}; remember('academy-progress', progress); };
-  const soundLessons = createSoundLessons({readProgress: () => progress, writeProgress: next => { progress = next; save(); }, day,
-    redraw: () => { if (soundLessons.active) { if (enabled) disable(); else release(); } draw(); }});
+  const strandTitle = id => strands.map(strand => strand.titleOf(id)).find(Boolean) || lessons.find(e => e.lesson?.id === id)?.lesson.title || null;
+  const strandHost = {readProgress: () => progress, writeProgress: next => { progress = next; save(); }, day, titleOf: strandTitle,
+    redraw: () => { if (openStrand()) { if (enabled) disable(); else release(); } draw(); }};
+  const soundLessons = createSoundLessons(strandHost), rhythmLessons = createRhythmLessons(strandHost);
+  const strands = [soundLessons, rhythmLessons];
+  const openStrand = () => strands.find(strand => strand.active) || null;
   let lesson = null, run = null, feedback = {tone: 'info', text: ''}, message = '';
   let settings = {...FREE_SETTINGS}, mapped = null, bound = new Map(), codeToKey = new Map();
   const pressed = new Map();                  // source → switch id
@@ -493,6 +498,8 @@ export function createAcademy({op}) {
       ${practicePanel()}
       <h3 class="ac-strand" data-doc="academy.sound">Sound: see and hear what changes</h3>
       <div class="ac-lessons" data-ac-sound-lessons>${soundLessons.cards()}</div>
+      <h3 class="ac-strand" data-doc="academy.rhythm">Rhythm: see and move the beat</h3>
+      <div class="ac-lessons" data-ac-rhythm-lessons>${rhythmLessons.cards()}</div>
       <h3 class="ac-strand">Keyboard: learn by ear</h3>
       <div class="ac-lessons">${lessons.map(lessonCard).join('')}</div></section>`;
   }
@@ -602,12 +609,13 @@ export function createAcademy({op}) {
   }
   function draw() {
     if (!container) return;
-    if (soundLessons.active) {
-      container.innerHTML = '<div class="ac-layout"><div data-ac-sound></div></div>';
-      soundLessons.mount(container.querySelector('[data-ac-sound]'));
+    const strand = openStrand();
+    for (const other of strands) if (other !== strand) other.unmount();
+    if (strand) {
+      container.innerHTML = '<div class="ac-layout"><div data-ac-strand></div></div>';
+      strand.mount(container.querySelector('[data-ac-strand]'));
       return;
     }
-    soundLessons.unmount();
     remap();
     container.innerHTML = `<div class="ac-layout"><div data-ac-runner></div><div data-ac-surface-host></div></div>`;
     paintSurface();
@@ -623,7 +631,8 @@ export function createAcademy({op}) {
     if (action === 'panic') { const n = release(); message = `All notes off${n ? ` (${n} released)` : ''}.`; paintStatus(); return; }
     if (action === 'start') { open(target.dataset.value); return; }
     if (action === 'restart') { open(target.dataset.value, {restart: true}); return; }
-    if (action === 'sound-start' || action === 'sound-restart') { soundLessons.open(target.dataset.value, {restart: action === 'sound-restart'}); return; }
+    const strand = strands.find(({strand: name}) => action === `${name}-start` || action === `${name}-restart`);
+    if (strand) { strand.open(target.dataset.value, {restart: action.endsWith('-restart')}); return; }
     if (action === 'leave') { leave(); return; }
     if (action === 'listen') { listen(); return; }
     if (action === 'ask') { ask(); return; }
@@ -715,13 +724,14 @@ export function createAcademy({op}) {
       container.removeEventListener('change', onChange);
       container.removeEventListener('pointerdown', onPointerDown);
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) container.removeEventListener(type, onPointerUp);
-      soundLessons.unmount();
+      for (const strand of strands) strand.unmount();
       container = null;
       void audition.dispose();
     },
     get enabled() { return enabled; },
     probe: Object.freeze({
       sound: soundLessons.probe,
+      rhythm: rhythmLessons.probe,
       lessons: () => lessons.map(e => e.lesson ? {id: e.lesson.id, version: e.lesson.version, steps: e.lesson.steps.length} : {id: e.id, error: e.error}),
       run: () => run && {lesson: lesson.id, index: run.index, step: run.step, kind: run.kind, hint: run.hint ?? null, reps: run.reps ?? null, pos: run.pos ?? null,
         stepDone: run.stepDone, complete: run.complete, heard: run.heard ?? null, question: run.question ?? null, order: run.order ?? null,
