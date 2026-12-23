@@ -34,7 +34,7 @@ async function openAcademy(browser) {
   await page.goto(appURL);
   await page.waitForSelector('#nav [data-value="Academy"]', {state: 'attached'});
   await page.click('#nav [data-value="Academy"]');
-  await page.waitForSelector(`${root} [data-ac-rhythm-lessons]`);
+  await page.waitForSelector(`${root} [data-ac-stage="rhythm"]`);
   await page.waitForLoadState('networkidle');
   const postsAtOpen = posts.length;
   const rhythm = (name, ...args) => page.evaluate(([name, args]) => globalThis.miaAcademyProbe.rhythm[name](...args), [name, args]);
@@ -52,7 +52,7 @@ async function openAcademy(browser) {
     input.dispatchEvent(new Event('input', {bubbles: true}));
   }, [key, value, part]);
   const tap = (part, step) => page.click(`${root} .as-own .rp-circle .beat-step[data-ring="${part}"][data-step="${step}"] .beat-dot`);
-  const open = id => page.click(`${root} [data-ac="rhythm-start"][data-value="${id}"]`);
+  const open = id => page.click(`${root} [data-ac="start"][data-value="${id}"]`);
   const shot = async name => {
     if (!screenshots) return;
     fs.mkdirSync(screenshots, {recursive: true});
@@ -146,7 +146,7 @@ async function playLesson(browser, id) {
   await ui.page.waitForSelector(`${root} [data-as-step="complete"]`);
   check(`${id}: the last view names the kept beat and nothing sounds`, /From lessons/.test(await ui.page.textContent(`${root} [data-as-complete-kept]`)) && !(await ui.player()).playing);
   await ui.act('leave');
-  check(`${id}: a finished lesson offers a restart`, await ui.page.locator(`${root} [data-ac="rhythm-restart"][data-value="${id}"]`).count() === 1);
+  check(`${id}: a finished lesson offers a restart`, await ui.page.locator(`${root} [data-ac="restart"][data-value="${id}"]`).count() === 1);
   ui.quietNetwork(id);
   await ui.page.reload();
   await ui.page.waitForSelector('#nav [data-value="Lab"]', {state: 'attached'});
@@ -165,12 +165,8 @@ async function playLesson(browser, id) {
 async function checkHands(browser) {
   const ui = await openAcademy(browser), {page} = ui;
   const lessons = await ui.rhythm('lessons');
-  check('six rhythm lessons load, between the sound and the keyboard lessons', lessons.length === 6 && lessons.every(l => !l.error) && await page.evaluate(() => {
-    const [sound, rhythm, keyboard] = ['[data-ac-sound-lessons]', '[data-ac-rhythm-lessons]', '[data-ac-lesson]'].map(s => document.querySelector(`#academy-panel ${s}`));
-    const before = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    return before(sound, rhythm) && before(rhythm, keyboard);
-  }), lessons);
-  check('the first card names the sound lesson before it', (await page.textContent(`${root} [data-as-lesson="pulse-and-tempo"]`)).includes('After Drum, bass or melody'));
+  check('six rhythm lessons load', lessons.length === 6 && lessons.every(l => !l.error), lessons);
+  check('the first rhythm lesson opens the second stage', await page.textContent(`${root} [data-ac-stage="rhythm"] [data-ac-lesson]:first-child .ac-number`) === '2.1');
   await ui.shot('overview');
 
   await ui.open('pulse-and-tempo');

@@ -24,7 +24,7 @@ const pulseAndTempo = {
     bar: 'A group of beats that starts again and again. Here it is four beats: once round the ring, or once along the row.',
     match: 'Hear the target, then set Tempo until yours moves at the same speed. The first target stays visible, the second appears after you check, the third is for your ear alone. Close is good enough.',
     make: 'Set a speed that feels like you. Tap a point to take a stroke away or bring it back. Then keep your pulse.',
-    complete: 'A pulse is a steady stroke, a bar is a group of them, and tempo is their speed. Next: three drums share the bar.',
+    complete: 'A pulse is a steady stroke, a bar is a group of them, and tempo is their speed.',
   },
   steps: [
     {id: 'steady-strokes', kind: 'hear', title: 'A steady stroke', explain: 'hear', pictures: ['ring', 'time'],
@@ -62,7 +62,7 @@ const kickSnareHat = {
     backbeat: 'The snare on beats 2 and 4. It is where a crowd usually claps along with a pop song.',
     match: 'The hi-hat is there already. Hear the target, then tap the points of the kick and the snare until yours sounds the same. The first target is visible, the second appears after you check, the third is for your ear alone.',
     make: 'Build your own beat. Tap any point, change the tempo, and if you kept a sound in the sound lessons, let it play one of the parts.',
-    complete: 'The kick gives weight, the snare answers and the hi-hat keeps time. Next: what happens between the beats.',
+    complete: 'The kick gives weight, the snare answers and the hi-hat keeps time.',
   },
   steps: [
     {id: 'one-at-a-time', kind: 'hear', title: 'Three drums join in', explain: 'hear', pictures: ['ring', 'row'],
@@ -103,7 +103,7 @@ const dividingTheBeat = {
     sixteenths: 'Four pieces to a beat, sixteen in the bar. Counted “1 e and a”.',
     match: 'Hear the target, then choose the number of steps that sounds the same. Count the hi-hat strokes from one kick to the next. The first target is visible, the second appears after you check, the third is for your ear alone.',
     make: 'Choose a division, then tap points away to leave gaps. Slow down if it gets crowded.',
-    complete: 'Two, three or four pieces to a beat, all over the same pulse. Next: playing in the gaps instead of on the beat.',
+    complete: 'Two, three or four pieces to a beat, all over the same pulse.',
   },
   steps: [
     {id: 'two-three-four', kind: 'hear', title: 'Two, three, four pieces', explain: 'hear', pictures: ['ring', 'row'],
@@ -139,7 +139,7 @@ const offTheBeat = {
     syncopation: 'Strokes that land where you do not expect them and leave out some you do. It pulls against the pulse.',
     match: 'Hear the target, then tap the hi-hat points until yours sounds the same. Listen for one thing at a time: is this stroke with the kick or in a gap? The last target is for your ear alone.',
     make: 'Mix strokes on and off the beat. Leave some beats empty and listen to what your ear fills in.',
-    complete: 'A stroke is on the beat or off it, and the pulse in your head makes the difference. Next: what happens when strokes are not spread evenly.',
+    complete: 'A stroke is on the beat or off it, and the pulse in your head makes the difference.',
   },
   steps: [
     {id: 'with-and-between', kind: 'hear', title: 'With the kick, then between', explain: 'hear', pictures: ['ring', 'row'],
@@ -176,7 +176,7 @@ const evenAndUneven = {
     turning: 'The same gaps started from another stroke. The shape is the same, the feeling against the pulse is not.',
     match: 'Hear the target, then set Strokes and Turn until yours sounds the same. Count the strokes first, then find where the pattern starts. The last target is for your ear alone.',
     make: 'Look for a shape that keeps you moving. Odd numbers of steps are allowed: try 5 strokes on 13 steps, or 7 on 16.',
-    complete: 'Even shapes feel steady and uneven shapes lean forward. Turning a shape changes how it sits on the pulse. Next: two different pulses at the same time.',
+    complete: 'Even shapes feel steady and uneven shapes lean forward. Turning a shape changes how it sits on the pulse.',
   },
   steps: [
     {id: 'shapes', kind: 'hear', title: 'Rhythms have shapes', explain: 'hear', pictures: ['shape', 'row'],

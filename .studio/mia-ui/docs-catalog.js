@@ -22,7 +22,7 @@ export const DOCS = Object.freeze({
     see: ['lab.lanes', 'soundlab.canvas']},
   'destination.academy': {title: 'Academy', text: [
     'Learn music by ear on your keyboard, and learn sound by moving it and watching it change. Lessons need no project and never touch one; progress stays in this browser.'],
-    see: ['academy.method', 'academy.sound', 'academy.rhythm', 'academy.keyboard', 'academy.progress']},
+    see: ['academy.path', 'academy.method', 'academy.sound', 'academy.rhythm', 'academy.piece', 'academy.keyboard', 'academy.progress']},
   'destination.masters': {title: 'Masters', text: [
     'The managed view of audio a human explicitly accepted, bound to its exact revision and render checksum. Tests and measurements never accept a master.']},
 
@@ -239,8 +239,8 @@ export const DOCS = Object.freeze({
   'soundlab.node': {title: 'Node inspector', text: ['The selected node’s parameters. Default restores a parameter; Expose makes it a live parameter of the Instrument.']},
   'soundlab.validate': {title: 'Validate and preview', text: ['Validate checks the graph against its contract and shows each node’s scope; Render graph preview renders it offline.'], see: ['soundlab.preview']},
   'lab.kept': {title: 'From lessons', text: [
-    'Sounds and beats you kept in Academy lessons, each with the lesson it came from. They are stored in this browser. Play auditions one; Remove deletes it from this list.'],
-    see: ['academy.sound', 'academy.rhythm']},
+    'Sounds, beats and pieces you kept in Academy lessons, each with the lesson it came from. They are stored in this browser. Play auditions one; Remove deletes it from this list.'],
+    see: ['academy.sound', 'academy.rhythm', 'academy.piece']},
   'lab.source': {title: 'Source', text: ['The project and the recorded audio the Lab works on. Choosing changes nothing in either.']},
   'lab.record': {title: 'Record a take', text: ['Records up to 30 s from the chosen microphone into a page-local Draft lane. Nothing is written until you keep the take.'], see: ['take.keep']},
   'lab.transform': {title: 'Transform', text: ['Derives a new lane from the selected lane: Audio to Sound (Core recipes) or Audio to Melody (notes).'], see: ['lab.recipe', 'lab.melody-route']},
@@ -495,6 +495,9 @@ export const DOCS = Object.freeze({
   'vocal.shared-lyrics': {title: 'Shared lyrics', text: ['Editing a shared lyric affects every phrase that uses it.']},
   'vocal.voices': {title: 'Voices', text: ['Choose a voice from the local Voice Library to add an independent performer.']},
 
+  'academy.path': {title: 'Lesson path', text: [
+    'One path from top to bottom: each numbered stage holds numbered lessons, the most basic first, and each builds on the ones above it. The marked lesson is the next one you have not finished.',
+    'Nothing is locked, so you can start any lesson. Titles marked Not written yet show where the path goes next. At the end of a lesson, Next opens the one after it.'], see: ['academy.method', 'academy.lesson']},
   'academy.method': {title: 'How lessons work', text: [
     'Every lesson starts with sound: listen first, then play what you heard with fewer and fewer hints, then find it by ear.',
     'Keys are named by their step from home (1–8) first and their letter name second. Progress stays in this browser; nothing here touches a project.']},
@@ -506,7 +509,11 @@ export const DOCS = Object.freeze({
     'Rhythm lessons use the ring of the Beat Maker: one round is one bar, the hand is the time and every point is a step. The row under it shows the same bar from left to right, or six seconds of time.',
     'Tap a point to add or take away a stroke while the beat runs; with the keyboard, arrows move between points and Enter changes one. When you rebuild a target, your own beat stays visible and the target fades: shown, shown after a check, then by ear only. A beat you keep appears in the Lab under From lessons.'],
     see: ['academy.sound', 'lab.kept', 'beats.terms']},
-  'academy.lesson': {title: 'Lesson', text: ['A lesson card: its steps, the hands it uses and your progress. Lessons after it open once it is done.']},
+  'academy.piece': {title: 'Melody and piece lessons', text: [
+    'The ladder shows pitch upwards and time to the right. Tap a place to put a note there and tap it again to take it away; with the keyboard, arrows move and Enter changes. The highlighted rung is home, and the numbers count steps from it.',
+    'Lanes show the layers of a piece one below the other; the height picture puts all of them on one scale from low to high. A piece you keep appears in the Lab under From lessons.'],
+    see: ['academy.path', 'academy.sound', 'lab.kept']},
+  'academy.lesson': {title: 'Lesson', text: ['A lesson on the path: its number, its steps, what you use in it and your progress.'], see: ['academy.path']},
   'academy.practice': {title: 'Practice', text: ['Short review sessions drawn from what you learned, spaced over days.']},
   'academy.progress': {title: 'Progress', text: ['Export saves this browser’s Academy progress to a file; Import replaces it from such a file (asked first); Clear removes it.']},
   'academy.keyboard': {title: 'Lesson keyboard', text: [
@@ -571,7 +578,8 @@ export const TARGETS = Object.freeze([
   ['[data-lab=save]', 'lab.save'],
   ['[data-lab=studio]', 'lab.studio'],
   ['.masters-empty [data-action=studio-open]', 'masters.review'],
-  ['[data-ac=practise]', 'academy.practise'],
+  ['[data-ac=practise], [data-ac=practise-due]', 'academy.practise'],
+  ['[data-ac=continue-path]', 'academy.path'],
   ['[data-ac-grid]', 'academy.counting'],
   ['#nav-toggle', 'header.nav'],
   ['#nav [data-value=Projects]', 'destination.projects'],
@@ -740,8 +748,10 @@ export const TARGETS = Object.freeze([
   ['[data-action=load-vocal-voices]', 'vocal.voices'],
   ['.matrix', 'library.matrix'],
   ['[data-ac-lesson]', 'academy.lesson'],
-  ['[data-ac-rhythm-lessons] [data-as-lesson], .rp-figure, .rp-circle', 'academy.rhythm'],
-  ['[data-as-lesson], [data-as-step]', 'academy.sound'],
+  ['.ac-planned', 'academy.path'],
+  ['.pp-figure, [data-as=rungs], [data-as=layers], [data-as=chords], [data-as=bass]', 'academy.piece'],
+  ['.rp-figure, .rp-circle', 'academy.rhythm'],
+  ['[data-as-step]', 'academy.method'],
   ['.kept-sounds', 'lab.kept'],
   ['.ac-practice-line', 'academy.practice'],
   ['[data-ac=export], [data-ac=import], [data-ac=clear]', 'academy.progress'],

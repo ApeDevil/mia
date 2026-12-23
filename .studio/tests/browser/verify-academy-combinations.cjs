@@ -77,9 +77,10 @@ async function main() {
     await page.waitForSelector(`${root} [data-ac-lesson="chord-progressions"]`);
     await page.waitForFunction(() => globalThis.miaAcademyProbe.scales() === 'knowledge');
     const listed = await page.locator(`${root} [data-ac-lesson]`).evaluateAll(nodes => nodes.map(n => n.dataset.acLesson));
-    check('the combinations lessons follow the orientation lessons', listed.slice(5, 5 + COMBINATIONS.length).join() === COMBINATIONS.join(), listed);
+    const combinations = listed.indexOf(COMBINATIONS[0]);
+    check('the combinations lessons follow the first intervals', listed[combinations - 1] === 'first-intervals' && listed.slice(combinations, combinations + COMBINATIONS.length).join() === COMBINATIONS.join(), listed);
     check('every lesson validates', (await probe('lessons')).every(l => !l.error), JSON.stringify(await probe('lessons')));
-    check('the scales lesson says it builds on First intervals', /After First intervals/.test(await page.locator(`${root} [data-ac-lesson="major-and-minor-scales"] [data-ac-requires]`).textContent()));
+    check('the scales lesson carries its number on the path', (await page.locator(`${root} [data-ac-lesson="major-and-minor-scales"] .ac-number`).textContent()) === '5.2');
     await shot('overview');
 
     // ---- A step in its own key: the minor scale --------------------------------------------------------------------

@@ -213,7 +213,7 @@ async function main() {
     await page.evaluate(() => localStorage.removeItem('mia:academy-progress'));
     await page.evaluate(() => { location.hash = '#academy'; });
     await page.waitForSelector(`${A} [data-ac-lesson="counting-a-bar"]`);
-    check('the counting lesson is listed after Sound and keys', /After Sound and keys/.test(await text(`${A} [data-ac-lesson="counting-a-bar"] [data-ac-requires]`)));
+    check('the counting lesson stands in the rhythm stage', (await text(`${A} [data-ac-stage="rhythm"] [data-ac-lesson="counting-a-bar"] .ac-number`)) === '2.4');
     await page.click(`${A} [data-ac-lesson="counting-a-bar"] [data-ac="start"]`);
     await page.waitForSelector(`${A} [data-ac-step="the-beat"]`);
     await page.click(`${A} [data-ac="continue"]`);

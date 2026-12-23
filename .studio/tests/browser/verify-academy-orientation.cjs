@@ -93,9 +93,9 @@ async function main() {
     await page.waitForSelector(`${root} [data-ac-lesson="first-intervals"]`);
     await page.waitForFunction(() => globalThis.miaAcademyProbe.scales() === 'knowledge');
     const listed = await page.locator(`${root} [data-ac-lesson]`).evaluateAll(nodes => nodes.map(n => n.dataset.acLesson));
-    check('the orientation lessons follow the introductory lesson', listed.slice(0, 5).join() === 'sound-and-keys,higher-and-lower,steps-and-names,octaves-and-registers,first-intervals', listed);
+    check('the orientation lessons follow the introductory lesson', listed.slice(listed.indexOf('sound-and-keys')).slice(0, 5).join() === 'sound-and-keys,higher-and-lower,steps-and-names,octaves-and-registers,first-intervals', listed);
     check('every lesson validates', (await probe('lessons')).every(l => !l.error));
-    check('a lesson says what it builds on', /After Sound and keys/.test(await page.locator(`${root} [data-ac-lesson="higher-and-lower"] [data-ac-requires]`).textContent()));
+    check('a lesson carries its number on the path', (await page.locator(`${root} [data-ac-lesson="higher-and-lower"] .ac-number`).textContent()) === '4.2');
     check('the octave lesson says it uses both hands', /both hands/.test(await page.locator(`${root} [data-ac-lesson="octaves-and-registers"]`).textContent()));
     await shot('overview');
 

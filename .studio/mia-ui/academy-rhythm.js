@@ -2,15 +2,15 @@
 import {escape, preference} from '/ui.js';
 import {circleMarkup, paintCircleFrame} from '/rhythm-surface.js';
 import {hiddenPicture, paintRowFrame, rowPicture, shapeMarkup, timePicture} from '/rhythm-pictures.js';
-import {DRUMS, STEP_RANGE, TEMPO, cycleOfBeat, rhythmOf, timingOfBeat} from '/lesson-beat.js';
+import {DRUMS, STEP_RANGE, TEMPO, cycleOfBeat, rhythmOf, sketchOfPart, timingOfBeat} from '/lesson-beat.js';
 import {createLessonBeatPlayer} from '/lesson-beat-player.js';
+import {createLessonPlayback} from '/lesson-playback.js';
 import {RHYTHM_SURFACE} from '/academy-rhythm-model.js';
 import {createLessonStrand, loopButton} from '/academy-loop.js';
 import {RHYTHM_LESSONS} from '/academy-rhythm-lessons.js';
 import {KEPT_BEATS} from '/kept-beats.js';
 import {KEPT_SOUNDS} from '/kept-sounds.js';
 
-const TARGET_ROUNDS = 2;
 const CIRCLES = Object.freeze(['ring', 'shape']);
 const RANGES = Object.freeze({
   tempo: {label: 'Tempo', read: beat => beat.tempo, limits: () => [TEMPO.min, TEMPO.max], format: n => `${n} BPM`},
@@ -22,70 +22,23 @@ export const ringsOfBeat = beat => rhythmOf(beat).rings.map((ring, i) => ({ring,
 
 function createRhythmHands(loop) {
   const player = createLessonBeatPlayer({gain: preference('keyboard-gain', 0.5)});
-  let owner = null, playing = null, timer = 0, frame = 0, painted = null, cursor = null;
+  const playback = createLessonPlayback({loop, player, material: 'beat', paintFrame});
+  const {quiet, playAll, hearTarget, toggleOwn, locked, changed, shown: shownBeat} = playback;
+  let painted = null, cursor = null;
 
-  function quiet() {
-    clearTimeout(timer); timer = 0;
-    cancelAnimationFrame(frame); frame = 0;
-    player.stop();
-    owner = null; playing = null;
-  }
-  const shownBeat = () => playing?.beat || loop.run.beat;
-  const locked = () => (loop.run.kind === 'match' && loop.run.solved) || owner === 'sequence';
   const editsStrokes = i => Boolean(loop.step.controls?.includes('strokes') && shownBeat().parts[i]?.edit && !locked());
   const editableParts = () => loop.run.beat.parts.flatMap((part, i) => (part.edit ? [i] : []));
 
   function paintFrame() {
     const host = loop.container?.querySelector('[data-as-pictures]');
     if (!host || !loop.run || loop.run.complete) return;
-    const scope = host.querySelector(owner === 'target' ? '[data-as-target-pictures]' : '.as-own'), running = player.playing;
-    const beat = owner === 'target' ? loop.target.beat : shownBeat(), {fraction} = player.phase(), steps = beat.parts.map(part => part.steps);
+    const scope = host.querySelector(playback.owner === 'target' ? '[data-as-target-pictures]' : '.as-own'), running = player.playing;
+    const beat = playback.owner === 'target' ? loop.target.beat : shownBeat(), {fraction} = player.phase(), steps = beat.parts.map(part => part.steps);
     const circle = scope?.querySelector('[data-beat-circle]'), row = scope?.querySelector('[data-rp-row]');
     const focusSteps = steps[Math.max(0, beat.parts.findIndex(part => part.edit))];
     if (circle) painted = paintCircleFrame(circle, {cycle: cycleOfBeat(beat), steps, fraction, playing: running, focusSteps}, painted);
     if (row) paintRowFrame(row, {steps, fraction, playing: running});
   }
-  function animate() {
-    cancelAnimationFrame(frame);
-    const tick = () => {
-      paintFrame();
-      frame = player.playing && loop.container ? requestAnimationFrame(tick) : 0;
-    };
-    tick();
-  }
-  async function start(beat, who, options) {
-    owner = who;
-    const started = await player.play(beat, options);
-    if (started) animate();
-    return started;
-  }
-  const afterRounds = (rounds, action) => { timer = setTimeout(action, rounds * player.cycleSeconds * 1000); };
-
-  function playAll(plays, onEnd) {
-    quiet();
-    const next = async index => {
-      if (!loop.run) return;
-      if (index >= plays.length) { quiet(); loop.paintPictures(); loop.paintPlaying(); loop.paintTools(); onEnd?.(); return; }
-      const play = plays.at(index);
-      playing = {label: play.label, beat: play.beat};
-      loop.paintPictures(); loop.paintPlaying();
-      if (await start(play.beat, 'sequence', {times: play.rounds})) afterRounds(play.rounds, () => next(index + 1));
-    };
-    void next(0);
-  }
-  async function hearTarget() {
-    quiet();
-    const pending = start(loop.target.beat, 'target', {times: TARGET_ROUNDS});
-    loop.paintPictures(); loop.paintTools();
-    if (await pending) afterRounds(TARGET_ROUNDS, () => { quiet(); loop.paintPictures(); loop.paintTools(); });
-  }
-  function toggleOwn() {
-    if (owner === 'own') { quiet(); loop.paintPictures(); loop.paintTools(); return; }
-    quiet();
-    void start(loop.run.beat, 'own');
-    loop.paintTools();
-  }
-
   function pictureMarkup(kind, beat, {labels = [], own = true} = {}) {
     const rings = ringsOfBeat(beat), cycle = cycleOfBeat(beat);
     if (kind === 'row') return rowPicture({cycle, rings, labels});
@@ -141,7 +94,7 @@ function createRhythmHands(loop) {
   const controlsMarkup = () => loop.step.controls.map(key => CONTROL_MARKUP[key]()).join('');
   function toolsMarkup() {
     if (!loop.step.controls) return '';
-    const on = owner === 'own';
+    const on = playback.owner === 'own';
     return loopButton(on ? 'stop' : 'play', on ? 'Stop' : 'Play', 'loop', {pressed: on, cls: loop.run.kind !== 'match' && !on ? 'primary' : ''});
   }
   function syncRanges(moved) {
@@ -155,7 +108,6 @@ function createRhythmHands(loop) {
       input.parentElement.querySelector('output').textContent = text;
     }
   }
-  function changed() { if (owner === 'own') void player.change(loop.run.beat); }
   function set(key, value) {
     if (locked()) return false;
     const wasDone = loop.run.stepDone, before = loop.run.beat;
@@ -172,7 +124,7 @@ function createRhythmHands(loop) {
     cursor = {ring, step};
     if (!set('strokes', {part: ring, step})) return;
     const part = loop.run.beat.parts[ring];
-    if (owner !== 'own' && part.cells[step] !== 'rest') void player.tap(part);
+    if (playback.owner !== 'own' && part.cells[step] !== 'rest') void player.tap(sketchOfPart(part));
     focusStep();
   }
 
@@ -226,11 +178,11 @@ function createRhythmHands(loop) {
   return {
     quiet, playAll, hearTarget, picturesMarkup, toolsMarkup, controlsMarkup, onAction, changed,
     painted: painting,
-    playingLabel: () => playing?.label || '',
+    playingLabel: () => playback.label,
     listeners: {input: onInput, click: onStepClick, keydown: onKeyDown},
     dispose: () => player.dispose(),
     probe: {
-      player: () => ({...player.report(), owner, label: playing?.label || null, cycle: player.cycleSeconds, fraction: player.phase().fraction}),
+      player: () => ({...player.report(), owner: playback.owner, label: playback.label || null, cycle: player.cycleSeconds, fraction: player.phase().fraction}),
       analyser: () => player.analyser,
     },
   };

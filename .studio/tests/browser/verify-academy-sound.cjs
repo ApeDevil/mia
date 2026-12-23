@@ -108,7 +108,7 @@ async function main() {
   }
 
   async function playLesson(id, {kept}) {
-    await page.click(`${root} [data-ac="sound-start"][data-value="${id}"], ${root} [data-ac="sound-restart"][data-value="${id}"]`);
+    await page.click(`${root} [data-ac="start"][data-value="${id}"], ${root} [data-ac="restart"][data-value="${id}"]`);
     await page.waitForSelector(`${root} [data-as-step]`);
     const lesson = await page.evaluate(async id => (await import('/academy-sound-lessons.js')).SOUND_LESSONS.find(l => l.id === id), id);
     for (let index = 0; index < lesson.steps.length; index++) {
@@ -143,24 +143,21 @@ async function main() {
     check(`${id}: the complete view names the kept sound and where it is`, /From lessons/.test(await page.locator(`${root} [data-as-complete-kept]`).textContent()));
     check(`${id}: nothing sounds after the lesson`, (await sound('voice')).sounding === 0, await sound('voice'));
     await act('leave');
-    await page.waitForSelector(`${root} [data-ac-sound-lessons]`);
+    await page.waitForSelector(`${root} [data-ac-stage="sound"]`);
   }
 
   try {
     await page.goto(appURL);
     await page.waitForSelector('#nav [data-value="Academy"]', {state: 'attached'});
     await page.click('#nav [data-value="Academy"]');
-    await page.waitForSelector(`${root} [data-ac-sound-lessons]`);
+    await page.waitForSelector(`${root} [data-ac-stage="sound"]`);
     const lessons = await sound('lessons');
     const postsBefore = operations.length;
     check('five sound lessons load without error', lessons.length === 5 && lessons.every(l => !l.error), lessons);
-    check('the sound lessons come before the keyboard lessons', await page.evaluate(() => {
-      const first = document.querySelector('#academy-panel [data-ac-sound-lessons]'), keyboard = document.querySelector('#academy-panel [data-ac-lesson]');
-      return Boolean(first.compareDocumentPosition(keyboard) & Node.DOCUMENT_POSITION_FOLLOWING);
-    }));
+    check('the sound lessons stand in the first stage', await page.locator(`${root} [data-ac-stage="sound"] [data-ac-lesson]`).count() === 6);
     await shot('overview');
 
-    await page.click(`${root} [data-ac="sound-start"][data-value="sound-is-movement"]`);
+    await page.click(`${root} [data-ac="start"][data-value="sound-is-movement"]`);
     await page.waitForSelector(`${root} [data-as-step]`);
     check('a lesson starts silent', (await sound('voice')).sounding === 0);
     await sound('goto', 'find-the-change');
@@ -182,7 +179,7 @@ async function main() {
     check('each lesson kept one sound with its origin', kept.sounds.length === 5 && kept.sounds.every(s => names[s.origin.lesson] === s.name && s.origin.title && s.origin.step), kept.sounds.map(s => s.name));
     const progress = await page.evaluate(() => JSON.parse(localStorage.getItem('mia:academy-progress')));
     check('progress records each completed sound lesson', lessons.every(l => progress.lessons?.[l.id]?.completed), Object.keys(progress.lessons || {}));
-    check('completed lessons offer a restart', await page.locator(`${root} [data-ac="sound-restart"]`).count() === 5);
+    check('completed lessons offer a restart', await page.locator(`${root} [data-ac-stage="sound"] [data-ac="restart"]`).count() === 5);
     check('lessons post nothing to the server', operations.length === postsBefore, operations.slice(postsBefore));
 
     await page.reload();

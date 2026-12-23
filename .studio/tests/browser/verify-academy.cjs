@@ -250,7 +250,7 @@ async function main() {
     check('the Keyboard workspace\'s settings are untouched', (await page.evaluate(() => localStorage.getItem('mia:keyboard-settings'))) === keyboardSettings);
 
     // ---- A synthetic split layout and a layout that cannot play the lesson ---------------------------------------
-    await page.click(`${root} [data-ac="start"][data-value="sound-and-keys"]`);
+    await page.click(`${root} [data-ac="restart"][data-value="sound-and-keys"]`);
     await page.waitForSelector(`${root} [data-ac-step="home"]`);
     check('a synthetic layout can replace the LYNX v4 for checks', (await probe('useLayout', splitLayout())) === 'split-fixture');
     await page.click(`${root} [data-ac="continue"]`);

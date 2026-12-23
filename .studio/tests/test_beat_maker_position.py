@@ -31,7 +31,7 @@ def test_the_step_inspector_and_the_academy_share_it():
         assert field in editor, field
     academy = code("academy.js")
     assert "from '/musical-time.js'" in academy and "positionOf(g, i)" in academy
-    assert re.search(r"id: 'counting-a-bar'[^\n]*requires: \['sound-and-keys'\]", (UI / "academy-lessons.js").read_text())
+    assert re.search(r"id: 'counting-a-bar'[^\n]*requires: \['dividing-the-beat'\]", (UI / "academy-lessons.js").read_text())
 
 
 def test_the_words_are_documented():

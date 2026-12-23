@@ -6,7 +6,7 @@ import {currentStep, currentTarget, picturesSeen, startLesson, stepLesson, valid
 export const loopButton = (glyph, label, action, {cls = '', disabled = false, value = '', pressed = null} = {}) =>
   `<button type="button" class="${cls}" data-as="${action}"${value ? ` data-value="${escape(value)}"` : ''}${disabled ? ' disabled' : ''}${pressed === null ? '' : ` aria-pressed="${pressed}"`}>${icon(glyph)}<span class="label-text">${escape(label)}</span></button>`;
 
-export function createLessonStrand({strand, surface, lessons, collection, cardNote, createHands, readProgress, writeProgress, day, redraw, titleOf}) {
+export function createLessonStrand({strand, surface, lessons, collection, cardNote, createHands, readProgress, writeProgress, day, redraw, labelOf, lessonAfter, openLesson}) {
   const entries = lessons.map(raw => { try { return {lesson: validateLesson(surface, raw)}; } catch (error) { return {id: raw?.id || '?', title: raw?.title || 'Lesson', error: error.message}; } });
   let container = null, lesson = null, run = null, feedback = {tone: 'info', text: ''};
   const keptItems = () => collection.itemsOf(collection.read(preference(collection.preference, null)));
@@ -53,18 +53,6 @@ export function createLessonStrand({strand, surface, lessons, collection, cardNo
   }
   function leave() { hands.quiet(); lesson = null; run = null; feedback = {tone: 'info', text: ''}; redraw(); }
 
-  function card(entry) {
-    if (entry.error) return `<article class="surface ac-lesson" data-as-lesson="${escape(entry.id)}"><h3>${escape(entry.title)}</h3><p class="take-warning">This lesson cannot be used: ${escape(entry.error)}</p></article>`;
-    const l = entry.lesson, record = readProgress().lessons[l.id], current = record?.version === l.version ? record : null;
-    const state = current?.completed ? `Completed ${current.completed}` : current?.reached ? `At step ${current.reached + 1} of ${l.steps.length}` : 'Not started';
-    const start = (label, action, cls = 'primary') => `<button type="button" class="${cls}" data-ac="${strand}-${action}" data-value="${escape(l.id)}">${icon(action === 'restart' ? 'restart' : 'play')}<span class="label-text">${label}</span></button>`;
-    const action = current?.completed ? start('Start again', 'restart') : current?.reached ? `${start('Continue', 'start')}${start('Start again', 'restart', '')}` : start('Start', 'start');
-    return `<article class="surface ac-lesson" data-as-lesson="${escape(l.id)}"><h3>${escape(l.title)}</h3><p>${escape(l.summary)}</p>
-      <p class="quiet"><span class="badge ${current?.completed ? 'good' : ''}" data-as-lesson-state>${escape(state)}</span> ${l.steps.length} steps · ${escape(cardNote)} · no project needed</p>
-      ${l.requires.length ? `<p class="quiet">After ${l.requires.map(id => escape(titleOf(id) || id)).join(', ')}</p>` : ''}
-      <div class="tools">${action}</div></article>`;
-  }
-
   function toolsMarkup() {
     const last = run.index + 1 >= lesson.steps.length;
     let tools = '';
@@ -96,17 +84,17 @@ export function createLessonStrand({strand, surface, lessons, collection, cardNo
     return '';
   }
   function completeView() {
-    const kept = keptItems().filter(item => item.origin.lesson === lesson.id);
-    return `<section class="surface ac-step" data-as-step="complete" aria-label="Lesson complete"><p class="eyebrow">${escape(lesson.title)}</p><h2 tabindex="-1">Lesson complete</h2>
+    const kept = keptItems().filter(item => item.origin.lesson === lesson.id), after = lessonAfter(lesson.id);
+    return `<section class="surface ac-step" data-as-step="complete" aria-label="Lesson complete"><p class="eyebrow">${escape(labelOf(lesson.id))}</p><h2 tabindex="-1">Lesson complete</h2>
       <p class="ac-explain" data-as-complete-text>${escape(lesson.texts.complete || '')}</p>
       ${kept.length ? `<p data-as-complete-kept>Kept from this lesson: ${kept.map(item => escape(item.name)).join(', ')}. They are in the Lab, under From lessons.</p>` : ''}
-      <div class="tools">${loopButton('close', 'Back to lessons', 'leave', {cls: 'primary'})}</div></section>`;
+      <div class="tools">${after ? loopButton('end', `Next: ${labelOf(after)}`, 'next-lesson', {cls: 'primary', value: after}) : ''}${loopButton('close', 'Back to lessons', 'leave', {cls: after ? '' : 'primary'})}</div></section>`;
   }
   function view() {
     if (run.complete) return completeView();
     const step = currentStep(run), total = lesson.steps.length;
     return `<section class="surface ac-step as-step" data-as-step="${escape(step.id)}" data-as-kind="${escape(step.kind)}" aria-label="Lesson step">
-      <p class="eyebrow">${escape(lesson.title)} · Step ${run.index + 1} of ${total}</p>
+      <p class="eyebrow">${escape(labelOf(lesson.id))} · Step ${run.index + 1} of ${total}</p>
       <ol class="ac-steps" aria-hidden="true">${lesson.steps.map((_, i) => `<li class="${i < run.index ? 'done' : i === run.index ? 'current' : ''}"></li>`).join('')}</ol>
       <h2 tabindex="-1">${escape(step.title)}</h2>
       <p class="ac-explain" data-as-explain>${escape(lesson.texts[step.explain])}</p>
@@ -137,6 +125,7 @@ export function createLessonStrand({strand, surface, lessons, collection, cardNo
     if (!target || !run) return;
     const action = target.dataset.as, step = currentStep(run);
     if (action === 'leave') { leave(); return; }
+    if (action === 'next-lesson') { openLesson(target.dataset.value); return; }
     if (action === 'listen') { hands.playAll(step.play, () => { if (run?.kind === 'hear') dispatch({type: 'played'}); }); paintTools(); return; }
     if (action === 'answer') { dispatch({type: 'answer', answer: target.dataset.value}); hands.playAll(step.play); return; }
     if (action === 'target') { hands.hearTarget(); return; }
@@ -152,8 +141,7 @@ export function createLessonStrand({strand, surface, lessons, collection, cardNo
   return {
     strand,
     get active() { return Boolean(run); },
-    cards: () => entries.map(card).join(''),
-    titleOf: id => entries.find(e => e.lesson?.id === id)?.lesson.title || null,
+    entries, cardNote,
     open, leave,
     mount(element) {
       if (container === element) { draw(); return; }

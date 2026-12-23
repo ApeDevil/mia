@@ -2,34 +2,39 @@
 import {escape, icon, preference, remember} from '/ui.js';
 import {KEPT_SOUNDS} from '/kept-sounds.js';
 import {KEPT_BEATS} from '/kept-beats.js';
+import {KEPT_PIECES} from '/kept-pieces.js';
 import {createSketchVoice} from '/sound-sketch-voice.js';
 import {createLessonBeatPlayer} from '/lesson-beat-player.js';
 import {cycleOfBeat, rhythmOf} from '/lesson-beat.js';
 import {rowPicture} from '/rhythm-pictures.js';
 import {picture} from '/sound-pictures.js';
+import {createPiecePlayer} from '/lesson-piece-player.js';
+import {lanesPicture} from '/piece-pictures.js';
 
 const DRONE_MS = 1500;
 const BEAT_ROUNDS = 2;
+const PIECE_ROUNDS = 1;
 const readFrom = collection => collection.read(preference(collection.preference, null));
 
 export function createKeptSounds() {
   const gain = preference('keyboard-gain', 0.5);
-  const voice = createSketchVoice({gain}), player = createLessonBeatPlayer({gain});
+  const voice = createSketchVoice({gain}), player = createLessonBeatPlayer({gain}), piecePlayer = createPiecePlayer({gain});
   let container = null, timer = 0;
 
-  function silence() { clearTimeout(timer); voice.silence(); player.stop(); }
+  function silence() { clearTimeout(timer); voice.silence(); player.stop(); piecePlayer.stop(); }
   function playSound({sketch}) {
     if (sketch.source === 'clicks' || sketch.hold) { voice.startDrone(sketch); timer = setTimeout(() => voice.stopDrone(), DRONE_MS); }
     else voice.strike(sketch);
   }
-  async function playBeat({beat}) {
-    if (await player.play(beat, {times: BEAT_ROUNDS})) timer = setTimeout(() => player.stop(), BEAT_ROUNDS * player.cycleSeconds * 1000);
+  async function playLoop(loop, content, rounds) {
+    if (await loop.play(content, {times: rounds})) timer = setTimeout(() => loop.stop(), rounds * loop.cycleSeconds * 1000);
   }
   const beatPicture = ({beat}) => rowPicture({cycle: cycleOfBeat(beat), label: `${beat.tempo} beats per minute`,
     rings: rhythmOf(beat).rings.map((ring, i) => ({ring, kind: {id: beat.parts[i].sound, label: beat.parts[i].name}}))});
   const KINDS = {
     sound: {collection: KEPT_SOUNDS, play: playSound, picture: ({sketch}) => picture(sketch.source === 'clicks' ? 'air' : 'spectrum', sketch, {})},
-    beat: {collection: KEPT_BEATS, play: playBeat, picture: beatPicture},
+    beat: {collection: KEPT_BEATS, play: ({beat}) => playLoop(player, beat, BEAT_ROUNDS), picture: beatPicture},
+    piece: {collection: KEPT_PIECES, play: ({piece}) => playLoop(piecePlayer, piece, PIECE_ROUNDS), picture: ({piece}) => lanesPicture(piece)},
   };
 
   function row(kind, item) {
@@ -44,7 +49,7 @@ export function createKeptSounds() {
   }
   function draw() {
     if (!container) return;
-    container.innerHTML = `<section class="surface kept-sounds" aria-label="Sounds and beats kept from lessons"><h2 data-doc="lab.kept">From lessons</h2>
+    container.innerHTML = `<section class="surface kept-sounds" aria-label="Sounds, beats and pieces kept from lessons"><h2 data-doc="lab.kept">From lessons</h2>
       ${Object.keys(KINDS).map(listMarkup).join('') || '<p class="quiet" data-kept-empty>Nothing kept yet</p>'}</section>`;
   }
   function onClick(event) {
@@ -71,7 +76,7 @@ export function createKeptSounds() {
       container.removeEventListener('click', onClick);
       container = null;
     },
-    probe: Object.freeze({kept: () => readFrom(KEPT_SOUNDS), beats: () => readFrom(KEPT_BEATS), player: () => player.report(),
+    probe: Object.freeze({kept: () => readFrom(KEPT_SOUNDS), beats: () => readFrom(KEPT_BEATS), pieces: () => readFrom(KEPT_PIECES), player: () => player.report(), piecePlayer: () => piecePlayer.report(),
       voice: () => ({droning: voice.droning, sounding: voice.sounding, ...voice.stats})}),
   };
 }

@@ -152,21 +152,25 @@ SOUND_PURE = ("academy-sound-model.js", "academy-sound-lessons.js", "sound-sketc
               "academy-loop-model.js", "kept-collection.js")
 RHYTHM_NAMES = ("academy-rhythm.js", "academy-rhythm-model.js", "academy-rhythm-lessons.js", "lesson-beat.js", "lesson-beat-player.js",
                 "rhythm-surface.js", "rhythm-pictures.js", "kept-beats.js")
+PIECE_NAMES = ("academy-piece.js", "academy-piece-model.js", "academy-piece-lessons.js", "lesson-piece.js", "lesson-piece-player.js", "piece-pictures.js",
+               "kept-pieces.js", "sketch-loop-player.js", "lesson-playback.js", "academy-path.js")
+PIECE_PURE = ("academy-piece-model.js", "academy-piece-lessons.js", "lesson-piece.js", "piece-pictures.js", "kept-pieces.js", "academy-path.js")
 RHYTHM_PURE = ("academy-rhythm-model.js", "academy-rhythm-lessons.js", "lesson-beat.js", "rhythm-surface.js", "rhythm-pictures.js", "kept-beats.js")
 
 
 def test_the_sound_lessons_are_served_and_stay_in_the_browser():
-    for name in (*SOUND_NAMES, *RHYTHM_NAMES):
+    for name in (*SOUND_NAMES, *RHYTHM_NAMES, *PIECE_NAMES):
         assert mia_http.STATIC[f"/{name}"] == name
         assert (UI / name).is_file()
         source = code(name)
         assert not re.search(r"\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|EventSource)\b|/api/", source), name
         assert not re.search(r"composition|project_id", source), name
-    for name in (*SOUND_PURE, *RHYTHM_PURE):
+    for name in (*SOUND_PURE, *RHYTHM_PURE, *PIECE_PURE):
         source = code(name)
         assert not re.search(r"\b(localStorage|AudioContext)\b|\bdocument\.|\bwindow\.|Date\.now|Math\.random", source), name
         assert all(target.startswith("./") for target in re.findall(r"^\s*import\b[^'\"]*['\"]([^'\"]+)['\"]", source, re.M)), name
-    for name in ("verify-academy-sound.mjs", "verify-academy-sound.cjs", "verify-academy-rhythm.mjs", "verify-academy-rhythm.cjs"):
+    for name in ("verify-academy-sound.mjs", "verify-academy-sound.cjs", "verify-academy-rhythm.mjs", "verify-academy-rhythm.cjs",
+                 "verify-academy-piece.mjs", "verify-academy-piece.cjs"):
         assert (studio.STUDIO / "tests" / "browser" / name).is_file()
 
 
@@ -183,7 +187,7 @@ def test_the_sound_lessons_teach_without_rewards_and_keep_sounds_for_the_lab():
     assert "export const KEPT_FORMAT = 'mia-kept-sounds/1'" in kept
     assert "origin: {lesson: lesson.id, title: lesson.title, step}" in code("kept-collection.js")
     academy = code("academy.js")
-    assert "from '/academy-sound.js'" in academy and "data-ac-sound-lessons" in academy
+    assert "from '/academy-sound.js'" in academy
     app = code("app.js")
     assert "import('/kept-sounds-view.js')" in app and "from '/kept-sounds-view.js'" not in app and "from '/academy-sound.js'" not in app
 
@@ -197,9 +201,28 @@ def test_the_rhythm_lessons_share_the_beat_makers_ring_and_the_lesson_loop():
         source = code(host)
         assert "from '/rhythm-surface.js'" in source and "circleMarkup({" in source and "paintCircleFrame(" in source, host
         assert "viewBox=" not in source, host
-    assert "createBeatPlayer({" in code("lesson-beat-player.js")
-    for strand in ("academy-sound.js", "academy-rhythm.js"):
+    assert "createBeatPlayer({" in code("sketch-loop-player.js")
+    for player in ("lesson-beat-player.js", "lesson-piece-player.js"):
+        assert "createSketchLoopPlayer({" in code(player), player
+    for strand in ("academy-sound.js", "academy-rhythm.js", "academy-piece.js"):
         assert "createLessonStrand({" in code(strand), strand
     assert "export const KEPT_BEATS_FORMAT = 'mia-kept-beats/1'" in code("kept-beats.js")
     academy = code("academy.js")
-    assert "from '/academy-rhythm.js'" in academy and "data-ac-rhythm-lessons" in academy
+    assert "from '/academy-rhythm.js'" in academy
+
+
+def test_the_path_owns_the_order_and_numbers_of_all_lessons():
+    path, academy = code("academy-path.js"), code("academy.js")
+    assert "from '/academy-path.js'" in academy and "data-ac-stage" in academy
+    listed = [name for lessons in re.findall(r"\[('[a-z-]+'(?:, '[a-z-]+')*)\]", path) for name in re.findall(r"'([a-z-]+)'", lessons)]
+    written = [name for lessons in ("academy-lessons.js", "academy-sound-lessons.js", "academy-rhythm-lessons.js", "academy-piece-lessons.js")
+               for name in re.findall(r"format: [^,]+, id: '([a-z0-9-]+)'", code(lessons))]
+    assert listed[0] == "inside-a-piece"
+    assert len(listed) == len(set(listed)) and sorted(listed) == sorted(written)
+
+
+def test_the_piece_lessons_teach_without_rewards():
+    lessons = code("academy-piece-lessons.js")
+    assert "export const PIECE_LESSONS" in lessons and lessons.count("format: PIECE_LESSON_FORMAT") == 7
+    for name in PIECE_NAMES:
+        assert not re.search(r"streak|trophy|reward|level up|\bscore\b", code(name), re.I), name

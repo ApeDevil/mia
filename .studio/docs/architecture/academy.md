@@ -1,6 +1,6 @@
 # Academy
 
-The Academy teaches music by ear on the artist's own keyboard, sound itself through [sound lessons](#sound-lessons) and rhythm through [rhythm lessons](#rhythm-lessons) ([program #106](https://github.com/ApeDevil/mia/issues/106)). It is a top-level destination beside Projects, Studio, Library, Lab and Masters, and it needs no project: it never opens, reads or edits one. The research, curriculum and decisions behind it are in the [A0 report](../roadmap/academy-a0.md); this page describes what is built. A1 ([#108](https://github.com/ApeDevil/mia/issues/108)) is the foundation: the destination, the lesson model and runner, the shared playable surface and one introductory lesson. A2 ([#109](https://github.com/ApeDevil/mia/issues/109)) adds the musical orientation lessons and the recognition, by-name and practise-again forms they need. A3 ([#110](https://github.com/ApeDevil/mia/issues/110)) adds the musical combinations (scales, intervals, chords and progressions) with steps in their own key, chord progressions as targets, explicit chord rules and recall from memory. A4 ([#111](https://github.com/ApeDevil/mia/issues/111)) adds adaptive practice: a deterministic review scheduler over the lessons' own steps that keeps finding keys, playing what you hear and naming what you hear apart, separates guided success from independent recall over days, brings weaker items back sooner and checks secure ones in keys they were not learned in.
+The Academy teaches music by ear on the artist's own keyboard, sound itself through [sound lessons](#sound-lessons), rhythm through [rhythm lessons](#rhythm-lessons), and melody and whole pieces through [melody and piece lessons](#melody-and-piece-lessons). All of them stand on one numbered [path](#the-path) ([program #106](https://github.com/ApeDevil/mia/issues/106)). It is a top-level destination beside Projects, Studio, Library, Lab and Masters, and it needs no project: it never opens, reads or edits one. The research, curriculum and decisions behind it are in the [A0 report](../roadmap/academy-a0.md); this page describes what is built. A1 ([#108](https://github.com/ApeDevil/mia/issues/108)) is the foundation: the destination, the lesson model and runner, the shared playable surface and one introductory lesson. A2 ([#109](https://github.com/ApeDevil/mia/issues/109)) adds the musical orientation lessons and the recognition, by-name and practise-again forms they need. A3 ([#110](https://github.com/ApeDevil/mia/issues/110)) adds the musical combinations (scales, intervals, chords and progressions) with steps in their own key, chord progressions as targets, explicit chord rules and recall from memory. A4 ([#111](https://github.com/ApeDevil/mia/issues/111)) adds adaptive practice: a deterministic review scheduler over the lessons' own steps that keeps finding keys, playing what you hear and naming what you hear apart, separates guided success from independent recall over days, brings weaker items back sooner and checks secure ones in keys they were not learned in.
 
 The first scope follows the A0 recommendations D1 to D9, which the owner had not yet answered when A1 was built: a sixth destination (D1), the LYNX v4 as the only keyboard with pointer and touch on the diagram as the generic input (D2), text explanations with reading aloud only through voices that run on this device (D3), progress in the browser (D4), lessons as app-owned data in the repository (D5), degree numbers first and letter names second (D6), Academy key settings separate from the Keyboard's (D7), Academy checks run by the implementing thread rather than in hosted CI (D8) and the lower row off in early lessons (D9).
 
@@ -16,6 +16,31 @@ The first scope follows the A0 recommendations D1 to D9, which the owner had not
 | `mia-ui/tonal-axis.js` | The Tonal Axis: one octave of pitch as a line, pure and without imports, with its HTML view; drawn above the keys of every LYNXtone surface through `keyboard-surface.js` ([#140](https://github.com/ApeDevil/mia/issues/140)) |
 
 The app loads `academy.js` with the first visit to the Academy, so opening Mia fetches none of these modules.
+
+## The path
+
+The Academy page is one path read from top to bottom (owner request of 2026-12-23, no issue). `mia-ui/academy-path.js` is its only owner: fifteen stages in order, the lessons of each, and the titles of lessons that are planned. Numbers (1.1, 1.2, 2.1) follow from the order and are written nowhere else.
+
+| Stage | Lessons |
+| --- | --- |
+| 1 Music and sound | Inside a piece of music, then the five sound lessons |
+| 2 Rhythm | Pulse and tempo, Kick, snare and hat, Dividing the beat, Counting a bar, Off the beat |
+| 3 Melody | The ladder of notes, Home, Your first scale, Make a tune |
+| 4 Ear and hands | Sound and keys, Higher and lower, Steps and note names, Octaves |
+| 5 Intervals and scales | First intervals, Major and minor scales, Every interval |
+| 6 Chords | Building chords, Major and minor chords, Chords on every degree, Chords in a row |
+| 7 A whole piece | Bass meets the chords, Build your own piece |
+| 8 Deeper rhythm | Even and uneven patterns, Two patterns against each other |
+| 9 to 15 | Titles only, marked *Not written yet*: chords that move well, minor and five-note worlds, chord colour, modes and borrowed chords, moving home, tuning, other traditions |
+
+Reasons for this order:
+
+* It opens with a whole piece and not with a single wave, because a beginner already hears beat, tune and ending and lacks only the names. The first lesson gives the names and every later stage opens up one of the layers.
+* A tune and the feeling of home come before note names and keys, which are labels for something already heard. *Every interval* comes late for the same reason.
+* The ladder (pitch upwards, time to the right) is the one picture of pitch. The piano is shown as the same ladder on its side. Circles stay with rhythm, so that one shape never means two things.
+* Nothing is locked. One lesson is marked as the next: the first unfinished one from the top.
+
+No study compares complete orders of music theory for adults. The order is a synthesis, and it is one file to change. Every lesson comes after the lessons in its `requires`; `verify-academy-piece.mjs` holds that rule. Practice stands below the path, and items that are due add a button at the top.
 
 ## Reuse, not a second keyboard
 
@@ -49,7 +74,7 @@ A step may name its own key, `"tonal": {"root", "scale", "lowerRow"}` (each opti
 
 ### The lessons
 
-All lessons play from C with the default registers (left 3, right 4); each builds on the one before it, and the card says which. The lower row is off (A0 D9) except in major-key steps that play a lowered degree (the minor third); a minor-key step never uses it. Every lesson starts by listening, reproduces with guidance before it asks for anything unaided, and ends in free play.
+All lessons play from C with the default registers (left 3, right 4); each builds on the one before it. The lower row is off (A0 D9) except in major-key steps that play a lowered degree (the minor third); a minor-key step never uses it. Every lesson starts by listening, reproduces with guidance before it asks for anything unaided, and ends in free play.
 
 | Lesson | Concept | What the learner does |
 | --- | --- | --- |
@@ -164,7 +189,7 @@ Every step can be skipped. There are no points, streaks or rewards: the kept sou
 | `mia-ui/sound-sketch-voice.js` | The sketch as Web Audio nodes on the page's one audio context: a sustained sound whose values change while it sounds, and one-shot strikes |
 | `mia-ui/sound-pictures.js` | Pure: the pictures as SVG text (air, wave, spectrum, shape, pitch ladder, roles map) and the hidden placeholder |
 | `mia-ui/academy-loop-model.js` | Pure: the lesson steps shared by sound and rhythm lessons: validation and the runner as one reducer over a surface (its material, controls, pictures and comparison). A target the start already matches is refused |
-| `mia-ui/academy-loop.js` | The shared view of one strand: cards, steps, answers, progress, keeping |
+| `mia-ui/academy-loop.js` | The shared view of one strand: steps, answers, progress, keeping |
 | `mia-ui/academy-sound-model.js` | Pure: the sound surface and the `mia-sound-lesson/1` format |
 | `mia-ui/academy-sound-lessons.js` | The five lessons as data |
 | `mia-ui/academy-sound.js` | What the learner hears, sees and moves in a sound lesson |
@@ -184,7 +209,9 @@ The rhythm lessons follow the sound lessons and use the same six kinds of step (
 | `mia-ui/rhythm-surface.js` | The circle shared by the Beat Maker and the Academy: its markup, the turning hand and count, and the step under a point. It draws state and reports steps; it knows no project |
 | `mia-ui/rhythm-pictures.js` | Pure: the bar as a row, the time line, and the shape that joins the strokes of a ring |
 | `mia-ui/lesson-beat.js` | Pure: the lesson beat, its five drums as Sound Sketches, its edits, evenly spread strokes, and what differs between two beats |
-| `mia-ui/lesson-beat-player.js` | A lesson beat on the Beat Maker's loop player and the page's one audio context; each drum is rendered once from its sketch |
+| `mia-ui/sketch-loop-player.js` | Anything made of Sound Sketches on the Beat Maker's loop player and the page's one audio context; each voice is rendered once |
+| `mia-ui/lesson-beat-player.js` | A lesson beat on that player |
+| `mia-ui/lesson-playback.js` | What plays in a looping lesson: a sequence, the target or the learner's own |
 | `mia-ui/academy-rhythm-model.js` | Pure: the rhythm surface and the `mia-rhythm-lesson/1` format |
 | `mia-ui/academy-rhythm-lessons.js` | The six lessons as data |
 | `mia-ui/academy-rhythm.js` | What the learner hears, sees and moves in a rhythm lesson |
@@ -194,14 +221,32 @@ A step is changed by a tap on the ring or the row, or from the keyboard with the
 
 In the `match` step the learner's own beat stays visible, because it is what they work on, and only the target fades: shown, shown after the first check, by ear until found. The own hand stands still while a target sounds, so a covered tempo cannot be read from it. The first miss counts the missing and extra strokes, the next names their places. A tempo within 6 percent is a match.
 
-The six lessons are *Pulse and tempo*, *Kick, snare and hat*, *Dividing the beat*, *Off the beat*, *Even and uneven patterns* (strokes spread as evenly as the steps allow, as shapes that can be turned) and *Two patterns against each other* (three against four). *Counting a bar* stays with the keyboard lessons. Swing has no lesson, because neither the lesson beat nor the Beat Maker can place a step between two equal divisions. In two of the `make` steps a part can play a sound kept from a sound lesson.
+The six lessons are *Pulse and tempo*, *Kick, snare and hat*, *Dividing the beat*, *Off the beat*, *Even and uneven patterns* (strokes spread as evenly as the steps allow, as shapes that can be turned) and *Two patterns against each other* (three against four). *Counting a bar* is a keyboard lesson that stands in the rhythm stage. Swing has no lesson, because neither the lesson beat nor the Beat Maker can place a step between two equal divisions. In two of the `make` steps a part can play a sound kept from a sound lesson.
+
+## Melody and piece lessons
+
+Seven lessons use the same six kinds of step with a piece as material: one, two or four bars of 4/4 in C with up to four layers (beat, bass, chords, tune).
+
+| Module | Role |
+| --- | --- |
+| `mia-ui/lesson-piece.js` | Pure: the piece, its ladders of 12, 7, 5 and 3 rungs, its notes and voices, its edits, and what differs between two pieces |
+| `mia-ui/piece-pictures.js` | Pure: lanes, ladder, heights, the bars of how well each note fits home, and the piano |
+| `mia-ui/lesson-piece-player.js` | A piece on the shared loop player |
+| `mia-ui/academy-piece-model.js` | Pure: the piece surface, its goals and judgements, and the `mia-piece-lesson/1` format |
+| `mia-ui/academy-piece-lessons.js` | The seven lessons as data |
+| `mia-ui/academy-piece.js` | What the learner hears, sees and changes |
+| `mia-ui/kept-pieces.js` | Pure: the collection of kept pieces (`mia-kept-pieces/1`, `mia:kept-pieces` in this browser), listed in the Lab |
+
+A place on the ladder holds one note; a tap puts it there and another takes it away, and arrows with Enter or Space do the same. A lesson can leave only some columns open. A note lasts until the next one, two beats at most. A ladder with fewer rungs moves each note to the nearest rung that is left. The bass strikes with the kick, and a bass that plays the root of its chord follows when the chord changes. The first miss says how much is off, the next one where.
+
+The bars in *Home* are the average ratings that ten trained listeners gave to single notes after a key had been set up (Krumhansl and Kessler, 1982). They show how well a note fits the key, not where it wants to go. The picture says whose ratings they are, and the lesson asks whether the learner agrees.
 
 ## Checks
 
 * `node .studio/tests/browser/verify-academy-model.mjs`: lesson validation, targets on the LYNX v4 and the synthetic split layout in several roots, scales and registers, unreachable targets, demonstration schedules, the hint ladder, the by-ear round, the runner from listening to free play, progress, and that the model stays pure.
 * `node .studio/tests/browser/verify-academy.cjs` against a running Mia: the whole lesson by keyboard codes and by pointer, lights against the audio clock and the signal, the three states, wrong-note feedback, safety, no request per key press, progress across a reload, the Keyboard's settings untouched, a synthetic layout and an unreachable target, in both themes and at desktop, tablet and phone widths.
 * `node .studio/tests/browser/verify-academy-orientation.mjs`: the orientation path (sound first, guided before unaided, explanations, fading to unaided), the new forms' validation, every target playable on the LYNX v4 in six keys and register settings with the same switches, every recognition answer true of what sounds in each of them, octaves and the shared C4 (and its absence with the left hand a register lower), the duplicate key judged by pitch, questions by name, replays and unaided passes, recognition rounds, context questions, intervals held together, practise again, steps blocked by a missing hand or finger, and a changed mapping.
-* `node .studio/tests/browser/verify-academy-orientation.cjs` against a running Mia: the lessons listed with what they build on, soft and loud demonstrated at their velocities, a recognition round with nothing lit, a crossed-out wrong answer, a revealed answer and the next question asked by itself, practise again, a replay heard without lights at the finger-name level and the unaided pass recorded, a question by name, the two-hand octave lesson with the duplicate C4, a context question, an interval held together without a request per press, and a layout without a left hand.
+* `node .studio/tests/browser/verify-academy-orientation.cjs` against a running Mia: the lessons listed in order with their numbers, soft and loud demonstrated at their velocities, a recognition round with nothing lit, a crossed-out wrong answer, a revealed answer and the next question asked by itself, practise again, a replay heard without lights at the finger-name level and the unaided pass recorded, a question by name, the two-hand octave lesson with the duplicate C4, a context question, an interval held together without a request per press, and a layout without a left hand.
 * `node .studio/tests/browser/verify-academy-combinations.mjs`: the combinations path and its forms' validation, every target playable on the LYNX v4 in six keys and three register settings, every recognition answer true of what sounds, scales, triads, inversions, the one-finger major/minor change, V in root position, progressions in two keys on the same switches, steps in their own key mapped once per change, the chord rules (any octave and order, a slip outside the chord, root at the bottom), chords completing in any arrival order, recall, polyphony at most four notes in any demonstration, and steps blocked by a missing hand or missing lower keys.
 * `node .studio/tests/browser/verify-academy-combinations.cjs` against a running Mia: the lessons listed in order, the minor scale step mapping the surface and its sound and back, flat spelling, a C chord in the left hand and an inversion accepted with the rule shown, major to minor by one finger with the chord named, root position asked for and completed across both hands, a progression with a shared note held over, the progression demonstrated in G, a recall step without outlines, a chord found by ear an octave lower, voices within the audition's bound, no request per key press.
 * `node .studio/tests/browser/verify-academy-practice.mjs`: items and skills from every lesson, guided lesson practice never counting as learned, two independent days, the gaps, early successes and misses, help that never counts, the runner's first-pass flag, assistance returning after a miss and leaving after help, deterministic plans, a 40-day break (nothing deleted or downgraded, the backlog cleared a session at a time), reset, a simulated month where a weak item recurs more than any secure one while most items become learned and are checked in new keys, interleaving and neighbours, every item playable as a practice step in its key and every transfer key on the LYNX v4 and the split layout, export and import, and purity.
@@ -215,5 +260,7 @@ The six lessons are *Pulse and tempo*, *Kick, snare and hat*, *Dividing the beat
 * `node .studio/tests/browser/verify-academy-sound.cjs` against a running Mia: all five lessons by real clicks and slider input, the signal of 110 clicks a second as a harmonic series on 110 Hz, a sustained sound changed without restarting, pictures hidden and shown as declared, silence on leaving, progress and kept sounds, no request from a lesson, the Lab list after a reload with Play and Remove.
 * `node .studio/tests/browser/verify-academy-rhythm.mjs`: evenly spread and turned strokes, the lesson beat and its edits, places as counted, pattern and tempo comparison, the six lessons' order, limits and texts, each run to completion with misses, Show me and skipping, the words of a miss, refused lessons, the ring, row, time line and shapes, the kept collection.
 * `node .studio/tests/browser/verify-academy-rhythm.cjs` against a running Mia: all six lessons by real clicks and slider input, the hand on ring and row, targets shown and covered as declared, the beat running through every change without a doubled stroke, a tempo change that keeps the hand's place, the level of three drums, steps from the row and the keyboard, a kept sound as a drum, silence on leaving, and the Lab list after a reload with Play and Remove.
+* `node .studio/tests/browser/verify-academy-piece.mjs`: the path (every lesson once, after what it needs, numbered by stage, one next lesson), the piece, its notes and edits, the seven lessons run to completion with misses, every goal and target reachable, every picture, the kept collection.
+* `node .studio/tests/browser/verify-academy-piece.cjs` against a running Mia: the path page from top to bottom, the mark on the next lesson, all seven lessons by real clicks, targets shown and covered as declared, the piece running through every change without a doubled note, the ladder from the keyboard, the level of four layers, the Lab list with Play and Remove.
 
 Hosted CI runs `mia test` only; the Node and browser checks are run by the implementing thread (D8).

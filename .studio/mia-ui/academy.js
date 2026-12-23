@@ -30,8 +30,10 @@ import {createAudition} from '/keyboard-audition.js';
 import {validateLesson, lessonSettings, startLesson, remapLesson, step as advance, currentStep, expected, unreachable, demonstration,
   targetDemonstration, question, replayShows, readProgress, recordStep, recordComplete, resumeIndex, today, placeText} from '/academy-model.js';
 import {LESSONS} from '/academy-lessons.js';
+import {STAGES, LESSON_PATH, placeOf, lessonAfter, firstUnfinished} from '/academy-path.js';
 import {createSoundLessons} from '/academy-sound.js';
 import {createRhythmLessons} from '/academy-rhythm.js';
+import {createPieceLessons} from '/academy-piece.js';
 import {gridOf, positionOf} from '/musical-time.js';
 import {SKILLS, SKILL_LABELS, catalogue, itemId, readSkills, recordGuided, recordCheck, outcomeOf, status, isDue, summary, weakest,
   planSession, helpSession, sessionLesson, exportProgress, importProgress, PRACTICE_ID} from '/academy-practice.js';
@@ -60,11 +62,14 @@ export function createAcademy({op}) {
   let practice = null, confirming = null, dayOverride = null;
   const day = () => dayOverride || today();
   const save = () => { progress = {...progress, skills}; remember('academy-progress', progress); };
-  const strandTitle = id => strands.map(strand => strand.titleOf(id)).find(Boolean) || lessons.find(e => e.lesson?.id === id)?.lesson.title || null;
-  const strandHost = {readProgress: () => progress, writeProgress: next => { progress = next; save(); }, day, titleOf: strandTitle,
+  const labelOf = id => { const entry = entryOf(id), title = entry?.lesson?.title || entry?.title || id, place = placeOf(id); return place ? `${place.number} ${title}` : title; };
+  const strandHost = {readProgress: () => progress, writeProgress: next => { progress = next; save(); }, day, labelOf, lessonAfter: id => lessonAfter(id)?.id || null, openLesson,
     redraw: () => { if (openStrand()) { if (enabled) disable(); else release(); } draw(); }};
-  const soundLessons = createSoundLessons(strandHost), rhythmLessons = createRhythmLessons(strandHost);
-  const strands = [soundLessons, rhythmLessons];
+  const soundLessons = createSoundLessons(strandHost), rhythmLessons = createRhythmLessons(strandHost), pieceLessons = createPieceLessons(strandHost);
+  const strands = [soundLessons, rhythmLessons, pieceLessons];
+  const pathEntries = new Map([...lessons.map(entry => ({entry, note: entry.lesson && HANDS(entry.lesson.tonal.hands)})),
+    ...strands.flatMap(strand => strand.entries.map(entry => ({entry, note: strand.cardNote, strand})))].map(item => [item.entry.lesson?.id || item.entry.id, item]));
+  function entryOf(id) { return pathEntries.get(id)?.entry || null; }
   const openStrand = () => strands.find(strand => strand.active) || null;
   let lesson = null, run = null, feedback = {tone: 'info', text: ''}, message = '';
   let settings = {...FREE_SETTINGS}, mapped = null, bound = new Map(), codeToKey = new Map();
@@ -238,6 +243,14 @@ export function createAcademy({op}) {
   }
 
   // ---- Lessons -------------------------------------------------------------------------------------------------
+  function openLesson(id, options) {
+    const {strand} = pathEntries.get(id) || {}, leaving = openStrand();
+    if (leaving && leaving !== strand) leaving.leave();
+    if (!strand) { open(id, options); return; }
+    if (run) leave();
+    strand.open(id, options);
+    container?.querySelector('[data-as-step] h2')?.focus({preventScroll: true});
+  }
   function open(id, {restart = false} = {}) {
     const entry = lessons.find(l => l.lesson?.id === id);
     if (!entry) return;
@@ -423,17 +436,28 @@ export function createAcademy({op}) {
     paintKeys();
   }
 
-  function lessonCard(entry) {
-    if (entry.error) return `<article class="surface ac-lesson" data-ac-lesson="${escape(entry.id)}"><h3>${escape(entry.title)}</h3><p class="take-warning">This lesson cannot be used: ${escape(entry.error)}</p></article>`;
-    const l = entry.lesson, record = progress.lessons[l.id];
-    const current = record?.version === l.version ? record : null;
-    const state = current?.completed ? `Completed ${current.completed}` : current?.reached ? `At step ${current.reached + 1} of ${l.steps.length}` : 'Not started';
-    const action = current?.completed ? button('restart', 'Start again', 'start', {value: l.id, cls: 'primary'}) : current?.reached
-      ? `${button('play', 'Continue', 'start', {value: l.id, cls: 'primary'})}${button('restart', 'Start again', 'restart', {value: l.id})}` : button('play', 'Start', 'start', {value: l.id, cls: 'primary'});
-    return `<article class="surface ac-lesson" data-ac-lesson="${escape(l.id)}"><h3>${escape(l.title)}</h3><p>${escape(l.summary)}</p>
-      <p class="quiet"><span class="badge ${current?.completed ? 'good' : ''}" data-ac-lesson-state>${escape(state)}</span> ${l.steps.length} steps · ${escape(HANDS(l.tonal.hands))} · no project needed${record && record.version !== l.version ? ` · earlier progress is from version ${record.version}` : ''}</p>
-      ${l.requires.length ? `<p class="quiet" data-ac-requires>After ${l.requires.map(id => escape(lessons.find(e => e.lesson?.id === id)?.lesson.title || id)).join(', ')}</p>` : ''}
-      <div class="tools">${action}</div></article>`;
+  const recordOf = lesson => { const record = progress.lessons[lesson.id]; return record?.version === lesson.version ? record : null; };
+  const finished = id => { const value = entryOf(id)?.lesson; return !value || Boolean(recordOf(value)?.completed); };
+  function lessonRow({id, number}, next) {
+    const {entry, note} = pathEntries.get(id);
+    const heading = value => `<span class="ac-number">${number}</span><div class="ac-lesson-text"><h4>${escape(value.title)}</h4>`;
+    if (entry.error) return `<li class="ac-lesson" data-ac-lesson="${escape(id)}">${heading(entry)}<p class="take-warning">This lesson cannot be used: ${escape(entry.error)}</p></div></li>`;
+    const l = entry.lesson, record = recordOf(l), earlier = progress.lessons[l.id], cls = id === next ? 'primary' : '';
+    const state = record?.completed ? `Completed ${record.completed}` : record?.reached ? `At step ${record.reached + 1} of ${l.steps.length}` : 'Not started';
+    const action = record?.completed ? button('restart', 'Start again', 'restart', {value: id}) : record?.reached
+      ? `${button('play', 'Continue', 'start', {value: id, cls})}${button('restart', 'Start again', 'restart', {value: id})}` : button('play', 'Start', 'start', {value: id, cls});
+    return `<li class="ac-lesson" data-ac-lesson="${escape(id)}"${id === next ? ' aria-current="step"' : ''}>${heading(l)}<p>${escape(l.summary)}</p>
+      <p class="quiet"><span class="badge ${record?.completed ? 'good' : ''}" data-ac-lesson-state>${escape(state)}</span> ${l.steps.length} steps · ${escape(note)}${earlier && !record ? ` · earlier progress is from version ${earlier.version}` : ''}</p></div>
+      <div class="tools">${action}</div></li>`;
+  }
+  const STAGE_DOCS = {sound: 'academy.sound', rhythm: 'academy.rhythm', melody: 'academy.piece', piece: 'academy.piece', 'deeper-rhythm': 'academy.rhythm'};
+  const plannedView = titles => (titles.length ? `<p class="ac-planned quiet" data-ac-planned><span class="badge">Not written yet</span> ${titles.map(escape).join(' · ')}</p>` : '');
+  function stageView(stage, index, next) {
+    const rows = LESSON_PATH.filter(place => place.stage === stage.id);
+    const done = rows.length ? `<span class="quiet" data-ac-stage-done>${rows.filter(({id}) => finished(id)).length} of ${rows.length}</span>` : '';
+    return `<section class="surface ac-stage${rows.length ? '' : ' later'}" data-ac-stage="${stage.id}" aria-label="${index + 1} ${escape(stage.title)}">
+      <h3 data-doc="${STAGE_DOCS[stage.id] || 'academy.path'}"><span class="ac-number">${index + 1}</span> <span>${escape(stage.title)} <span class="quiet ac-aim">${escape(stage.aim)}</span></span> ${done}</h3>
+      ${rows.length ? `<ol class="ac-path">${rows.map(place => lessonRow(place, next)).join('')}</ol>` : ''}${plannedView(stage.planned)}</section>`;
   }
   // ---- Practice and progress ------------------------------------------------------------------------------------
   const ROOT_NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
@@ -472,7 +496,7 @@ export function createAcademy({op}) {
     const next = met.map(i => skills[i.id].due).filter(d => d && d > today_).sort()[0];
     const lines = summary(skills, items, today_);
     const first = lessons.find(e => e.lesson)?.lesson;
-    const head = !met.length ? `<p data-ac-due="0">Nothing to practise yet. Finish a step of <strong>${escape(first?.title || 'a lesson')}</strong> and it comes back here the next day.</p>`
+    const head = !met.length ? `<p data-ac-due="0">Nothing to practise yet. Finish a step of <strong>${escape(first ? labelOf(first.id) : 'a lesson')}</strong> and it comes back here the next day.</p>`
       : due.length ? `<p data-ac-due="${due.length}"><strong>${due.length} due today.</strong> A session takes up to ${plan.length}, mixed with neighbours and older ones; the rest wait for the next.</p>`
       : `<p data-ac-due="0">Nothing due today${next ? `; next on ${escape(longDay(next))}` : ''}. You can practise anyway: it counts, without moving anything sooner.</p>`;
     const table = met.length ? `<div class="ac-skills-wrap" tabindex="0" role="region" aria-label="Practice progress by skill"><table class="ac-skills" data-ac-skills><caption class="quiet">Learned: played or named without help on two different days. Counts, not scores.</caption>
@@ -494,14 +518,13 @@ export function createAcademy({op}) {
         ${button('delete', 'Clear progress', 'clear', {disabled: !met.length && !Object.keys(progress.lessons).length})}</div>${confirm}</section>`;
   }
   function overview() {
-    return `<section class="ac-overview" aria-label="Lessons"><div class="ac-intro"><h2 data-doc="academy.method">Learn by ear, eye and hand</h2></div>
-      ${practicePanel()}
-      <h3 class="ac-strand" data-doc="academy.sound">Sound: see and hear what changes</h3>
-      <div class="ac-lessons" data-ac-sound-lessons>${soundLessons.cards()}</div>
-      <h3 class="ac-strand" data-doc="academy.rhythm">Rhythm: see and move the beat</h3>
-      <div class="ac-lessons" data-ac-rhythm-lessons>${rhythmLessons.cards()}</div>
-      <h3 class="ac-strand">Keyboard: learn by ear</h3>
-      <div class="ac-lessons">${lessons.map(lessonCard).join('')}</div></section>`;
+    const next = firstUnfinished(finished)?.id || null, due = items.filter(i => skills[i.id] && isDue(skills[i.id], day())).length;
+    const resume = next && Object.keys(progress.lessons).length ? button('play', `Continue with ${labelOf(next)}`, 'continue-path', {value: next, cls: 'primary'}) : '';
+    const practise = due ? button('restart', `Practise ${due} due`, 'practise-due') : '';
+    return `<section class="ac-overview" aria-label="Lessons"><div class="ac-intro"><h2 data-doc="academy.method">Learn by ear, eye and hand</h2>
+      ${resume || practise ? `<div class="tools">${resume}${practise}</div>` : ''}</div>
+      ${STAGES.map((stage, index) => stageView(stage, index, next)).join('')}
+      ${practicePanel()}</section>`;
   }
   function runnerView() {
     const s = currentStep(run), total = lesson.steps.length, blocked = unreachable(run);
@@ -513,9 +536,10 @@ export function createAcademy({op}) {
     const voice = localVoice();
     if (run.complete && practice) return practiceDoneView();
     if (run.complete) {
-      return `<section class="surface ac-step" data-ac-step="complete" aria-label="Lesson complete"><p class="eyebrow">${escape(lesson.title)}</p><h2 tabindex="-1">Lesson complete</h2>
+      const after = lessonAfter(lesson.id)?.id;
+      return `<section class="surface ac-step" data-ac-step="complete" aria-label="Lesson complete"><p class="eyebrow">${escape(labelOf(lesson.id))}</p><h2 tabindex="-1">Lesson complete</h2>
         <p data-ac-complete-text>${escape(lesson.texts.complete || 'Come back to it on another day: finding it again after a break is what makes it stay.')}</p>
-        <div class="tools">${button('restart', 'Start again', 'restart', {value: lesson.id})}${button('close', 'Back to lessons', 'leave', {cls: 'primary'})}</div>
+        <div class="tools">${after ? button('end', `Next: ${labelOf(after)}`, 'next-lesson', {value: after, cls: 'primary'}) : ''}${button('restart', 'Start again', 'restart', {value: lesson.id})}${button('close', 'Back to lessons', 'leave', {cls: after ? '' : 'primary'})}</div>
         <p role="status" class="ac-feedback good" data-ac-feedback>${escape(feedback.text)}</p></section>`;
     }
     if (run.kind === 'listen') actions = button('play', run.heard ? 'Listen again' : 'Listen', 'listen', {cls: run.heard ? '' : 'primary', disabled: Boolean(blocked.length)});
@@ -550,7 +574,7 @@ export function createAcademy({op}) {
     const canContinue = run.stepDone || ['listen', 'explore'].includes(run.kind);
     const last = run.index + 1 >= total;
     return `<section class="surface ac-step" data-ac-step="${escape(s.id)}" data-ac-kind="${escape(s.kind)}" aria-label="Lesson step">
-      <p class="eyebrow">${escape(lesson.title)} · step ${run.index + 1} of ${total} · ${escape(KIND_LABELS[kindOf(s)])}</p>
+      <p class="eyebrow">${escape(practice ? lesson.title : labelOf(lesson.id))} · step ${run.index + 1} of ${total} · ${escape(KIND_LABELS[kindOf(s)])}</p>
       <ol class="ac-steps" aria-hidden="true">${lesson.steps.map((x, i) => `<li class="${i < run.index ? 'done' : i === run.index ? 'current' : ''}"></li>`).join('')}</ol>
       <h2 tabindex="-1">${escape(s.title || KIND_LABELS[kindOf(s)])}</h2>
       ${practice ? practiceLine(practice.planned[run.index]) : ''}
@@ -629,10 +653,8 @@ export function createAcademy({op}) {
     const action = target.dataset.ac;
     if (action === 'toggle') { enabled ? disable() : enable(); return; }
     if (action === 'panic') { const n = release(); message = `All notes off${n ? ` (${n} released)` : ''}.`; paintStatus(); return; }
-    if (action === 'start') { open(target.dataset.value); return; }
-    if (action === 'restart') { open(target.dataset.value, {restart: true}); return; }
-    const strand = strands.find(({strand: name}) => action === `${name}-start` || action === `${name}-restart`);
-    if (strand) { strand.open(target.dataset.value, {restart: action.endsWith('-restart')}); return; }
+    if (['start', 'continue-path', 'next-lesson'].includes(action)) { openLesson(target.dataset.value); return; }
+    if (action === 'restart') { openLesson(target.dataset.value, {restart: true}); return; }
     if (action === 'leave') { leave(); return; }
     if (action === 'listen') { listen(); return; }
     if (action === 'ask') { ask(); return; }
@@ -642,7 +664,7 @@ export function createAcademy({op}) {
     if (action === 'continue' || action === 'skip') { dispatch({type: action}); return; }
     if (action === 'speak') { speak(lesson.texts[currentStep(run).explain]); return; }
     if (action === 'stop-speech') { stopSpeech(); paintRunner(); return; }
-    if (action === 'practise') { startPractice(); return; }
+    if (action === 'practise' || action === 'practise-due') { startPractice(); return; }
     if (action === 'practise-help') {
       const missed = practice.planned.filter((p, n) => practice.outcomes[n] && !practice.outcomes[n].ok && !practice.outcomes[n].help && !practice.outcomes[n].skipped);
       startPractice(helpSession(missed)); return;
@@ -732,6 +754,7 @@ export function createAcademy({op}) {
     probe: Object.freeze({
       sound: soundLessons.probe,
       rhythm: rhythmLessons.probe,
+      piece: pieceLessons.probe,
       lessons: () => lessons.map(e => e.lesson ? {id: e.lesson.id, version: e.lesson.version, steps: e.lesson.steps.length} : {id: e.id, error: e.error}),
       run: () => run && {lesson: lesson.id, index: run.index, step: run.step, kind: run.kind, hint: run.hint ?? null, reps: run.reps ?? null, pos: run.pos ?? null,
         stepDone: run.stepDone, complete: run.complete, heard: run.heard ?? null, question: run.question ?? null, order: run.order ?? null,

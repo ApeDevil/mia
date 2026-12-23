@@ -402,7 +402,7 @@ export const LESSONS = Object.freeze([
     },
   },
   {
-    format: 'mia-academy-lesson/1', id: 'counting-a-bar', version: 1, title: 'Counting a bar', concept: 'musical-position', requires: ['sound-and-keys'],
+    format: 'mia-academy-lesson/1', id: 'counting-a-bar', version: 1, title: 'Counting a bar', concept: 'musical-position', requires: ['dividing-the-beat'],
     summary: 'Count the beats of a bar, split each beat into steps and say where a step falls, as the Beat Maker\'s Step inspector does.',
     tonal: {root: 0, scale: 'major', hands: ['right'], lowerRow: 'off', left: 3, right: 4},
     tempo: 72,

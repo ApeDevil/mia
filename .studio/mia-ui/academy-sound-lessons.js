@@ -32,7 +32,7 @@ const soundIsMovement = {
     frequency: 'The number of pushes per second is the frequency, counted in hertz. 100 per second is 100 Hz.',
     match: 'Listen to the target, then set Speed until yours sounds the same. The picture is there for the first one, comes back after you check the second, and stays hidden for the third.',
     make: 'Choose a speed you like and keep it. It is your first sound.',
-    complete: 'Sound is air moving back and forth, and speed alone turns a rhythm into a tone. Next: what makes a tone high, low, loud or soft.',
+    complete: 'Sound is air moving back and forth, and speed alone turns a rhythm into a tone.',
   },
   steps: [
     {id: 'clicks-to-tone', kind: 'hear', title: 'Clicks become a tone', explain: 'hear', pictures: ['air'],
@@ -68,7 +68,7 @@ const highLowLoudSoft = {
     loudness: 'Loudness follows the height of the wave, but it grows far more slowly than the height does.',
     match: 'Listen to the target and set Pitch until yours sounds the same. Then find the tone one octave above it, and last a low tone with the pictures hidden.',
     make: 'Find a low tone and a high tone you like and keep both.',
-    complete: 'Speed sets the pitch, size sets the loudness, and every doubling is an octave. Next: how a sound starts and fades.',
+    complete: 'Speed sets the pitch, size sets the loudness, and every doubling is an octave.',
   },
   steps: [
     {id: 'higher-louder', kind: 'hear', title: 'Higher is not louder', explain: 'hear', pictures: ['wave', 'ladder'],
@@ -105,7 +105,7 @@ const shapeOfASound = {
     envelope: 'The whole curve of loudness over time is the envelope. The attack is one of the two things the ear uses most to tell sounds apart.',
     match: 'Listen to the target and rebuild it with Attack and Length: a pluck with the curve in view, a pad with the curve shown after you check, a tick by ear alone.',
     make: 'Shape a pluck and a pad of your own and keep both.',
-    complete: 'The envelope turns one tone into a hit, a pluck or a pad. Next: the colour of a sound.',
+    complete: 'The envelope turns one tone into a hit, a pluck or a pad.',
   },
   steps: [
     {id: 'three-shapes', kind: 'hear', title: 'Hit, pluck, pad', explain: 'hear', pictures: ['envelope'],
@@ -142,7 +142,7 @@ const colourOfASound = {
     'noise-word': 'Noise has no repeating pattern, so it has no clear pitch. Drums and breath are mostly noise.',
     match: 'Listen to the target and rebuild its colour: a bright tone with the pictures in view, a dark tone with the pictures shown after you check, a hollow tone by ear alone.',
     make: 'Make a bright tone, a dark tone and a burst of noise, and keep the ones you like.',
-    complete: 'Harmonics give a note its colour and noise has no note. Next: what makes a sound a drum, a bass or a melody.',
+    complete: 'Harmonics give a note its colour and noise has no note.',
   },
   steps: [
     {id: 'plain-bright-noise', kind: 'hear', title: 'Plain, bright, noise', explain: 'hear', pictures: ['wave', 'spectrum'],
