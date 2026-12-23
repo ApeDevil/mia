@@ -227,6 +227,19 @@ def test_a_root_host_user_gets_no_user_namespace(config, monkeypatch):
     assert "--userns=keep-id" not in launcher.container_options(config, "d" * 64, network="host")
 
 
+@pytest.mark.parametrize("machine_is_rootless, expected", [(False, "--user=501:20"), (True, "--userns=keep-id")])
+def test_macos_publishes_the_port_and_runs_as_the_folder_owner(config, monkeypatch, machine_is_rootless, expected):
+    monkeypatch.setattr(launcher.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(launcher, "rootless", lambda config: machine_is_rootless)
+    for name, value in {"getuid": 501, "getgid": 20, "geteuid": 501}.items():
+        monkeypatch.setattr(launcher.os, name, lambda value=value: value)
+    assert launcher.network_mode(config) == "published"
+    assert launcher.user_options(config) == [expected]
+    options = launcher.container_options(config, "d" * 64, network="none")
+    temporary = next(option for option in options if option.startswith("--env=TMPDIR=")).split("=", 2)[2]
+    assert f"--mount=type=volume,destination={temporary},U=true" in options
+
+
 def test_an_overlaid_workspace_reports_its_recorded_source_not_its_private_head(tmp_path, monkeypatch):
     """A workstation keeps its private Git history; the running source is the recorded public export."""
     from tools import source_record
