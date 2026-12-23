@@ -145,12 +145,18 @@ def profile(config):
     return value
 
 
+def on_macos():
+    return platform.system() == "Darwin"
+
+
 def network_mode(config):
     """`published`: the container's own network with the port published on the host's loopback only.
     `host`: share the host network (for hosts without user-mode networking, e.g. sandboxes without
     /dev/net/tun, or whose outbound proxy listens on the host's loopback); the server then binds the loopback
     itself."""
     mode = config["MIA_CONTAINER_NETWORK"]
+    if mode == "auto" and on_macos():
+        return "published"
     if mode == "auto":
         proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or ""
         loopback_proxy = any(host in proxy for host in ("127.0.0.1", "localhost", "[::1]"))
@@ -177,6 +183,26 @@ def podman(config, *args, check=True, capture=True, **kwargs):
         detail = (result.stderr or "").strip().splitlines()
         raise LauncherError(f"{shlex.join(command[:3])} failed: {detail[-1] if detail else result.returncode}")
     return result
+
+
+def rootless(config):
+    return podman(config, "info", "--format", "{{.Host.Security.Rootless}}").stdout.strip() == "true"
+
+
+def ensure_podman_machine(config):
+    """Start the virtual machine in which Podman runs containers on macOS."""
+    if not on_macos() or podman(config, "info", check=False).returncode == 0:
+        return
+    print("Starting Podman's virtual machine ...", flush=True)
+    podman(config, "machine", "start")
+
+
+def user_options(config):
+    """The container user that owns the mounted folders: the workstation user, never root. A rootful Podman
+    virtual machine on macOS shares folders under their macOS owner, whom keep-id would map to root."""
+    if on_macos() and not rootless(config):
+        return [f"--user={os.getuid()}:{os.getgid()}"]
+    return ["--userns=keep-id"] if os.geteuid() != 0 else []
 
 
 def environment_digest():
@@ -325,7 +351,7 @@ def container_options(config, digest, *, network, development=False):
     options = [
         # Rootless: files belong to the workstation user, never to root. (A root host user, as in some
         # sandboxes, is already that user; a user namespace there cannot share the host network.)
-        *(["--userns=keep-id"] if os.geteuid() != 0 else []),
+        *user_options(config),
         "--security-opt=no-new-privileges", "--cap-drop=all",
         "--read-only", "--tmpfs=/tmp:rw,nosuid,nodev,size=512m",
         f"--label={DIGEST_LABEL}={digest}", f"--label={WORKSPACE_LABEL}={PATHS.WORKSPACE or APP}",
@@ -346,6 +372,9 @@ def container_options(config, digest, *, network, development=False):
         options.append(f"--env={key}={value}")
     for path, mode in mounts(development=development):
         options.append(f"--volume={path}:{path}:{mode}")
+    if on_macos():
+        # virtiofs, macOS's folder sharing, cannot stat an open file after it is unlinked; temporary files need that.
+        options.append(f"--mount=type=volume,destination={tmp},U=true")
     for source, target, mode in model_mounts(config):
         options.append(f"--volume={source}:{target}:{mode}")
     if config.get("MIA_MEMORY"):
@@ -409,8 +438,9 @@ def session(config):
 
 
 def conflict(config):
+    inspect = f"lsof -nP -iTCP:{port(config)} -sTCP:LISTEN" if on_macos() else f"ss -ltnp 'sport = :{port(config)}'"
     return LauncherError(f"Port {port(config)} is in use by another application or workspace. Free it and retry. "
-                         f"Inspect it with ss -ltnp 'sport = :{port(config)}', or set MIA_PORT in {SETTINGS}.")
+                         f"Inspect it with {inspect}, or set MIA_PORT in {SETTINGS}.")
 
 
 def describe(data, state):
@@ -620,9 +650,9 @@ def doctor(config):
     try:
         binary = podman_binary(config)
         version = podman(config, "version", "--format", "{{.Client.Version}}").stdout.strip()
-        rootless = podman(config, "info", "--format", "{{.Host.Security.Rootless}}").stdout.strip()
-        print(f"Podman      {version} at {binary}, rootless={rootless}")
-        if rootless != "true" and os.geteuid() != 0:
+        is_rootless = rootless(config)
+        print(f"Podman      {version} at {binary}, rootless={str(is_rootless).lower()}")
+        if not is_rootless and os.geteuid() != 0 and not on_macos():
             problems.append("Podman is not rootless")
     except LauncherError as error:
         print(f"Podman      missing: {error}")
@@ -808,7 +838,7 @@ def open_browser(config):
         except (OSError, subprocess.TimeoutExpired):
             pass
     opener = shutil.which("gio")
-    command = [opener, "open", target] if opener else ["xdg-open", target]
+    command = ["open", target] if on_macos() else [opener, "open", target] if opener else ["xdg-open", target]
     try:
         result = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.PIPE, text=True, timeout=8)
@@ -844,6 +874,11 @@ def install(remove=False):
         shortcut.unlink(missing_ok=True)
         command.unlink(missing_ok=True)
         print("Mia launcher removed. Server logs are retained.")
+        return
+    if on_macos():
+        bin_path.mkdir(parents=True, exist_ok=True)
+        atomic_write(command, shim, 0o755)
+        print(f"Installed {command} for the application at {APP}. Run mia.")
         return
     if platform.machine() != "x86_64" or not all(shutil.which(tool) for tool in ("as", "ld")):
         raise LauncherError("The Nautilus shortcut requires Linux x86-64 and the as and ld commands from binutils.")
@@ -921,6 +956,7 @@ def main(argv=None):
             else:
                 print("No server log yet. Run mia start first.")
             return 0
+        ensure_podman_machine(config)
         if action == "music":
             if rest and rest[0] in OPERATION_COMMANDS:
                 answer = daemon(config, rest)   # not `status`: that name is the status command below

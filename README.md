@@ -40,6 +40,8 @@ mia workspace init ~/Music/Mia                     # once: your creative workspa
 mia                                                # start Mia and open the browser
 ```
 
+On an Apple Silicon Mac the same commands work with [Podman for macOS](https://podman.io); the launcher starts Podman's virtual machine when needed, `install-launcher` registers only the `mia` command, and Surge XT is unavailable. With less than 8 GB in that virtual machine, set `MIA_BUILD_JOBS=1` for the build.
+
 Open [Mia on loopback](http://127.0.0.1:8765). `mia help` lists start, stop, restart, status, logs, build, update, test, shell, doctor, info and workspace. The browser uses the bundled HTML, CSS, and JavaScript directly. See the [container architecture](.studio/docs/architecture/container.md) and the [studio operations guide](.studio/README.md).
 
 ```bash
