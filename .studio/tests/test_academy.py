@@ -144,3 +144,40 @@ def test_every_lynxtone_surface_draws_the_tonal_axis_above_its_keys():
             assert "from '/tonal-axis.js'" not in code(path.name), path.name
             assert "keyDiagram(" not in code(path.name) or path.name in (*callers, *UNPITCHED_SURFACES), path.name
     assert (studio.STUDIO / "tests" / "browser" / "verify-tonal-axis-surfaces.cjs").is_file()
+
+
+SOUND_NAMES = ("academy-sound.js", "academy-sound-model.js", "academy-sound-lessons.js", "sound-sketch-model.js", "sound-sketch-voice.js",
+               "sound-pictures.js", "kept-sounds.js", "kept-sounds-view.js")
+SOUND_PURE = ("academy-sound-model.js", "academy-sound-lessons.js", "sound-sketch-model.js", "sound-pictures.js", "kept-sounds.js")
+
+
+def test_the_sound_lessons_are_served_and_stay_in_the_browser():
+    for name in SOUND_NAMES:
+        assert mia_http.STATIC[f"/{name}"] == name
+        assert (UI / name).is_file()
+        source = code(name)
+        assert not re.search(r"\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|EventSource)\b|/api/", source), name
+        assert not re.search(r"composition|project_id", source), name
+    for name in SOUND_PURE:
+        source = code(name)
+        assert not re.search(r"\b(localStorage|AudioContext)\b|\bdocument\.|\bwindow\.|Date\.now|Math\.random", source), name
+        assert all(target.startswith("./") for target in re.findall(r"^\s*import\b[^'\"]*['\"]([^'\"]+)['\"]", source, re.M)), name
+    for name in ("verify-academy-sound.mjs", "verify-academy-sound.cjs"):
+        assert (studio.STUDIO / "tests" / "browser" / name).is_file()
+
+
+def test_the_sound_lessons_teach_without_rewards_and_keep_sounds_for_the_lab():
+    lessons = code("academy-sound-lessons.js")
+    assert "export const SOUND_LESSONS" in lessons and lessons.count("format: SOUND_LESSON_FORMAT") == 5
+    for name in SOUND_NAMES:
+        assert not re.search(r"streak|trophy|reward|level up|\bscore\b", code(name), re.I), name
+    model = code("academy-sound-model.js")
+    assert "export const SOUND_KINDS = Object.freeze(['hear', 'predict', 'move', 'name', 'match', 'make'])" in model
+    assert "export const SEEING = Object.freeze(['shown', 'after', 'hidden'])" in model
+    assert "is already matched by the starting sound" in model
+    kept = code("kept-sounds.js")
+    assert "export const KEPT_FORMAT = 'mia-kept-sounds/1'" in kept and "origin: {lesson: lesson.id, title: lesson.title, step}" in kept
+    academy = code("academy.js")
+    assert "from '/academy-sound.js'" in academy and "data-ac-sound-lessons" in academy
+    app = code("app.js")
+    assert "import('/kept-sounds-view.js')" in app and "from '/kept-sounds-view.js'" not in app and "from '/academy-sound.js'" not in app

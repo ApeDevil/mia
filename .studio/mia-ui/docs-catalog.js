@@ -21,8 +21,8 @@ export const DOCS = Object.freeze({
     'Sound Lab edits the synthesis parameters of a sound you choose with Browse sounds.'],
     see: ['lab.lanes', 'soundlab.canvas']},
   'destination.academy': {title: 'Academy', text: [
-    'Learn music by ear on your keyboard. Lessons need no project and never touch one; progress stays in this browser.'],
-    see: ['academy.method', 'academy.keyboard', 'academy.progress']},
+    'Learn music by ear on your keyboard, and learn sound by moving it and watching it change. Lessons need no project and never touch one; progress stays in this browser.'],
+    see: ['academy.method', 'academy.sound', 'academy.keyboard', 'academy.progress']},
   'destination.masters': {title: 'Masters', text: [
     'The managed view of audio a human explicitly accepted, bound to its exact revision and render checksum. Tests and measurements never accept a master.']},
 
@@ -238,6 +238,9 @@ export const DOCS = Object.freeze({
   'soundlab.nodes': {title: 'Nodes and connections', text: ['Add nodes from the Primitives and connect an output to an input with a depth and offset. Each connection carries one kind of signal.'], see: ['soundlab.legend']},
   'soundlab.node': {title: 'Node inspector', text: ['The selected node’s parameters. Default restores a parameter; Expose makes it a live parameter of the Instrument.']},
   'soundlab.validate': {title: 'Validate and preview', text: ['Validate checks the graph against its contract and shows each node’s scope; Render graph preview renders it offline.'], see: ['soundlab.preview']},
+  'lab.kept': {title: 'From lessons', text: [
+    'Sounds you kept in Academy lessons, each with the lesson it came from. They are stored in this browser. Play auditions one; Remove deletes it from this list.'],
+    see: ['academy.sound']},
   'lab.source': {title: 'Source', text: ['The project and the recorded audio the Lab works on. Choosing changes nothing in either.']},
   'lab.record': {title: 'Record a take', text: ['Records up to 30 s from the chosen microphone into a page-local Draft lane. Nothing is written until you keep the take.'], see: ['take.keep']},
   'lab.transform': {title: 'Transform', text: ['Derives a new lane from the selected lane: Audio to Sound (Core recipes) or Audio to Melody (notes).'], see: ['lab.recipe', 'lab.melody-route']},
@@ -495,6 +498,10 @@ export const DOCS = Object.freeze({
   'academy.method': {title: 'How lessons work', text: [
     'Every lesson starts with sound: listen first, then play what you heard with fewer and fewer hints, then find it by ear.',
     'Keys are named by their step from home (1–8) first and their letter name second. Progress stays in this browser; nothing here touches a project.']},
+  'academy.sound': {title: 'Sound lessons', text: [
+    'Each sound lesson teaches one idea in the same order: hear it, predict what will change, move a control and watch the picture change with the sound, name it, rebuild a target by ear, then make your own.',
+    'In the rebuild step the picture is shown for the first target, shown after you check the second and hidden for the last, so the ear takes over. A sound you keep appears in the Lab under From lessons.'],
+    see: ['academy.method', 'lab.kept']},
   'academy.lesson': {title: 'Lesson', text: ['A lesson card: its steps, the hands it uses and your progress. Lessons after it open once it is done.']},
   'academy.practice': {title: 'Practice', text: ['Short review sessions drawn from what you learned, spaced over days.']},
   'academy.progress': {title: 'Progress', text: ['Export saves this browser’s Academy progress to a file; Import replaces it from such a file (asked first); Clear removes it.']},
@@ -729,6 +736,8 @@ export const TARGETS = Object.freeze([
   ['[data-action=load-vocal-voices]', 'vocal.voices'],
   ['.matrix', 'library.matrix'],
   ['[data-ac-lesson]', 'academy.lesson'],
+  ['[data-as-lesson], [data-as-step]', 'academy.sound'],
+  ['.kept-sounds', 'lab.kept'],
   ['.ac-practice-line', 'academy.practice'],
   ['[data-ac=export], [data-ac=import], [data-ac=clear]', 'academy.progress'],
   ['[data-ac-surface]', 'academy.keyboard'],

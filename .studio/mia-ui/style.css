@@ -2012,3 +2012,51 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 body.marquee-selecting, body.marquee-selecting .track-lane { cursor:crosshair; user-select:none }
 body.marquee-selecting .musical-ghost { border-style:solid; border-width:1px; background:color-mix(in oklab,var(--select) 12%,transparent); color:var(--text-2); padding:1px 4px }
 body.clip-dragging .music-block.moving-together:not(.moving) { transform:translateX(var(--group-shift, 0px)); opacity:.6 }
+.ac-strand { margin:var(--space-2) 0 0; font-size:var(--text-md) }
+.as-step { display:flex; flex-direction:column; gap:var(--space-2) }
+.as-step > * { margin-block:0 }
+.as-pictures { display:grid; gap:var(--space-3); grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); align-items:start }
+.as-own,.as-compare { display:grid; gap:var(--space-2); grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); align-items:start }
+.as-own > p,.as-compare > p { grid-column:1/-1; margin:0 }
+.as-compare { padding-left:var(--space-3); border-left:1px solid var(--border) }
+.as-picture { min-width:0 }
+.as-controls { display:grid; gap:var(--space-2) var(--space-3); grid-template-columns:repeat(auto-fit,minmax(220px,1fr)) }
+.as-control { display:grid; grid-template-columns:7em 1fr 5.5em; gap:var(--space-2); align-items:center; min-height:44px }
+.as-control input[type=range] { width:100%; min-height:32px }
+.as-control output { font-variant-numeric:tabular-nums; color:var(--text-2); text-align:right }
+.as-control-name { font-weight:600 }
+.as-switch { grid-template-columns:auto 1fr }
+.as-terms { display:grid; gap:var(--space-2); margin:0; max-width:72ch }
+.as-terms dt { font-weight:700; color:var(--sound-mark) }
+.as-terms dd { margin:0 }
+.as-keep { align-items:end }
+.as-playing { min-height:1.4em }
+.sp-figure { margin:0; background:var(--surface-sunken); border:1px solid var(--border); border-radius:var(--radius-sm); padding:var(--space-1) }
+.sp-figure figcaption { font-size:var(--text-sm); color:var(--text-2); padding:0 var(--space-1) }
+.sp-svg { display:block; width:100%; height:auto; max-height:240px }
+.sp-figure[data-sp=ladder] .sp-svg { max-height:300px }
+.sp-axis,.sp-tick,.sp-rung { stroke:var(--border); stroke-width:1; fill:none }
+.sp-scale { fill:var(--text-2); font-size:9px }
+.sp-term { fill:var(--text); font-size:11px; font-weight:700 }
+.sp-trace { stroke:var(--sound-mark); stroke-width:1.6; fill:none; stroke-linejoin:round }
+.sp-fill { fill:var(--sound-mark); opacity:.18 }
+.sp-bar { stroke:var(--sound-mark); stroke-width:3; stroke-linecap:round }
+.sp-noise { fill:var(--intent-mark); opacity:.35 }
+.sp-particle { fill:var(--sound-mark) }
+.sp-pulse { stroke:var(--intent-mark); stroke-width:1.5 }
+.sp-drop { stroke:var(--intent-mark); stroke-width:1.5; fill:none; stroke-dasharray:3 3 }
+.sp-target { stroke:var(--intent-mark); stroke-width:2; stroke-dasharray:5 4 }
+.sp-dot { fill:var(--sound-mark); stroke:var(--surface-canvas); stroke-width:1.5 }
+.sp-fuzz { fill:var(--intent-mark); opacity:.3 }
+.sp-region rect,.sp-region ellipse { fill:var(--surface-raised); stroke:var(--border); stroke-width:1 }
+.sp-region.wanted rect,.sp-region.wanted ellipse { stroke:var(--intent-mark); stroke-width:2 }
+.sp-hidden { fill:var(--surface-raised); stroke:var(--border); stroke-dasharray:4 4 }
+.sp-hidden-text { fill:var(--text-2); font-size:11px }
+.kept-sounds h2 { margin:0 0 var(--space-2) }
+.kept-list { list-style:none; margin:0; padding:0; display:grid; gap:var(--space-2); grid-template-columns:repeat(auto-fill,minmax(320px,1fr)) }
+.kept-sound { display:grid; grid-template-columns:96px 1fr auto; gap:var(--space-2); align-items:center; padding:var(--space-1); border:1px solid var(--border); border-radius:var(--radius-sm) }
+.kept-text { display:grid; min-width:0 }
+.kept-picture .sp-figure { padding:0; border:0 }
+.kept-picture figcaption,.kept-picture .sp-scale,.kept-picture .sp-term { display:none }
+.sp-region text { fill:var(--text-2); font-size:10px; font-weight:600 }
+.sp-region.wanted text { fill:var(--text) }

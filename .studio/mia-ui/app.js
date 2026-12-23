@@ -280,6 +280,8 @@ function cueRender(seconds){
 }
 // Musical keyboard (#37): browser-local audition and capture; edits go through the same exact-revision Core batch.
 const keyboardPanel=createKeyboardPanel({op,notice,refresh:()=>refreshStudio(),transport,revealInspector:()=>showStudioInspector('keyboard',{focus:false})});
+let keptSounds=null;
+const loadKeptSounds=()=>(keptSounds??=import('/kept-sounds-view.js').then(module=>{const created=module.createKeptSounds();globalThis.miaKeptSoundsProbe=created.probe;return created;}));
 // The Academy (issue 108) loads with its first visit, so opening the app fetches none of its modules.
 let academy=null;
 const loadAcademy=()=>(academy??=import('/academy.js').then(module=>{const created=module.createAcademy({op});globalThis.miaAcademyProbe=created.probe;return created;}));
@@ -1353,6 +1355,7 @@ async function renderWorkspace(tab) {
   if(!keysStay)keyboardPanel.unmount();
   // Leaving the Academy ends its musical keys, notes, demonstration and reading aloud.
   if(tab!=='Academy')void academy?.then(a=>a.unmount());
+  void keptSounds?.then(k=>k.unmount());
   dock.park();
   if(tab!=='Studio')void dock.leave();
   $('nav').innerHTML=destinations.map(([id,glyph])=>`<button type="button" data-action="nav" data-value="${id}" title="${id}" ${parent===id?'aria-current="page"':''}>${icon(glyph)}<span class="nav-caption">${id}</span></button>`).join('');
@@ -1410,7 +1413,9 @@ async function renderWorkspace(tab) {
         area.innerHTML=controls+(showGraph?'<div id="sound-graph-lab"><p class="loading">Loading sound graphs…</p></div>':lab());
         if(tab==='Lab'&&showGraph&&state.selected)
           area.insertAdjacentHTML('beforeend',`<details class="surface"><summary>Selected Library sound</summary>${lab()}</details>`);
+        if(tab==='Lab')area.insertAdjacentHTML('beforeend','<div id="kept-sounds"></div>');
         if(showGraph)await graphLab.mount($('sound-graph-lab'),tab==='Construct'?'Construct':'Shape',state.project);
+        if(tab==='Lab'){const kept=await loadKeptSounds();if(turn!==state.turn)return;kept.mount($('kept-sounds'));}
       }else{
         state.experiments=await op('experiments');if(turn!==state.turn)return;
         area.innerHTML=controls+`<form id="sweep" class="surface tools"><strong>${escape(state.selected?.name||'Select a source sound')}</strong>
