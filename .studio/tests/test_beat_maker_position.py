@@ -29,16 +29,15 @@ def test_the_step_inspector_and_the_academy_share_it():
     assert "positionMarkup(positionOf(stepGrid(r.steps, c), s), c)" in editor
     for field in ("data-beat-step-bar", "data-beat-step-beat", "data-beat-step-subdivision", "data-beat-step-count"):
         assert field in editor, field
-    academy = code("academy.js")
-    assert "from '/musical-time.js'" in academy and "positionOf(g, i)" in academy
-    assert re.search(r"id: 'counting-a-bar'[^\n]*requires: \['dividing-the-beat'\]", (UI / "academy-lessons.js").read_text())
+    pictures = code("rhythm-pictures.js")
+    assert "from './musical-time.js'" in pictures and "positionOf(grid, i)" in pictures
+    assert re.search(r"id: 'counting-a-bar'.*?requires: \['dividing-the-beat'\]", (UI / "academy-rhythm-lessons.js").read_text(), re.S)
 
 
 def test_the_words_are_documented():
     catalog = (UI / "docs-catalog.js").read_text()
     for entry in ("'beats.position': {title: 'Where a step falls'", "'beats.terms': {title: 'Beat Maker words'",
-                  "'academy.counting': {title: 'Step grid'", "['[data-beat-step-position]', 'beats.position']",
-                  "['[data-ac-grid]', 'academy.counting']"):
+                  "['[data-beat-step-position]', 'beats.position']"):
         assert entry in catalog, entry
     sheets = catalog[catalog.index("'dock.beats'"):catalog.index("'dock.listen'")]
     assert not re.search(r"\bRings?\b", sheets)

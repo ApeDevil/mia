@@ -22,7 +22,7 @@ export const DOCS = Object.freeze({
     see: ['lab.lanes', 'soundlab.canvas']},
   'destination.academy': {title: 'Academy', text: [
     'Learn music by ear on your keyboard, and learn sound by moving it and watching it change. Lessons need no project and never touch one; progress stays in this browser.'],
-    see: ['academy.path', 'academy.method', 'academy.sound', 'academy.rhythm', 'academy.piece', 'academy.keyboard', 'academy.progress']},
+    see: ['academy.path', 'academy.method', 'academy.sound', 'academy.rhythm', 'academy.piece', 'academy.keys', 'academy.keyboard', 'academy.progress']},
   'destination.masters': {title: 'Masters', text: [
     'The managed view of audio a human explicitly accepted, bound to its exact revision and render checksum. Tests and measurements never accept a master.']},
 
@@ -239,8 +239,8 @@ export const DOCS = Object.freeze({
   'soundlab.node': {title: 'Node inspector', text: ['The selected node’s parameters. Default restores a parameter; Expose makes it a live parameter of the Instrument.']},
   'soundlab.validate': {title: 'Validate and preview', text: ['Validate checks the graph against its contract and shows each node’s scope; Render graph preview renders it offline.'], see: ['soundlab.preview']},
   'lab.kept': {title: 'From lessons', text: [
-    'Sounds, beats and pieces you kept in Academy lessons, each with the lesson it came from. They are stored in this browser. Play auditions one; Remove deletes it from this list.'],
-    see: ['academy.sound', 'academy.rhythm', 'academy.piece']},
+    'Sounds, beats, phrases and pieces you kept in Academy lessons, each with the lesson it came from. They are stored in this browser. Play auditions one; Remove deletes it from this list.'],
+    see: ['academy.sound', 'academy.rhythm', 'academy.piece', 'academy.keys']},
   'lab.source': {title: 'Source', text: ['The project and the recorded audio the Lab works on. Choosing changes nothing in either.']},
   'lab.record': {title: 'Record a take', text: ['Records up to 30 s from the chosen microphone into a page-local Draft lane. Nothing is written until you keep the take.'], see: ['take.keep']},
   'lab.transform': {title: 'Transform', text: ['Derives a new lane from the selected lane: Audio to Sound (Core recipes) or Audio to Melody (notes).'], see: ['lab.recipe', 'lab.melody-route']},
@@ -352,7 +352,7 @@ export const DOCS = Object.freeze({
   'beats.position': {title: 'Where a step falls', text: [
     'Bar and Beat count the meter: a bar of 4/4 has beats 1 to 4 (in 6/8 Mia counts six eighths). Subdivision says which of the beat’s equal steps this is: a straight 16-step bar of 4/4 has four sixteenths in each beat.',
     'Count is what you say: 1 e & a 2 e & a for sixteenths, 1 & for eighths, 1 trip let for triplets. Step 5 of 16 is beat 2 and step 7 the & of 2. In a loop of several bars the count starts again in each bar.',
-    'When a Part’s steps do not divide the beats evenly, such as 5 across 4, no syllable is invented: the step is placed as a fraction of the way between two beats. The Academy lesson Counting a bar teaches the same counting.'], see: ['beats.terms', 'beats.step', 'academy.counting']},
+    'When a Part’s steps do not divide the beats evenly, such as 5 across 4, no syllable is invented: the step is placed as a fraction of the way between two beats. The Academy lesson Counting a bar teaches the same counting.'], see: ['beats.terms', 'beats.step', 'academy.rhythm']},
   'beats.terms': {title: 'Beat Maker words', text: [
     'A Part is one layer of the rhythm with one sound; the circle draws it as a ring. Its steps divide the loop equally. A Beat is the counted pulse of the meter and a Bar one measure of it.',
     'Each step is a Hit, an Accent (a louder hit), a Hold (the stroke before it lasts through it) or a Rest (silence).',
@@ -499,7 +499,7 @@ export const DOCS = Object.freeze({
     'One path from top to bottom: each numbered stage holds numbered lessons, the most basic first, and each builds on the ones above it. The marked lesson is the next one you have not finished.',
     'Nothing is locked, so you can start any lesson. Titles marked Not written yet show where the path goes next. At the end of a lesson, Next opens the one after it.'], see: ['academy.method', 'academy.lesson']},
   'academy.method': {title: 'How lessons work', text: [
-    'Every lesson starts with sound: listen first, then play what you heard with fewer and fewer hints, then find it by ear.',
+    'Every lesson starts with sound: listen, guess, try it yourself, then learn the words. After that you play or rebuild it with less and less help, and make something of your own.',
     'Keys are named by their step from home (1–8) first and their letter name second. Progress stays in this browser; nothing here touches a project.']},
   'academy.sound': {title: 'Sound lessons', text: [
     'Each sound lesson teaches one idea in the same order: hear it, predict what will change, move a control and watch the picture change with the sound, name it, rebuild a target by ear, then make your own.',
@@ -518,9 +518,10 @@ export const DOCS = Object.freeze({
   'academy.progress': {title: 'Progress', text: ['Export saves this browser’s Academy progress to a file; Import replaces it from such a file (asked first); Clear removes it.']},
   'academy.keyboard': {title: 'Lesson keyboard', text: [
     'The playable keyboard of the lesson. Marks show what sounds in a demonstration, what to play now and whether you played it.'], see: ['academy.legend', 'academy.tonal-axis']},
-  'academy.counting': {title: 'Step grid', text: [
-    'The lesson’s steps in a row, numbered, with the count each is said on; beats are bold and a thick line starts each bar. Filled steps sound in the demonstration, the step sounding now is lit, and dashed steps are described below the grid.',
-    'It counts exactly as a Part’s Details in the Beat Maker: bar, beat, subdivision and spoken count.'], see: ['beats.position']},
+  'academy.keys': {title: 'Keyboard lessons', text: [
+    'Hands and pitch, steps and scales, and chords are played on the lesson keyboard. The ladder shows pitch as height, so a wider distance is a taller gap; the highlighted rung is home and lit rungs are sounding now. The waves show the same notes as movement of the air.',
+    'Each lesson lets you hear an idea, guess, change it yourself and learn its words, then asks you to play it with fewer and fewer hints. In the last step you play a phrase of your own; a phrase you keep appears in the Lab under From lessons.'],
+    see: ['academy.method', 'academy.keyboard', 'lab.kept']},
   'academy.legend': {title: 'Marks', text: ['What each mark on the lesson keyboard means.']},
   'academy.tonal-axis': {title: 'Tonal Axis', text: ['The lesson’s notes on one pitch line, drawn from the same state as the keyboard.']},
   'academy.status': {title: 'Lesson status', text: ['What the lesson heard you play, and what comes next.']},
@@ -580,7 +581,7 @@ export const TARGETS = Object.freeze([
   ['.masters-empty [data-action=studio-open]', 'masters.review'],
   ['[data-ac=practise], [data-ac=practise-due]', 'academy.practise'],
   ['[data-ac=continue-path]', 'academy.path'],
-  ['[data-ac-grid]', 'academy.counting'],
+  ['[data-ac-pictures], .ps-figure, [data-ac-phrase], [data-ac-controls], [data-ac-terms], [data-ac=shape], [data-ac=keep], [data-ac=play-phrase], [data-ac=clear-phrase], [data-ac=play-picture]', 'academy.keys'],
   ['#nav-toggle', 'header.nav'],
   ['#nav [data-value=Projects]', 'destination.projects'],
   ['#nav [data-value=Studio]', 'destination.studio'],

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {countMarks, countOf, ringRadius, stepAt} from './beat-maker-model.js';
+import {positionOf, gridOf} from './musical-time.js';
 import {RADIUS, fixed, polar} from './rhythm-surface.js';
 
 export const TIME_WINDOW_SECONDS = 6;
@@ -12,7 +13,7 @@ const laneY = i => ROW.top + (i + 0.5) * ROW.lane;
 const heightOf = rings => ROW.top + rings.length * ROW.lane + ROW.bottom;
 
 const TERM_PLACES = Object.freeze({
-  bar: [0, 1], beat: [0, 0.25], eighths: [0.25, 0.375], triplets: [0.5, 0.5 + 1 / 12], sixteenths: [0.75, 0.8125], downbeat: [0], backbeat: [0.25], 'on the beat': [0], 'off the beat': [0.625], 'meeting point': [0],
+  bar: [0, 1], beat: [0, 0.25], eighths: [0.25, 0.375], triplets: [0.5, 0.5 + 1 / 12], sixteenths: [0.75, 0.8125], downbeat: [0], backbeat: [0.25], e: [0.3125], and: [0.375], a: [0.4375], 'on the beat': [0], 'off the beat': [0.625], 'meeting point': [0],
 });
 function termMarkup(term) {
   const place = TERM_PLACES[term];
@@ -23,17 +24,25 @@ function termMarkup(term) {
 }
 const laneNames = rings => rings.map((part, i) => `<text class="rp-name" x="4" y="${laneY(i)}">${escape(part.kind.label)}</text>`).join('');
 
-export function rowPicture({cycle, rings, labels = [], label = 'One bar from left to right'}) {
+const finest = rings => rings.reduce((best, part, i) => (part.ring.steps > rings[best].ring.steps ? i : best), 0);
+function countMarkup(rings) {
+  const {steps} = rings[finest(rings)].ring, grid = gridOf({steps, countsPerBar: 4});
+  return Array.from({length: steps}, (_, i) => positionOf(grid, i)).map(({label, onBeat, spoken}, i) =>
+    `<text class="rp-count${onBeat ? ' on-beat' : ''}" data-rp-count="${i + 1}" data-spoken="${escape(spoken || '')}" x="${fixed(xAt(i / steps))}" y="${ROW.top - 13}">${escape(label)}</text>`).join('');
+}
+export const countsPicture = ({cycle, rings, labels}) => rowPicture({cycle, rings, labels, counts: true, label: 'One bar, counted step by step'});
+
+export function rowPicture({cycle, rings, labels = [], counts = false, label = 'One bar from left to right'}) {
   const height = heightOf(rings), bottom = height - ROW.bottom;
-  const beats = countMarks(cycle).map(m => `<line class="beat-mark${m.bar ? ' bar' : ''}" x1="${fixed(xAt(m.fraction))}" y1="${ROW.top - 6}" x2="${fixed(xAt(m.fraction))}" y2="${bottom}"/><text class="beat-mark-label" x="${fixed(xAt(m.fraction))}" y="${ROW.top - 13}">${escape(m.label)}</text>`).join('');
+  const beats = countMarks(cycle).map(m => `<line class="beat-mark${m.bar ? ' bar' : ''}" x1="${fixed(xAt(m.fraction))}" y1="${ROW.top - 6}" x2="${fixed(xAt(m.fraction))}" y2="${bottom}"/>${counts ? '' : `<text class="beat-mark-label" x="${fixed(xAt(m.fraction))}" y="${ROW.top - 13}">${escape(m.label)}</text>`}`).join('');
   const lanes = rings.map((part, i) => {
     const r = part.ring, size = Math.max(3.5, Math.min(9, SPAN / r.steps * 0.3));
     const steps = r.cells.map((cell, s) => `<g class="beat-step" data-cell="${cell}" data-ring="${i}" data-step="${s}"><rect class="beat-hit-area" x="${fixed(xAt(s / r.steps) - Math.min(15, SPAN / r.steps / 2))}" y="${laneY(i) - ROW.lane / 2}" width="${fixed(Math.min(30, SPAN / r.steps))}" height="${ROW.lane}"/>
       <circle class="beat-dot${countOf(r.steps, cycle, s).onCount ? ' on-count' : ''}" cx="${fixed(xAt(s / r.steps))}" cy="${laneY(i)}" r="${fixed(size)}"/></g>`).join('');
     return `<g class="beat-ring current tag-${r.colour || 'grey'}${r.muted ? ' muted' : ''}"><line class="beat-track rp-lane" x1="${xAt(0)}" y1="${laneY(i)}" x2="${xAt(1)}" y2="${laneY(i)}"/>${steps}</g>`;
   }).join('');
-  return `<figure class="sp-figure rp-figure" data-rp="row"><svg class="sp-svg" data-rp-row viewBox="0 0 ${ROW.width} ${height}" role="img" aria-label="${escape(label)}">
-    ${labels.map(termMarkup).join('')}${beats}${laneNames(rings)}${lanes}
+  return `<figure class="sp-figure rp-figure" data-rp="${counts ? 'counts' : 'row'}"><svg class="sp-svg" data-rp-row viewBox="0 0 ${ROW.width} ${height}" role="img" aria-label="${escape(label)}">
+    ${labels.map(termMarkup).join('')}${beats}${counts ? countMarkup(rings) : ''}${laneNames(rings)}${lanes}
     <line class="beat-playhead" data-rp-playhead visibility="hidden" x1="${ROW.left}" y1="${ROW.top - 6}" x2="${ROW.left}" y2="${bottom}"/></svg><figcaption>${escape(label)}</figcaption></figure>`;
 }
 

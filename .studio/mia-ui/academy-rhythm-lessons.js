@@ -122,6 +122,40 @@ const dividingTheBeat = {
   ],
 };
 
+const highOn = hits => ({parts: [FOUR, part('high', 16, hits, EDIT)]});
+const countingABar = {
+  format: RHYTHM_LESSON_FORMAT, id: 'counting-a-bar', version: 2, title: 'Counting a bar',
+  summary: 'Every place in a bar has a name you can say aloud. Then you can tell anyone exactly where a sound belongs.',
+  requires: ['dividing-the-beat'],
+  start: {tempo: 66, ...highOn([4, 6])},
+  texts: {
+    hear: 'The kick plays the four beats. The high block visits the second beat and then the places after it, one by one. Count quietly along with the words above the row.',
+    predict: 'Sixteen steps in the bar, four to each beat. Beat 2 is step 5. Which step is halfway between beat 2 and beat 3?',
+    reveal: 'Step 7. You say “and” there, written &. Musicians say the word and not the number, because it tells you at once how it feels.',
+    move: 'Press Play and count aloud: 1 e and a, 2 e and a. Then tap points until the high block plays on beat 2 and on the “and” of 2, and nowhere else.',
+    name: 'Four syllables for four places. You count every beat the same way.',
+    number: 'The beat itself: 1, 2, 3 or 4. When the bar is over, you start again at 1.',
+    e: 'The first quarter of the beat has passed.',
+    and: 'Halfway to the next beat, written &.',
+    a: 'The last place before the next beat. It pulls towards it.',
+    match: 'One high stroke hides in the bar. Hear the target, count along and put yours in the same place. The first target is visible, the second appears after you check, the third is for your ear alone.',
+    make: 'Choose a few places, say them aloud, then play them. If you can say it, you can usually play it.',
+    complete: 'Every step of a bar has a name: the number for the beat, then e, and, a. The Beat Maker uses the same words.',
+  },
+  steps: [
+    {id: 'sixteen-steps', kind: 'hear', title: 'Places inside a beat', explain: 'hear', pictures: ['ring', 'counts'],
+      play: [play('On beat 2', highOn([4])), play('On the e of 2', highOn([5])), play('On the and of 2', highOn([6])), play('On the a of 2', highOn([7]))]},
+    {id: 'halfway', kind: 'predict', title: 'Where is halfway?', explain: 'predict', reveal: 'reveal', pictures: ['row'], start: highOn([4]),
+      options: [{id: 'six', label: 'Step 6'}, {id: 'seven', label: 'Step 7'}, {id: 'eight', label: 'Step 8'}], answer: 'seven', play: [play('Beat 2 and halfway to 3', highOn([4, 6]))]},
+    {id: 'put-it-there', kind: 'move', title: 'Put it there', explain: 'move', pictures: ['ring', 'counts'], controls: ['strokes'], start: highOn([]), goal: {key: 'strokes', part: 1, hits: [4, 6]}},
+    {id: 'words', kind: 'name', title: 'Number, e, and, a', explain: 'name', pictures: ['counts'], start: highOn([4, 5, 6, 7]),
+      terms: [{term: 'number', text: 'number'}, {term: 'e', text: 'e'}, {term: 'and', text: 'and'}, {term: 'a', text: 'a'}]},
+    {id: 'which-count', kind: 'match', title: 'Where did it fall?', explain: 'match', pictures: ['ring', 'counts'], controls: ['strokes'], start: highOn([]),
+      targets: [{name: 'first place', see: 'shown', beat: highOn([6])}, {name: 'second place', see: 'after', beat: highOn([12])}, {name: 'third place', see: 'hidden', beat: highOn([7])}]},
+    {id: 'your-count', kind: 'make', title: 'Say it, play it', explain: 'make', pictures: ['ring', 'counts'], controls: ['strokes', 'tempo', 'sound'], names: ['Counted beat']},
+  ],
+};
+
 const offHat = hits => ({parts: [FOUR, part('hat', 8, hits, EDIT)]});
 const offTheBeat = {
   format: RHYTHM_LESSON_FORMAT, id: 'off-the-beat', version: 1, title: 'Off the beat',
@@ -230,4 +264,4 @@ const twoAgainstEachOther = {
   ],
 };
 
-export const RHYTHM_LESSONS = Object.freeze([pulseAndTempo, kickSnareHat, dividingTheBeat, offTheBeat, evenAndUneven, twoAgainstEachOther]);
+export const RHYTHM_LESSONS = Object.freeze([pulseAndTempo, kickSnareHat, dividingTheBeat, countingABar, offTheBeat, evenAndUneven, twoAgainstEachOther]);

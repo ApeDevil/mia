@@ -6,7 +6,7 @@ import {DEFAULT_SETTINGS, FALLBACK_SCALES, mapLayout, noteName} from '../../mia-
 import {LYNX_V4} from '../../mia-ui/lynx-v4-layout.js';
 import {splitLayout} from './keyboard-fixtures.mjs';
 import {LESSONS} from '../../mia-ui/academy-lessons.js';
-import {validateLesson, lessonSettings, startLesson, step, expected, currentStep} from '../../mia-ui/academy-model.js';
+import {continues, validateLesson, lessonSettings, startLesson, step, expected, currentStep} from '../../mia-ui/academy-model.js';
 import {tonalAxis, tonalAxisView, focusText, placeOnAxis, intervalName, scaleDegree, degreeLabel, scaleGaps, OCTAVE} from '../../mia-ui/tonal-axis.js';
 
 const json = process.argv.includes('--json');
@@ -137,7 +137,7 @@ for (const [layoutName, layout] of [['LYNX v4', LYNX_V4], ['split', splitLayout(
         state = step(state, {type: 'press', key: part[0], held: part}).state;
         if (!state.stepDone) continue;
       }
-      state = step(state, {type: state.stepDone || ['listen', 'explore'].includes(state.kind) ? 'continue' : 'skip'}).state;
+      state = step(state, {type: continues(state) ? 'continue' : 'skip'}).state;
       if (!state.stepDone && ['by-ear', 'choose'].includes(state.kind)) state = {...state, stepDone: true};
     }
   }

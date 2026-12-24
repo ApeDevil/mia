@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Academy (#108) browser check on original synthetic material. Covers: the Academy destination without a project and
 // its modules loaded only on the first visit; the introductory lesson from listening through guided and unaided
-// reproduction to free play on the built-in LYNX v4 (keyboard codes) and by pointer on the diagram; demonstrated keys
+// reproduction to a phrase of one's own on the built-in LYNX v4 (keyboard codes) and by pointer on the diagram; demonstrated keys
 // lit in sync with the audition's own note starts and its signal at the demonstrated pitch; expected keys at each hint
 // level and played keys marked as matching or not, each with its own shape; wrong-note feedback; the by-ear round with
 // a revealed answer; a held chord named; musical-mode safety (off until a lesson starts, Ctrl shortcuts, Escape,
@@ -166,8 +166,8 @@ async function main() {
 
     // ---- Step 3 and 4: one note per finger, fading hints, played by pointer -------------------------------------
     await page.click(`${root} [data-ac="continue"]`);
-    await page.waitForSelector(`${root} [data-ac-step="four-fingers"]`);
-    await page.click(`${root} [data-ac="continue"]`);
+    await page.waitForSelector(`${root} [data-ac-step="next-finger"]`);
+    await probe('goto', 'fingers-up');
     await page.waitForSelector(`${root} [data-ac-step="fingers-up"]`);
     const ladder = ['Ri2', 'Rm2', 'Rr2', 'Rp2'];
     for (const id of ladder) await tap(id);
@@ -213,9 +213,9 @@ async function main() {
     state = await run();
     check('the by-ear round counts only unrevealed first tries', state.stepDone && state.firstTries === 5, JSON.stringify(state));
 
-    // ---- Step 6: explore, chord, safety --------------------------------------------------------------------------
+    // ---- Step 8: a phrase, chord, safety --------------------------------------------------------------------------
     await page.click(`${root} [data-ac="continue"]`);
-    await page.waitForSelector(`${root} [data-ac-step="play-freely"]`);
+    await page.waitForSelector(`${root} [data-ac-step="your-phrase"]`);
     check('keys outside the step are dimmed', /\bac-quiet\b/.test(await keyClass('Li2')) && !/\bac-quiet\b/.test(await keyClass('Ri2')));
     for (const id of ['Ri2', 'Rm2', 'Rr2']) await page.keyboard.down(codeOf(id));
     check('a held chord is named', (await page.locator(`${root} [data-ac-chord]`).textContent()) === 'C');
@@ -227,7 +227,7 @@ async function main() {
     check('Escape leaves musical keys and releases notes', !(await page.evaluate(() => document.body.classList.contains('musical-keys'))) && (await probe('voices')) === 0);
     await page.keyboard.up(codeOf('Rr1'));
     await page.click(`${root} [data-ac="toggle"]`);
-    await shot('explore');
+    await shot('phrase');
     await page.click(`${root} [data-ac="continue"]`);
     await page.waitForSelector(`${root} [data-ac-step="complete"]`);
     progress = await page.evaluate(() => JSON.parse(localStorage.getItem('mia:academy-progress')));

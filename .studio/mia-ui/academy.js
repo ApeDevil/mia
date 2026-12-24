@@ -1,44 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The Academy (issues 108, 109, 110 and 111): learning music by ear on the artist's own keyboard, without a project. A lesson runs the
-// sound-first loop (listen, explanation, imitation with fading hints, finding by ear, free play) on the same playable
-// surface as Studio → Keyboard (keyboard-surface.js): the configured LYNX v4 layout, this browser's binding and
-// calibration, the effective LYNXtone mapping, the note lifecycle and the one audition host on the page's audio
-// context. The lesson model is academy-model.js; the lessons are data in academy-lessons.js.
-//
-// Three key states are drawn separately and each with its own shape as well as its colour: demonstrated (sounding in
-// a demonstration: a filled dot), expected (what to play now at the current hint: a dashed outline) and played (what
-// was pressed: a tick when it matched, a cross when it did not). A demonstration's lights and sound start in the same
-// callback from one schedule, so they cannot drift apart.
-//
-// Safety and cost: musical keys follow the Keyboard's rules (Escape leaves and releases everything; text fields and
-// Ctrl/Alt/Meta shortcuts keep working; focus loss, hiding the page and leaving the Academy release every note and
-// stop a demonstration or reading). A key press makes no request and writes nothing: the scale collection is read once
-// when the Academy first opens, and progress is written to this browser at the end of a step. The Academy never
-// opens, reads or edits a project, and never changes the Keyboard workspace's saved settings (it only reads this
-// browser's calibration of the keyboard, which describes the hardware).
-//
-// Adaptive practice (issue 111, academy-practice.js): every imitate, by-ear and choose step finished in a lesson is
-// guided practice of one item (finding keys, playing what you hear, naming what you hear). Practice runs a short
-// session of due items as a lesson through the same runner, in a new key once an item has been recalled on an earlier
-// day, and records each check once. The record stays in this browser with the lesson progress; it can be exported to
-// a file, imported from one, and cleared, each replacement asked first.
 import {escape, icon, preference, remember} from '/ui.js';
 import {FALLBACK_SCALES, createNoteState, noteName, chordName, validateLayout, codeLabel} from '/keyboard-model.js';
 import {LYNX_V4} from '/lynx-v4-layout.js';
 import {bindLayout, musicalKey, keyDiagram, handTonic, playableKeys, paintTonalAxis} from '/keyboard-surface.js';
 import {createAudition} from '/keyboard-audition.js';
 import {validateLesson, lessonSettings, startLesson, remapLesson, step as advance, currentStep, expected, unreachable, demonstration,
-  targetDemonstration, question, replayShows, readProgress, recordStep, recordComplete, resumeIndex, today, placeText} from '/academy-model.js';
+  targetDemonstration, question, replayShows, pictureSeen, continues, nextName, PRACTISED, readProgress, recordStep, recordComplete, resumeIndex, today, placeText} from '/academy-model.js';
 import {LESSONS} from '/academy-lessons.js';
 import {STAGES, LESSON_PATH, placeOf, lessonAfter, firstUnfinished} from '/academy-path.js';
 import {createSoundLessons} from '/academy-sound.js';
 import {createRhythmLessons} from '/academy-rhythm.js';
 import {createPieceLessons} from '/academy-piece.js';
-import {gridOf, positionOf} from '/musical-time.js';
+import {controlOf, describe, soundingOf} from '/pitch-shape.js';
+import {SHAPE_PICTURE_MARKUP, phrasePicture} from '/pitch-shape-pictures.js';
+import {PHRASE_LIMITS, finishedPhrase, recordLift, recordPress, startRecording} from '/lesson-phrase.js';
+import {KEPT_PHRASES} from '/kept-phrases.js';
 import {SKILLS, SKILL_LABELS, catalogue, itemId, readSkills, recordGuided, recordCheck, outcomeOf, status, isDue, summary, weakest,
   planSession, helpSession, sessionLesson, exportProgress, importProgress, PRACTICE_ID} from '/academy-practice.js';
 
-const KIND_LABELS = {listen: 'Listen', imitate: 'Play it', 'by-ear': 'Find it by ear', 'by-name': 'Find it by name', choose: 'Which one?', explore: 'Explore'};
+const KIND_LABELS = {listen: 'Listen', predict: 'Guess first', move: 'Try it', name: 'Words', imitate: 'Play it', 'by-ear': 'Find it by ear', 'by-name': 'Find it by name', choose: 'Which one?', make: 'Make your own'};
+const BUTTON_CHOICES = 4;
 const kindOf = step => (step.kind === 'by-ear' && step.cue === 'name' ? 'by-name' : step.kind);
 const HANDS = hands => (hands.length > 1 ? 'both hands' : `${hands[0]} hand`);
 const HINT_LABELS = {all: 'Hint: the keys to play are outlined.', first: 'Hint: only the first key is outlined.', hand: 'Hint: the finger is named, no key is outlined.', none: 'No hint: play it from memory.'};
@@ -80,7 +61,7 @@ export function createAcademy({op}) {
   // The running demonstration: its timers, the notes it sounds and the switches it lights; demoLog keeps the last
   // schedule as played (context time at each start) for checks.
   let demo = null, demoLog = [], demoCount = 0, askTimer = null;
-  let speaking = false, lastAxis = null;
+  let speaking = false, lastAxis = null, recording = startRecording();
   const now = () => performance.now();
 
   const calibration = () => (preference('keyboard-calibration', {}) || {})[layout.id] || {};
@@ -118,6 +99,7 @@ export function createAcademy({op}) {
   function release() {
     stopDemo();
     stopSpeech();
+    for (const note of notes.held) recording = recordLift(recording, {key: note.key, at: now() / 1000});
     const count = notes.panic(now());
     pressed.clear(); marks.clear();
     audition.allOff();
@@ -149,6 +131,7 @@ export function createAcademy({op}) {
     if (demo) stopDemo();                         // playing interrupts a demonstration
     notes.press(source, action.key, VELOCITY, at);
     pressed.set(source, id);
+    if (run?.kind === 'make' && !run.complete) record(action.key, at);
     if (run && !run.complete) {
       const held = [...notes.held, ...notes.sustained].map(n => n.key);
       dispatch({type: 'press', key: action.key, held, switch: id});
@@ -158,11 +141,17 @@ export function createAcademy({op}) {
     paintKeys();
   }
   function lift(source, at) {
-    const id = pressed.get(source);
+    const id = pressed.get(source), key = mapped.actions.get(id)?.key;
     notes.release(source, at);
     pressed.delete(source);
     if (![...pressed.values()].includes(id)) marks.delete(id);
+    if (run?.kind === 'make' && !run.complete) { recording = recordLift(recording, {key, at: at / 1000}); paintPhrase(); }
     paintKeys();
+  }
+  function record(key, at) {
+    const before = recording;
+    recording = recordPress(recording, {key, at: at / 1000, velocity: VELOCITY});
+    if (recording === before) message = `A phrase holds ${PHRASE_LIMITS.notes} notes or ${PHRASE_LIMITS.seconds} seconds. Keep it or start over.`;
   }
   const onBlur = () => { if (notes.held.length || demo || speaking) { release(); message = 'Focus left the page: all notes were released.'; paintStatus(); } };
   const onVisibility = () => { if (document.hidden) onBlur(); };
@@ -195,8 +184,7 @@ export function createAcademy({op}) {
         for (const note of started) { audition.on(note); current.sounding.set(note.id, note); }
         if (show) for (const id of event.switches) current.lit.set(id, (current.lit.get(id) || 0) + 1);
         current.log.push({at: audition.context.currentTime, keys: event.keys, switches: show ? event.switches : [], lit: show ? [...current.lit.keys()] : []});
-        current.step = gridStepAt(event.at);
-        paintKeys(); paintGrid();
+        paintKeys();
         current.timers.push(setTimeout(() => {
           if (demo !== current) return;
           for (const note of started) { audition.off(note); current.sounding.delete(note.id); }
@@ -206,18 +194,17 @@ export function createAcademy({op}) {
       }, (event.at + lead) * 1000));
     });
     const length = Math.max(...schedule.map(e => e.end));
-    current.timers.push(setTimeout(() => { if (demo !== current) return; stopDemo(); onEnd?.(); paintRunner(); }, (length + lead) * 1000 + 60));
-    paintRunner();
+    current.timers.push(setTimeout(() => { if (demo !== current) return; stopDemo(); onEnd?.(); }, (length + lead) * 1000 + 60));
+    paintStatus();
   }
   function stopDemo() {
     if (!demo) return;
     const current = demo;
     demo = null;
-    paintGrid();
     for (const timer of current.timers) clearTimeout(timer);
     for (const note of current.sounding.values()) audition.off(note);
     current.lit.clear();
-    if (container) { paintKeys(); paintRunner(); }
+    if (container) paintKeys();
   }
 
   // ---- Reading aloud: only voices that run on this device ------------------------------------------------------
@@ -240,6 +227,74 @@ export function createAcademy({op}) {
     if (!speaking) return;
     speaking = false;
     globalThis.speechSynthesis?.cancel();
+    paintRunner();
+  }
+
+  // ---- The pitch picture ---------------------------------------------------------------------------------------
+  const homeKey = picture => 12 * (settings[picture.from] + 1) + settings.root;
+  function switchOf(key, hand) {
+    const found = [...mapped.actions].filter(([, action]) => action.type === 'note' && action.key === key);
+    return (found.find(([, action]) => action.hand === hand) || found[0])?.[0];
+  }
+  function playPicture() {
+    const picture = pictureSeen(run), home = homeKey(picture), beat = 60 / lesson.tempo;
+    playDemo(soundingOf(picture.shape).map(({tones, at, beats, velocity}) => {
+      const keys = tones.map(tone => home + tone).filter(key => key < 128);
+      return {at: at * beat, end: (at + beats) * beat, keys, switches: keys.map(key => switchOf(key, picture.from)).filter(Boolean), velocity};
+    }));
+  }
+  function picturesMarkup() {
+    const picture = run && pictureSeen(run);
+    if (!picture) return '';
+    const labels = (currentStep(run).terms || []).map(t => t.term);
+    return picture.kinds.map(kind => `<div class="as-picture" data-ac-picture="${kind}">${SHAPE_PICTURE_MARKUP[kind](picture.shape, {root: settings.root, labels})}</div>`).join('');
+  }
+  function paintPictures() {
+    const host = container?.querySelector('[data-ac-pictures]');
+    if (host && run) { host.innerHTML = picturesMarkup(); paintSounding(); }
+  }
+  function paintSounding() {
+    const host = container?.querySelector('[data-ac-pictures]'), picture = host && run && !run.complete ? pictureSeen(run) : null;
+    if (!picture) return;
+    const home = homeKey(picture), keys = [...(demo?.show ? demo.sounding.values() : []), ...notes.held].map(note => note.key - home);
+    for (const node of host.querySelectorAll('[data-ps-tone], [data-ps-rung], [data-ps-wave]')) node.classList.toggle('now', keys.includes(Number(node.dataset.psTone ?? node.dataset.psRung ?? node.dataset.psWave)));
+  }
+  function controlMarkup(key) {
+    const {label, values, format} = controlOf(run.shape, key), value = run.shape[key], text = value === null ? '' : format(value);
+    if (values.length <= BUTTON_CHOICES) return `<div class="as-choice" role="group" aria-label="${escape(label)}"><span class="as-control-name">${escape(label)}</span>
+      ${values.map((v, i) => `<button type="button" data-ac="shape" data-control="${key}" data-value="${i}" aria-pressed="${v === value}">${escape(format(v))}</button>`).join('')}</div>`;
+    return `<label class="as-control"><span class="as-control-name">${escape(label)}</span>
+      <input type="range" min="0" max="${values.length - 1}" step="1" value="${values.indexOf(value)}" data-ac-control="${key}" aria-valuetext="${escape(text)}"><output>${escape(text)}</output></label>`;
+  }
+  function setShape(key, index) {
+    const {values, format} = controlOf(run.shape, key), before = run;
+    const result = advance(run, {type: 'set', key, value: values[index]});
+    run = result.state;
+    if (run.shape === before.shape) return;
+    for (const effect of result.effects) feedback = {tone: effect.tone, text: effect.text};
+    const input = container.querySelector(`[data-ac-control="${key}"]`);
+    if (input) { input.setAttribute('aria-valuetext', format(run.shape[key])); input.parentElement.querySelector('output').textContent = format(run.shape[key]); }
+    for (const node of container.querySelectorAll(`[data-ac=shape][data-control="${key}"]`)) node.setAttribute('aria-pressed', String(Number(node.dataset.value) === index));
+    container.querySelector('[data-ac-shape-words]').textContent = describe(run.shape);
+    paintPictures(); paintFeedback();
+    if (run.stepDone !== before.stepDone) container.querySelector('[data-ac-actions]').innerHTML = actionsMarkup();
+    playPicture();
+  }
+
+  // ---- The learner's own phrase --------------------------------------------------------------------------------
+  const phrase = () => finishedPhrase(recording);
+  const phraseMarkup = () => (phrase().notes.length ? phrasePicture(phrase()) : '<p class="quiet" data-ac-phrase-empty>Play something: it appears here</p>');
+  function paintPhrase() {
+    const host = container?.querySelector('[data-ac-phrase]');
+    if (!host) return;
+    host.innerHTML = phraseMarkup();
+    for (const node of container.querySelectorAll('[data-ac=play-phrase], [data-ac=clear-phrase], [data-ac=keep]')) node.disabled = !phrase().notes.length;
+  }
+  const playPhrase = () => playDemo(phrase().notes.map(({key, at, seconds, velocity}) => ({at, end: at + seconds, keys: [key], switches: [switchOf(key, 'right')].filter(Boolean), velocity})));
+  const keptPhrases = () => KEPT_PHRASES.read(preference(KEPT_PHRASES.preference, null));
+  function keepPhrase(entry) {
+    try { remember(KEPT_PHRASES.preference, KEPT_PHRASES.keep(keptPhrases(), entry, day())); }
+    catch (error) { feedback = {tone: 'miss', text: error.message}; }
   }
 
   // ---- Lessons -------------------------------------------------------------------------------------------------
@@ -263,6 +318,7 @@ export function createAcademy({op}) {
     settings = {...lessonSettings(lesson), dynamics: 3};
     remap();
     run = begin(index, Date.now() >>> 0);
+    recording = startRecording();
     remap();
     feedback = {tone: 'info', text: run.index ? `Continuing at step ${run.index + 1} of ${lesson.steps.length}.` : ''};
     if (!enabled) enable();
@@ -292,6 +348,7 @@ export function createAcademy({op}) {
     run = result.state;
     for (const effect of result.effects) {
       if (effect.type === 'feedback') feedback = {tone: effect.tone, text: effect.text};
+      if (effect.type === 'keep') keepPhrase(effect.entry);
       if (effect.type === 'step-done' && practice) {
         // A practice check is recorded once: practising a step again afterwards is extra practice, not a second check.
         const planned = practice.planned[before];
@@ -312,7 +369,9 @@ export function createAcademy({op}) {
     if (run.index !== before) {
       // A step in another key: every note ends before the surface plays in the new mapping.
       if (run.settings.root !== settings.root || run.settings.scale !== settings.scale || run.settings.lowerRow !== settings.lowerRow) release();
-      stopDemo(); stopSpeech(); marks.clear(); feedback = {tone: 'info', text: ''}; draw(); return;
+      stopDemo(); stopSpeech(); marks.clear(); recording = startRecording(); feedback = {tone: 'info', text: ''}; draw();
+      container?.querySelector('[data-ac-step] h2')?.focus({preventScroll: true});
+      return;
     }
     // An answer that moved to the next question plays it after a short pause (the last press is still heard). A
     // question by name needs no playing: its name is shown at once.
@@ -333,7 +392,7 @@ export function createAcademy({op}) {
   function listen() {
     if (!run) return;
     const s = currentStep(run);
-    if (run.kind === 'listen') { playDemo(run.demo.schedule, {onEnd: () => dispatch({type: 'demo-played'})}); return; }
+    if (run.demo) { playDemo(run.demo.schedule, {onEnd: () => dispatch({type: 'demo-played'})}); return; }
     if (run.kind === 'imitate') {
       // Hearing the target again lights its keys only while the hint still shows keys (replayShows).
       const show = replayShows(run);
@@ -367,7 +426,7 @@ export function createAcademy({op}) {
     if (!container) return;
     const want = run ? expected(run) : {switches: []};
     const shown = new Set(want.switches), lit = demo?.lit || new Map();
-    const allowed = run?.kind === 'explore' ? new Set(run.allowed) : null;
+    const allowed = run?.kind === 'make' ? new Set(run.allowed) : null;
     for (const node of container.querySelectorAll('[data-ac-surface] [data-kb-key]')) {
       const id = node.dataset.kbKey, mark = marks.get(id);
       node.classList.toggle('ac-demo', lit.has(id));
@@ -378,6 +437,7 @@ export function createAcademy({op}) {
       node.classList.toggle('ac-quiet', Boolean(allowed && mapped.actions.get(id)?.type === 'note' && !allowed.has(id)));
     }
     paintAxis(want.switches);
+    paintSounding();
     paintStatus();
   }
   const axisHand = () => {
@@ -386,7 +446,7 @@ export function createAcademy({op}) {
     return s?.hand || s?.target?.hand || (hands.includes('right') ? 'right' : hands[0]);
   };
   const answerCuesShown = () => !run || run.complete || run.stepDone
-    || (['by-ear', 'choose'].includes(run.kind) ? run.revealed : run.kind !== 'imitate' || run.hint < 2);
+    || (['by-ear', 'choose'].includes(run.kind) ? run.revealed : run.kind === 'predict' ? run.chosen !== null : run.kind !== 'imitate' || run.hint < 2);
   function axisStates(expectedSwitches) {
     const played = {match: [], miss: [], played: []};
     for (const note of notes.held) played[marks.get(pressed.get(note.source)) || 'played'].push(note.key);
@@ -450,7 +510,7 @@ export function createAcademy({op}) {
       <p class="quiet"><span class="badge ${record?.completed ? 'good' : ''}" data-ac-lesson-state>${escape(state)}</span> ${l.steps.length} steps · ${escape(note)}${earlier && !record ? ` · earlier progress is from version ${earlier.version}` : ''}</p></div>
       <div class="tools">${action}</div></li>`;
   }
-  const STAGE_DOCS = {sound: 'academy.sound', rhythm: 'academy.rhythm', melody: 'academy.piece', piece: 'academy.piece', 'deeper-rhythm': 'academy.rhythm'};
+  const STAGE_DOCS = {sound: 'academy.sound', rhythm: 'academy.rhythm', melody: 'academy.piece', hands: 'academy.keys', intervals: 'academy.keys', chords: 'academy.keys', piece: 'academy.piece', 'deeper-rhythm': 'academy.rhythm'};
   const plannedView = titles => (titles.length ? `<p class="ac-planned quiet" data-ac-planned><span class="badge">Not written yet</span> ${titles.map(escape).join(' · ')}</p>` : '');
   function stageView(stage, index, next) {
     const rows = LESSON_PATH.filter(place => place.stage === stage.id);
@@ -475,7 +535,7 @@ export function createAcademy({op}) {
   function practiceDoneView() {
     const rows = practice.planned.map((p, n) => {
       const o = practice.outcomes[n], r = skills[p.item.id];
-      const result = !o ? 'Not done' : o.skipped ? 'Skipped: not playable on this keyboard' : o.help ? 'Done with help'
+      const result = !o ? 'Not done' : o.skipped ? 'Skipped' : o.help ? 'Done with help'
         : o.ok ? (o.of ? `Done: ${o.got} of ${o.of} on the first try` : 'Done from memory') : (o.of ? `Not yet: ${o.got} of ${o.of} on the first try` : 'Not yet from memory');
       return `<li data-ac-practice-result="${escape(p.item.id)}" data-ok="${o?.ok ? 'yes' : 'no'}"><strong>${escape(p.item.step.title || p.item.lesson.title)}</strong>
         <span class="quiet">${escape(p.item.lesson.title)} · ${escape(SKILL_LABELS[p.item.skill])}${p.root !== p.item.root ? ` · in ${escape(ROOT_NAMES[p.root])}` : ''}</span>
@@ -526,24 +586,50 @@ export function createAcademy({op}) {
       ${STAGES.map((stage, index) => stageView(stage, index, next)).join('')}
       ${practicePanel()}</section>`;
   }
+  const optionsMarkup = (s, stateOf, disabled) => `<div class="tools ac-options" role="group" aria-label="Your answer">${s.options.map(o =>
+    `<button type="button" class="ac-option ${stateOf(o)}" data-ac="answer" data-value="${escape(o.id)}"${disabled ? ' disabled' : ''} aria-pressed="${run.chosen === o.id}">${escape(o.label)}</button>`).join('')}</div>`;
+  const PLAIN_BODIES = {
+    predict: s => `${optionsMarkup(s, o => (run.chosen === null ? '' : o.id === s.answer ? 'good' : o.id === run.chosen ? 'miss' : ''), run.chosen !== null)}
+      ${run.chosen === null ? '' : `<p class="ac-explain" data-ac-reveal>${escape(lesson.texts[s.reveal])}</p>`}`,
+    name: s => `<dl class="as-terms" data-ac-terms>${s.terms.map(t => `<div><dt>${escape(t.term)}</dt><dd>${escape(lesson.texts[t.text])}</dd></div>`).join('')}</dl>`,
+    move: s => `<div class="as-controls" data-ac-controls>${s.controls.map(controlMarkup).join('')}</div><p class="quiet" aria-live="polite" data-ac-shape-words>${escape(describe(run.shape))}</p>`,
+    make: () => `<div class="ac-phrase" data-ac-phrase>${phraseMarkup()}</div>
+      <div class="tools as-keep"><label>Name <input type="text" maxlength="40" data-ac-keep-name value="${escape(nextName(run))}"></label>
+      ${button('keep', 'Keep this phrase', 'keep', {cls: 'primary', disabled: !phrase().notes.length})}<span class="quiet" data-ac-kept>${run.kept.length ? `Kept: ${escape(run.kept.join(', '))}` : ''}</span></div>`,
+  };
+  const PLAIN_ACTIONS = {
+    listen: blocked => button('play', run.heard ? 'Listen again' : 'Listen', 'listen', {cls: run.heard ? '' : 'primary', disabled: blocked}),
+    predict: blocked => (run.chosen === null ? '' : button('play', 'Listen again', 'listen', {disabled: blocked})),
+    name: () => (pictureSeen(run) ? button('play', 'Hear it', 'play-picture') : ''),
+    move: () => button('play', 'Hear it', 'play-picture'),
+    make: () => `${button('play', 'Play it back', 'play-phrase', {disabled: !phrase().notes.length})}${button('restart', 'Start over', 'clear-phrase', {disabled: !phrase().notes.length})}`,
+  };
+  function actionsMarkup(actions = PLAIN_ACTIONS[run.kind](Boolean(unreachable(run).length))) {
+    const voice = localVoice(), blocked = unreachable(run).length, ready = continues(run) && !(blocked && !run.stepDone), last = run.index + 1 >= lesson.steps.length;
+    return `${actions}
+        ${voice ? button(speaking ? 'stop' : 'spoken', speaking ? 'Stop reading' : 'Read aloud', speaking ? 'stop-speech' : 'speak', {title: `Read the explanation with ${voice.name}, a voice on this device`}) : ''}
+        ${button('end', last ? 'Finish lesson' : 'Continue', 'continue', {cls: ready ? 'primary' : '', disabled: !ready})}
+        ${ready ? '' : button('end', 'Skip this step', 'skip')}
+        ${button('close', 'Leave lesson', 'leave')}`;
+  }
+  function completeView() {
+    const after = lessonAfter(lesson.id)?.id, kept = KEPT_PHRASES.itemsOf(keptPhrases()).filter(item => item.origin.lesson === lesson.id);
+    return `<section class="surface ac-step" data-ac-step="complete" aria-label="Lesson complete"><p class="eyebrow">${escape(labelOf(lesson.id))}</p><h2 tabindex="-1">Lesson complete</h2>
+        <p class="ac-explain" data-ac-complete-text>${escape(lesson.texts.complete || '')}</p>
+        ${kept.length ? `<p data-ac-complete-kept>Kept from this lesson: ${kept.map(item => escape(item.name)).join(', ')}. You will find it in the Lab, under From lessons.</p>` : ''}
+        <p class="quiet">The playing and listening steps come back in Practice from tomorrow.</p>
+        <div class="tools">${after ? button('end', `Next: ${labelOf(after)}`, 'next-lesson', {value: after, cls: 'primary'}) : ''}${button('restart', 'Start again', 'restart', {value: lesson.id})}${button('close', 'Back to lessons', 'leave', {cls: after ? '' : 'primary'})}</div>
+        <p role="status" class="ac-feedback good" data-ac-feedback>${escape(feedback.text)}</p></section>`;
+  }
   function runnerView() {
+    if (run.complete) return practice ? practiceDoneView() : completeView();
     const s = currentStep(run), total = lesson.steps.length, blocked = unreachable(run);
     const want = expected(run);
     const nextKey = keyOf(want.next[0]);
     const unbound = want.switches.filter(id => !bound.has(id));
     const text = lesson.texts[s.explain];
     let actions = '', status = '';
-    const voice = localVoice();
-    if (run.complete && practice) return practiceDoneView();
-    if (run.complete) {
-      const after = lessonAfter(lesson.id)?.id;
-      return `<section class="surface ac-step" data-ac-step="complete" aria-label="Lesson complete"><p class="eyebrow">${escape(labelOf(lesson.id))}</p><h2 tabindex="-1">Lesson complete</h2>
-        <p data-ac-complete-text>${escape(lesson.texts.complete || 'Come back to it on another day: finding it again after a break is what makes it stay.')}</p>
-        <div class="tools">${after ? button('end', `Next: ${labelOf(after)}`, 'next-lesson', {value: after, cls: 'primary'}) : ''}${button('restart', 'Start again', 'restart', {value: lesson.id})}${button('close', 'Back to lessons', 'leave', {cls: after ? '' : 'primary'})}</div>
-        <p role="status" class="ac-feedback good" data-ac-feedback>${escape(feedback.text)}</p></section>`;
-    }
-    if (run.kind === 'listen') actions = button('play', run.heard ? 'Listen again' : 'Listen', 'listen', {cls: run.heard ? '' : 'primary', disabled: Boolean(blocked.length)});
-    const again = run.stepDone && ['imitate', 'by-ear', 'choose'].includes(run.kind) ? button('restart', 'Practise again', 'again', {title: 'Repeat this step from its start; the lesson waits'}) : '';
+    const again = run.stepDone && PRACTISED.includes(run.kind) ? button('restart', 'Practise again', 'again', {title: 'Repeat this step from its start; the lesson waits'}) : '';
     if (run.kind === 'imitate') {
       actions = `${button('play', 'Hear it', 'listen', {disabled: Boolean(blocked.length), title: replayShows(run) ? 'Play it again with its keys lit' : 'Play it again; no key is lit at this hint level'})}${again}`;
       status = `<p class="ac-hint" data-ac-hint="${escape(want.hint || '')}">${escape(HINT_LABELS[want.hint] || '')}${want.hint === 'hand' && nextKey ? ` Next: <strong>${escape(placeText(nextKey))}</strong>.` : ''}</p>
@@ -562,17 +648,13 @@ export function createAcademy({op}) {
         ${MATCH_TEXT[run.target?.match] ? `<p class="quiet" data-ac-match="${escape(run.target.match)}">${escape(MATCH_TEXT[run.target.match])}</p>` : ''}`;
     }
     if (run.kind === 'choose') {
-      const options = run.stepDone ? '' : `<div class="tools ac-options" role="group" aria-label="Your answer">${s.options.map(o => {
-        const state = run.chosen === o.id ? (o.id === run.answer ? 'good' : 'miss') : run.revealed && o.id === run.answer ? 'answer' : '';
-        return `<button type="button" class="ac-option ${state}" data-ac="answer" data-value="${escape(o.id)}"${!run.asked || blocked.length ? ' disabled' : ''} aria-pressed="${run.chosen === o.id}">${escape(o.label)}</button>`;
-      }).join('')}</div>`;
+      const options = run.stepDone ? '' : optionsMarkup(s, o => (run.chosen === o.id ? (o.id === run.answer ? 'good' : 'miss') : run.revealed && o.id === run.answer ? 'answer' : ''), !run.asked || blocked.length);
       actions = `${button('play', run.asked || run.question ? 'Play it again' : 'Play it', 'ask', {cls: run.asked ? '' : 'primary', disabled: run.stepDone || Boolean(blocked.length)})}
         ${run.stepDone ? '' : button('preview', 'Show the answer', 'reveal', {disabled: !run.asked || run.revealed || run.tries < 1})}${again}`;
       status = `${options}<p class="quiet" data-ac-question>${run.stepDone ? `${s.count} of ${s.count}` : `Question ${run.question + 1} of ${s.count}`} · ${run.firstTries} recognised on the first try</p>`;
     }
-    if (run.kind === 'explore') status = '<p class="quiet">Hold several keys to hear them together; a chord is named below the keyboard.</p>';
-    const canContinue = run.stepDone || ['listen', 'explore'].includes(run.kind);
-    const last = run.index + 1 >= total;
+    if (PLAIN_BODIES[run.kind]) status = PLAIN_BODIES[run.kind](s);
+    const pictures = picturesMarkup();
     return `<section class="surface ac-step" data-ac-step="${escape(s.id)}" data-ac-kind="${escape(s.kind)}" aria-label="Lesson step">
       <p class="eyebrow">${escape(practice ? lesson.title : labelOf(lesson.id))} · step ${run.index + 1} of ${total} · ${escape(KIND_LABELS[kindOf(s)])}</p>
       <ol class="ac-steps" aria-hidden="true">${lesson.steps.map((x, i) => `<li class="${i < run.index ? 'done' : i === run.index ? 'current' : ''}"></li>`).join('')}</ol>
@@ -580,48 +662,15 @@ export function createAcademy({op}) {
       ${practice ? practiceLine(practice.planned[run.index]) : ''}
       ${s.tonal ? `<p class="quiet" data-ac-key>${icon('keys')} This step plays in ${escape(mapped.scale.name)} from ${escape(noteName(12 + settings.root, mapped.flats).replace(/\d+$/, ''))}.</p>` : ''}
       <p class="ac-explain" data-ac-explain>${escape(text)}</p>
-      ${s.grid ? gridMarkup(s) : ''}
       ${blocked.length ? `<p class="take-warning" data-ac-unreachable>${icon('warn')} This step cannot be played on this keyboard: ${escape(blocked.join('; '))}. Nothing else is played in its place.</p>` : ''}
       ${unbound.length ? `<p class="take-warning" data-ac-unbound>The outlined key sends no key this browser can read: click it in the diagram, or calibrate it in Studio → Keyboard.</p>` : ''}
       ${status}
-      <div class="tools ac-actions">${actions}
-        ${voice ? button(speaking ? 'stop' : 'spoken', speaking ? 'Stop reading' : 'Read aloud', speaking ? 'stop-speech' : 'speak', {title: `Read the explanation with ${voice.name}, a voice on this device`}) : ''}
-        ${blocked.length ? button('end', 'Skip this step', 'skip') : button('end', last ? 'Finish lesson' : 'Continue', 'continue', {cls: canContinue ? 'primary' : '', disabled: !canContinue})}
-        ${button('close', 'Leave lesson', 'leave')}</div>
-      ${voice ? '' : '<p class="quiet" data-ac-speech="unavailable">Reading aloud is not available: this browser offers no voice that runs on this device, and Mia does not send text elsewhere. The text above is the whole explanation.</p>'}
+      <div class="as-pictures" data-ac-pictures>${pictures}</div>
+      <div class="tools ac-actions" data-ac-actions>${actionsMarkup(PRACTISED.includes(run.kind) ? actions : undefined)}</div>
+      ${localVoice() ? '' : '<p class="quiet" data-ac-speech="unavailable">Reading aloud is not available: this browser offers no voice that runs on this device, and Mia does not send text elsewhere. The text above is the whole explanation.</p>'}
       <p role="status" aria-live="polite" class="ac-feedback ${escape(feedback.tone)}" data-ac-feedback>${escape(feedback.text)}</p></section>`;
   }
-  // ---- Step grid: Steps counted as the Beat Maker's Step inspector counts them --------------------------------
-  const gridSpec = step => ({steps: step.grid.steps, bars: step.grid.bars, countsPerBar: step.grid.meter[0], denominator: step.grid.meter[1]});
-  const quarterBeatsPerStep = step => step.grid.bars * step.grid.meter[0] * (4 / step.grid.meter[1]) / step.grid.steps;
-  function gridStepAt(seconds) {
-    const s = run && currentStep(run);
-    if (!s?.grid) return -1;
-    const at = seconds / (60 / lesson.tempo) / quarterBeatsPerStep(s), index = Math.round(at);
-    return Math.abs(at - index) < 1e-6 && index < s.grid.steps ? index : -1;
-  }
-  function gridMarkup(s) {
-    const g = gridOf(gridSpec(s)), per = quarterBeatsPerStep(s);
-    const sounding = s.kind === 'listen' ? new Set(s.play.map(e => e.at / per).filter(at => Math.abs(at - Math.round(at)) < 1e-6).map(Math.round)) : new Set();
-    const cells = Array.from({length: g.steps}, (_, i) => {
-      const p = positionOf(g, i), barStart = p.onBeat && p.beat === 1;
-      return `<li class="ac-grid-step${p.onBeat ? ' on-beat' : ''}${barStart ? ' bar-start' : ''}${sounding.has(i) ? ' sounding' : ''}${s.grid.show.includes(i + 1) ? ' shown' : ''}" data-ac-grid-step="${i + 1}" data-spoken="${escape(p.spoken || '')}" aria-label="${escape(`Step ${i + 1}: ${p.text.toLowerCase()}`)}">
-        <span class="ac-grid-number">${i + 1}</span><span class="ac-grid-count">${escape(p.label)}</span></li>`;
-    }).join('');
-    const shown = s.grid.show.map(n => {
-      const p = positionOf(g, n - 1);
-      return `<li data-ac-grid-show="${n}"><strong>Step ${n}</strong>: ${escape(`bar ${p.bar}, beat ${p.beat}. ${p.detail}.`)} ${p.spoken ? `Say “${escape(p.spoken)}”.` : 'No spoken count.'}</li>`;
-    }).join('');
-    const meter = `${s.grid.meter[0]}/${s.grid.meter[1]}`;
-    return `<figure class="ac-grid" data-ac-grid data-steps="${g.steps}">
-      <figcaption class="quiet">${escape(`${g.steps} steps over ${g.bars} bar${g.bars === 1 ? '' : 's'} of ${meter}${g.name ? `: ${g.name}` : ''}`)}</figcaption>
-      <ol class="ac-grid-steps" style="--steps:${g.steps}" role="list">${cells}</ol>
-      ${shown ? `<ul class="ac-grid-shown">${shown}</ul>` : ''}</figure>`;
-  }
-  function paintGrid() {
-    const lit = demo?.show !== false ? demo?.step ?? -1 : -1;
-    container?.querySelectorAll('[data-ac-grid-step]').forEach(node => node.classList.toggle('now', Number(node.dataset.acGridStep) === lit + 1));
-  }
+  function paintFeedback() { const host = container?.querySelector('[data-ac-feedback]'); if (host) { host.className = `ac-feedback ${feedback.tone}`; host.textContent = feedback.text; } }
   function paintRunner() {
     const host = container?.querySelector('[data-ac-runner]');
     if (!host) return;
@@ -629,7 +678,6 @@ export function createAcademy({op}) {
     host.innerHTML = run ? runnerView() : overview();
     if (focus) host.querySelector(`[data-ac="${CSS.escape(focus)}"]:not([disabled])`)?.focus({preventScroll: true});
     paintKeys();
-    paintGrid();
   }
   function draw() {
     if (!container) return;
@@ -659,7 +707,12 @@ export function createAcademy({op}) {
     if (action === 'listen') { listen(); return; }
     if (action === 'ask') { ask(); return; }
     if (action === 'reveal') { const events = question(run); dispatch({type: 'reveal'}); if (events) playDemo(demonstration(events, run.mapped, run.hand, lesson.tempo).schedule); return; }
-    if (action === 'answer') { if (demo) stopDemo(); dispatch({type: 'answer', answer: target.dataset.value}); return; }
+    if (action === 'answer') { if (demo) stopDemo(); dispatch({type: 'answer', answer: target.dataset.value}); if (run.kind === 'predict') listen(); return; }
+    if (action === 'shape') { setShape(target.dataset.control, Number(target.dataset.value)); return; }
+    if (action === 'play-picture') { playPicture(); return; }
+    if (action === 'play-phrase') { playPhrase(); return; }
+    if (action === 'clear-phrase') { release(); recording = startRecording(); paintPhrase(); return; }
+    if (action === 'keep') { dispatch({type: 'keep', name: container.querySelector('[data-ac-keep-name]')?.value, phrase: phrase()}); return; }
     if (action === 'again') { clearTimeout(askTimer); stopDemo(); dispatch({type: 'again'}); return; }
     if (action === 'continue' || action === 'skip') { dispatch({type: action}); return; }
     if (action === 'speak') { speak(lesson.texts[currentStep(run).explain]); return; }
@@ -688,6 +741,10 @@ export function createAcademy({op}) {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     message = 'Progress exported to a file.'; paintStatus();
+  }
+  function onInput(event) {
+    const input = event.target.closest('[data-ac-control]');
+    if (input && run?.kind === 'move') setShape(input.dataset.acControl, Number(input.value));
   }
   async function onChange(event) {
     const input = event.target.closest('[data-ac-import-file]');
@@ -722,6 +779,7 @@ export function createAcademy({op}) {
       globalThis.speechSynthesis?.addEventListener?.('voiceschanged', onVoices);
       container.addEventListener('click', onClick);
       container.addEventListener('change', onChange);
+      container.addEventListener('input', onInput);
       container.addEventListener('pointerdown', onPointerDown);
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) container.addEventListener(type, onPointerUp);
       remap();
@@ -744,6 +802,7 @@ export function createAcademy({op}) {
       globalThis.speechSynthesis?.removeEventListener?.('voiceschanged', onVoices);
       container.removeEventListener('click', onClick);
       container.removeEventListener('change', onChange);
+      container.removeEventListener('input', onInput);
       container.removeEventListener('pointerdown', onPointerDown);
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) container.removeEventListener(type, onPointerUp);
       for (const strand of strands) strand.unmount();
@@ -760,11 +819,14 @@ export function createAcademy({op}) {
         stepDone: run.stepDone, complete: run.complete, heard: run.heard ?? null, question: run.question ?? null, order: run.order ?? null,
         firstTries: run.firstTries ?? null, asked: run.asked ?? null, revealed: run.revealed ?? null, target: run.target ? run.target.keys : null,
         tries: run.tries ?? null, unaided: run.unaided ?? null, replays: run.replays, answer: run.answer ?? null, chosen: run.chosen ?? null,
+        shape: run.shape ?? null, reached: run.reached ?? null, right: run.right ?? null, kept: run.kept ?? null, allowed: run.allowed ?? null, picture: pictureSeen(run),
         blocked: unreachable(run), same: run.target ? run.target.parts.map(p => p.flatMap(r => r.same || [])) : null},
       expected: () => (run ? expected(run) : {switches: []}),
       axis: () => lastAxis && JSON.parse(JSON.stringify(lastAxis)),
       demo: () => ({running: Boolean(demo), lit: demo ? [...demo.lit.keys()] : [], log: demoLog.map(e => ({...e}))}),
       marks: () => Object.fromEntries(marks),
+      phrase: () => phrase(), keptPhrases,
+      set: (key, value) => setShape(key, controlOf(run.shape, key).values.indexOf(value)),
       held: () => notes.held.map(n => n.key),
       voices: () => audition.voices, sounding: () => audition.sounding,
       stats: () => ({...audition.stats, scheduling: audition.stats.scheduling.slice(), log: audition.stats.log.slice()}),
@@ -784,7 +846,7 @@ export function createAcademy({op}) {
       useLayout: value => { release(); layout = value ? validateLayout(value) : LYNX_V4; remap(); if (run) run = begin(run.index, 7); draw(); return layout.id; },
       seed: value => { if (run) { run = begin(run.index, value); draw(); } },
       // Checks start a step directly (the steps before it are exercised by their own checks).
-      goto: id => { if (!run) return; const index = lesson.steps.findIndex(s => s.id === id); if (index < 0) return; release(); run = begin(index, 7); feedback = {tone: 'info', text: ''}; draw(); },
+      goto: id => { if (!run) return; const index = lesson.steps.findIndex(s => s.id === id); if (index < 0) return; release(); run = begin(index, 7); recording = startRecording(); feedback = {tone: 'info', text: ''}; draw(); },
     }),
   };
   return api;

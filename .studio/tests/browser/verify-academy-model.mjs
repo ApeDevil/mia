@@ -9,7 +9,7 @@ import {LYNX_V4} from '../../mia-ui/lynx-v4-layout.js';
 import {splitLayout} from './keyboard-fixtures.mjs';
 import {LESSONS} from '../../mia-ui/academy-lessons.js';
 import {LESSON_FORMAT, validateLesson, lessonSettings, resolveNote, resolveTarget, demonstration, targetDemonstration, dealRound, startLesson,
-  step, expected, unreachable, readProgress, recordStep, recordComplete, resumeIndex, today, placeText} from '../../mia-ui/academy-model.js';
+  step, expected, unreachable, readProgress, recordStep, recordComplete, resumeIndex, today, placeText, pictureSeen, continues, nextName} from '../../mia-ui/academy-model.js';
 import {readFileSync} from 'node:fs';
 
 const json = process.argv.includes('--json');
@@ -25,11 +25,11 @@ const run = (state, ...events) => { let effects = []; for (const e of events) { 
 const lesson = validateLesson(LESSONS[0]);
 check('every lesson validates', LESSONS.every(l => { try { validateLesson(l); return true; } catch { return false; } }));
 check('the introductory lesson goes from listening to guided and unaided reproduction',
-  lesson.steps.map(s => s.kind).join() === 'listen,imitate,listen,imitate,by-ear,explore', lesson.steps.map(s => s.kind));
+  lesson.steps.map(s => s.kind).join() === 'listen,imitate,predict,move,name,imitate,by-ear,make', lesson.steps.map(s => s.kind));
 check('the lesson keeps the lower row off and plays in the right hand', lesson.tonal.lowerRow === 'off' && lesson.tonal.hands.join() === 'right');
 check('a validated lesson is frozen', Object.isFrozen(lesson) && Object.isFrozen(lesson.steps[0].play[0].notes));
 check('explanations are short texts by id', lesson.steps.every(s => typeof lesson.texts[s.explain] === 'string')
-  && Object.values(lesson.texts).every(t => t.split(/(?<=[.!?])\s+(?=[A-Z])/).length <= 2), Object.values(lesson.texts).map(t => t.split(/(?<=[.!?])\s+(?=[A-Z])/).length));
+  && Object.values(lesson.texts).every(t => t.length <= 260), Object.values(lesson.texts).map(t => t.length));
 check('lessons name no switch, host key or letter', !/"(Ri|Rm|Rr|Rp|Li|Lm|Lr|Lp)\d|Key[A-Z]|KC_/.test(readFileSync(new URL('../../mia-ui/academy-lessons.js', import.meta.url), 'utf8')));
 check('the lesson settings are the lesson\'s own', JSON.stringify(lessonSettings(lesson)) === JSON.stringify({mapping: 'lynxtone', root: 0, scale: 'major', left: 3, right: 4, lowerRow: 'off'}));
 
@@ -41,7 +41,7 @@ check('degrees outside 1–8 are refused', throws(bad(l => { l.steps[1].target =
 check('only the lower key is an alteration', throws(bad(l => { l.steps[1].target = {notes: [{degree: 3, altered: 1}]}; }), /altered is 0 or -1/));
 check('a target is notes or a sequence, not both', throws(bad(l => { l.steps[1].target = {notes: [1], sequence: [1]}; }), /either notes or a sequence/));
 check('duplicate step ids are refused', throws(bad(l => { l.steps[1].id = l.steps[0].id; }), /own id/));
-check('a by-ear pool has at least two items', throws(bad(l => { l.steps[4].pool = [{notes: [1]}]; }), /pool has 2/));
+check('a by-ear pool has at least two items', throws(bad(l => { l.steps[6].pool = [{notes: [1]}]; }), /pool has 2/));
 check('unknown step kinds are refused', throws(bad(l => { l.steps[0].kind = 'quiz'; }), /kind is one of/));
 check('tempo is bounded', throws(bad(l => { l.tempo = 400; }), /tempo/));
 
@@ -80,7 +80,7 @@ check('its length is the end of its last note', Math.abs(home.length - 9 * beat)
 check('a chord demonstration sounds together', targetDemonstration({notes: [1, 3, 5]}).length === 1);
 check('a sequence demonstration plays one note per beat', targetDemonstration({sequence: [1, 3, 5]}).map(e => e.at).join() === '0,1,2');
 
-// ---- The runner: listen, imitate with fading hints, by ear, explore ----------------------------------------------
+// ---- The runner: listen, imitate with fading hints, by ear, make ----------------------------------------------
 let state = startLesson(lesson, lynx, {seed: 11});
 check('the lesson starts listening; nothing is expected', state.kind === 'listen' && !expected(state).switches.length);
 check('a press while listening is not judged', step(state, {type: 'press', key: 61}).state.judged === null);
@@ -93,7 +93,7 @@ check('a wrong note is a miss with feedback and nothing else changes', r.state.j
 r = run(r.state, {type: 'press', key: 60, held: [60]}, {type: 'press', key: 60, held: [60]});
 check('two correct homes finish the step and record it', r.state.stepDone && r.effects.some(e => e.type === 'step-done' && e.result.attempts === 3 && e.result.misses === 1));
 check('a full-hint step keeps its hint', r.state.hint === 0);
-state = run(r.state, {type: 'continue'}, {type: 'continue'}).state;
+state = startLesson(lesson, lynx, {seed: 11, index: 5});
 check('the climbing step starts with every key of its first note shown', state.step === 'fingers-up' && expected(state).switches.join() === 'Ri2');
 r = run(state, ...[60, 64, 67].map(key => ({type: 'press', key, held: [key]})));
 check('a sequence advances note by note and shows the next', r.state.pos === 3 && expected(r.state).switches.join() === 'Rp2');
@@ -124,15 +124,15 @@ check('a revealed find is not a first try', r.state.firstTries === 1 && r.state.
 for (let i = 2; i < 6; i++) r = run(r.state, {type: 'ask'}, {type: 'press', key: answer(r.state), held: []});
 check('the round ends with its first-try count', r.state.stepDone && r.state.firstTries === 5 && r.effects.some(e => e.type === 'step-done' && e.result.firstTries === 5));
 state = run(r.state, {type: 'continue'}).state;
-check('exploring allows the right hand\'s home and upper keys', state.kind === 'explore' && state.allowed.length === 8 && state.allowed.every(id => id.startsWith('R')));
+check('making a phrase allows the right hand\'s home and upper keys', state.kind === 'make' && state.allowed.length === 8 && state.allowed.every(id => id.startsWith('R')));
 r = run(state, {type: 'continue'});
 check('finishing the last step completes the lesson', r.state.complete && r.effects.some(e => e.type === 'complete'));
 check('a complete lesson ignores further events', step(r.state, {type: 'press', key: 60}).state === r.state);
 check('the same seed deals the same round', dealRound([1, 2, 3], 6, 5).order.join() === dealRound([1, 2, 3], 6, 5).order.join() && dealRound([1, 2, 3], 6, 5).order.every((x, i, a) => i === 0 || x !== a[i - 1]));
 
 // Chords and unreachable targets.
-const chordLesson = validateLesson({...base, id: 'chord-check', steps: [{kind: 'imitate', id: 'c', target: {notes: [1, 3, 5]}, explain: 'home.imitate'},
-  {kind: 'imitate', id: 'flat', target: {notes: [{degree: 3, altered: -1}]}, explain: 'home.imitate'}]});
+const chordLesson = validateLesson({...base, id: 'chord-check', steps: [{kind: 'imitate', id: 'c', target: {notes: [1, 3, 5]}, explain: 'find'},
+  {kind: 'imitate', id: 'flat', target: {notes: [{degree: 3, altered: -1}]}, explain: 'find'}]});
 state = startLesson(chordLesson, lynx);
 r = run(state, {type: 'press', key: 60, held: [60]}, {type: 'press', key: 64, held: [60, 64]});
 check('a chord waits until every note is held', r.state.judged === 'match' && !r.state.stepDone);
@@ -143,7 +143,35 @@ check('an unreachable step says why and expects nothing', unreachable(state).len
 check('a press on an unreachable step is not judged', step(state, {type: 'press', key: 63}).state.judged === null);
 r = run(state, {type: 'skip'});
 check('an unreachable step can be skipped and is recorded as skipped', r.state.complete && r.effects.some(e => e.type === 'step-done' && e.result.skipped));
-check('skip is refused where the step can be played', step(startLesson(lesson, lynx), {type: 'skip'}).state.index === 0);
+r = run(startLesson(lesson, lynx), {type: 'continue'}, {type: 'skip'});
+check('a step the learner does not want can be skipped and is recorded as skipped', r.state.step === 'next-finger' && r.effects.some(e => e.type === 'step-done' && e.result.step === 'find-home' && e.result.skipped));
+check('a finished step is continued, not skipped', step({...startLesson(lesson, lynx, {index: 1}), stepDone: true}, {type: 'skip'}).state.index === 1);
+
+// ---- Guess, move, name, make ---------------------------------------------------------------------------------------
+const at = id => startLesson(lesson, lynx, {index: lesson.steps.findIndex(s => s.id === id)});
+state = at('next-finger');
+check('the picture of a guess stays hidden until the learner has guessed', pictureSeen(state) === null && !continues(state));
+r = run(state, {type: 'answer', answer: 'lower'});
+check('a wrong guess explains, shows the picture and lets the learner go on', r.state.right === false && r.state.stepDone && pictureSeen(r.state) !== null && continues(r.state));
+check('a guess counts once', step(r.state, {type: 'answer', answer: 'skip'}).state.chosen === 'lower');
+check('the first guess is recorded', run(r.state, {type: 'continue'}).effects.some(e => e.type === 'step-done' && e.result.right === false));
+state = at('walk-the-ladder');
+r = run(state, {type: 'set', key: 'degree', value: 5});
+check('a control changes the shape', r.state.shape.degree === 5 && state.shape.degree === 1 && !r.state.reached);
+check('a move step waits for its goal', !continues(r.state) && step(r.state, {type: 'continue'}).state.step === 'walk-the-ladder');
+r = run(r.state, {type: 'set', key: 'degree', value: 8});
+check('reaching the goal finishes the step', r.state.reached && continues(r.state) && r.effects.some(e => e.tone === 'good'));
+check('only the step\'s own controls change the shape', step(state, {type: 'set', key: 'velocity', value: 110}).state.shape === state.shape);
+check('words are read, not tested', continues(at('words')) && pictureSeen(at('words')).shape.kind === 'scale');
+state = at('your-phrase');
+const phrase = {notes: [{key: 60, at: 0, seconds: .4, velocity: 100}]};
+check('a phrase is suggested a name and may be left out', nextName(state) === 'My first phrase' && continues(state));
+r = run(state, {type: 'keep', name: 'Mine', phrase});
+check('a kept phrase carries its lesson and step', r.effects.some(e => e.type === 'keep' && e.entry.name === 'Mine' && e.entry.lesson.id === 'sound-and-keys' && e.entry.step === 'your-phrase' && e.entry.phrase.notes.length === 1), JSON.stringify(r.effects));
+check('a picture belongs to steps that show, never to steps that test', throws(bad(l => { l.steps[1].picture = {shape: {kind: 'note'}}; }), /only a listen, predict, move or name step/));
+check('a guess needs its answer among the options', throws(bad(l => { l.steps[2].answer = 'nope'; }), /answer is one of the options/));
+check('a goal the start already meets is refused', throws(bad(l => { l.steps[3].goal = {degree: 1}; }), /already reached/));
+check('an unknown control is refused', throws(bad(l => { l.steps[3].controls = ['colour']; }), /no control "colour"/));
 
 // ---- Progress ----------------------------------------------------------------------------------------------------
 let progress = readProgress(null);
@@ -156,14 +184,15 @@ const stored = JSON.parse(JSON.stringify(progress));
 check('progress round-trips as JSON', resumeIndex(readProgress(stored), lesson) === 2);
 progress = recordComplete(progress, lesson, '2026-12-13');
 check('a completed lesson starts again from its first step', resumeIndex(progress, lesson) === 0 && progress.lessons['sound-and-keys'].completed === '2026-12-13');
-const v2 = validateLesson({...base, version: 2});
-check('a new lesson version keeps the earlier record and starts again', resumeIndex(progress, v2) === 0
-  && recordStep(progress, v2, 0, {step: 'home', kind: 'listen', skipped: false, attempts: 0, misses: 0, firstTries: null}, '2026-12-14').lessons['sound-and-keys'].earlier.version === 1);
+const next = validateLesson({...base, version: lesson.version + 1});
+check('a new lesson version keeps the earlier record and starts again', resumeIndex(progress, next) === 0
+  && recordStep(progress, next, 0, {step: 'home', kind: 'listen', skipped: false, attempts: 0, misses: 0, firstTries: null}, '2026-12-14').lessons['sound-and-keys'].earlier.version === lesson.version);
 check('a day is local YYYY-MM-DD', /^\d{4}-\d{2}-\d{2}$/.test(today()) && today(new Date(2026, 0, 5)) === '2026-01-05');
 
 // ---- The model stays pure ----------------------------------------------------------------------------------------
 const source = readFileSync(new URL('../../mia-ui/academy-model.js', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '');
-check('the model has no imports, requests, storage, DOM or audio', !/^\s*import\b|fetch\(|localStorage|document\.|window\.|AudioContext|setTimeout/m.test(source));
+check('the model imports only the pure pitch shape', [...source.matchAll(/^import .* from '([^']+)'/gm)].map(m => m[1]).join() === './pitch-shape.js');
+check('the model has no requests, storage, DOM or audio', !/fetch\(|localStorage|document\.|window\.|AudioContext|setTimeout/m.test(source));
 
 const failed = results.filter(r => !r.ok);
 if (json) console.log(JSON.stringify({passed: results.length - failed.length, failed: failed.length, results}, null, 2));

@@ -170,7 +170,7 @@ async function main() {
     while ((await probe('demo')).running) { peak = Math.max(peak, await probe('voices')); await sleep(40); }
     measurements.progressionPeakVoices = peak;
     check('a chord demonstration stays within the audition\'s sixteen voices', peak >= 3 && peak <= 16, peak);
-    await page.click(`${root} [data-ac="continue"]`);
+    await probe('goto', 'one-four-five');
     await page.waitForSelector(`${root} [data-ac-step="one-four-five"]`);
     await refreshCodes();
     // I (C E G), IV with C held over (C F A), V (D G B), I.
@@ -182,8 +182,8 @@ async function main() {
     await chord(['Ri2', 'Rm2', 'Rr2']);
     r = await waitRun(x => x.reps === 1, 'I IV V I');
     check('I IV V I completes a rep', r.firstTries === 1 && r.pos === 0);
-    await probe('goto', 'new-key');
-    await page.waitForSelector(`${root} [data-ac-step="new-key"]`);
+    await probe('goto', 'in-g');
+    await page.waitForSelector(`${root} [data-ac-step="in-g"]`);
     const gBefore = (await probe('stats')).log.length;
     await page.click(`${root} [data-ac="listen"]`);
     await waitDemoEnd();

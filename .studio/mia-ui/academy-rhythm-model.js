@@ -3,7 +3,7 @@ import {BEAT_CONTROLS, PATTERN_CONTROLS, STEP_RANGE, TEMPO, beatOf, changeBeat, 
 import {fail, listOf, startLesson, stepLesson, validateLesson} from './academy-loop-model.js';
 
 export const RHYTHM_LESSON_FORMAT = 'mia-rhythm-lesson/1';
-export const RHYTHM_PICTURES = Object.freeze(['ring', 'shape', 'row', 'time']);
+export const RHYTHM_PICTURES = Object.freeze(['ring', 'shape', 'row', 'counts', 'time']);
 const PLAY_ROUNDS = 4;
 const GOALS = Object.freeze(['tempo', ...PATTERN_CONTROLS]);
 const editable = beat => beat.parts.flatMap((part, i) => (part.edit ? [i] : []));

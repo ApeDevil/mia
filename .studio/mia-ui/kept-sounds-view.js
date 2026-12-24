@@ -10,6 +10,9 @@ import {rowPicture} from '/rhythm-pictures.js';
 import {picture} from '/sound-pictures.js';
 import {createPiecePlayer} from '/lesson-piece-player.js';
 import {lanesPicture} from '/piece-pictures.js';
+import {KEPT_PHRASES} from '/kept-phrases.js';
+import {createPhrasePlayer} from '/phrase-player.js';
+import {phrasePicture} from '/pitch-shape-pictures.js';
 
 const DRONE_MS = 1500;
 const BEAT_ROUNDS = 2;
@@ -18,10 +21,10 @@ const readFrom = collection => collection.read(preference(collection.preference,
 
 export function createKeptSounds() {
   const gain = preference('keyboard-gain', 0.5);
-  const voice = createSketchVoice({gain}), player = createLessonBeatPlayer({gain}), piecePlayer = createPiecePlayer({gain});
+  const voice = createSketchVoice({gain}), player = createLessonBeatPlayer({gain}), piecePlayer = createPiecePlayer({gain}), phrasePlayer = createPhrasePlayer({gain});
   let container = null, timer = 0;
 
-  function silence() { clearTimeout(timer); voice.silence(); player.stop(); piecePlayer.stop(); }
+  function silence() { clearTimeout(timer); voice.silence(); player.stop(); piecePlayer.stop(); phrasePlayer.stop(); }
   function playSound({sketch}) {
     if (sketch.source === 'clicks' || sketch.hold) { voice.startDrone(sketch); timer = setTimeout(() => voice.stopDrone(), DRONE_MS); }
     else voice.strike(sketch);
@@ -35,6 +38,7 @@ export function createKeptSounds() {
     sound: {collection: KEPT_SOUNDS, play: playSound, picture: ({sketch}) => picture(sketch.source === 'clicks' ? 'air' : 'spectrum', sketch, {})},
     beat: {collection: KEPT_BEATS, play: ({beat}) => playLoop(player, beat, BEAT_ROUNDS), picture: beatPicture},
     piece: {collection: KEPT_PIECES, play: ({piece}) => playLoop(piecePlayer, piece, PIECE_ROUNDS), picture: ({piece}) => lanesPicture(piece)},
+    phrase: {collection: KEPT_PHRASES, play: ({phrase}) => phrasePlayer.play(phrase), picture: ({phrase}) => phrasePicture(phrase)},
   };
 
   function row(kind, item) {
@@ -49,7 +53,7 @@ export function createKeptSounds() {
   }
   function draw() {
     if (!container) return;
-    container.innerHTML = `<section class="surface kept-sounds" aria-label="Sounds, beats and pieces kept from lessons"><h2 data-doc="lab.kept">From lessons</h2>
+    container.innerHTML = `<section class="surface kept-sounds" aria-label="Sounds, beats, phrases and pieces kept from lessons"><h2 data-doc="lab.kept">From lessons</h2>
       ${Object.keys(KINDS).map(listMarkup).join('') || '<p class="quiet" data-kept-empty>Nothing kept yet</p>'}</section>`;
   }
   function onClick(event) {
@@ -76,7 +80,7 @@ export function createKeptSounds() {
       container.removeEventListener('click', onClick);
       container = null;
     },
-    probe: Object.freeze({kept: () => readFrom(KEPT_SOUNDS), beats: () => readFrom(KEPT_BEATS), pieces: () => readFrom(KEPT_PIECES), player: () => player.report(), piecePlayer: () => piecePlayer.report(),
+    probe: Object.freeze({kept: () => readFrom(KEPT_SOUNDS), beats: () => readFrom(KEPT_BEATS), pieces: () => readFrom(KEPT_PIECES), phrases: () => readFrom(KEPT_PHRASES), phrasePlayer: () => ({sounding: phrasePlayer.sounding, started: phrasePlayer.started}), player: () => player.report(), piecePlayer: () => piecePlayer.report(),
       voice: () => ({droning: voice.droning, sounding: voice.sounding, ...voice.stats})}),
   };
 }

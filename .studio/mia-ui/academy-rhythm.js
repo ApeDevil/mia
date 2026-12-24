@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {escape, preference} from '/ui.js';
 import {circleMarkup, paintCircleFrame} from '/rhythm-surface.js';
-import {hiddenPicture, paintRowFrame, rowPicture, shapeMarkup, timePicture} from '/rhythm-pictures.js';
+import {countsPicture, hiddenPicture, paintRowFrame, rowPicture, shapeMarkup, timePicture} from '/rhythm-pictures.js';
 import {DRUMS, STEP_RANGE, TEMPO, cycleOfBeat, rhythmOf, sketchOfPart, timingOfBeat} from '/lesson-beat.js';
 import {createLessonBeatPlayer} from '/lesson-beat-player.js';
 import {createLessonPlayback} from '/lesson-playback.js';
@@ -41,6 +41,7 @@ function createRhythmHands(loop) {
   }
   function pictureMarkup(kind, beat, {labels = [], own = true} = {}) {
     const rings = ringsOfBeat(beat), cycle = cycleOfBeat(beat);
+    if (kind === 'counts') return countsPicture({cycle, rings, labels});
     if (kind === 'row') return rowPicture({cycle, rings, labels});
     if (kind === 'time') return timePicture({timing: timingOfBeat(beat), rings});
     return `<figure class="sp-figure rp-circle" data-rp="${kind}">${circleMarkup({cycle, rings, focus: own ? cursor : null, selectable: false, editable: own ? editsStrokes : () => false,

@@ -165,7 +165,7 @@ async function playLesson(browser, id) {
 async function checkHands(browser) {
   const ui = await openAcademy(browser), {page} = ui;
   const lessons = await ui.rhythm('lessons');
-  check('six rhythm lessons load', lessons.length === 6 && lessons.every(l => !l.error), lessons);
+  check('seven rhythm lessons load', lessons.length === 7 && lessons.every(l => !l.error), lessons);
   check('the first rhythm lesson opens the second stage', await page.textContent(`${root} [data-ac-stage="rhythm"] [data-ac-lesson]:first-child .ac-number`) === '2.1');
   await ui.shot('overview');
 

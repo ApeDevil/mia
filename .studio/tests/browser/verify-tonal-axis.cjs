@@ -101,7 +101,7 @@ async function main() {
     measurements.halfStepPixels = Math.round(unit);
     await shot('free');
 
-    await open('major-and-minor-scales', 'what-a-scale-is');
+    await open('major-and-minor-scales', 'two-step-sizes');
     await page.click(`${root} [data-ac="listen"]`);
     let samples = 0, agreed = 0;
     while ((await probe('demo')).running) {
@@ -160,7 +160,7 @@ async function main() {
 
     await probe('goto', 'any-octave');
     await page.waitForSelector(`${root} [data-ac-step="any-octave"]`);
-    await page.click(`${root} [data-ac="listen"]`);
+    await page.click(`${root} [data-ac="answer"] >> nth=0`);
     let below = null;
     while ((await probe('demo')).running && !below) { const shown = await axisDom(); below = shown.notes.find(n => n.label.startsWith('↓')) ? shown : null; await sleep(50); }
     await waitDemoEnd();

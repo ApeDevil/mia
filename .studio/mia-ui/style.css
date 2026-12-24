@@ -1694,7 +1694,7 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 @media (max-width:600px) { .ac-lesson { grid-template-columns:2.4em minmax(0,1fr) } .ac-lesson > .tools { grid-column:2 } }
 .ac-step { display:flex; flex-direction:column; gap:var(--space-2) }
 .ac-step > * { margin-block:0 }
-.ac-step h2:focus { outline:none }
+.ac-step h2:focus { outline:none; box-shadow:none }
 .ac-explain { font-size:var(--text-md); max-width:72ch; line-height:1.5 }
 .ac-hint { color:var(--text-2) }
 .ac-steps { display:flex; gap:4px; list-style:none; padding:0 }
@@ -1753,17 +1753,6 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .ta-legend strong { color:var(--text) }
 .ta-caption { color:var(--text); min-height:1.4em }
 /* Step grid (issue 192): Steps counted as the Beat Maker's Step inspector counts them. */
-.ac-grid { margin:0; display:flex; flex-direction:column; gap:var(--space-1); max-width:100%; overflow-x:auto }
-.ac-grid figcaption { font-size:var(--text-sm) }
-.ac-grid-steps { display:grid; grid-template-columns:repeat(var(--steps), minmax(2.2em, 1fr)); gap:2px; padding:0; margin:0; list-style:none; max-width:960px }
-.ac-grid-step { display:flex; flex-direction:column; align-items:center; gap:2px; padding:4px 0; border:1px solid var(--border); border-radius:4px; font-size:var(--text-sm); color:var(--text-3) }
-.ac-grid-step.on-beat { color:var(--text); font-weight:700 }
-.ac-grid-step.bar-start { border-inline-start:3px solid var(--text-2) }
-.ac-grid-step.sounding { background:var(--intent-fill) }
-.ac-grid-step.shown { outline:2px dashed var(--intent-mark); outline-offset:-2px }
-.ac-grid-step.now { background:var(--intent-fill-hi); border-color:var(--intent-mark) }
-.ac-grid-number { font-size:var(--text-xs); color:var(--text-3); font-weight:400 }
-.ac-grid-shown { margin:0; padding-inline-start:1.2em; display:grid; gap:2px; font-size:var(--text-sm) }
 .ac-options { flex-wrap:wrap }
 .ac-option { min-width:9ch; font-weight:600 }
 .ac-option.good { border-color:var(--state-positive); color:var(--state-positive) }
@@ -2045,6 +2034,38 @@ body.clip-dragging .music-block.moving-together:not(.moving) { transform:transla
 .as-own:has(.pp-figure),.as-compare:has(.pp-figure) { grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr)) }
 .pp-figure[data-pp=ladder] .pp-svg { min-width:480px }
 .pp-figure[data-pp=keys] .pp-svg { max-height:180px }
+.ps-rung rect { fill:var(--surface-sunken); stroke:var(--border); stroke-width:.5 }
+.ps-rung.in rect { fill:var(--surface-raised) }
+.ps-rung.home rect { fill:var(--intent-fill) }
+.ps-rung.now rect { stroke:var(--sound-mark); stroke-width:2 }
+.ps-rung text { fill:var(--text-2); font-size:12px; text-anchor:end; dominant-baseline:central }
+.ps-rung.home text { fill:var(--text); font-weight:700 }
+.ps-note { fill:var(--sound-fill-hi); stroke:var(--sound-mark); stroke-width:1.5 }
+.ps-note.now { fill:var(--sound-mark) }
+.ps-gap path { fill:none; stroke:var(--text-2); stroke-width:1.5 }
+.ps-gap text { fill:var(--text); font-size:15px; font-weight:700; dominant-baseline:central }
+.ps-step { fill:var(--text-3); font-size:11px; text-anchor:middle; dominant-baseline:central }
+.ps-step.half { fill:var(--text); font-weight:700 }
+.ps-voice { stroke:var(--sound-mark); stroke-width:3; stroke-linecap:round }
+.ps-figure[data-ps=waves] .sp-trace.now { stroke-width:3 }
+.ps-figure .sp-term { dominant-baseline:central }
+.kept-picture .ps-note { fill:var(--sound-mark) }
+.ac-step .as-control { grid-template-columns:7em 1fr 7em }
+.ac-step .as-control output { white-space:nowrap }
+.ac-step .ps-figure { max-width:720px }
+.ac-step .as-pictures { grid-template-columns:minmax(0,1fr) }
+.as-pictures:empty { display:none }
+@media (max-width:600px) {
+  .ps-rung text { font-size:14px }
+  .ps-gap text { font-size:22px }
+  .ps-step { font-size:15px }
+  .ps-figure .sp-term { font-size:18px }
+}
+@media (min-width:1000px) {
+  .ac-step:has(.ps-figure) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,600px); grid-template-rows:repeat(14,auto) 1fr; gap:var(--space-2) var(--space-4) }
+  .ac-step:has(.ps-figure) > * { grid-column:1 }
+  .ac-step:has(.ps-figure) > .as-pictures,.ac-step:has(.ps-figure) > .ac-phrase { grid-column:2; grid-row:1 / -1 }
+}
 .pp-rung rect { fill:var(--surface-raised); stroke:var(--border); stroke-width:1 }
 .pp-rung.home rect { fill:var(--intent-fill) }
 .pp-rung text { fill:var(--text-2); font-size:13px; text-anchor:end; dominant-baseline:central }
@@ -2067,7 +2088,7 @@ body.clip-dragging .music-block.moving-together:not(.moving) { transform:transla
 .pp-key.on rect { fill:var(--tag) }
 .pp-key text { fill:var(--text); font-size:13px; text-anchor:middle }
 .pp-key.on text { fill:var(--surface-canvas); font-weight:700 }
-.kept-piece .kept-picture { overflow:hidden }
+.kept-piece .kept-picture,.kept-phrase .kept-picture { overflow:hidden }
 .as-terms { display:grid; gap:var(--space-2); margin:0; max-width:72ch }
 .as-terms dt { font-weight:700; color:var(--sound-mark) }
 .as-terms dd { margin:0 }
@@ -2113,6 +2134,11 @@ body.clip-dragging .music-block.moving-together:not(.moving) { transform:transla
 .as-choice button { min-width:44px; min-height:36px }
 .as-choice button[aria-pressed=true] { border-color:var(--focus); background:var(--surface-hover); color:var(--text); font-weight:650 }
 .as-sound { grid-template-columns:7em 1fr }
+.rp-figure[data-rp=counts] { overflow-x:auto }
+.rp-figure[data-rp=counts] .sp-svg { min-width:560px }
+.rp-figure[data-rp=counts] .rp-term-mark { display:none }
+.rp-count { fill:var(--text-3); font-size:12px; text-anchor:middle }
+.rp-count.on-beat { fill:var(--text); font-weight:700; font-size:14px }
 .kept-beat .kept-picture { grid-column:1/-1 }
 .kept-sounds h2 { margin:0 0 var(--space-2) }
 .kept-list { list-style:none; margin:0; padding:0; display:grid; gap:var(--space-2); grid-template-columns:repeat(auto-fill,minmax(320px,1fr)) }

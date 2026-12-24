@@ -63,7 +63,9 @@ async function main() {
   async function playStep({slip = false} = {}) {
     let r = await run();
     await refreshCodes();
-    if (r.kind === 'listen' || r.kind === 'explore') return;
+    if (r.kind === 'predict') await page.click(`${root} [data-ac="answer"] >> nth=0`);
+    if (r.kind === 'move') await page.locator(`${root} [data-ac-control="degree"]`).fill('7');
+    if (!['imitate', 'by-ear', 'choose'].includes(r.kind)) return;
     if (r.kind === 'choose') {
       while (!(r = await run()).stepDone) {
         if (!r.asked) { if (r.question === 0) await page.click(`${root} [data-ac="ask"]`); r = await waitRun(x => x.asked || x.stepDone, 'question asked'); }

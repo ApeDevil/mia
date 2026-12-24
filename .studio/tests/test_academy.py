@@ -28,7 +28,7 @@ def test_the_academy_modules_are_served():
 def test_the_model_and_the_lessons_are_pure_data_and_logic():
     for name in ("academy-model.js", "academy-lessons.js", "academy-practice.js", "tonal-axis.js"):
         source = code(name)
-        assert not re.search(r"^\s*import\b", source, re.M), name
+        assert set(re.findall(r"^\s*import\b[^'\"]*['\"]([^'\"]+)['\"]", source, re.M)) <= {"./pitch-shape.js"}, name
         assert not re.search(r"\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|EventSource|localStorage|document|window|AudioContext)\b", source), name
     lessons = code("academy-lessons.js")
     assert "mia-academy-lesson/1" in lessons and "export const LESSONS" in lessons
@@ -69,7 +69,7 @@ def test_the_orientation_lessons_follow_the_introductory_lesson():
     # Musical orientation (#109): four lessons after the introductory one, each requiring the one before it,
     # qualified by tests/browser/verify-academy-orientation.mjs and .cjs.
     lessons = code("academy-lessons.js")
-    ids = re.findall(r"format: 'mia-academy-lesson/1', id: '([a-z-]+)'", lessons)
+    ids = re.findall(r"format: FORMAT, id: '([a-z-]+)'", lessons)
     assert ids[:5] == ["sound-and-keys", "higher-and-lower", "steps-and-names", "octaves-and-registers", "first-intervals"]
     path = ids[:11]
     for before, after in zip(path, path[1:]):
@@ -83,10 +83,10 @@ def test_the_combinations_lessons_follow_the_orientation_lessons():
     # one before it, qualified by tests/browser/verify-academy-combinations.mjs and .cjs. A step may play in its own key
     # and a chord target names its match rule; neither adds a request or a stored setting.
     lessons = code("academy-lessons.js")
-    ids = re.findall(r"format: 'mia-academy-lesson/1', id: '([a-z-]+)'", lessons)
+    ids = re.findall(r"format: FORMAT, id: '([a-z-]+)'", lessons)
     assert ids[5:11] == ["major-and-minor-scales", "every-interval", "building-chords", "major-and-minor-chords",
                        "chords-on-every-degree", "chord-progressions"]
-    assert "tonal: {scale: 'natural-minor'}" in lessons and "match: 'chord'" in lessons and "match: 'root-position'" in lessons
+    assert "const MINOR = {scale: 'natural-minor'}" in lessons and "tonal: MINOR" in lessons and "match: 'chord'" in lessons and "match: 'root-position'" in lessons
     model = code("academy-model.js")
     assert "export const MATCHES = Object.freeze(['pitch', 'chord', 'root-position'])" in model
     assert "mapFor" in model and "export const stepSettings" in model
@@ -155,22 +155,24 @@ RHYTHM_NAMES = ("academy-rhythm.js", "academy-rhythm-model.js", "academy-rhythm-
 PIECE_NAMES = ("academy-piece.js", "academy-piece-model.js", "academy-piece-lessons.js", "lesson-piece.js", "lesson-piece-player.js", "piece-pictures.js",
                "kept-pieces.js", "sketch-loop-player.js", "lesson-playback.js", "academy-path.js")
 PIECE_PURE = ("academy-piece-model.js", "academy-piece-lessons.js", "lesson-piece.js", "piece-pictures.js", "kept-pieces.js", "academy-path.js")
+KEYS_NAMES = ("pitch-shape.js", "pitch-shape-pictures.js", "lesson-phrase.js", "kept-phrases.js", "phrase-player.js")
+KEYS_PURE = ("pitch-shape.js", "pitch-shape-pictures.js", "lesson-phrase.js", "kept-phrases.js")
 RHYTHM_PURE = ("academy-rhythm-model.js", "academy-rhythm-lessons.js", "lesson-beat.js", "rhythm-surface.js", "rhythm-pictures.js", "kept-beats.js")
 
 
 def test_the_sound_lessons_are_served_and_stay_in_the_browser():
-    for name in (*SOUND_NAMES, *RHYTHM_NAMES, *PIECE_NAMES):
+    for name in (*SOUND_NAMES, *RHYTHM_NAMES, *PIECE_NAMES, *KEYS_NAMES):
         assert mia_http.STATIC[f"/{name}"] == name
         assert (UI / name).is_file()
         source = code(name)
         assert not re.search(r"\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|EventSource)\b|/api/", source), name
         assert not re.search(r"composition|project_id", source), name
-    for name in (*SOUND_PURE, *RHYTHM_PURE, *PIECE_PURE):
+    for name in (*SOUND_PURE, *RHYTHM_PURE, *PIECE_PURE, *KEYS_PURE):
         source = code(name)
         assert not re.search(r"\b(localStorage|AudioContext)\b|\bdocument\.|\bwindow\.|Date\.now|Math\.random", source), name
         assert all(target.startswith("./") for target in re.findall(r"^\s*import\b[^'\"]*['\"]([^'\"]+)['\"]", source, re.M)), name
     for name in ("verify-academy-sound.mjs", "verify-academy-sound.cjs", "verify-academy-rhythm.mjs", "verify-academy-rhythm.cjs",
-                 "verify-academy-piece.mjs", "verify-academy-piece.cjs"):
+                 "verify-academy-piece.mjs", "verify-academy-piece.cjs", "verify-academy-keys.mjs", "verify-academy-keys.cjs"):
         assert (studio.STUDIO / "tests" / "browser" / name).is_file()
 
 
@@ -194,7 +196,7 @@ def test_the_sound_lessons_teach_without_rewards_and_keep_sounds_for_the_lab():
 
 def test_the_rhythm_lessons_share_the_beat_makers_ring_and_the_lesson_loop():
     lessons = code("academy-rhythm-lessons.js")
-    assert "export const RHYTHM_LESSONS" in lessons and lessons.count("format: RHYTHM_LESSON_FORMAT") == 6
+    assert "export const RHYTHM_LESSONS" in lessons and lessons.count("format: RHYTHM_LESSON_FORMAT") == 7
     for name in RHYTHM_NAMES:
         assert not re.search(r"streak|trophy|reward|level up|\bscore\b", code(name), re.I), name
     for host in ("beat-maker.js", "academy-rhythm.js"):
@@ -219,6 +221,18 @@ def test_the_path_owns_the_order_and_numbers_of_all_lessons():
                for name in re.findall(r"format: [^,]+, id: '([a-z0-9-]+)'", code(lessons))]
     assert listed[0] == "inside-a-piece"
     assert len(listed) == len(set(listed)) and sorted(listed) == sorted(written)
+
+
+def test_the_keyboard_lessons_guess_move_name_and_keep():
+    lessons, model, academy = code("academy-lessons.js"), code("academy-model.js"), code("academy.js")
+    assert "export const KINDS = Object.freeze(['listen', 'predict', 'move', 'name', 'imitate', 'by-ear', 'choose', 'make'])" in model
+    assert lessons.count("format: FORMAT") == 11
+    for kind in ("predict", "move", "name", "make"):
+        assert lessons.count(f"{{kind: '{kind}'") >= 11, kind
+    assert "KEPT_PHRASES" in academy and "KEPT_PHRASES" in code("kept-sounds-view.js")
+    assert "KEPT_PHRASES_FORMAT = 'mia-kept-phrases/1'" in code("kept-phrases.js")
+    for name in (*KEYS_NAMES, "academy.js", "academy-lessons.js"):
+        assert not re.search(r"streak|trophy|reward|level up|\bscore\b", code(name), re.I), name
 
 
 def test_the_piece_lessons_teach_without_rewards():

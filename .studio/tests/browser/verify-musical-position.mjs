@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Musical position of a Step (issue 192, program 189), without a browser: bar, beat, subdivision and spoken count for
 // straight, triplet, multi-bar, coarse, compound and uneven grids; the Beat Maker's Step inspector and the Academy's
-// counting lesson describing the same Step identically; and the lesson's grid validation. Run:
+// counting lesson describing the same Step identically. Run:
 //   node .studio/tests/browser/verify-musical-position.mjs
 import {gridOf, positionOf, subdivisionName, timeMap} from '../../mia-ui/musical-time.js';
 import * as model from '../../mia-ui/beat-maker-model.js';
-import {validateLesson} from '../../mia-ui/academy-model.js';
-import {LESSONS} from '../../mia-ui/academy-lessons.js';
+import {validateRhythmLesson} from '../../mia-ui/academy-rhythm-model.js';
+import {RHYTHM_LESSONS} from '../../mia-ui/academy-rhythm-lessons.js';
+import {cycleOfBeat, rhythmOf} from '../../mia-ui/lesson-beat.js';
+import {countsPicture} from '../../mia-ui/rhythm-pictures.js';
 
 const results = [];
 const check = (name, ok, detail = '') => {
@@ -66,34 +68,15 @@ try {
   const sixteen = model.ring({id: 'r1', steps: 16, hits: [0, 4, 6, 8, 12]});
   check('the Step inspector\'s grid of a one-bar 16-step Part is the straight sixteenth grid', same(positionOf(model.stepGrid(sixteen.steps, c44), 6), at(s16, 7)));
   check('the Step inspector\'s grid comes from the loop: bars, counts and the meter\'s note value', same(model.stepGrid(16, model.cycleOf(map, 0, 2)), grid(16, 2)));
-  const lesson = validateLesson(LESSONS.find(l => l.id === 'counting-a-bar'));
-  check('the counting lesson validates and builds on Sound and keys', lesson.requires.join() === 'sound-and-keys' && lesson.concept === 'musical-position');
-  for (const s of lesson.steps.filter(x => x.grid)) {
-    const g = grid(s.grid.steps, s.grid.bars, ...s.grid.meter), cycle = model.cycleOf(map, 0, s.grid.bars);
-    check(`lesson step ${s.id}: every Step reads the same as in the Beat Maker`, Array.from({length: s.grid.steps}, (_, i) => same(positionOf(g, i), positionOf(model.stepGrid(s.grid.steps, cycle), i))).every(Boolean));
-  }
-  const sixteenSteps = lesson.steps.find(s => s.id === 'sixteen-steps');
-  check('the lesson shows step 5 and step 7 of 16', same(sixteenSteps.grid.show, [5, 7]) && /Step 5 is beat 2, and step 7, halfway through beat 2, is the & of 2/.test(lesson.texts['steps.listen']));
-  const strokeSteps = sixteenSteps.play.filter(e => (e.notes[0].degree ?? e.notes[0]) === 5).map(e => e.at * 4 + 1);
-  check('what the lesson plays high is on the steps it names', same(strokeSteps, [1, 5, 7, 9, 13]), strokeSteps);
-  const triplets = lesson.steps.find(s => s.id === 'triplet-steps'), bars = lesson.steps.find(s => s.id === 'two-bars');
-  check('the triplet and two-bar texts name what the model says', triplets.grid.show.map(n => at(t12, n).spoken).join() === '2,trip of 2,let of 2'
-    && /step 5 the trip of 2 and step 6 the let of 2/.test(lesson.texts['triplets.listen'])
-    && bars.grid.show.map(n => at(two, n).text).join() === 'Bar 2 · beat 2,Bar 2 · beat 2 · & of 2' && /step 11 is beat 2 of bar 2 and step 12 the & of 2 in bar 2/.test(lesson.texts['bars.listen']));
-  const choose = lesson.steps.find(s => s.id === 'which-count');
-  check('each recognition answer is the count of the high note it plays', choose.pool.every(item => {
-    const stroke = item.play.find(e => (e.notes[0].degree ?? e.notes[0]) === 5), p = positionOf(s16, stroke.at * 4);
-    return choose.options.find(o => o.id === item.answer).label === p.spoken;
-  }));
-
-  // ---- Validation ----------------------------------------------------------------------------------------------------
-  const base = {format: 'mia-academy-lesson/1', id: 'grid-check', version: 1, title: 'Grid', tonal: {root: 0, scale: 'major'}, texts: {x: 'x'}};
-  const refused = grid => { try { validateLesson({...base, steps: [{kind: 'listen', id: 'a', play: [{notes: [1], at: 0, beats: 1}], explain: 'x', grid}]}); return false; } catch { return true; } };
-  check('a grid needs 1 to 32 steps, 1 to 4 bars, a real meter and shown steps inside it', refused({steps: 0}) && refused({steps: 33}) && refused({steps: 4, bars: 5})
-    && refused({steps: 4, meter: [4, 3]}) && refused({steps: 4, show: [5]}) && !refused({steps: 4, show: [4]}));
-  let onImitate = false;
-  try { validateLesson({...base, steps: [{kind: 'imitate', id: 'a', target: {notes: [1]}, explain: 'x', grid: {steps: 4}}]}); } catch { onImitate = true; }
-  check('only listen and choose steps show a grid', onImitate);
+  const lesson = validateRhythmLesson(RHYTHM_LESSONS.find(l => l.id === 'counting-a-bar'));
+  const counts = countsPicture({cycle: cycleOfBeat(lesson.start), rings: rhythmOf(lesson.start).rings.map((ring, i) => ({ring, kind: {id: lesson.start.parts[i].sound, label: lesson.start.parts[i].name}}))});
+  const said = [...counts.matchAll(/data-rp-count="(\d+)" data-spoken="([^"]*)"[^>]*>([^<]*)</g)].map(([, step, spoken, label]) => ({step: Number(step), spoken: spoken.replace('&amp;', '&'), label: label.replace('&amp;', '&')}));
+  check('the counting lesson says every step as the Step inspector does', said.length === 16 && said.every(({step, spoken, label}) => { const p = positionOf(model.stepGrid(16, c44), step - 1); return p.spoken === spoken && p.label === label; }), JSON.stringify(said));
+  const strokesOf = play => play.beat.parts[1].cells.flatMap((cell, i) => (cell === 'hit' ? [at(s16, i + 1).spoken] : [])).join();
+  const spokenIn = {'On beat 2': '2', 'On the e of 2': 'e of 2', 'On the and of 2': '& of 2', 'On the a of 2': 'a of 2'};
+  const hear = lesson.steps.find(s => s.kind === 'hear');
+  check('each example sounds where its name says', hear.play.length === 4 && hear.play.every(play => strokesOf(play) === spokenIn[play.label ?? play.name]), JSON.stringify(hear.play.map(play => [play.label ?? play.name, strokesOf(play)])));
+  check('step 7 is halfway between beats 2 and 3', /Step 7/.test(lesson.texts.reveal) && same(at(s16, 7).offset, [1, 2]) && lesson.steps.find(s => s.kind === 'predict').answer === 'seven');
 
   console.log(JSON.stringify({ok: true, checks: results.length}, null, 1));
 } catch (error) {

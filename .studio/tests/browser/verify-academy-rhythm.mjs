@@ -41,9 +41,9 @@ check('patterns on different step counts are compared by where they sound', same
 check('a tempo within six percent is close, further off is said', tempoDifference(100, 105).close && !tempoDifference(100, 108).close && tempoDifference(100, 108).words === 'a little too fast' && tempoDifference(100, 60).words === 'too slow');
 
 const lessons = RHYTHM_LESSONS.map(validateRhythmLesson);
-check('six rhythm lessons validate', lessons.length === 6);
+check('seven rhythm lessons validate', lessons.length === 7);
 const titles = new Set(lessons.map(l => l.id));
-check('each lesson follows the one before it', lessons.every((l, i) => (i === 0 ? l.requires[0] === 'drum-bass-or-melody' : l.requires[0] === lessons[i - 1].id)) && titles.size === 6);
+check('each lesson builds on an earlier one', lessons.every((l, i) => (i === 0 ? l.requires[0] === 'drum-bass-or-melody' : lessons.slice(0, i).some(earlier => earlier.id === l.requires[0]))) && titles.size === 7);
 
 const partsMatter = ['strokes', 'steps', 'spread', 'turn'];
 function solve(state) {
@@ -71,7 +71,7 @@ for (const lesson of lessons) {
     }
   };
   check(`${lesson.id}: the steps follow hear, predict, move, name, match, make`, same(lesson.steps.map(s => s.kind), ['hear', 'predict', 'move', 'name', 'match', 'make']));
-  check(`${lesson.id}: at least two pictures except beside the words, and at most three controls before the make step`, lesson.steps.every(s => (s.kind === 'name' || s.pictures.length >= 2) && (s.kind === 'make' || (s.controls || []).length <= 3)));
+  check(`${lesson.id}: at least two pictures except beside the words, and at most three controls before the make step`, lesson.steps.every(s => (['name', 'predict'].includes(s.kind) || s.pictures.length >= 2) && (s.kind === 'make' || (s.controls || []).length <= 3)));
   check(`${lesson.id}: every text is used`, (() => {
     const used = new Set(['complete', ...lesson.steps.flatMap(s => [s.explain, s.reveal, ...(s.terms || []).map(t => t.text)])]);
     return Object.keys(lesson.texts).every(id => used.has(id)) && Boolean(lesson.texts.complete);
@@ -115,14 +115,14 @@ const rebuild = lessons[1].steps[4];
 const once = RHYTHM_SURFACE.compare(rebuild.targets[0], rebuild.start, 1).text, twice = RHYTHM_SURFACE.compare(rebuild.targets[0], rebuild.start, 2).text;
 check('the first miss counts, the second names the places', once === 'Not yet: Kick: 2 strokes missing. Snare: 2 strokes missing.' && twice === 'Not yet: Kick is missing on beat 1 and beat 3. Snare is missing on beat 2 and beat 4.', {once, twice});
 check('muting a part to listen does not make it wrong', RHYTHM_SURFACE.compare(rebuild.targets[0], changeBeat(rebuild.targets[0].beat, 'mute', {part: 0}), 1).ok);
-const altered = change => { const copy = structuredClone(RHYTHM_LESSONS[4]); change(copy); return () => validateRhythmLesson(copy); };
+const altered = change => { const copy = structuredClone(RHYTHM_LESSONS.find(l => l.id === 'even-and-uneven')); change(copy); return () => validateRhythmLesson(copy); };
 check('a target the start already matches is refused', throws(altered(l => { l.steps[4].targets[0].beat = l.start; }), /already matched by the starting beat/));
 check('an unknown control, picture or goal is refused', throws(altered(l => { l.steps[2].controls = ['pitch']; }), /unknown control/) && throws(altered(l => { l.steps[0].pictures = ['wave']; }), /unknown picture/)
   && throws(altered(l => { l.steps[2].goal = {key: 'tempo', range: [90, 100]}; }), /goal names one of its controls/));
 check('strokes cannot be both tapped and spread in one step', throws(altered(l => { l.steps[2].controls = ['strokes', 'spread']; }), /either set one by one or spread/));
 
 const partsOf = b => rhythmOf(b).rings.map((ring, i) => ({ring, kind: {id: b.parts[i].sound, label: b.parts[i].name}}));
-const polyrhythm = lessons[5].steps[0].play[2].beat, cycle = cycleOfBeat(polyrhythm);
+const polyrhythm = lessons.find(l => l.id === 'two-against-each-other').steps[0].play[2].beat, cycle = cycleOfBeat(polyrhythm);
 const circle = circleMarkup({cycle, rings: partsOf(polyrhythm), selectable: false, editable: i => i === 1, centre: shapeMarkup(partsOf(polyrhythm))});
 check('only the learner’s steps are buttons', (circle.match(/role="button"/g) || []).length === 3 && (circle.match(/role="img"/g) || []).length === 4 && !circle.includes('data-beat="ring"'));
 check('the shapes are a square and a triangle', [...circle.matchAll(/points="([^"]+)"/g)].map(m => m[1].split(' ').length).join() === '4,3');

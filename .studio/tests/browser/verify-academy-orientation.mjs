@@ -35,13 +35,14 @@ for (const id of ORIENTATION) {
   const l = byId[id], kinds = l.steps.map(s => s.kind);
   check(`${id}: sound comes first`, kinds[0] === 'listen');
   // Every task a learner meets (imitate, by-ear, choose) comes after at least one demonstration in the same lesson.
+  check(`${id}: a guess, a control and the words come before the first unaided task`, ['predict', 'move', 'name'].every(k => kinds.indexOf(k) > 0 && kinds.indexOf(k) < kinds.indexOf('by-ear')), kinds);
   check(`${id}: every task follows a demonstration`, kinds.findIndex(k => k !== 'listen') > kinds.indexOf('listen'));
   // Finding keys without hints comes after guided reproduction; recognising (choose) needs no keys and may come first.
   check(`${id}: guided reproduction comes before finding keys without hints`, kinds.indexOf('imitate') < kinds.indexOf('by-ear'));
-  check(`${id}: free play ends the lesson`, kinds.at(-1) === 'explore');
+  check(`${id}: a phrase of one's own ends the lesson`, kinds.at(-1) === 'make');
   check(`${id}: the lower row stays off (A0 D9)`, l.tonal.lowerRow === 'off');
-  check(`${id}: explanations are at most two sentences and each is used`, Object.entries(l.texts).every(([k, t]) => t.split(/(?<=[.!?])\s+(?=[A-Z])/).length <= 2
-    && (k === 'complete' || l.steps.some(s => s.explain === k))), Object.entries(l.texts).filter(([, t]) => t.split(/(?<=[.!?])\s+(?=[A-Z])/).length > 2).map(([k]) => k));
+  check(`${id}: explanations are short and each is used`, Object.entries(l.texts).every(([k, t]) => t.length <= 260
+    && (k === 'complete' || l.steps.some(s => s.explain === k || s.reveal === k || s.terms?.some(term => term.text === k)))), Object.entries(l.texts).filter(([, t]) => t.length > 260).map(([k]) => k));
   check(`${id}: fading hints reach the unaided level`, l.steps.filter(s => s.kind === 'imitate' && s.hint === 'fade').every(s => s.repeat >= HINTS.length - 1));
   check(`${id}: a completion text`, typeof l.texts.complete === 'string');
 }
@@ -60,11 +61,11 @@ const bad = change => { const copy = JSON.parse(JSON.stringify(base)); change(co
 check('a choose answer must be one of its options', throws(bad(l => { l.steps[chooseIndex].pool[0].answer = 'sixth'; }), /answer is one of the options/));
 check('choose options have their own ids', throws(bad(l => { l.steps[chooseIndex].options[1].id = 'step'; }), /own id/));
 check('a choose pool needs two different answers', throws(bad(l => { l.steps[chooseIndex].pool = l.steps[chooseIndex].pool.slice(0, 2).map(p => ({...p, answer: 'step'})); }), /two different answers/));
-check('a cue is sound or name', throws(bad(l => { l.steps[7].cue = 'colour'; }), /cue is sound or name/));
-check('a context belongs to a question by sound', throws(bad(l => { l.steps[7].cue = 'name'; }), /context is heard/));
-check('a note may only name one of the lesson\'s hands', throws(bad(l => { l.steps[1].target = {sequence: [1, {degree: 3, hand: 'left'}]}; }), /left hand is not one of the lesson's hands/));
+check('a cue is sound or name', throws(bad(l => { l.steps.find(s => s.context).cue = 'colour'; }), /cue is sound or name/));
+check('a context belongs to a question by sound', throws(bad(l => { l.steps.find(s => s.context).cue = 'name'; }), /context is heard/));
+check('a note may only name one of the lesson\'s hands', throws(bad(l => { l.steps.find(s => s.target).target = {sequence: [1, {degree: 3, hand: 'left'}]}; }), /left hand is not one of the lesson's hands/));
 check('a demonstration velocity is 1–127', throws(bad(l => { l.steps[0].play[0].velocity = 200; }), /velocity is 1–127/));
-check('explore hands are among the lesson\'s hands', throws(bad(l => { l.steps.at(-1).allow.hands = ['left']; }), /allow.hands/));
+check('the hands of a phrase are among the lesson\'s hands', throws(bad(l => { l.steps.at(-1).allow = {hands: ['left']}; }), /allow.hands/));
 check('a note\'s hand is kept on the validated lesson', byId['octaves-and-registers'].steps.find(s => s.id === 'three-homes').target.sequence[0].hand === 'left');
 
 // ---- Every target through the real mapping, in several keys and registers ------------------------------------------
@@ -80,7 +81,7 @@ for (const [name, extra] of SETTINGS) {
     for (let i = 0; i < lesson.steps.length; i++) {
       if (unreachable(state).length) problems.push(`${id}/${state.step}: ${unreachable(state)}`);
       const s = lesson.steps[i];
-      if (s.kind === 'listen') for (const e of state.demo.schedule) if (e.keys.length !== e.switches.length || !e.keys.length) problems.push(`${id}/${s.id} event`);
+      if (state.demo) for (const e of state.demo.schedule) if (e.keys.length !== e.switches.length || !e.keys.length) problems.push(`${id}/${s.id} event`);
       if (i + 1 < lesson.steps.length) state = remapLesson({...state, index: i + 1}, mapped);
     }
   }
@@ -114,7 +115,7 @@ for (const [name, extra] of SETTINGS) {
 const loud = byId['higher-and-lower'].steps.find(s => s.kind === 'choose').pool.filter(i => i.answer === 'same');
 check('the "same" questions differ only in loudness', loud.length >= 2 && loud.every(i => i.play[0].velocity !== i.play[1].velocity));
 const louder = demonstration(byId['higher-and-lower'].steps[0].play, lessonMap(byId['higher-and-lower']), 'right', 84).schedule;
-check('the first demonstration plays one note soft, then loud, then a higher note', louder[0].keys[0] === louder[1].keys[0] && louder[0].velocity < louder[1].velocity && louder[3].keys[0] > louder[2].keys[0]);
+check('the first demonstration plays one note soft, then loud', louder.length === 2 && louder[0].keys[0] === louder[1].keys[0] && louder[0].velocity < louder[1].velocity);
 
 // ---- Octaves, both hands, and two keys that sound one pitch ---------------------------------------------------------
 const octLesson = byId['octaves-and-registers'], oct = lessonMap(octLesson);
@@ -146,8 +147,8 @@ r = run(r.state, {type: 'reveal'});
 check('revealing a name question outlines its key', r.state.revealed && expected(r.state).switches.length === 1);
 r = run(r.state, press(want(r.state)));
 check('a revealed find is not a first try', r.state.results[1].first === false && r.state.firstTries === 1);
-const explore = startLesson(octLesson, oct, {index: octLesson.steps.length - 1});
-check('free play in a two-hand lesson offers both hands', explore.allowed.length === 16 && explore.allowed.some(id => id.startsWith('L')) && explore.allowed.some(id => id.startsWith('R')));
+const make = startLesson(octLesson, oct, {index: octLesson.steps.length - 1});
+check('a phrase in a two-hand lesson may use both hands', make.allowed.length === 16 && make.allowed.some(id => id.startsWith('L')) && make.allowed.some(id => id.startsWith('R')));
 
 // ---- Hints, replays and unaided attempts ----------------------------------------------------------------------------
 const hl = byId['higher-and-lower'], hm = lessonMap(hl);
@@ -162,7 +163,7 @@ r = run(r.state, ...climb);
 check('a clean rep at the unaided level is counted as unaided', r.state.stepDone && r.state.unaided === 1 && r.state.firstTries === 4, JSON.stringify({u: r.state.unaided, f: r.state.firstTries}));
 const result = r.effects.find(e => e.type === 'step-done').result;
 check('the step result keeps unaided attempts and replays', result.unaided === 1 && result.replays === 1);
-const progress = recordStep(readProgress(null), hl, 3, result, '2026-12-13');
+const progress = recordStep(readProgress(null), hl, hl.steps.findIndex(s => s.id === 'climb-up'), result, '2026-12-13');
 check('progress records unaided attempts and replays, and still no key log', progress.lessons['higher-and-lower'].steps['climb-up'].unaided === 1
   && progress.lessons['higher-and-lower'].steps['climb-up'].replays === 1 && !/"(keys?|audio|events|code)"\s*:/.test(JSON.stringify(progress)));
 r = run(state, ...climb, ...climb, press(65));
@@ -216,7 +217,7 @@ state = startLesson(octLesson, ro, {index: octLesson.steps.findIndex(s => s.id =
 check('one unplayable item blocks the whole by-ear step', unreachable(state).length > 0 && !expected(state).switches.length);
 check('a blocked question is never judged', step(state, press(60)).state.judged === null);
 r = run(state, {type: 'skip'});
-check('a blocked step can be skipped and is recorded as skipped', r.state.step === 'which-home' && r.effects.some(e => e.type === 'step-done' && e.result.skipped));
+check('a blocked step can be skipped and is recorded as skipped', r.state.step === octLesson.steps[octLesson.steps.findIndex(s => s.id === 'find-the-height') + 1].id && r.effects.some(e => e.type === 'step-done' && e.result.skipped));
 const noPinky = splitLayout();
 noPinky.keys = noPinky.keys.filter(k => !(k.hand === 'right' && k.finger === 'pinky')); noPinky.id = 'no-right-pinky';
 state = startLesson(fi, lessonMap(fi, noPinky), {index: fi.steps.findIndex(s => s.kind === 'choose')});

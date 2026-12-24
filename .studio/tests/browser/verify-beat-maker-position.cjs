@@ -215,36 +215,12 @@ async function main() {
     await page.waitForSelector(`${A} [data-ac-lesson="counting-a-bar"]`);
     check('the counting lesson stands in the rhythm stage', (await text(`${A} [data-ac-stage="rhythm"] [data-ac-lesson="counting-a-bar"] .ac-number`)) === '2.4');
     await page.click(`${A} [data-ac-lesson="counting-a-bar"] [data-ac="start"]`);
-    await page.waitForSelector(`${A} [data-ac-step="the-beat"]`);
-    await page.click(`${A} [data-ac="continue"]`);
-    await page.waitForSelector(`${A} [data-ac-step="sixteen-steps"] [data-ac-grid]`);
-    const labels = await page.locator(`${A} [data-ac-grid-step] .ac-grid-count`).allTextContents();
-    check('the lesson grid counts 1 e & a … 4 e & a', labels.join(' ') === '1 e & a 2 e & a 3 e & a 4 e & a', labels.join(' '));
-    const shown = await page.locator(`${A} [data-ac-grid-show]`).allTextContents();
-    check('the lesson describes steps 5 and 7 as the Step inspector does', /Step 5: bar 1, beat 2\. 1st of 4 sixteenths in beat 2\. Say “2”\./.test(shown[0])
-      && /Step 7: bar 1, beat 2\. 3rd of 4 sixteenths in beat 2\. Say “& of 2”\./.test(shown[1]), shown.join(' | '));
-    check('the struck steps of the demonstration are marked', same(await page.locator(`${A} .ac-grid-step.sounding`).evaluateAll(n => n.map(x => Number(x.dataset.acGridStep))), [1, 5, 7, 9, 13]));
-    await page.evaluate(A => {
-      globalThis.litSteps = [];
-      new MutationObserver(() => { const n = document.querySelector(`${A} .ac-grid-step.now`); if (n && globalThis.litSteps.at(-1) !== n.dataset.acGridStep) globalThis.litSteps.push(n.dataset.acGridStep); })
-        .observe(document.querySelector(A), {subtree: true, attributes: true, attributeFilter: ['class']});
-    }, A);
-    await page.click(`${A} [data-ac="listen"]`);
-    await page.waitForFunction(() => globalThis.miaAcademyProbe.demo().running, null, {timeout: 5000});
-    await page.waitForTimeout(1400);
+    await page.waitForSelector(`${A} [data-as-step="sixteen-steps"] [data-rp="counts"], ${A} [data-rp="counts"]`);
+    const labels = await page.locator(`${A} [data-rp-count]`).allTextContents();
+    check('the lesson counts 1 e & a … 4 e & a', labels.join(' ') === '1 e & a 2 e & a 3 e & a 4 e & a', labels.join(' '));
+    check('steps 5 and 7 are said as in the Step inspector', (await page.getAttribute(`${A} [data-rp-count="5"]`, 'data-spoken')) === '2' && (await page.getAttribute(`${A} [data-rp-count="7"]`, 'data-spoken')) === '& of 2',
+      await page.getAttribute(`${A} [data-rp-count="7"]`, 'data-spoken'));
     await shot('academy', '#workspace-content');
-    await page.waitForFunction(() => !globalThis.miaAcademyProbe.demo().running, null, {timeout: 20000});
-    const lit = await page.evaluate(() => globalThis.litSteps);
-    check('the step sounding now is lit in the grid, in order', same(lit, ['1', '5', '7', '9', '13']), JSON.stringify(lit));
-    check('nothing is lit once the demonstration ends', await page.locator(`${A} .ac-grid-step.now`).count() === 0);
-    await page.click(`${A} [data-ac="continue"]`);
-    await page.click(`${A} [data-ac="continue"]`);
-    await page.click(`${A} [data-ac="continue"]`);
-    await page.waitForSelector(`${A} [data-ac-step="which-count"]`);
-    check('the recognition step shows the grid without marking the answer', await page.locator(`${A} [data-ac-grid-step]`).count() === 16 && await page.locator(`${A} .ac-grid-step.sounding`).count() === 0);
-    await page.click(`${A} [data-ac="ask"]`);
-    await page.waitForTimeout(800);
-    check('a question lights no step', await page.locator(`${A} .ac-grid-step.now`).count() === 0);
     check('no page errors', errors.length === 0, errors.join(' | '));
     console.log(JSON.stringify({ok: true, viewport: `${width}x${height}`, theme, checks: results.length, project}, null, 1));
   } catch (error) {

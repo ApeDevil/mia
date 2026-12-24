@@ -10,8 +10,9 @@
 import {DEFAULT_SETTINGS, FALLBACK_SCALES, mapLayout} from '../../mia-ui/keyboard-model.js';
 import {LYNX_V4} from '../../mia-ui/lynx-v4-layout.js';
 import {splitLayout} from './keyboard-fixtures.mjs';
+import {controlOf} from '../../mia-ui/pitch-shape.js';
 import {LESSONS} from '../../mia-ui/academy-lessons.js';
-import {validateLesson, lessonSettings, startLesson, step, unreachable, readProgress, currentStep} from '../../mia-ui/academy-model.js';
+import {validateLesson, lessonSettings, startLesson, step, unreachable, readProgress, currentStep, PRACTISED} from '../../mia-ui/academy-model.js';
 import {SKILLS, GAPS, TRANSFER_ROOTS, SESSION_SIZE, dayNumber, dayString, addDays, skillOf, catalogue, readSkills, recordGuided, recordCheck,
   outcomeOf, status, isDue, transferred, summary, weakest, checkRoot, modeOf, planSession, helpSession, sessionLesson, exportProgress,
   importProgress, EXPORT_FORMAT} from '../../mia-ui/academy-practice.js';
@@ -37,7 +38,7 @@ const counts = Object.fromEntries(SKILLS.map(s => [s, items.filter(i => i.skill 
 check('the three skills are tracked apart and each has items', SKILLS.every(s => counts[s] > 0), JSON.stringify(counts));
 check('imitation and finding by name are finding keys; by ear is playing what you hear; choosing is naming it',
   skillOf({kind: 'imitate'}) === 'keys' && skillOf({kind: 'by-ear', cue: 'name'}) === 'keys' && skillOf({kind: 'by-ear', cue: 'sound'}) === 'ear'
-  && skillOf({kind: 'choose'}) === 'concept' && skillOf({kind: 'listen'}) === null && skillOf({kind: 'explore'}) === null);
+  && skillOf({kind: 'choose'}) === 'concept' && skillOf({kind: 'listen'}) === null && skillOf({kind: 'make'}) === null);
 check('an item learned in its step\'s own key keeps that key (G in the progression lesson)', byId('chord-progressions/in-g').root === 7 && byId('sound-and-keys/find-home').root === 0);
 
 // ---- Guided and independent ------------------------------------------------------------------------------------
@@ -90,7 +91,13 @@ const playPart = state => { const keys = state.target.keys[state.target.kind ===
 function solve(state, {slipFirst = false} = {}) {
   let effects = [];
   const add = r => { state = r.state; effects = effects.concat(r.effects); };
-  if (state.kind === 'listen' || state.kind === 'explore') { add(go(state, {type: 'continue'})); return {state, effects}; }
+  if (state.kind === 'predict') add(go(state, {type: 'answer', answer: currentStep(state).answer}));
+  if (state.kind === 'move') {
+    const {controls, goal} = currentStep(state);
+    for (const key of controls) add(go(state, {type: 'set', key, value: controlOf(state.shape, key).values.find(value => value !== state.shape[key])}));
+    for (const [key, value] of Object.entries(goal || {})) add(go(state, {type: 'set', key, value}));
+  }
+  if (!PRACTISED.includes(state.kind)) { add(go(state, {type: 'continue'})); return {state, effects}; }
   if (state.kind === 'choose') {
     for (let n = 0; !state.stepDone && n < 40; n++) {
       add(go(state, {type: 'ask'}));
@@ -134,7 +141,7 @@ for (const lesson of lessons) {
     const r = solve(state);
     for (const e of r.effects) if (e.type === 'step-done' && !e.result.skipped) { const item = byId(`${lesson.id}/${e.result.step}`); if (item) path = recordGuided(path, item, pathDay); }
     state = r.state;
-    if (!state.complete && ['imitate', 'by-ear', 'choose'].includes(state.kind)) {
+    if (!state.complete && PRACTISED.includes(state.kind) && state.stepDone) {
       const x = go(state, {type: 'continue'});
       for (const e of x.effects) if (e.type === 'step-done' && !e.result.skipped) { const item = byId(`${lesson.id}/${e.result.step}`); if (item) path = recordGuided(path, item, pathDay); }
       state = x.state;
@@ -263,7 +270,7 @@ check('every item validates and plays as a practice step in its key and every tr
 const session = validateLesson(sessionLesson(pw));
 check('a whole session is one valid lesson, its steps in order, with the explanations copied', session.steps.length === pw.length
   && session.steps.every((s, i) => session.texts[s.explain] === pw[i].item.lesson.texts[pw[i].item.step.explain]));
-check('a session never asks listen or explore steps', session.steps.every(s => ['imitate', 'by-ear', 'choose'].includes(s.kind)));
+check('a session asks only steps that practise', session.steps.every(s => ['imitate', 'by-ear', 'choose'].includes(s.kind)));
 const hs = helpSession(pw.slice(0, 2));
 check('going over missed items is asked with help, in their own key', hs.every(p => p.mode === 'help' && p.reason === 'again' && p.root === p.item.root)
   && validateLesson(sessionLesson(hs)).steps.filter(s => s.kind === 'imitate').every(s => s.hint === 'fade'));

@@ -44,15 +44,15 @@ check('the combinations lessons follow the orientation lessons in order', ids.sl
 check('each lesson builds on the one before it', COMBINATIONS.every((id, i) => byId[id].requires.join() === (i ? COMBINATIONS[i - 1] : ORIENTATION_END)));
 check('the lessons are plain data that round-trips through JSON', JSON.stringify(JSON.parse(JSON.stringify(LESSONS))) === JSON.stringify(LESSONS));
 check('every lesson has its own concept', new Set(LESSONS.map(l => byId[l.id].concept)).size === LESSONS.length);
-const sentences = t => t.split(/(?<=[.!?])\s+(?=[A-Z])/).length;
 for (const id of COMBINATIONS) {
   const l = byId[id], kinds = l.steps.map(s => s.kind);
   check(`${id}: sound comes first`, kinds[0] === 'listen');
+  check(`${id}: a guess, a control and the words are there`, ['predict', 'move', 'name'].every(k => kinds.includes(k)), kinds);
   check(`${id}: every task follows a demonstration`, kinds.findIndex(k => k !== 'listen') > kinds.indexOf('listen'));
   check(`${id}: guided reproduction comes before finding by ear`, !kinds.includes('by-ear') || kinds.indexOf('imitate') < kinds.indexOf('by-ear'));
-  check(`${id}: free play ends the lesson`, kinds.at(-1) === 'explore');
-  check(`${id}: explanations are at most two sentences and each is used`, Object.entries(l.texts).every(([k, t]) => sentences(t) <= 2
-    && (k === 'complete' || l.steps.some(s => s.explain === k))), Object.entries(l.texts).filter(([, t]) => sentences(t) > 2).map(([k]) => k));
+  check(`${id}: a phrase of one's own ends the lesson`, kinds.at(-1) === 'make');
+  check(`${id}: explanations are short and each is used`, Object.entries(l.texts).every(([k, t]) => t.length <= 260
+    && (k === 'complete' || l.steps.some(s => s.explain === k || s.reveal === k || s.terms?.some(term => term.text === k)))), Object.entries(l.texts).filter(([, t]) => t.length > 260).map(([k]) => k));
   check(`${id}: fading hints reach the unaided level`, l.steps.filter(s => s.kind === 'imitate' && s.hint === 'fade').every(s => s.repeat >= HINTS.length - 1));
   check(`${id}: a completion text`, typeof l.texts.complete === 'string');
   // A0 D9: the lower row is on only where a step plays a lowered degree, and never in a minor key.
@@ -75,18 +75,18 @@ check('the path plays V in root position across both hands', all.some(({s}) => s
 // ---- Validation of the new forms -----------------------------------------------------------------------------------
 const base = JSON.parse(JSON.stringify(LESSONS.find(l => l.id === 'chord-progressions')));
 const bad = change => { const copy = JSON.parse(JSON.stringify(base)); change(copy); return () => validateLesson(copy); };
-check('a match rule must be known', throws(bad(l => { l.steps[1].target.match = 'loose'; }), /match is one of pitch, chord, root-position/));
-check('a hint mode must be known', throws(bad(l => { l.steps[1].hint = 'some'; }), /hint is one of full, fade, recall/));
-check('a step key names a pitch class', throws(bad(l => { l.steps[5].tonal.root = 12; }), /tonal.root is a pitch class/));
-check('a step key names only root, scale and lower row', throws(bad(l => { l.steps[5].tonal = {right: 5}; }), /names root, scale and\/or lowerRow/));
-check('a step key\'s lower row is off or flat', throws(bad(l => { l.steps[5].tonal = {lowerRow: 'sharp'}; }), /lowerRow is off or flat/));
-check(`a chord in a sequence has at most ${LIMITS.notes} notes`, throws(bad(l => { l.steps[1].target.sequence[0].notes = [1, 2, 3, 4, 5, 6, 7, 8, 1]; }), /between 1 and 8 notes/));
-check('a chord in a sequence has notes 1 to 8', throws(bad(l => { l.steps[1].target.sequence[0].notes = [1, 9]; }), /degree is an integer from 1 to 8/));
+check('a match rule must be known', throws(bad(l => { l.steps.find(s => s.id === 'one-four-five').target.match = 'loose'; }), /match is one of pitch, chord, root-position/));
+check('a hint mode must be known', throws(bad(l => { l.steps.find(s => s.id === 'one-four-five').hint = 'some'; }), /hint is one of full, fade, recall/));
+check('a step key names a pitch class', throws(bad(l => { l.steps.find(s => s.id === 'in-g').tonal.root = 12; }), /tonal.root is a pitch class/));
+check('a step key names only root, scale and lower row', throws(bad(l => { l.steps.find(s => s.id === 'in-g').tonal = {right: 5}; }), /names root, scale and\/or lowerRow/));
+check('a step key\'s lower row is off or flat', throws(bad(l => { l.steps.find(s => s.id === 'in-g').tonal = {lowerRow: 'sharp'}; }), /lowerRow is off or flat/));
+check(`a chord in a sequence has at most ${LIMITS.notes} notes`, throws(bad(l => { l.steps.find(s => s.id === 'one-four-five').target.sequence[0].notes = [1, 2, 3, 4, 5, 6, 7, 8, 1]; }), /between 1 and 8 notes/));
+check('a chord in a sequence has notes 1 to 8', throws(bad(l => { l.steps.find(s => s.id === 'one-four-five').target.sequence[0].notes = [1, 9]; }), /degree is an integer from 1 to 8/));
 check('registers outside 0–8 are refused', throws(bad(l => { l.tonal.right = 9; }), /register 0–8/));
-const valid = byId['chord-progressions'];
-check('a pitch rule is the default and is not written out', !('match' in byId['first-intervals'].steps.find(s => s.kind === 'imitate').target) && valid.steps[1].target.match === 'chord');
-check('a step key is kept on the validated lesson, and the settings of a step merge it', valid.steps[5].tonal.root === 7 && stepSettings(valid, 5).root === 7 && stepSettings(valid, 0).root === 0
-  && stepSettings(valid, 5).right === valid.tonal.right);
+const valid = byId['chord-progressions'], inG = at(valid, 'in-g');
+check('a pitch rule is the default and is not written out', !('match' in byId['first-intervals'].steps.find(s => s.kind === 'imitate').target) && valid.steps[at(valid, 'one-four-five')].target.match === 'chord');
+check('a step key is kept on the validated lesson, and the settings of a step merge it', valid.steps[inG].tonal.root === 7 && stepSettings(valid, inG).root === 7 && stepSettings(valid, 0).root === 0
+  && stepSettings(valid, inG).right === valid.tonal.right);
 
 // ---- Every target through the real mapping, in several keys and registers ------------------------------------------
 const KEYS = [['C', 0], ['G', 7], ['D', 2], ['B♭', 10], ['A', 9], ['F♯', 6]];
@@ -94,7 +94,7 @@ const REGISTERS = [['registers 2 and 5', {left: 2, right: 5}], ['registers 4 and
 const walk = (lesson, layout = LYNX_V4, extra = {}) => lesson.steps.flatMap((s, i) => {
   const state = begin(lesson, {index: i}, layout, extra), problems = [];
   if (unreachable(state).length) problems.push(`${lesson.id}/${state.step}: ${unreachable(state)}`);
-  if (state.kind === 'listen') for (const e of state.demo.schedule) if (e.keys.length !== e.switches.length || !e.keys.length) problems.push(`${lesson.id}/${state.step} event`);
+  if (state.demo) for (const e of state.demo.schedule) if (e.keys.length !== e.switches.length || !e.keys.length) problems.push(`${lesson.id}/${state.step} event`);
   return problems;
 });
 for (const [name, shift] of KEYS) {
@@ -203,15 +203,14 @@ let state = startLesson(scales, mapper()(lessonSettings(scales)), {mapFor: count
 const firstMapped = state.mapped;
 state = run(state, {type: 'continue'}).state;
 check('a step in the lesson\'s key reuses its mapping', state.mapped === firstMapped && calls === 1, calls);
-state = startLesson(scales, null, {mapFor: counting, index: at(scales, 'minor-up')});
-check('a step in its own key is mapped through it', state.settings.scale === 'natural-minor' && state.mapped.scale.id === 'natural-minor' && state.target.keys[2][0] === 63);
-state = run(state, ...[60, 62, 63, 65, 67, 68, 70, 72].map(k => ({type: 'press', key: k, held: [k]}))).state;
+state = startLesson(scales, null, {mapFor: counting, index: at(scales, 'minor-ladder')});
+check('a step in its own key is mapped through it', state.settings.scale === 'natural-minor' && state.mapped.scale.id === 'natural-minor' && state.demo.schedule[2].keys[0] === 63);
 const callsBefore = calls;
 state = run({...state, stepDone: true}, {type: 'continue'}).state;
-check('the next step in the same key keeps the mapping', calls === callsBefore && state.settings.scale === 'natural-minor');
+check('the next step in the same key keeps the mapping', calls === callsBefore && state.step === 'minor-up' && state.settings.scale === 'natural-minor');
 state = run({...state, stepDone: true}, {type: 'continue'}).state;
-check('back in the lesson\'s major key with the lower row on, the mapping follows', state.step === 'the-third-decides' && state.settings.scale === 'major' && state.settings.lowerRow === 'flat'
-  && state.demo.schedule[7].keys[0] === 63 && calls === callsBefore + 1);
+check('back in the lesson\'s major key with the lower row on, the mapping follows', state.step === 'major-or-minor' && state.settings.scale === 'major' && state.settings.lowerRow === 'flat'
+  && calls === callsBefore + 1);
 const g = startLesson(scales, null, {mapFor: mapper(), index: at(scales, 'new-home')});
 check('a step from another home plays G major from G4', g.target.keys.map(k => k[0]).join() === '67,69,71,72,74,76,78,79');
 const remapped = remapLesson(g, mapper(LYNX_V4, {right: 5})(g.settings), {mapFor: mapper(LYNX_V4, {right: 5})});
@@ -267,7 +266,7 @@ check('the whole progression completes a rep', r.state.reps === 1 && r.state.pos
 const voiced = [[48, 64, 67], [53, 60, 69], [55, 62, 71], [48, 55, 64]];
 r = run(prog, ...voiced.flatMap(c => c.map((k, i) => press(k, c.slice(0, i + 1)))));
 check('the progression in other positions and both hands counts under its chord rule', r.state.reps === 1 && r.state.misses === 0);
-check('a progression is demonstrated two beats per chord', targetDemonstration(progLesson.steps[1].target).map(e => `${e.at}:${e.beats}:${e.notes.length}`).join() === '0:2:3,2:2:3,4:2:3,6:2:3');
+check('a progression is demonstrated two beats per chord', targetDemonstration(progLesson.steps[at(progLesson, 'one-four-five')].target).map(e => `${e.at}:${e.beats}:${e.notes.length}`).join() === '0:2:3,2:2:3,4:2:3,6:2:3');
 // By ear: a chord found in any position is a first try.
 const ear = stepIn(degreeLesson, 'find-any-position');
 const asked = run(ear, {type: 'ask'}).state;
@@ -296,7 +295,7 @@ for (const id of COMBINATIONS) {
   const lesson = byId[id];
   lesson.steps.forEach((s, i) => {
     const mapped = mapper()(stepSettings(lesson, i));
-    const lists = s.kind === 'listen' ? [s.play] : s.kind === 'choose' ? s.pool.map(p => p.play) : s.kind === 'imitate' ? [targetDemonstration(s.target)]
+    const lists = s.play ? [s.play] : s.kind === 'choose' ? s.pool.map(p => p.play) : s.kind === 'imitate' ? [targetDemonstration(s.target)]
       : s.kind === 'by-ear' ? s.pool.map(t => questionEvents(s, t)) : [];
     for (const events of lists) {
       const sched = demonstration(events, mapped, 'right', lesson.tempo).schedule;
@@ -313,7 +312,7 @@ state = stepIn(degreeLesson, 'five-root-position', rightOnly);
 check('V in root position says so when the layout has no left hand', unreachable(state).some(t => /left hand/.test(t)) && !expected(state).switches.length);
 check('a blocked chord is never judged', step(state, press(55, [55])).state.judged === null);
 r = run(state, {type: 'skip'});
-check('it can be skipped and is recorded as skipped', r.state.step === 'six-and-seven' && r.effects.some(e => e.type === 'step-done' && e.result.skipped));
+check('it can be skipped and is recorded as skipped', r.state.step === 'which-quality' && r.effects.some(e => e.type === 'step-done' && e.result.skipped));
 state = stepIn(chords, 'any-octave', rightOnly);
 check('a demonstration in a missing hand says so', unreachable(state).some(t => /left hand/.test(t)));
 const noLower = JSON.parse(JSON.stringify(LYNX_V4));
@@ -326,11 +325,11 @@ check('one unplayable chord blocks the whole by-ear step', unreachable(state).le
 state = stepIn(mmLesson, 'which-colour', noLower);
 check('a recognition step with an unplayable chord is blocked too', unreachable(state).length > 0);
 check('the split layout plays every combinations lesson', COMBINATIONS.every(id => !walk(byId[id], splitLayout()).length), COMBINATIONS.flatMap(id => walk(byId[id], splitLayout())).slice(0, 3));
-// Free play with the lower row: its keys are offered only where the step says so.
-state = stepIn(mmLesson, 'play-freely');
-check('free play in the major/minor chord lesson offers the lower keys', state.allowed.includes('Rm3') && state.allowed.length === 12);
-state = stepIn(scales, 'play-freely');
-check('free play in C minor offers its eight keys, in its own key', state.allowed.length === 8 && state.settings.scale === 'natural-minor');
+// A phrase with the lower row: its keys are offered only where the step says so.
+state = stepIn(mmLesson, 'your-phrase');
+check('a phrase in the major/minor chord lesson offers the lower keys', state.allowed.includes('Rm3') && state.allowed.length === 12);
+state = stepIn(scales, 'your-phrase');
+check('a phrase in C minor offers its eight keys, in its own key', state.allowed.length === 8 && state.settings.scale === 'natural-minor');
 
 const failed = results.filter(r => !r.ok);
 if (json) console.log(JSON.stringify({passed: results.length - failed.length, failed: failed.length, results}, null, 2));
