@@ -189,9 +189,18 @@ def rootless(config):
     return podman(config, "info", "--format", "{{.Host.Security.Rootless}}").stdout.strip() == "true"
 
 
+def podman_available(config):
+    """Whether Podman can run containers now. On macOS it cannot while its virtual machine is off."""
+    if not on_macos() or podman(config, "info", check=False).returncode == 0:
+        return True
+    if podman(config, "machine", "inspect", "--format", "{{.State}}").stdout.strip() == "running":
+        raise LauncherError("Podman's virtual machine is running but Podman did not respond. Run podman info.")
+    return False
+
+
 def ensure_podman_machine(config):
     """Start the virtual machine in which Podman runs containers on macOS."""
-    if not on_macos() or podman(config, "info", check=False).returncode == 0:
+    if podman_available(config):
         return
     print("Starting Podman's virtual machine ...", flush=True)
     podman(config, "machine", "start")
@@ -488,7 +497,7 @@ def start(config):
 
 
 def stop(config):
-    state = container_state(config)
+    state = container_state(config) if podman_available(config) else None
     if state is None:
         ready, _ = session(config)
         if ready == "ready":
@@ -501,7 +510,8 @@ def stop(config):
 
 
 def status(config):
-    state = container_state(config)
+    available = podman_available(config)
+    state = container_state(config) if available else None
     ready, data = session(config)
     if ready == "ready":
         owner = "in its container" if state and state["running"] else "started outside the launcher"
@@ -512,6 +522,9 @@ def status(config):
     if ready == "occupied":
         raise conflict(config)
     print("Mia is stopped.")
+    if on_macos():
+        print("Podman's virtual machine is still running. To shut it down, run podman machine stop." if available
+              else "Podman's virtual machine is off.")
     return 1
 
 
@@ -688,13 +701,14 @@ def doctor(config):
 def info(config):
     digest = environment_digest()
     image = image_name(digest, profile(config))
-    state = container_state(config)
+    available = podman_available(config)
+    state = container_state(config) if available else None
     source = source_environment()
     print(json.dumps({
         "workspace": str(PATHS.WORKSPACE) if PATHS.WORKSPACE else None, "locations": PATHS.describe(),
         "container": CONTAINER, "container_state": state,
         "environment_digest": digest, "profile": profile(config), "image": image,
-        "image_built": image_exists(config, image),
+        "image_built": image_exists(config, image) if available else None,
         "network": network_mode(config), "url": url(config),
         "source": {"commit": source.get("MIA_SOURCE_COMMIT"), "branch": source.get("MIA_SOURCE_BRANCH"),
                    "modified": source.get("MIA_SOURCE_MODIFIED") == "1"} if source else None,
@@ -908,6 +922,7 @@ def install(remove=False):
 
 # --- Command line ---------------------------------------------------------------------------------------
 
+ACTIONS_WITHOUT_CONTAINER = ("status", "stop", "info")
 ACTIONS = ("open", "start", "stop", "restart", "status", "logs", "build", "update", "test", "shell", "doctor",
            "info", "help", "music", "ardour", "install-launcher", "uninstall-launcher", "record-source", "workspace", "client")
 
@@ -956,7 +971,8 @@ def main(argv=None):
             else:
                 print("No server log yet. Run mia start first.")
             return 0
-        ensure_podman_machine(config)
+        if action not in ACTIONS_WITHOUT_CONTAINER:
+            ensure_podman_machine(config)
         if action == "music":
             if rest and rest[0] in OPERATION_COMMANDS:
                 answer = daemon(config, rest)   # not `status`: that name is the status command below

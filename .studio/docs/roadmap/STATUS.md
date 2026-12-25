@@ -8,6 +8,12 @@ Mia is developed for personal use. `main` is the evolving baseline. Completed wo
 
 At the owner's request (2026-12-19, no issue), GitHub no longer runs the test suite on every push and pull request. Measured December 8–19: the `cpu` job of `validate.yml` used about 3,900 runner minutes (360 runs of about ten minutes); 124 commits ran it twice, once for the push and once for the pull request, and 84 runs tested `main` again after a squash-merge; the Goal Driver workflows added about 600 minutes, mostly one-minute minimums of the push alarm on branch pushes. The repository is public, so this cost nothing, but it was mostly repetition. Now the merge check is `mia test -ra --junitxml=.cache/ci/all.xml` in the cloud container followed by the new `tests/suite_gates.py`, which holds the same group contracts that `validate.yml` held step by step. `validate.yml` runs only when started by hand and calls the same gates; the push alarm runs only on pushes to `main`. AGENTS.md and the Goal Driver rules name the cloud check as the merge condition. No test, contract, image or operation changed. See [Cloud and CI](../architecture/container.md#cloud-and-ci).
 
+## `mia status` leaves Podman's virtual machine off
+
+At the owner's request (2026-12-25, no issue), `mia status`, `mia stop` and `mia info` no longer start Podman's virtual machine on macOS ([lifecycle](../architecture/container.md#lifecycle)). `mia status` also says whether that machine is on. Linux behaviour, the image and the environment digest are unchanged, so `git pull` is enough.
+
+Checks in the Claude cloud session (Linux x86-64, core image env-e31b5e7b8ff9-core): the complete suite, 1189 passed and 18 skipped, and `suite_gates.py` passed; the macOS paths ran against a simulated Podman. Not checked: a real Mac.
+
 ## Mia on macOS, and current curl pins
 
 At the owner's request (2026-12-23, no issue), the `mia` command runs on an Apple Silicon Mac with Podman ([container architecture](../architecture/container.md#lifecycle)): the launcher starts Podman's virtual machine, publishes the port, runs as the owner of the shared folders and keeps temporary files inside the machine. The Linux paths are unchanged. The two curl build pins follow the Ubuntu archives, which had dropped the pinned versions, so a fresh image builds again. This changes the environment digest: existing installations need `mia update`.

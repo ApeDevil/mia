@@ -240,6 +240,58 @@ def test_macos_publishes_the_port_and_runs_as_the_folder_owner(config, monkeypat
     assert f"--mount=type=volume,destination={temporary},U=true" in options
 
 
+def macos_podman(monkeypatch, tmp_path, *, machine, responds=True):
+    """A Mac whose Podman virtual machine is in the given state; returns the Podman commands that ran."""
+    calls, state = [], {"machine": machine}
+    def podman(_config, *args, check=True, **kwargs):
+        calls.append(args)
+        if args[:2] == ("machine", "inspect"):
+            return subprocess.CompletedProcess(args, 0, stdout=state["machine"] + "\n")
+        if args[:2] == ("machine", "start"):
+            state["machine"] = "running"
+        reachable = state["machine"] == "running" and responds
+        absent = args[:2] == ("container", "inspect")
+        return subprocess.CompletedProcess(args, 0 if reachable and not absent else 125, stdout="", stderr="")
+    monkeypatch.setattr(launcher.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(launcher, "podman", podman)
+    monkeypatch.setattr(launcher, "session", lambda _config: ("free", None))
+    monkeypatch.setattr(launcher, "RUNTIME", tmp_path / "launcher")
+    return calls
+
+
+@pytest.mark.parametrize("action, code, message", [("status", 1, "Podman's virtual machine is off."),
+                                                    ("stop", 0, "Mia is stopped."),
+                                                    ("info", 0, '"image_built": null')])
+def test_macos_reports_and_stops_without_starting_the_virtual_machine(config, monkeypatch, tmp_path, capsys,
+                                                                       action, code, message):
+    calls = macos_podman(monkeypatch, tmp_path, machine="stopped")
+    assert launcher.main([action]) == code
+    assert message in capsys.readouterr().out
+    assert ("machine", "start") not in calls
+
+
+def test_macos_status_says_when_the_virtual_machine_runs_without_mia(config, monkeypatch, tmp_path, capsys):
+    calls = macos_podman(monkeypatch, tmp_path, machine="running")
+    assert launcher.main(["status"]) == 1
+    output = capsys.readouterr().out
+    assert "Mia is stopped." in output and "podman machine stop" in output
+    assert ("machine", "start") not in calls
+
+
+def test_macos_status_does_not_call_an_unresponsive_podman_stopped(config, monkeypatch, tmp_path, capsys):
+    macos_podman(monkeypatch, tmp_path, machine="running", responds=False)
+    assert launcher.main(["status"]) == 1
+    captured = capsys.readouterr()
+    assert "did not respond" in captured.err and "Mia is stopped" not in captured.out
+
+
+def test_macos_starts_the_virtual_machine_for_actions_that_need_a_container(config, monkeypatch, tmp_path):
+    calls = macos_podman(monkeypatch, tmp_path, machine="stopped")
+    monkeypatch.setattr(launcher, "start", lambda _config: None)
+    assert launcher.main(["start"]) == 0
+    assert ("machine", "start") in calls
+
+
 def test_an_overlaid_workspace_reports_its_recorded_source_not_its_private_head(tmp_path, monkeypatch):
     """A workstation keeps its private Git history; the running source is the recorded public export."""
     from tools import source_record
