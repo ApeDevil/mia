@@ -160,15 +160,35 @@ def serve(port):
         else:
             Thread(target=_end_with_front, name="mia-front-pipe", daemon=True).start()
             print(f"Mia · Open http://127.0.0.1:{public} (operation worker on 127.0.0.1:{port})", flush=True)
+        if os.environ.get("MIA_STOP_WHEN_CLOSED") == "1":
+            stop_when_closed(server).start()
         server.serve_forever()
 
 
+def stop_when_closed(server, **timing):
+    """Ends the server after its last page closed, once no request, job or command in the container is unfinished."""
+    from .unattended import UnattendedStop, commands_in_container
+    watch = JobWatch()
+
+    def busy():
+        _, waiting = watch()
+        if waiting:
+            core.start_queued()
+        return (server.answering() or watch.last is not None and watch.last[2]
+                or os.environ.get("MIA_CONTAINER") == "1" and commands_in_container())
+
+    def stop():
+        print("Mia stops: its last page was closed.", flush=True)
+        server.shutdown()
+
+    return UnattendedStop(pages=server.events.listening, requests=lambda: server.accepted, busy=busy, stop=stop, **timing)
+
+
 def _end_with_front():
-    import sys
     try:
-        while sys.stdin.buffer.read(4096):
+        while os.read(0, 4096):     # not sys.stdin: a thread waiting in its buffer breaks the interpreter's exit
             pass
-    except (OSError, ValueError):
+    except OSError:
         pass
     os._exit(0)
 
@@ -505,6 +525,7 @@ class PooledServer(HTTPServer):
         self._threads = []
         self._idle = 0
         self._count = Lock()
+        self.accepted = 0
         self.events = Events()
         super().__init__(address, handler)
 
@@ -525,7 +546,13 @@ class PooledServer(HTTPServer):
             finally:
                 self.shutdown_request(request)
 
+    def answering(self):
+        """Whether a request is waiting or being answered (an open event stream is one)."""
+        with self._count:
+            return self._idle < len(self._threads) or not self._work.empty()
+
     def process_request(self, request, client_address):
+        self.accepted += 1
         try:
             self._work.put_nowait((request, client_address))
         except queue.Full:
@@ -572,7 +599,7 @@ class PooledServer(HTTPServer):
 # EVENT_IDLE_INTERVAL, and sends the `jobs` list only when it changed.
 EVENT_INTERVAL = 0.5
 EVENT_IDLE_INTERVAL = 2.0   # while no job is unfinished; the page reads jobs itself after it starts one
-EVENT_KEEPALIVE = 15.0
+EVENT_KEEPALIVE = 5.0       # also how a closed page is noticed: writing to it fails
 EVENT_CLIENTS = 8
 
 
@@ -583,6 +610,10 @@ class Events:
         self._closed = False
         self._watcher = None
         self.latest = None     # (sequence, payload) of the last jobs event
+
+    def listening(self):
+        with self._lock:
+            return len(self._clients)
 
     def subscribe(self):
         with self._lock:

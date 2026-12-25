@@ -240,7 +240,7 @@ def test_macos_publishes_the_port_and_runs_as_the_folder_owner(config, monkeypat
     assert f"--mount=type=volume,destination={temporary},U=true" in options
 
 
-def macos_podman(monkeypatch, tmp_path, *, machine, responds=True):
+def macos_podman(monkeypatch, tmp_path, *, machine, responds=True, containers=""):
     """A Mac whose Podman virtual machine is in the given state; returns the Podman commands that ran."""
     calls, state = [], {"machine": machine}
     def podman(_config, *args, check=True, **kwargs):
@@ -249,6 +249,8 @@ def macos_podman(monkeypatch, tmp_path, *, machine, responds=True):
             return subprocess.CompletedProcess(args, 0, stdout=state["machine"] + "\n")
         if args[:2] == ("machine", "start"):
             state["machine"] = "running"
+        if args[0] == "ps":
+            return subprocess.CompletedProcess(args, 0, stdout=containers)
         reachable = state["machine"] == "running" and responds
         absent = args[:2] == ("container", "inspect")
         return subprocess.CompletedProcess(args, 0 if reachable and not absent else 125, stdout="", stderr="")
@@ -290,6 +292,29 @@ def test_macos_starts_the_virtual_machine_for_actions_that_need_a_container(conf
     monkeypatch.setattr(launcher, "start", lambda _config: None)
     assert launcher.main(["start"]) == 0
     assert ("machine", "start") in calls
+
+
+def test_a_started_mia_ends_with_its_last_page_unless_the_settings_keep_it(config):
+    option = "--env=MIA_STOP_WHEN_CLOSED=1"
+    assert option in launcher.server_command(config, "d" * 64, "image")
+    assert option not in launcher.server_command({**config, "MIA_STOP_WHEN_CLOSED": "0"}, "d" * 64, "image")
+
+
+@pytest.mark.parametrize("containers, build, stops", [("", False, True), ("4f1d\n", False, False), ("", True, False)])
+def test_macos_shuts_the_virtual_machine_down_after_mia_unless_it_has_other_work(config, monkeypatch, tmp_path,
+                                                                                  containers, build, stops):
+    calls = macos_podman(monkeypatch, tmp_path, machine="running", containers=containers)
+    monkeypatch.setattr(launcher.subprocess, "run", lambda command, **kwargs:
+                        subprocess.CompletedProcess(command, 0 if build else 1))
+    assert launcher.main([launcher.MACHINE_WATCH]) == 0
+    assert calls[0] == ("wait", launcher.CONTAINER)
+    assert (("machine", "stop") in calls) == stops
+
+
+def test_macos_leaves_a_virtual_machine_that_is_already_off_alone(config, monkeypatch, tmp_path):
+    calls = macos_podman(monkeypatch, tmp_path, machine="stopped")
+    assert launcher.main([launcher.MACHINE_WATCH]) == 0
+    assert not {("machine", "start"), ("machine", "stop")} & set(calls)
 
 
 def test_an_overlaid_workspace_reports_its_recorded_source_not_its_private_head(tmp_path, monkeypatch):

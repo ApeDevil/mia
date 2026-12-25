@@ -15,6 +15,7 @@ mounted: the Git history, the rest of the home directory, credentials. `mia test
 development operations and mount the application's .studio read-write.
 """
 from collections import deque
+from contextlib import contextmanager
 from datetime import datetime
 import fcntl
 import hashlib
@@ -68,7 +69,8 @@ LEGACY_MOUNTS = ("Projects", "Shared", "Masters", ".studio")
 HELP = """\
 Open or manage Mia. Mia runs in its container; the host keeps the application, the workspace and machine state.
 
-  mia                open Mia in the browser, starting it when needed
+  mia                open Mia in the browser, starting it when needed; it stops by itself about a minute after
+                     its last tab closed (MIA_STOP_WHEN_CLOSED=0 in the settings keeps it running)
   mia start          start Mia without opening a tab (reuses a running Mia)
   mia stop           stop Mia; the container is removed, the workspace is untouched
   mia restart        stop and start (picks up source and image changes)
@@ -116,7 +118,8 @@ class LauncherError(RuntimeError):
 def settings():
     """Machine-local settings (KEY=VALUE lines in the settings file that mia info names), overridden by the
     environment."""
-    values = {"MIA_PORT": "8765", "MIA_CONTAINER_NETWORK": "auto", "MIA_PODMAN": "podman", "MIA_PROFILE": DEFAULT_PROFILE}
+    values = {"MIA_PORT": "8765", "MIA_CONTAINER_NETWORK": "auto", "MIA_PODMAN": "podman", "MIA_PROFILE": DEFAULT_PROFILE,
+              "MIA_STOP_WHEN_CLOSED": "1"}
     values.update(PATHS.read_settings(SETTINGS))
     for key in list(values) + ["MIA_DIFFSINGER_BANK", "MIA_PIPER_MODELS", "MIA_BUILD_CA_BUNDLE", "MIA_BUILD_JOBS", "MIA_MEMORY",
                                "MIA_CPUS", "MIA_BROWSER_OPEN", "MIA_SERVICE_FRONT"]:
@@ -204,6 +207,44 @@ def ensure_podman_machine(config):
         return
     print("Starting Podman's virtual machine ...", flush=True)
     podman(config, "machine", "start")
+
+
+def other_podman_work(config):
+    """Whether Podman runs any container or image build, Mia's or not. Unknown counts as yes."""
+    containers = podman(config, "ps", "--quiet", check=False)
+    builds = subprocess.run(["pgrep", "-f", "podman.* build"], capture_output=True)
+    return containers.returncode != 0 or bool(containers.stdout.strip()) or builds.returncode != 1
+
+
+def shut_down_idle_podman_machine(config):
+    """macOS: wait until Mia's container has ended, then shut down Podman's virtual machine unless it has other
+    work. The launcher leaves this running beside the container, because nothing inside can stop the machine."""
+    while True:
+        podman(config, "wait", CONTAINER, check=False)
+        if not podman_available(config):
+            return
+        with launcher_lock():
+            state = container_state(config)
+            if state is None or not state["running"]:
+                if not other_podman_work(config):
+                    podman(config, "machine", "stop")
+                return
+        time.sleep(5)
+
+
+def watch_podman_machine():
+    """Run shut_down_idle_podman_machine in its own process, which outlives this command and its terminal."""
+    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), MACHINE_WATCH], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+@contextmanager
+def launcher_lock():
+    """One launcher command at a time changes this workspace's container or Podman's virtual machine."""
+    RUNTIME.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (RUNTIME / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 def user_options(config):
@@ -409,6 +450,8 @@ def server_command(config, digest, image):
         # The service front's client socket (#114): the host's per-user runtime folder for Mia, at the same path.
         socket.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         options += [f"--volume={socket.parent}:{socket.parent}:rw", f"--env=MIA_SOCKET={socket}"]
+    if config["MIA_STOP_WHEN_CLOSED"] != "0":
+        options.append("--env=MIA_STOP_WHEN_CLOSED=1")  # the server ends after its last page closed (tools/unattended.py)
     if config.get("MIA_SERVICE_FRONT") == "0":
         options.append("--env=MIA_SERVICE_FRONT=0")     # the Python server alone, as before the front (#114)
     log = shlex.quote(str(LOG))
@@ -488,6 +531,8 @@ def start(config):
         ready, data = session(config)
         if ready == "ready":
             print(f"Mia is ready at {url(config)} ({describe(data, container_state(config))}).")
+            if on_macos() and config["MIA_STOP_WHEN_CLOSED"] != "0":
+                watch_podman_machine()
             return
         state = container_state(config)
         if state is None or not state["running"]:
@@ -923,8 +968,11 @@ def install(remove=False):
 # --- Command line ---------------------------------------------------------------------------------------
 
 ACTIONS_WITHOUT_CONTAINER = ("status", "stop", "info")
+LOCKED_ACTIONS = ("open", "start", "stop", "restart", "status", "build", "update")
+MACHINE_WATCH = "watch-podman-machine"   # started by the launcher itself, so not in HELP
 ACTIONS = ("open", "start", "stop", "restart", "status", "logs", "build", "update", "test", "shell", "doctor",
-           "info", "help", "music", "ardour", "install-launcher", "uninstall-launcher", "record-source", "workspace", "client")
+           "info", "help", "music", "ardour", "install-launcher", "uninstall-launcher", "record-source", "workspace", "client",
+           MACHINE_WATCH)
 
 
 def main(argv=None):
@@ -971,7 +1019,10 @@ def main(argv=None):
             else:
                 print("No server log yet. Run mia start first.")
             return 0
-        if action not in ACTIONS_WITHOUT_CONTAINER:
+        if action == MACHINE_WATCH:
+            shut_down_idle_podman_machine(config)
+            return 0
+        if action not in (*ACTIONS_WITHOUT_CONTAINER, *LOCKED_ACTIONS):
             ensure_podman_machine(config)
         if action == "music":
             if rest and rest[0] in OPERATION_COMMANDS:
@@ -1000,9 +1051,9 @@ def main(argv=None):
             return ardour(config, rest)
         if action == "info":
             return info(config)
-        RUNTIME.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with (RUNTIME / "lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with launcher_lock():
+            if action not in ACTIONS_WITHOUT_CONTAINER:
+                ensure_podman_machine(config)   # under the lock: the machine may be shutting down
             if action == "build":
                 if rest[:1] == ["--profile"] and len(rest) == 2:
                     config = {**config, "MIA_PROFILE": rest[1]}
