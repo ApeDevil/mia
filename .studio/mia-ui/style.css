@@ -1536,6 +1536,9 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .beat-part-details > * { margin:0 }
 .beat-part-details .beat-setting-name { width:6.5em }
 .beat-part-details h4.beat-heading { margin-top:4px }
+.beat-placement { flex:none; margin:0 }
+.beat-home { stroke:var(--text-3); stroke-width:1.5; pointer-events:none }
+.beat-ring[data-free]:not(.trial) .beat-track { stroke-dasharray:1.5 4; stroke-linecap:round }
 .beat-move-hint { color:var(--text-2); font-size:var(--text-sm) }
 .beat-maker[data-tool=select] .beat-step:is([data-cell=hit],[data-cell=accent]) { cursor:grab }
 .beat-maker[data-tool=select] .beat-step:is([data-cell=hit],[data-cell=accent]):active { cursor:grabbing }

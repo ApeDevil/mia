@@ -48,11 +48,11 @@ def test_a_moved_stroke_is_one_step_edit_and_esc_puts_it_back():
     move = section(model, "export function moveStroke(", "export const drawAction")
     assert "if (displaced) displaced.at = from;" in move and "Only a struck step can be moved." in move
     editor = code("beat-maker.js")
-    moving = section(editor, "function moveTo(step)", "function nudge(")
+    moving = section(editor, "function moveTo(step)", "function slideTo(")
     assert "moveStroke(gesture.before, gesture.from, step)" in moving and "commitStep(" not in moving
     up = section(editor, "function onPointerUp(event)", "function onPointerCancel(")
     assert "done.kind === 'move'" in up and "swallowClick = true" in up
-    assert "if (done.kind === 'move') inspected = {ring: done.ring, step: done.from};" in section(editor, "function cancelGesture()", "function addRing()")
+    assert "if (done.kind) inspected = {ring: done.ring, step: done.from};" in section(editor, "function cancelGesture()", "function addRing()")
 
 
 def test_an_empty_part_plays_and_records():
@@ -61,4 +61,4 @@ def test_an_empty_part_plays_and_records():
     editor = code("beat-maker.js")
     play = section(editor, "async function play() {", "function stop() {")
     assert "return; }" not in play.split("stopDemo();")[0].replace("if (!detail) return;", "")
-    assert "cells: r.cells.map(() => 'rest')" in section(editor, "function clearPart(index)", "function loadPreset(id)")
+    assert "withCells(r, r.cells.map(() => 'rest'))" in section(editor, "function clearPart(index)", "function loadPreset(id)")

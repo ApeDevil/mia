@@ -101,6 +101,76 @@ export const PRESETS = Object.freeze({
   ]})},
 });
 
+// ---- Snap or free --------------------------------------------------------------------------------------------------
+// A Part places its strokes exactly on its steps (Snap) or anywhere on its ring (Free). A free Part carries `offsets`:
+// for each struck step, how far its stroke sits from it, in steps (negative is earlier); a snapped Part has none.
+export const FREE_LIMITS = Object.freeze({perStep: 1000, apart: 1 / 16, nudge: 0.05});
+const around = (at, steps) => ((at % steps) + steps) % steps;
+const toFreeGrid = at => Math.round(at * FREE_LIMITS.perStep) / FREE_LIMITS.perStep;
+// The way round the ring from one place to another, the shorter side: negative is anticlockwise.
+export function turnBetween(from, to, steps) {
+  const forward = around(to - from, steps);
+  return forward > steps / 2 ? forward - steps : forward;
+}
+export const isFree = current => Array.isArray(current.offsets);
+const offsetOf = (current, index) => current.offsets?.[index] || 0;
+
+export function setFree(current, free) {
+  if (free === isFree(current)) return current;
+  if (free) return {...current, offsets: current.cells.map(() => 0)};
+  const {offsets, ...snapped} = current;
+  return snapped;
+}
+
+// The Part with other cells: a step that stays struck keeps its place, a newly struck one starts exactly on its step.
+export function withCells(current, cells) {
+  const next = {...current, cells};
+  if (isFree(current)) next.offsets = cells.map((cell, i) => sounding(cell) && sounding(current.cells[i]) ? offsetOf(current, i) : 0);
+  return next;
+}
+
+// Where a step is drawn on the ring, in steps from the top: a held step goes with its stroke, a rest stays on the grid.
+export function placeOf(current, index) {
+  const stroke = strokeOf(current, index);
+  return stroke < 0 ? index : around(toFreeGrid(index + offsetOf(current, stroke)), current.steps);
+}
+export const stepOffset = (current, index) => sounding(current.cells[index]) ? offsetOf(current, index) : 0;
+
+// Puts the stroke of step `from` at `place` (in steps from the top) and leaves every other stroke where it is. The
+// stroke then belongs to the nearest step no other stroke has: {ring, at: that step, refused}.
+export function slideStroke(current, from, place) {
+  if (!isFree(current)) return {ring: current, at: from, refused: 'This Part snaps to its steps.'};
+  if (!sounding(current.cells[from])) return {ring: current, at: from, refused: 'Only a struck step can be moved.'};
+  const {steps, cells} = current, others = cells.flatMap((cell, i) => sounding(cell) && i !== from ? [placeOf(current, i)] : []);
+  const near = at => others.find(other => Math.abs(turnBetween(other, at, steps)) < FREE_LIMITS.apart - 1e-9);
+  let at = around(toFreeGrid(place), steps);
+  const close = near(at);
+  if (close !== undefined) at = around(toFreeGrid(close + (turnBetween(close, at, steps) < 0 ? -1 : 1) * Math.ceil(FREE_LIMITS.apart * FREE_LIMITS.perStep) / FREE_LIMITS.perStep), steps);
+  if (near(at) !== undefined) return {ring: current, at: from, refused: 'There is no room between those two strokes.'};
+  const free = cells.flatMap((cell, i) => sounding(cell) && i !== from ? [] : [i]);
+  const home = free.reduce((best, i) => Math.abs(turnBetween(i, at, steps)) < Math.abs(turnBetween(best, at, steps)) - 1e-9 ? i : best);
+  const moved = moveStroke(current, from, home).ring, offsets = moved.offsets.slice();
+  offsets[home] = toFreeGrid(turnBetween(home, at, steps));
+  return {ring: {...moved, offsets}, at: home, refused: null};
+}
+
+// When each stroke starts and how long it lasts, in steps from the top and in order: it lasts its own step and its
+// holds, but never past the next stroke or the end of the loop.
+export function strokeSpans(current) {
+  const starts = current.cells.flatMap((cell, step) => sounding(cell) ? [{step, at: placeOf(current, step)}] : []).sort((a, b) => a.at - b.at);
+  return starts.map((start, i) => ({...start, lasts: Math.min(lengthOf(current, start.step), (starts[i + 1]?.at ?? current.steps) - start.at)}))
+    .filter(span => span.lasts > 0);
+}
+
+// The step whose place the loop passed last, at a fraction of the cycle.
+export function litStep(current, fraction) {
+  if (!isFree(current)) return stepAt(current.steps, fraction);
+  const now = fraction * current.steps + 1e-9, places = current.cells.map((_, i) => placeOf(current, i));
+  const latest = list => list.reduce((best, i) => best < 0 || places[i] > places[best] ? i : best, -1);
+  const passed = latest(places.flatMap((at, i) => at <= now ? [i] : []));
+  return passed < 0 ? latest(places.map((_, i) => i)) : passed;
+}
+
 // ---- Part patterns -------------------------------------------------------------------------------------------
 // A starting pattern for one Part, made for the meter at the loop's start: one bar of it, repeated for every bar of
 // the loop. Straight, Offbeat, Syncopated and Euclidean sit on halves of the counted beat (Euclidean on quarters
@@ -151,7 +221,7 @@ export function ringPattern(id, current, cycle) {
   const pattern = RING_PATTERNS[id];
   if (!pattern || !current) return {refused: 'There is no such pattern.'};
   const bars = cycle.bars, counts = cycle.countsPerBar;
-  if (!pattern.per) return {ring: {...current, cells: current.cells.map(() => 'rest')}};
+  if (!pattern.per) return {ring: withCells(current, current.cells.map(() => 'rest'))};
   const options = [pattern.per].flat(), per = options.find(p => counts * p * bars <= BEAT_LIMITS.maxSteps) ?? options.at(-1);
   const n = counts * per, total = n * bars;
   if (total > BEAT_LIMITS.maxSteps) {
@@ -162,7 +232,7 @@ export function ringPattern(id, current, cycle) {
   const every = list => Array.from({length: bars}, (_, b) => (list || []).map(i => i + b * n)).flat();
   const accents = made.accented === false ? [] : Array.from({length: bars}, (_, b) => b * n).filter(i => (made.hits || []).includes(i % n));
   const cells = ring({id: current.id, steps: total, hits: every(made.hits), accents, holds: every(made.holds)}).cells;
-  return {ring: {...current, steps: total, cells}};
+  return {ring: {...current, steps: total, cells, ...(isFree(current) ? {offsets: cells.map(() => 0)} : {})}};
 }
 
 // Every pattern with whether it fits the cycle: [{id, label, hint, ring, refused}].
@@ -176,7 +246,9 @@ export function resize(current, steps) {
     if (cell === 'rest' || (i * n) % current.steps) return;
     cells[(i * n) / current.steps] = cell;
   });
-  return {...current, steps: n, cells: settle(cells)};
+  const resized = {...current, steps: n, cells: settle(cells)};
+  if (isFree(current)) resized.offsets = resized.cells.map((cell, i) => sounding(cell) ? toFreeGrid(offsetOf(current, i * current.steps / n) * n / current.steps) : 0);
+  return resized;
 }
 
 // A hold continues the stroke before it; one with nothing to continue is a rest.
@@ -209,7 +281,7 @@ export function strike(current, index, stroke) {
     return {ring: current, refused: index === 0 ? 'The first step has no stroke before it to hold.' : 'Hold continues the stroke before it; that step is a rest.'};
   const cells = current.cells.slice();
   cells[index] = cells[index] === stroke ? 'rest' : stroke;
-  return {ring: {...current, cells: settle(cells)}, refused: null};
+  return {ring: withCells(current, settle(cells)), refused: null};
 }
 
 // ---- One step: inspected, set and drawn ----------------------------------------------------------------------------
@@ -233,10 +305,10 @@ export function roomOf(current, index) {
 
 // Everything the Step inspector shows of one step, in beats of the cycle; stepGrid is the grid its counting reads.
 export function stepFacts(current, index, cycle) {
-  const cell = current.cells[index], step = cycle.beats / current.steps, onset = index * step;
+  const cell = current.cells[index], step = cycle.beats / current.steps, onset = placeOf(current, index) * step;
   const stroke = strokeOf(current, index), length = stroke < 0 ? 0 : lengthOf(current, stroke);
   return {cell, base: sounding(cell) ? 'hit' : cell, accent: cell === 'accent', stroke, length, room: stroke < 0 ? 0 : roomOf(current, stroke),
-    velocity: stroke < 0 ? 0 : VELOCITY[current.cells[stroke]], onset, step, gate: length * step, holdable: index > 0 && current.cells[index - 1] !== 'rest'};
+    velocity: stroke < 0 ? 0 : VELOCITY[current.cells[stroke]], onset, step, offset: stroke < 0 ? 0 : offsetOf(current, stroke), gate: (strokeSpans(current).find(span => span.step === stroke)?.lasts ?? 0) * step, holdable: index > 0 && current.cells[index - 1] !== 'rest'};
 }
 export const stepGrid = (steps, cycle) => ({steps, bars: cycle.bars, countsPerBar: cycle.countsPerBar, denominator: cycle.meter.denominator});
 
@@ -248,7 +320,7 @@ export function setCell(current, index, cell) {
   if (current.cells[index] === cell) return {ring: current, refused: null};
   const cells = current.cells.slice();
   cells[index] = cell;
-  return {ring: {...current, cells: settle(cells)}, refused: null};
+  return {ring: withCells(current, settle(cells)), refused: null};
 }
 
 // Makes the stroke at `index` last `length` steps: the steps after it up to the next stroke become holds or rests.
@@ -259,7 +331,7 @@ export function setLength(current, index, length) {
   if (n < 1 || n > room) return {ring: current, refused: `This stroke can last 1 to ${room} step${room === 1 ? '' : 's'} before the next stroke.`};
   const cells = current.cells.slice();
   for (let k = 1; k < room; k++) cells[index + k] = k < n ? 'hold' : 'rest';
-  return {ring: {...current, cells}, refused: null};
+  return {ring: withCells(current, cells), refused: null};
 }
 
 // Moves the stroke on `from`, with its holds, to `to` on the same Part; a stroke already on `to` takes its place on
@@ -268,14 +340,19 @@ export function moveStroke(current, from, to) {
   if (![from, to].every(i => Number.isInteger(i) && i >= 0 && i < current.steps)) return {ring: current, refused: 'There is no such step.'};
   if (!sounding(current.cells[from])) return {ring: current, refused: 'Only a struck step can be moved.'};
   if (from === to) return {ring: current, refused: null};
-  const strokes = current.cells.flatMap((cell, at) => sounding(cell) ? [{at, cell, length: lengthOf(current, at)}] : []);
+  const strokes = current.cells.flatMap((cell, at) => sounding(cell) ? [{at, cell, length: lengthOf(current, at), offset: offsetOf(current, at)}] : []);
   const moved = strokes.find(s => s.at === from), displaced = strokes.find(s => s.at === to);
   moved.at = to;
   if (displaced) displaced.at = from;
   const cells = Array(current.steps).fill('rest');
   for (const s of strokes) cells[s.at] = s.cell;
   for (const s of strokes) for (let k = 1; k < s.length && s.at + k < current.steps && cells[s.at + k] === 'rest'; k++) cells[s.at + k] = 'hold';
-  return {ring: {...current, cells}, refused: null};
+  const next = {...current, cells};
+  if (isFree(current)) {
+    next.offsets = cells.map(() => 0);
+    for (const s of strokes) next.offsets[s.at] = s.offset;
+  }
+  return {ring: next, refused: null};
 }
 
 // What a drag in Draw mode does, decided on its first step: it adds the drawing stroke, or erases where the first step
@@ -283,15 +360,24 @@ export function moveStroke(current, from, to) {
 export const drawAction = (cell, stroke) => cell === stroke ? 'erase' : 'add';
 export const drawCell = (action, stroke) => action === 'erase' ? 'rest' : stroke;
 
-// The steps of a Part that an edit changed: [[index, before, after]]; undoing writes only these back.
+// The steps of a Part that an edit changed: [[index, before, after]], with the offsets before and after where a stroke
+// slid; undoing writes only these back.
 export function cellChanges(before, after) {
   if (before.steps !== after.steps) return null;
-  return before.cells.map((cell, i) => [i, cell, after.cells[i]]).filter(([, a, b]) => a !== b);
+  return before.cells.flatMap((cell, i) => {
+    const slid = [offsetOf(before, i), offsetOf(after, i)];
+    if (slid[0] !== slid[1]) return [[i, cell, after.cells[i], ...slid]];
+    return cell === after.cells[i] ? [] : [[i, cell, after.cells[i]]];
+  });
 }
-export function revertCells(current, changes, side = 1) {
+const changedOffset = (current, change, side) => change[side + 2] ?? offsetOf(current, change[0]);
+export const showsChanges = (current, changes, side) => changes.every(change => current.cells[change[0]] === change[side] && offsetOf(current, change[0]) === changedOffset(current, change, side));
+export function revertCells(current, changes, side = 1, free = isFree(current)) {
   const cells = current.cells.slice();
   for (const change of changes) cells[change[0]] = change[side];
-  return {...current, cells: settle(cells)};
+  const next = withCells(setFree(current, free), settle(cells));
+  if (free) for (const change of changes) if (sounding(next.cells[change[0]])) next.offsets[change[0]] = changedOffset(current, change, side);
+  return next;
 }
 
 // ---- Comparing sounds and strokes --------------------------------------------------------------------------------
@@ -300,15 +386,15 @@ export function revertCells(current, changes, side = 1) {
 // Part struck on every step, every second stroke holds the one before), and Rest silences the Part. The Part itself
 // is unchanged; only Apply writes its sound.
 export function previewRing(current, stroke) {
-  if (stroke === 'rest') return {...current, cells: current.cells.map(() => 'rest')};
-  if (stroke === 'hit' || stroke === 'accent') return {...current, cells: current.cells.map(cell => sounding(cell) ? stroke : cell)};
+  if (stroke === 'rest') return withCells(current, current.cells.map(() => 'rest'));
+  if (stroke === 'hit' || stroke === 'accent') return withCells(current, current.cells.map(cell => sounding(cell) ? stroke : cell));
   if (stroke !== 'hold') return current;
   const out = [];
   current.cells.forEach((cell, i) => {
     const before = i ? out[i - 1] : 'rest';
     out.push(sounding(cell) ? (sounding(before) ? 'hold' : cell) : before === 'rest' ? 'rest' : 'hold');
   });
-  return {...current, cells: out};
+  return withCells(current, out);
 }
 
 // One stroke heard alone, a step of `step` seconds long: its strokes ({at, gate, velocity} in seconds) and how long
@@ -341,15 +427,12 @@ export function cycleOf(map, origin, bars) {
 
 // The struck steps of one Part: onset and gate in beats within the cycle. A gate covers the step and every hold after it.
 export function ringEvents(current, beats, ringIndex = 0) {
-  const events = [], step = beats / current.steps;
-  current.cells.forEach((cell, i) => {
-    if (!sounding(cell)) return;
-    let held = 1;
-    while (i + held < current.steps && current.cells[i + held] === 'hold') held++;
-    events.push({ring: ringIndex, id: current.id, step: i, onset: (i * beats) / current.steps, gate: held * step,
-      key: current.key, velocity: VELOCITY[cell], accent: cell === 'accent'});
+  const step = beats / current.steps;
+  return strokeSpans(current).map(span => {
+    const cell = current.cells[span.step];
+    return {ring: ringIndex, id: current.id, step: span.step, onset: (span.at * beats) / current.steps, gate: span.lasts * step,
+      key: current.key, velocity: VELOCITY[cell], accent: cell === 'accent'};
   });
-  return events;
 }
 
 // The rhythm as Pattern material: an extent of one cycle and its Events in onset order (Part order at equal onsets).
@@ -438,33 +521,52 @@ export const ARRANGE_LIMITS = Object.freeze({repeats: 8});
 export const RHYTHM_MARK = 'Beat Maker rhythm';
 const CELL_CODES = Object.freeze({hit: 'x', accent: 'X', hold: '-', rest: '.'});
 const CODE_CELLS = Object.freeze(Object.fromEntries(Object.entries(CELL_CODES).map(([cell, code]) => [code, cell])));
-const RING_LINE = /^Beat Maker rhythm · ring (\d) · (\d) bars? · (\d{1,2}) steps? · ([xX.-]{1,24}) · key (\d{1,3})(?: · sound (\S+))?/;
+const RING_LINE = /^Beat Maker rhythm · ring (\d) · (\d) bars? · (\d{1,2}) steps? · ([xX.-]{1,24}) · key (\d{1,3})(?: · sound (\S+))?(?: · (free)(?: ([0-9a-z-]+))?)?/;
+const PLACE_WIDTH = 3;
+const DESCRIPTION_LIMIT = 1000;
 const micro = value => Math.round(value * 1e6) / 1e6;
 const sounds = r => !r.muted && r.cells.some(sounding);
 
+// A free Part's places for its line, one per struck step in step order: '-' on the step, else three base-36 digits.
+function placesText(current) {
+  return current.cells.flatMap((cell, i) => sounding(cell) ? [offsetOf(current, i)
+    ? Math.round(placeOf(current, i) * FREE_LIMITS.perStep).toString(36).padStart(PLACE_WIDTH, '0') : '-'] : []).join('');
+}
+function readPlaces(text, cells) {
+  const places = (text || '').match(/-|[0-9a-z]{3}/g) || [];
+  let at = 0;
+  return cells.map((cell, i) => {
+    const place = sounding(cell) ? places[at++] ?? '-' : '-';
+    return place === '-' ? 0 : toFreeGrid(turnBetween(i, around(parseInt(place, 36) / FREE_LIMITS.perStep, cells.length), cells.length));
+  });
+}
+
 export function ringLine(current, {index, bars, sound = ''}) {
-  const cells = current.cells.map(cell => CELL_CODES[cell]).join('');
-  return `${RHYTHM_MARK} · ring ${index + 1} · ${bars} bar${bars === 1 ? '' : 's'} · ${current.steps} step${current.steps === 1 ? '' : 's'} · ${cells} · key ${current.key}${sound ? ` · sound ${sound}` : ''}`;
+  const cells = current.cells.map(cell => CELL_CODES[cell]).join(''), places = isFree(current) ? placesText(current) : '';
+  return `${RHYTHM_MARK} · ring ${index + 1} · ${bars} bar${bars === 1 ? '' : 's'} · ${current.steps} step${current.steps === 1 ? '' : 's'} · ${cells} · key ${current.key}${sound ? ` · sound ${sound}` : ''}${isFree(current) ? ` · free${places ? ` ${places}` : ''}` : ''}`;
 }
 
 // The Part a Pattern description carries, or null when the Pattern was not made by the Beat Maker.
 export function readRingLine(text) {
   const found = RING_LINE.exec(text || '');
   if (!found) return null;
-  const [, index, bars, steps, codes, key, sound] = found;
+  const [, index, bars, steps, codes, key, sound, free, places] = found;
   if (codes.length !== Number(steps) || Number(key) > 127 || Number(bars) > BEAT_LIMITS.maxBars || Number(index) > BEAT_LIMITS.rings) return null;
   const cells = settle([...codes].map(code => CODE_CELLS[code]));
-  return {index: Number(index) - 1, bars: Number(bars), steps: Number(steps), cells, key: Number(key), sound: sound || ''};
+  return {index: Number(index) - 1, bars: Number(bars), steps: Number(steps), cells, key: Number(key), sound: sound || '',
+    ...(free ? {offsets: readPlaces(places, cells)} : {})};
 }
+
+const ringOfLine = (id, line) => ({...ring({id, steps: line.steps, key: line.key}), cells: line.cells, ...(isFree(line) ? {offsets: line.offsets} : {})});
 
 // A Part's struck steps as trigger Events in quarter-note beats of one cycle, rounded to a millionth of a beat so a
 // gate that ends where the next stroke starts meets it exactly.
 export function ringTriggers(current, beats) {
   const at = step => micro(step * beats / current.steps);
-  return ringEvents(current, beats).map(e => {
-    const onset = at(e.step), end = at(e.step + Math.round(e.gate * current.steps / beats));
-    return {kind: 'trigger', beat: onset, duration: micro(end - onset), key: e.key, velocity: e.velocity};
-  });
+  return strokeSpans(current).map(span => {
+    const onset = at(span.at);
+    return {kind: 'trigger', beat: onset, duration: micro(at(span.at + span.lasts) - onset), key: current.key, velocity: VELOCITY[current.cells[span.step]]};
+  }).filter(event => event.duration > 0);
 }
 
 export function readRingLines(text) {
@@ -522,7 +624,9 @@ function beatContent(parts, {bars, beats}) {
     lines.push(ringLine(r, {index: part.index, bars, sound: part.sound}));
   }
   events.sort((a, b) => a.beat - b.beat || a.key - b.key);
-  return {events, description: lines.join('\n')};
+  const description = lines.join('\n');
+  if (description.length > DESCRIPTION_LIMIT) throw new RangeError('This beat has too many freely placed strokes to be stored: set one Part back to Snap.');
+  return {events, description};
 }
 
 export const soundingRings = value => value.rings.map((r, index) => ({ring: r, index})).filter(({ring: r}) => sounds(r));
@@ -603,7 +707,7 @@ export function revisePlan({value, beats, anchor, origins, sources, targets = []
       if (r.muted && placed?.line) {
         const line = placed.line;
         kept.push(index);
-        return {index, ring: {...ring({id: r.id, steps: line.steps, key: line.key}), cells: line.cells}, key: line.key, sound: line.sound,
+        return {index, ring: ringOfLine(r.id, line), key: line.key, sound: line.sound,
           kept: source.events.filter(event => event.key === line.key)};
       }
       if (placed) revised.push({ring: index, clips: 0}); else added.push(index);
@@ -700,9 +804,7 @@ export function placedRhythm(project, clipId) {
 
 // The editable rhythm of a placed rhythm: one Part per member, in Part order, with its origin.
 export function rhythmOfPlaced(placed) {
-  const rings = placed.rings.slice(0, BEAT_LIMITS.rings).map((member, i) => ({
-    ...ring({id: `r${i + 1}`, steps: member.line.steps, key: member.line.key}), cells: member.line.cells,
-  }));
+  const rings = placed.rings.slice(0, BEAT_LIMITS.rings).map((member, i) => ringOfLine(`r${i + 1}`, member.line));
   return {value: rhythm({bars: placed.bars, rings}), origins: placed.rings.slice(0, BEAT_LIMITS.rings)};
 }
 

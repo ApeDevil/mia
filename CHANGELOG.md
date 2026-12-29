@@ -2,6 +2,11 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Slide beats freely on the circle
+
+- Each Part of the Beat Maker now has a **Snap** or **Free** choice. Snap keeps every beat exactly on its step. With Free you drag a beat to any place on its ring, and it sounds there, in the loop and in the Studio.
+- **To step** puts one beat back exactly, Snap puts the whole Part back, and Undo takes any move back. A placed beat opens again with its beats where you left them.
+
 ## Chords on LYNXtone
 
 - One key can now play a whole chord. On LYNXtone, **Chords** has three switches: Both for the whole keyboard, and Left and Right for one hand, for example chords on the left and a melody on the right.
