@@ -14,6 +14,12 @@ At the owner's request (2026-12-29, no issue), each Part of the Beat Maker can s
 
 @@CHECKS@@
 
+## Beats slide freely on the circle
+
+At the owner's request (2026-12-29, no issue), each Part of the Beat Maker chooses **Snap** or **Free** ([Snap or free](../architecture/creative-workspace.md#beat-maker-steps-select-draw-and-the-step-inspector)). On a free Part a beat can be dragged to any place on its ring; it sounds there in the loop and in the song, and a placed beat reopens with its places. Snapped Parts and their stored lines are unchanged. The environment digest is unchanged.
+
+Checks in the Claude cloud session (Linux x86-64, core image): the complete suite in three parts in separate clones, 1206 passed and 18 skipped, and `suite_gates.py` passed on the merged report. The new test and `tests/workstation` ran after the three parts; no source file under test changed in between. In headless Chromium against the container: `verify-beat-maker-free.cjs`, the steps, panels and arrangement checks. A rendered one-bar beat at 120 BPM with strokes at beats 0, 1.3, 2 and 3.45 sounded within 2 ms of 0, 0.65, 1.0 and 1.725 s. The image was built with the `faust` stage's curl pin raised locally, as below. `verify-beat-maker-layout.cjs` stops at its 1366×768 circle size on `main` as well. Not checked: how it feels and sounds to the owner. Recording from the Input still lands on the nearest step, also on a free Part.
+
 ## LYNXtone plays chords
 
 At the owner's request (2026-12-29, no issue), each LYNXtone hand plays single notes or [chords](../architecture/keyboard-controller.md#notes-or-chords): **Chords · Both / Left / Right** switches the whole keyboard or one hand, a key plays the three-note chord of the chosen scale, and the other keys with its notes light up while it sounds. A held chord is now named from its lowest note first (A C E G reads Am7, not C6/A). Not included: smooth movement between chords and a picture of the moving voices. The image and the environment digest are unchanged: `git pull`, then `mia restart`.

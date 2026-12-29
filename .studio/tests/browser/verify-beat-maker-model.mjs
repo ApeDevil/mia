@@ -5,6 +5,7 @@
 // the rhythm as Patterns, Clips and Tracks, read back and revised; (issue 179) a Ring compared with each stroke; and (issue 180)
 // the starting patterns of one Ring in each meter, with the reasons for those that do not fit. Run:
 //   node .studio/tests/browser/verify-beat-maker-model.mjs
+import {readFile} from 'node:fs/promises';
 import {positionOf, timeMap} from '../../mia-ui/musical-time.js';
 import * as model from '../../mia-ui/beat-maker-model.js';
 import * as shaping from '../../mia-ui/beat-shape.js';
@@ -339,6 +340,42 @@ try {
   catch (error) { unchanged = error.message; }
   check('an unchanged beat is not written again', /Nothing to update/.test(unchanged), unchanged);
   check('a full kit is refused rather than changing other Clips', (() => { try { model.allocateKit([{index: 0, key: 36, sound: 'new'}], new Map(Array.from({length: 16}, (_, i) => [40 + i, `s${i}`]))); return false; } catch (error) { return /16 sounds/.test(error.message); } })());
+
+  {
+  const near = (a, b) => Math.abs(a - b) < 1e-6, snapped = model.ring({id: 'f', steps: 4, hits: [1, 2, 3], accents: [0], key: 36});
+  const free = model.setFree(snapped, true);
+  check('a free Part sounds as before until a stroke slides, and Snap leaves no trace', same(model.ringEvents(free, 4), model.ringEvents(snapped, 4)) && same(model.setFree(free, false), snapped));
+  check('a snapped Part refuses to slide', Boolean(model.slideStroke(snapped, 1, 1.3).refused));
+  const late = model.slideStroke(free, 1, 1.3);
+  check('a slid stroke sounds at its place and moves no other', same(model.ringTriggers(late.ring, 4).map(e => e.beat), [0, 1.3, 2, 3]) && late.at === 1);
+  check('a slid stroke ends where the next one starts', same(model.ringTriggers(late.ring, 4).map(e => e.duration), [1, 0.7, 1, 1]));
+  const passed = model.slideStroke(free, 1, 2.6);
+  check('a stroke can pass another one', same(model.ringTriggers(passed.ring, 4).map(e => e.beat), [0, 2, 2.6, 3]) && model.ringTriggers(passed.ring, 4).every((e, i, all) => !all[i + 1] || e.beat + e.duration <= all[i + 1].beat));
+  const early = model.slideStroke(free, 0, -0.2), earlyEvents = model.ringTriggers(early.ring, 4);
+  check('a stroke before the top plays at the end of the loop and stays inside it', near(earlyEvents.at(-1).beat, 3.8) && near(earlyEvents.at(-1).duration, 0.2) && earlyEvents.at(-1).velocity === model.VELOCITY.accent);
+  const gap = model.turnBetween(2, model.placeOf(model.slideStroke(free, 1, 2.01).ring, 1), 4);
+  check('two strokes never meet', gap >= model.FREE_LIMITS.apart && gap < 0.07, gap);
+  const sparseFree = model.setFree(model.ring({id: 's', steps: 8, hits: [0, 4], holds: [1]}), true), carriedOver = model.slideStroke(sparseFree, 0, 2.4);
+  check('a stroke belongs to the nearest unstruck step and takes its holds', carriedOver.at === 2 && near(carriedOver.ring.offsets[2], 0.4) && carriedOver.ring.cells[3] === 'hold' && near(model.ringEvents(carriedOver.ring, 8)[0].gate, 1.6));
+  const slides = model.cellChanges(free, late.ring);
+  check('undo and redo of a slide write the place back', same(model.revertCells(late.ring, slides, 1), free) && same(model.revertCells(free, slides, 2), late.ring) && model.showsChanges(late.ring, slides, 2) && !model.showsChanges(free, slides, 2));
+  const toSnap = model.setFree(late.ring, false);
+  check('undo of Snap returns the places', same(model.revertCells(toSnap, model.cellChanges(late.ring, toSnap), 1, true), late.ring));
+  check('a stroke drawn after a rest starts on its step', model.setCell(model.setCell(late.ring, 1, 'rest').ring, 1, 'hit').ring.offsets[1] === 0 && model.setCell(late.ring, 1, 'accent').ring.offsets[1] === 0.3);
+  check('more steps keep a slid stroke at the same time', near(model.ringEvents(model.resize(late.ring, 8), 4)[1].onset, 1.3));
+  for (const [name, r] of Object.entries({free, late: late.ring, passed: passed.ring, early: early.ring, carried: carriedOver.ring, silent: model.setFree(model.ring({id: 'q', steps: 3}), true)})) {
+    const back = model.readRingLine(model.ringLine(r, {index: 0, bars: 1, sound: 'kick-a'}));
+    check(`a free Part's line reads back: ${name}`, same(back.offsets, r.offsets) && same(back.cells, r.cells) && back.sound === 'kick-a', JSON.stringify(back));
+  }
+  const both = {length: 150, pitch: 7, attack: 0, fade: 40}, bothLine = model.ringLine(late.ring, {index: 0, bars: 1, sound: 'kick-a', shape: both}), bothBack = model.readRingLine(bothLine);
+  check('a free Part with a shaped sound keeps its places and its shape', same(bothBack.offsets, late.ring.offsets) && same(bothBack.shape, both) && bothBack.sound === 'kick-a', bothLine);
+  check('a snapped Part keeps its stored line', !/free/.test(model.ringLine(snapped, {index: 0, bars: 1})) && !('offsets' in model.readRingLine(model.ringLine(snapped, {index: 0, bars: 1}))));
+  let placedFreely = free;
+  for (const [step, place] of [[1, 1.333], [2, 0.5], [0, -0.05]]) placedFreely = model.slideStroke(placedFreely, step, place).ring;
+  const freeBeat = JSON.parse(await readFile(new URL('../fixtures/free-beat.json', import.meta.url), 'utf8'));
+  check('a freely placed beat is written as its fixture says', same({events: model.ringTriggers(placedFreely, 4), description: model.ringLine(placedFreely, {index: 0, bars: 1, sound: 'kick'})}, freeBeat));
+  check('the lit step follows the slid strokes', model.litStep(late.ring, 1.1 / 4) === 0 && model.litStep(late.ring, 1.35 / 4) === 1 && model.litStep(snapped, 1.1 / 4) === 1);
+  }
   console.log(JSON.stringify({ok: true, checks: results.length}, null, 1));
 } catch (error) {
   console.log(JSON.stringify({ok: false, error: error.message, results}, null, 1));

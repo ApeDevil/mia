@@ -1,0 +1,33 @@
+{
+ "events": [
+  {
+   "kind": "trigger",
+   "beat": 0.5,
+   "duration": 0.833,
+   "key": 36,
+   "velocity": 92
+  },
+  {
+   "kind": "trigger",
+   "beat": 1.333,
+   "duration": 1,
+   "key": 36,
+   "velocity": 92
+  },
+  {
+   "kind": "trigger",
+   "beat": 3,
+   "duration": 0.95,
+   "key": 36,
+   "velocity": 92
+  },
+  {
+   "kind": "trigger",
+   "beat": 3.95,
+   "duration": 0.05,
+   "key": 36,
+   "velocity": 124
+  }
+ ],
+ "description": "Beat Maker rhythm · ring 1 · 1 bar · 4 steps · Xxxx · key 36 · sound kick · free 31q1110dw-"
+}

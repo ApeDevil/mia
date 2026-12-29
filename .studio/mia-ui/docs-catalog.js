@@ -352,8 +352,12 @@ export const DOCS = Object.freeze({
     'The selected Part is drawn strongest. Click its ring between the dots or its number for the Part inspector; this never changes the rhythm.'], see: ['beats.step', 'beats.draw', 'beats.settings']},
   'beats.step': {title: 'Step inspector', text: [
     'What you can do with one step of the selected Part: Audition, Hit, Hold or Rest with Accent as the emphasis of a hit, and its Length: − and + change the holds after it and no other stroke. Where it falls and its velocity are in the Part’s Details.',
-    'Drag a struck dot along its Part to any of its steps, or press Alt+← →: its holds go with it, a stroke already there swaps places with it, and Esc during the drag puts it back.',
-    'Each change is a step edit that Undo gives back. Inspecting never changes the rhythm or the loop. Esc, the Part button or the ring between the dots returns to the Part inspector.'], see: ['beats.position', 'beats.circle', 'beats.draw', 'beats.settings']},
+    'Drag a struck dot along its Part to any of its steps, or press Alt+← →: its holds go with it, a stroke already there swaps places with it, and Esc during the drag puts it back. On a free Part it goes to any place on the ring.',
+    'Each change is a step edit that Undo gives back. Inspecting never changes the rhythm or the loop. Esc, the Part button or the ring between the dots returns to the Part inspector.'], see: ['beats.placement', 'beats.position', 'beats.circle', 'beats.draw', 'beats.settings']},
+  'beats.placement': {title: 'Snap or free', text: [
+    'Each Part has its own choice. Snap keeps every stroke exactly on a step, so the rhythm is even. Free lets you drag a stroke to any place on its ring, a little early or late for a human feel, or somewhere else entirely; the ring is then dotted and a small line marks the step the stroke left.',
+    'A moved stroke sounds where you put it, in the loop and in the song. Alt+← → moves it by a twentieth of a step, and To step puts it back exactly. Two strokes of one Part keep a small distance.',
+    'Choosing Snap again puts every stroke of the Part back on its step; Undo returns the places. A stroke ends at the end of the loop, so one moved to just before the top is cut short.'], see: ['beats.step', 'beats.circle', 'beats.settings']},
   'beats.position': {title: 'Where a step falls', text: [
     'Bar and Beat count the meter: a bar of 4/4 has beats 1 to 4 (in 6/8 Mia counts six eighths). Subdivision says which of the beat’s equal steps this is: a straight 16-step bar of 4/4 has four sixteenths in each beat.',
     'Count is what you say: 1 e & a 2 e & a for sixteenths, 1 & for eighths, 1 trip let for triplets. Step 5 of 16 is beat 2 and step 7 the & of 2. In a loop of several bars the count starts again in each bar.',
@@ -719,6 +723,7 @@ export const TARGETS = Object.freeze([
   ['[data-beat=stroke]', 'beats.stroke'],
   ['[data-beat=tool], [data-beat=step-undo], [data-beat=step-redo], [data-beat-draws]', 'beats.draw'],
   ['[data-beat-step-position]', 'beats.position'],
+  ['[data-beat=placement], [data-beat=step-home], [data-beat-step-offset], [data-beat-step-slid]', 'beats.placement'],
   ['[data-beat-part-details], [data-beat=details]', 'beats.rings'],
   ['[data-beat-step-inspector]', 'beats.step'],
   ['.beat-ring-row, [data-beat=add-ring]', 'beats.rings'],

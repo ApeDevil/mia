@@ -46,13 +46,14 @@ def test_undo_writes_back_only_the_changed_steps():
     revert = section(model, "export function revertCells(", "export function previewRing(")
     assert "for (const change of changes) cells[change[0]] = change[side];" in revert
     editor = code("beat-maker.js")
-    assert "entry.changes.every(change => value.rings[index].cells[change[0]] === change[expected])" in editor
+    assert "!showsChanges(value.rings[index], entry.changes, expected)" in editor
+    assert "current.cells[change[0]] === change[side]" in section(model, "export const showsChanges", "export function revertCells(")
 
 
 def test_velocity_and_length_are_what_playback_and_add_write():
     model = code("beat-maker-model.js")
     facts = section(model, "export function stepFacts(", "export const stepGrid")
-    assert "VELOCITY[current.cells[stroke]]" in facts and "gate: length * step" in facts
+    assert "VELOCITY[current.cells[stroke]]" in facts and "strokeSpans(current).find(span => span.step === stroke)?.lasts" in facts
     length = section(model, "export function setLength(", "export const drawAction")
     assert "k < n ? 'hold' : 'rest'" in length and "roomOf(current, index)" in length
 
