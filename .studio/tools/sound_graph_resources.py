@@ -183,8 +183,9 @@ def graph_sound_inspect(sound_id, project_id=None, assignments=None, graph_revis
     return result
 
 
-def graph_sound_preview(project_id, sound_id, assignments=None, graph_revision=None):
-    return graph_sound_inspect(sound_id, project_id, assignments, graph_revision)["preview"]
+def graph_sound_preview(project_id, sound_id, assignments=None, graph_revision=None, shape=None):
+    from .sound_shape import shaped_preview
+    return shaped_preview(graph_sound_inspect(sound_id, project_id, assignments, graph_revision)["preview"], shape)
 
 
 def graph_sweep(project_id, graph_id, revision, parameter, start, end, count, scale="linear"):

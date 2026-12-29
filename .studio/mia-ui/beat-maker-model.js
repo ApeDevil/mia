@@ -6,6 +6,8 @@
 // The struck steps are Pattern Events (onset, gate, trigger key, velocity), so the same rhythm can later become a
 // Pattern through the composition's revision-checked operations.
 
+import {SHAPE_CODE, isNeutral, readShapeCode, shapeCode, shapedSound} from './beat-shape.js';
+
 export const BEAT_LIMITS = Object.freeze({rings: 4, minSteps: 1, maxSteps: 24, maxBars: 4, lookahead: 0.12, interval: 0.025,
   release: 0.004, window: 512});
 export const STROKES = Object.freeze(['hit', 'accent', 'hold', 'rest']);
@@ -28,12 +30,12 @@ const whole = value => Math.max(BEAT_LIMITS.minSteps, Math.min(BEAT_LIMITS.maxSt
 // quarter of the hue circle apart, so neighbouring Parts never look alike.
 export const RING_COLOURS = Object.freeze(['cyan', 'orange', 'purple', 'lime']);
 
-export function ring({id, steps, hits = [], accents = [], holds = [], sound = 'click', key, muted = false, soloed = false, colour = null}) {
+export function ring({id, steps, hits = [], accents = [], holds = [], sound = 'click', key, muted = false, soloed = false, colour = null, shape = null}) {
   const n = whole(steps), cells = Array(n).fill('rest');
   for (const i of hits) if (i >= 0 && i < n) cells[i] = 'hit';
   for (const i of accents) if (i >= 0 && i < n) cells[i] = 'accent';
   for (const i of holds) if (i > 0 && i < n && cells[i - 1] !== 'rest') cells[i] = 'hold';
-  return {id, steps: n, cells, sound, key: key ?? TRIGGER_KEYS[0], muted: Boolean(muted), soloed: Boolean(soloed), colour};
+  return {id, steps: n, cells, sound, key: key ?? TRIGGER_KEYS[0], muted: Boolean(muted), soloed: Boolean(soloed), colour, shape: isNeutral(shape) ? null : shape};
 }
 
 // The first Part colour no other Part wears, else the one after the last Part's.
@@ -521,7 +523,7 @@ export const ARRANGE_LIMITS = Object.freeze({repeats: 8});
 export const RHYTHM_MARK = 'Beat Maker rhythm';
 const CELL_CODES = Object.freeze({hit: 'x', accent: 'X', hold: '-', rest: '.'});
 const CODE_CELLS = Object.freeze(Object.fromEntries(Object.entries(CELL_CODES).map(([cell, code]) => [code, cell])));
-const RING_LINE = /^Beat Maker rhythm · ring (\d) · (\d) bars? · (\d{1,2}) steps? · ([xX.-]{1,24}) · key (\d{1,3})(?: · sound (\S+))?(?: · (free)(?: ([0-9a-z-]+))?)?/;
+const RING_LINE = new RegExp('^Beat Maker rhythm · ring (\\d) · (\\d) bars? · (\\d{1,2}) steps? · ([xX.-]{1,24}) · key (\\d{1,3})(?: · sound (\\S+))?(?: · (free)(?: ([0-9a-z-]+))?)?(?: · shape (' + SHAPE_CODE + '))?');
 const PLACE_WIDTH = 3;
 const DESCRIPTION_LIMIT = 1000;
 const micro = value => Math.round(value * 1e6) / 1e6;
@@ -541,23 +543,23 @@ function readPlaces(text, cells) {
   });
 }
 
-export function ringLine(current, {index, bars, sound = ''}) {
+export function ringLine(current, {index, bars, sound = '', shape = null}) {
   const cells = current.cells.map(cell => CELL_CODES[cell]).join(''), places = isFree(current) ? placesText(current) : '';
-  return `${RHYTHM_MARK} · ring ${index + 1} · ${bars} bar${bars === 1 ? '' : 's'} · ${current.steps} step${current.steps === 1 ? '' : 's'} · ${cells} · key ${current.key}${sound ? ` · sound ${sound}` : ''}${isFree(current) ? ` · free${places ? ` ${places}` : ''}` : ''}`;
+  return `${RHYTHM_MARK} · ring ${index + 1} · ${bars} bar${bars === 1 ? '' : 's'} · ${current.steps} step${current.steps === 1 ? '' : 's'} · ${cells} · key ${current.key}${sound ? ` · sound ${sound}` : ''}${isFree(current) ? ` · free${places ? ` ${places}` : ''}` : ''}${isNeutral(shape) ? '' : ` · shape ${shapeCode(shape)}`}`;
 }
 
 // The Part a Pattern description carries, or null when the Pattern was not made by the Beat Maker.
 export function readRingLine(text) {
   const found = RING_LINE.exec(text || '');
   if (!found) return null;
-  const [, index, bars, steps, codes, key, sound, free, places] = found;
+  const [, index, bars, steps, codes, key, sound, free, places, shape] = found;
   if (codes.length !== Number(steps) || Number(key) > 127 || Number(bars) > BEAT_LIMITS.maxBars || Number(index) > BEAT_LIMITS.rings) return null;
   const cells = settle([...codes].map(code => CODE_CELLS[code]));
-  return {index: Number(index) - 1, bars: Number(bars), steps: Number(steps), cells, key: Number(key), sound: sound || '',
+  return {index: Number(index) - 1, bars: Number(bars), steps: Number(steps), cells, key: Number(key), sound: sound || '', shape: readShapeCode(shape),
     ...(free ? {offsets: readPlaces(places, cells)} : {})};
 }
 
-const ringOfLine = (id, line) => ({...ring({id, steps: line.steps, key: line.key}), cells: line.cells, ...(isFree(line) ? {offsets: line.offsets} : {})});
+const ringOfLine = (id, line) => ({...ring({id, steps: line.steps, key: line.key, shape: line.shape}), cells: line.cells, ...(isFree(line) ? {offsets: line.offsets} : {})});
 
 // A Part's struck steps as trigger Events in quarter-note beats of one cycle, rounded to a millionth of a beat so a
 // gate that ends where the next stroke starts meets it exactly.
@@ -585,13 +587,13 @@ export const isKitTrack = (project, trackId) => isKitInstrument(trackInstrument(
 export const kitTracks = project => (project.tracks || []).filter(track => isKitTrack(project, track.id)).map(track => ({id: track.id, name: track.name || track.id}));
 const patternOfClip = (project, clip) => (project.patterns || []).find(item => item.id === clip.pattern && item.revision === clip.pattern_revision);
 
-// The kit a Beat Track plays, as the Beat Maker wrote it: trigger key → sound, from the lines of every Pattern placed
+// The kit a Beat Track plays, as the Beat Maker wrote it: trigger key → sound in its shape (shapedSound), from the lines of every Pattern placed
 // on the Track.
 export function trackKit(project, trackId) {
   const kit = new Map();
   for (const clip of project.clips || []) {
     if (clip.track !== trackId) continue;
-    for (const line of readRingLines(patternOfClip(project, clip)?.description)) if (line.sound && !kit.has(line.key)) kit.set(line.key, line.sound);
+    for (const line of readRingLines(patternOfClip(project, clip)?.description)) if (line.sound && !kit.has(line.key)) kit.set(line.key, shapedSound(line.sound, line.shape));
   }
   return kit;
 }
@@ -621,7 +623,7 @@ function beatContent(parts, {bars, beats}) {
   for (const part of parts) {
     const r = {...part.ring, key: part.key};
     events.push(...(part.kept || ringTriggers(r, beats)));
-    lines.push(ringLine(r, {index: part.index, bars, sound: part.sound}));
+    lines.push(ringLine(r, {index: part.index, bars, sound: part.sound, shape: r.shape}));
   }
   events.sort((a, b) => a.beat - b.beat || a.key - b.key);
   const description = lines.join('\n');
@@ -825,7 +827,7 @@ export function percussionTracks(project) {
 // sound reuses it instead of registering it again. assets: the project's asset records.
 export function soundInstrument(project, assets, sound) {
   const made = new Set((assets || []).filter(asset => asset.origin_kind === 'graph-sound' && asset.source === sound.resource
-    && (asset.sound_owner ?? null) === (sound.owner ?? null) && asset.sample_pitch?.mode === 'native').map(asset => asset.id));
+    && !asset.shape && (asset.sound_owner ?? null) === (sound.owner ?? null) && asset.sample_pitch?.mode === 'native').map(asset => asset.id));
   return (project.instruments || []).find(item => item.engine === 'sfizz' && item.sample_pitch?.mode === 'native' && item.assets?.length === 1 && made.has(item.assets[0])) || null;
 }
 

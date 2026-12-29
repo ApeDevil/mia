@@ -16,6 +16,7 @@ from .mia_sound import atomic_json, digest
 from .model import SamplePitch, sampler_region
 from .sound_graph_render import HASH, audio_file
 from .sound_graph_resources import graph_sound_inspect
+from .sound_shape import shaped_preview
 from .sound_graph_store import graph_inspect
 
 
@@ -52,6 +53,7 @@ def materialize(project, resource, mapping):
         "pcm_sha256": take["pcm_sha256"], "sha256": take["sha256"],
         "generation": take["source"], "engine": f"DawDreamer {take['dawdreamer']} / Faust",
         "sample_pitch": mapping.model_dump(),
+        **{key: take[key] for key in ("shape", "shape_method", "shaped_from_sha256") if key in take},
     }
     asset_id = "graph-sample-" + digest(record)
     sample_ref = paths.graph_sample_reference(asset_id, "sound.wav")
@@ -111,13 +113,14 @@ def graph_instrument_create(project_id, revision, sound_id, sample_pitch, owner_
 
 
 def graph_kit_create(project_id, revision, members, name=None, track_id=None):
-    """One sampler Instrument that plays several graph Sound Objects, each at native speed on its own trigger key,
-    so a whole beat sounds from one Track. track_id: an existing Track that changes to the kit."""
+    """One sampler Instrument that plays several graph Sound Objects, each at native speed on its own trigger key
+    and in its own shape, so a whole beat sounds from one Track. track_id: an existing Track that changes to the kit."""
     project = checked_project(project_id, revision)
     mapping = TypeAdapter(SamplePitch).validate_python(NATIVE)
     placed = []
     for member in kit_members(members):
         resource = resolve_sound(project, member.get("sound_id"), member.get("owner_id"), member.get("graph_revision"))
+        resource["preview"] = shaped_preview(resource["preview"], member.get("shape"))
         placed.append({"key": member["key"], "asset": materialize(project, resource, mapping)["assets"][0]})
     instrument = materialize_kit(project, placed)
     if name is not None:

@@ -329,11 +329,19 @@ class CompositionState(BaseModel):
     invalidated_takes: list[Any] | None = None
 
 
+class SoundShape(Arguments):
+    length: StrictInt = Field(default=100, ge=25, le=400, description="How long the sound lasts, in percent, at the same pitch")
+    pitch: StrictInt = Field(default=0, ge=-12, le=12, description="Semitones higher or lower, at the same length")
+    attack: StrictInt = Field(default=0, ge=0, le=200, description="Milliseconds the sound takes to reach its full level")
+    fade: StrictInt = Field(default=0, ge=0, le=100, description="How much of the sound's end fades out, in percent")
+
+
 class KitMember(Arguments):
     sound_id: StrictStr = Field(description="A graph Sound Object of the project or Shared")
     owner_id: StrictStr | None = Field(default=None, description="The owning project of a private Sound Object")
     graph_revision: Sha256 | None = None
     key: StrictInt = Field(ge=0, le=127, description="The trigger key that plays this sound; one sound per key")
+    shape: SoundShape | None = Field(default=None, description="The sound shaped for this key; the Sound Object stays as it is")
 
 
 class GraphKitArguments(RevisionArguments):

@@ -26,7 +26,9 @@ def test_the_modules_are_served():
 
 def test_the_model_is_pure_and_bounded():
     model = code("beat-maker-model.js")
-    assert not re.search(r"^\s*import\b", model, re.M)
+    assert re.findall(r"^\s*import\b.*from '(.*)';", model, re.M) == ["./beat-shape.js"]
+    model += code("beat-shape.js")
+    assert not re.search(r"^\s*import\b", code("beat-shape.js"), re.M)
     assert not re.search(r"\b(fetch|document|window\.|AudioContext|setInterval|requestAnimationFrame)", model)
     for bound in ("rings: 4", "maxSteps: 24", "maxBars: 4", "window: 512"):
         assert bound in model

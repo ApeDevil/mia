@@ -2,6 +2,11 @@
 
 `main` is the evolving baseline; entries name bodies of work rather than tagged releases.
 
+## Shape a sound in the Beat Maker
+
+- **Shape** shows the wave of a Part's sound. Make it longer or shorter, higher or lower, soften its start or fade out its end, and hear it at once in the loop.
+- Each Part has its own shape, the sound in the library stays as it is, and the beat sounds the same once it is in the Studio.
+
 ## Slide beats freely on the circle
 
 - Each Part of the Beat Maker now has a **Snap** or **Free** choice. Snap keeps every beat exactly on its step. With Free you drag a beat to any place on its ring, and it sounds there, in the loop and in the Studio.

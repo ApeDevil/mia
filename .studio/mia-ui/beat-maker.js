@@ -20,14 +20,16 @@ import {ARRANGE_LIMITS, BEAT_LIMITS, PRESETS, STROKES, arrangePlan, cycleOf, des
   allocateKit, isKitTrack, kitTracks, percussionTracks, phaseAt, trackKit, placedRhythm, placementReach, previewRing, readRingLine, resize, revisePlan, rhythmOfPlaced, ring, ringPattern, ringPatterns, RING_PATTERNS, scheduleWindow, soundInstrument, soundingRings,
   strike, strokeDemo, strokeFit, suggestSound, swapDivision, timingOf, TRIGGER_KEYS, VELOCITY, heardStep, inputKeys,
   cellChanges, drawAction, drawCell, moveStroke, revertCells, setCell, setLength, stepFacts, stepGrid,
-  FREE_LIMITS, isFree, litStep, placeOf, setFree, showsChanges, slideStroke, stepOffset, turnBetween, withCells} from '/beat-maker-model.js';
+  FREE_LIMITS, isFree, litStep, placeOf, setFree, showsChanges, slideStroke, stepOffset, strokeSpans, turnBetween, withCells} from '/beat-maker-model.js';
 import {CLICK_SECONDS, createBeatPlayer, strokeVoice} from '/beat-maker-audio.js';
+import {SHAPE_CONTROLS, isNeutral, outlineOf, readShapedSound, shapeText, shapedSound, sliderOf, wavePicture, withControl} from '/beat-shape.js';
 import {CELL_TEXT, RADIUS, circleMarkup, circlePoint, fixed, fractionAtPoint, offsetText, paintCircleFrame, stepAtPoint} from '/rhythm-surface.js';
 import {createToolInput} from '/tool-input.js';
 
 const STROKE_LABELS = Object.freeze({hit: 'Hit', accent: 'Accent', hold: 'Hold', rest: 'Rest'});
 const PERCUSSIVE = Object.freeze(['impulse', 'attack-decay']);
 const STEP_HISTORY = 50;
+const SHAPE_SETTLE_MS = 120;
 const CLICK_TRAVEL = 4;
 const songEndOf = project => end => songReach(project, end).songEnd;
 
@@ -63,6 +65,10 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   // details: the Part whose facts are open beside its row on the left (its id); the right side keeps to actions.
   // swallowClick: the click that ends a drag that moved a stroke, which must not select the step it started on.
   let details = null, swallowClick = false;
+  // shaping: the selected Part's sound is shown as a wave with its shape controls. shapedHeard: ring id → {sound, name},
+  // the shaped sound last ready, which the loop keeps playing while the next one is prepared.
+  let shaping = false, shapeStatus = '', shapeTimer = 0;
+  const shapedHeard = new Map();
   // deleted: the last deleted Part with its sound, Track and placement, until Restore or the next change of Parts.
   let deleted = null;
   let recording = false, inputHost = null, inputShape = '';
@@ -88,10 +94,15 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   const writable = () => Boolean(detail && !detail.protected && detail.project.schema_version === 2);
   const heardSound = id => compare?.ring === id ? compare.heard : choices.get(id);
   const ringSound = index => {
-    const chosen = heardSound(value.rings[index]?.id);
-    const entry = chosen && sounds.get(chosen);
-    return entry?.buffer ? {buffer: entry.buffer, gain: 1} : null;
+    return soundBuffer(index, heardSound(value.rings[index]?.id));
   };
+  // What a sound plays on a Part: in the Part's shape when it is the Part's own sound, else as it is.
+  function soundBuffer(index, soundId) {
+    if (!soundId) return null;
+    const r = value.rings[index], shape = choices.get(r?.id) === soundId ? shapeOf(index) : null, last = shapedHeard.get(r?.id);
+    const entry = [shape && shapedSound(soundId, shape), shape && last?.sound === soundId && last.name, soundId].map(name => name && sounds.get(name)).find(found => found?.buffer);
+    return entry ? {buffer: entry.buffer, gain: 1} : null;
+  }
 
   // ---- Sound ------------------------------------------------------------------------------------------------
   // Graph Sound Objects can become the project's percussion Instruments; the legacy ones sound only in the audition.
@@ -112,31 +123,33 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   }
   const soundItem = id => library?.find(item => item.id === id) || null;
   // A Sound Object's checksummed preview, decoded once; a sound being prepared is awaited, not fetched twice.
-  function prepare(soundId) {
-    const entry = sounds.get(soundId);
+  function prepare(soundId, shape = null) {
+    const name = shapedSound(soundId, shape), entry = sounds.get(name);
     if (entry?.buffer) return Promise.resolve(entry);
     if (entry?.state === 'loading') return entry.pending;
-    const name = soundItem(soundId)?.name || soundId;
+    const label = soundItem(soundId)?.name || soundId;
     const pending = (async () => {
       try {
         const item = soundItem(soundId);
-        const preview = item?.graph ? await op('graph_sound_preview', {sound_id: item.resource, project_id: item.owner})
+        const preview = item?.graph ? await op('graph_sound_preview', {sound_id: item.resource, project_id: item.owner, ...(shape ? {shape} : {})})
           : (await op('sound', {sound_id: soundId})).preview;
         if (!preview?.key) throw new Error('it has no rendered preview');
-        const handle = await fetchDecoded('/audio?' + new URLSearchParams(preview.audio || {preview: preview.key}), {sha256: preview.sha256, label: name, limit: 32 * 2 ** 20});
-        const ready = {state: 'ready', name, buffer: handle.buffer, handle, sha256: preview.sha256};
-        sounds.set(soundId, ready);
+        const handle = await fetchDecoded('/audio?' + new URLSearchParams(preview.audio || {preview: preview.key}), {sha256: preview.sha256, label, limit: 32 * 2 ** 20});
+        const ready = {state: 'ready', name: label, buffer: handle.buffer, handle, sha256: preview.sha256};
+        sounds.set(name, ready);
         return ready;
       } catch (error) {
-        const failed = {state: 'error', name, error: error.message};
-        sounds.set(soundId, failed);
+        const failed = {state: 'error', name: label, error: error.message};
+        sounds.set(name, failed);
         return failed;
       }
     })();
-    sounds.set(soundId, {state: 'loading', name, pending});
+    sounds.set(name, {state: 'loading', name: label, pending});
     return pending;
   }
   async function useSound(ringId, soundId) {
+    const index = value.rings.findIndex(r => r.id === ringId);
+    if (index >= 0 && choices.get(ringId) !== soundId && value.rings[index].shape) setRing(index, {...value.rings[index], shape: null});
     choices.set(ringId, soundId);
     if (soundId && !sounds.get(soundId)?.buffer) {
       const name = soundItem(soundId)?.name || soundId;
@@ -155,8 +168,124 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     paint();
   }
   function releaseUnused() {
-    const used = new Set([...value.rings.map(r => choices.get(r.id)), compare?.original, compare?.sound, compare?.heard].filter(Boolean));
+    const own = value.rings.flatMap((r, index) => [choices.get(r.id), shapedSound(choices.get(r.id), shapeOf(index)), shapedHeard.get(r.id)?.name]);
+    const used = new Set([...own, compare?.original, compare?.sound, compare?.heard].filter(Boolean));
     for (const [id, entry] of sounds) if (!used.has(id) && entry.handle) { entry.handle.release(); sounds.delete(id); }
+  }
+
+  // ---- Shaping a Part's sound -------------------------------------------------------------------------------
+  // A shape belongs to the Part, never to the Sound Object: Core renders the shaped sound, the loop plays that file, and
+  // the beat's kit keeps the same bytes. A Part on another Track plays that Track's Instrument, so it has no shape.
+  function shapeable(index) {
+    const r = value.rings[index], placed = origins.get(r?.id);
+    return Boolean(r && beatSound(index)) && (placed ? Boolean(placed.kit) : !legacyEditing() && !chosenTrack(r, index));
+  }
+  const shapeOf = index => detail && shapeable(index) && !isNeutral(value.rings[index].shape) ? value.rings[index].shape : null;
+  async function prepareShape(index, {audition: once = false} = {}) {
+    const ringId = value.rings[index]?.id, sound = choices.get(ringId), shape = shapeOf(index), name = shapedSound(sound, shape);
+    if (!sound) return;
+    const entry = await prepare(sound, shape), at = value.rings.findIndex(r => r.id === ringId);
+    if (!host || at < 0 || shapedSound(choices.get(ringId), shapeOf(at)) !== name) return;
+    if (entry.buffer) shapedHeard.set(ringId, {sound, name});
+    shapeStatus = entry.buffer ? '' : `This shape could not be prepared: ${entry.error}`;
+    releaseUnused();
+    edited();
+    paintShape();
+    if (once && entry.buffer && !playing()) playWhole(at);
+  }
+  async function prepareShapes() {
+    await Promise.all(value.rings.map(async (r, index) => {
+      const sound = choices.get(r.id);
+      if (sound && soundItem(sound) && !sounds.get(sound)?.buffer) await prepare(sound);
+      if (shapeOf(index)) await prepareShape(index);
+    }));
+    edited();
+    paintShape();
+  }
+  function playWhole(index) {
+    const r = value.rings[index], sound = soundBuffer(index, choices.get(r?.id));
+    if (!sound) return;
+    stopDemo();
+    const ctx = pageContext();
+    if (ctx.state === 'suspended') void ctx.resume();
+    const output = ctx.createGain(), when = ctx.currentTime + 0.03, seconds = sound.buffer.duration, ends = when + seconds + BEAT_LIMITS.release;
+    output.connect(ctx.destination);
+    const voices = [strokeVoice(ctx, output, {ring: index, velocity: VELOCITY.hit, gateSeconds: seconds}, when, sound)];
+    demo = {output, voices, stroke: 'hit', sound: choices.get(r.id), ring: index, when, ends, strokes: 1,
+      timer: setTimeout(() => { if (demo?.when === when) stopDemo(); }, Math.ceil((ends - ctx.currentTime) * 1000) + 40)};
+  }
+  function openShape(index) {
+    if (!value.rings[index]) return;
+    cancelCompare(''); cancelPatterns('');
+    if (cursor.ring !== index) cursor = {ring: index, step: 0};
+    inspected = null;
+    shaping = true;
+    shapeStatus = '';
+    message = `Shaping the sound of Part ${index + 1}.`;
+    paint();
+    const opened = host.querySelector('[data-beat-shape]'), scroller = opened.closest('.beat-panel');
+    scroller.scrollTop = Math.max(0, opened.offsetTop - scroller.offsetTop - scroller.querySelector('.beat-transport').offsetHeight - 4);
+    opened.querySelector('input, button:not(.beat-compare-close)')?.focus({preventScroll: true});
+  }
+  function closeShape() {
+    shaping = false;
+    paint();
+    host?.querySelector(`[data-beat=shape][data-ring="${cursor.ring}"]`)?.focus({preventScroll: true});
+  }
+  function setShape(index, shape) {
+    setRing(index, {...value.rings[index], shape});
+    fresh = false;
+    clearTimeout(shapeTimer);
+    shapeTimer = setTimeout(() => void prepareShape(index, {audition: true}), SHAPE_SETTLE_MS);
+  }
+  const strokeSeconds = r => stepSeconds(r) * (Math.max(0, ...strokeSpans(r).map(span => span.lasts)) || 1);
+  const outlines = new WeakMap();
+  function outline(buffer) {
+    if (!outlines.has(buffer)) outlines.set(buffer, outlineOf(buffer.getChannelData(0), buffer.sampleRate));
+    return outlines.get(buffer);
+  }
+  function waveMarkup(index) {
+    const r = value.rings[index], original = sounds.get(choices.get(r.id))?.buffer, heard = soundBuffer(index, choices.get(r.id))?.buffer;
+    if (!original) return '';
+    return wavePicture({original: outline(original), shaped: heard && heard !== original ? outline(heard) : null, strokeSeconds: strokeSeconds(r)});
+  }
+  function paintShape() {
+    const panel = host?.querySelector('[data-beat-shape]'), index = Number(panel?.dataset.ring), r = value.rings[index];
+    if (!panel || !r) return;
+    const wave = panel.querySelector('[data-beat-wave]'), status = panel.querySelector('[data-beat-shape-status]'), reset = panel.querySelector('[data-beat=shape-reset]');
+    if (wave) wave.innerHTML = waveMarkup(index);
+    if (status) status.textContent = shapeStatus;
+    if (reset) reset.disabled = isNeutral(r.shape);
+    for (const [field, control] of Object.entries(SHAPE_CONTROLS)) {
+      const output = panel.querySelector(`[data-beat-shape-value=${field}]`), slider = panel.querySelector(`[data-shape-field=${field}]`), text = control.text(r.shape?.[field] ?? control.neutral);
+      if (output) output.textContent = text;
+      slider?.setAttribute('aria-valuetext', text);
+    }
+  }
+  function shapeMarkup(i) {
+    const r = value.rings[i], kind = ringKind(r);
+    const head = `<h3 class="beat-heading beat-settings-title" id="beat-shape-title"><i class="beat-swatch" aria-hidden="true"></i><span>Shape · Part ${i + 1}</span><span class="beat-settings-kind">${icon(kind.glyph)}${escape(soundName(r))}</span>
+      <button type="button" class="icon-only beat-compare-close" data-beat="shape-close" aria-label="Close" title="Close (Esc)">${icon('close')}</button></h3>`;
+    const panel = body => `<section class="beat-compare beat-shape ${tone(r)}" data-beat-shape data-ring="${i}" aria-labelledby="beat-shape-title">${head}${body}</section>`;
+    if (!shapeable(i)) {
+      const placed = origins.get(r.id), track = placed ? placed.track : chosenTrack(r, i);
+      if (track) return panel(`<p class="beat-part-text" data-beat-shape-none>Plays Track ${escape(trackName(track))}</p>`);
+      const taken = new Set(value.rings.map(entry => choices.get(entry.id)).filter(Boolean)), offer = suggestSound(r.key, library, taken);
+      return panel(`<p class="beat-part-text" data-beat-shape-none>${soundItem(choices.get(r.id)) ? 'Audition only' : 'Click'} · no shape</p>
+        <div class="beat-compare-actions">${offer ? `<button type="button" class="primary" data-beat="use-sound" data-ring="${i}" data-value="${escape(offer.id)}">${icon(offer.kind.glyph)}<span class="label-text">Use ${escape(offer.name)}</span></button>` : ''}
+        <button type="button" data-beat="choose-sound" data-ring="${i}">${icon('list')}<span class="label-text">Choose a sound</span></button></div>`);
+    }
+    const rows = Object.entries(SHAPE_CONTROLS).map(([field, control]) => {
+      const now = r.shape?.[field] ?? control.neutral, text = control.text(now);
+      return `<label class="beat-shape-control" title="${escape(control.hint)}"><span>${control.label}</span>
+        <output data-beat-shape-value="${field}">${escape(text)}</output>
+        <input type="range" name="beat-shape-${field}" data-ring="${i}" data-shape-field="${field}" min="${control.min}" max="${control.max}" step="${control.step || 1}" value="${sliderOf(field, now)}" aria-label="${escape(`${control.label} of Part ${i + 1}`)}" aria-valuetext="${escape(text)}">
+        </label>`;
+    }).join('');
+    return panel(`<div class="beat-wave-frame" data-beat-wave>${waveMarkup(i)}</div><div class="beat-shape-controls">${rows}</div>
+      <p class="beat-shape-status" role="status" data-beat-shape-status>${escape(shapeStatus)}</p>
+      <div class="beat-compare-actions"><button type="button" data-beat="shape-listen" data-ring="${i}">${icon('preview')}<span class="label-text">Listen</span></button>
+        <button type="button" data-beat="shape-reset" data-ring="${i}" ${isNeutral(r.shape) ? 'disabled' : ''} title="Back to the sound as it is in the library">${icon('undo')}<span class="label-text">Original</span></button></div>`);
   }
 
   // ---- Comparing sounds and strokes (issue 179) ---------------------------------------------------------------
@@ -170,6 +299,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   function openCompare(index, opener = '') {
     if (!value.rings[index]) return;
     cancelPatterns('');
+    shaping = false;
     if (compare && compare.ring !== value.rings[index].id) cancelCompare('');
     if (cursor.ring !== index) cursor = {ring: index, step: Math.min(cursor.step, value.rings[index].steps - 1)};
     if (!compare) {
@@ -224,9 +354,9 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     stopDemo();
     const ctx = pageContext();
     if (ctx.state === 'suspended') void ctx.resume();
-    const {strokes, seconds} = strokeDemo(chosenStroke, stepSeconds(r)), output = ctx.createGain(), entry = soundId && sounds.get(soundId);
+    const {strokes, seconds} = strokeDemo(chosenStroke, stepSeconds(r)), output = ctx.createGain();
     output.connect(ctx.destination);
-    const when = ctx.currentTime + 0.03, buffer = entry?.buffer ? {buffer: entry.buffer, gain: 1} : null;
+    const when = ctx.currentTime + 0.03, buffer = soundBuffer(index, soundId);
     const voices = strokes.map(s => strokeVoice(ctx, output, {ring: index, velocity: s.velocity, gateSeconds: s.gate}, when + s.at, buffer));
     const ends = when + seconds + BEAT_LIMITS.release;
     demo = {output, voices, stroke: chosenStroke, sound: soundId, ring: index, when, ends, strokes: strokes.length,
@@ -291,6 +421,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   function openPatterns(index) {
     if (!value.rings[index]) return;
     cancelCompare('');
+    shaping = false;
     if (trial && trial.ring !== value.rings[index].id) cancelPatterns('');
     if (cursor.ring !== index) cursor = {ring: index, step: 0};
     trial ??= {ring: value.rings[index].id, pattern: null, started: false, status: ''};
@@ -611,6 +742,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     if (compare && compare.ring !== r.id) cancelCompare('');
     if (trial && trial.ring !== r.id) cancelPatterns('', {keepPlaying: true});
     cursor = {ring: index, step};
+    shaping = false;
     inspected = {ring: r.id, step};
     message = `Part ${index + 1}, step ${step + 1} is selected.`;
     paint();
@@ -863,6 +995,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     if (track !== undefined) trackChoice.set(back.id, track);
     cursor = {ring: at, step: 0};
     changed(`Part ${at + 1} restored and selected.`);
+    void prepareShapes();
   }
   function select(index) {
     if (!value.rings[index]) return;
@@ -890,7 +1023,8 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     if (!preset) return;
     cancelCompare(''); cancelPatterns('');
     const kept = value.rings.map(r => choices.get(r.id)), placed = value.rings.map(r => origins.get(r.id));
-    value = {...preset.make(cycle().countsPerBar), bars: value.bars};
+    const made = preset.make(cycle().countsPerBar), shapes = value.rings.map(r => r.shape);
+    value = {...made, bars: value.bars, rings: made.rings.map((r, i) => ({...r, shape: shapes[i] ?? null}))};
     choices.clear();
     origins.clear();
     trackChoice.clear();
@@ -915,6 +1049,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   // Sounds chosen before the tool was left are prepared again when it returns.
   async function prepareChosen() {
     for (const [ringId, soundId] of [...choices]) if (soundId && !sounds.get(soundId)?.buffer && sounds.get(soundId)?.state !== 'loading' && soundItem(soundId)) await useSound(ringId, soundId);
+    await prepareShapes();
   }
   const ringSoundId = index => { const id = choices.get(value.rings[index]?.id); return soundItem(id)?.graph ? soundItem(id).resource : ''; };
   // The Track a Part is added to: the one chosen for it, the + menu's Track for the first sounding Part, or a new one.
@@ -967,22 +1102,23 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     if (!indices.length) return null;
     const parts = indices.map(index => {
       const r = value.rings[index], line = origins.get(r.id)?.line;
-      if (r.muted && line) return {index, key: line.key, sound: line.sound};
+      if (r.muted && line) return {index, key: line.key, sound: shapedSound(line.sound, line.shape)};
       const sound = beatSound(index);
       if (!sound) {
         const item = soundItem(choices.get(r.id));
         throw new RangeError(`Part ${index + 1} plays ${item ? item.name + ', which sounds only in the audition' : 'the click'}: choose a percussion Sound Object or a percussion Track for it.`);
       }
-      return {index, key: r.key, sound};
+      return {index, key: r.key, sound: shapedSound(sound, shapeOf(index))};
     });
     const kit = trackId ? trackKit(current.project, trackId) : new Map();
     const alloc = allocateKit(parts, kit);
     let instrument = null;
     if (!trackId || alloc.grown) {
-      const members = [...alloc.kit].map(([key, sound]) => {
+      const members = [...alloc.kit].map(([key, name]) => {
+        const {sound, shape} = readShapedSound(name);
         const item = library?.find(entry => entry.graph && entry.resource === sound);
         if (!item) throw new RangeError(`The Beat Track's kit plays ${sound}, which is no longer in the sound list; place the beat on a new Beat Track.`);
-        return {sound_id: item.resource, ...(item.owner ? {owner_id: item.owner} : {}), key};
+        return {sound_id: item.resource, ...(item.owner ? {owner_id: item.owner} : {}), ...(shape ? {shape} : {}), key};
       });
       const result = await op('graph_kit_create', {project_id: current.project.id, revision: current.revision, members, name: 'Beat kit'});
       current.revision = result.revision;
@@ -1252,6 +1388,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       <h3 class="beat-heading beat-settings-title" id="beat-settings-title"><i class="beat-swatch" aria-hidden="true"></i><span data-beat-settings-ring>Part ${i + 1}</span><span class="beat-settings-kind">${icon(kind.glyph)}${escape(kind.label)}</span></h3>
       <div class="beat-setting"><span class="beat-setting-name">Sound</span>${soundSelect(r, i)}
         <button type="button" class="beat-compare-open" data-beat="compare" data-ring="${i}" aria-label="${escape(`Compare sounds and strokes for Part ${i + 1}`)}" title="Compare sounds and strokes">${icon('compare')}<span class="label-text">Compare</span></button></div>
+      <div class="beat-setting"><span class="beat-setting-name">Shape</span><button type="button" class="beat-compare-open" data-beat="shape" data-ring="${i}" aria-label="${escape(`Shape the sound of Part ${i + 1}: ${shapeText(shapeOf(i))}`)}" title="See the sound's wave and make it longer, shorter, higher or lower">${icon('waves')}<span class="label-text">${escape(shapeText(shapeOf(i)))}</span></button></div>
       <div class="beat-setting"><span class="beat-setting-name">Move</span>${placementMarkup(i)}</div>
       <div class="beat-setting"><span class="beat-setting-name">Steps</span><span class="beat-steps" role="group" aria-label="${escape(`Steps of Part ${i + 1}`)}" title="Steps: the subdivision of the loop">${icon('subdivision')}
         <button type="button" class="icon-only" data-beat="steps" data-ring="${i}" data-value="-1" aria-label="${escape(`Fewer steps on Part ${i + 1}`)}" title="Fewer steps" ${r.steps <= BEAT_LIMITS.minSteps ? 'disabled' : ''}>${icon('minus')}</button>
@@ -1458,12 +1595,12 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       step: active.dataset.step, name: active.name || active.closest('.glyph-select')?.dataset.glyphSelect, value: active.dataset.value, stroke: active.dataset.stroke} : null;
     const scroll = [...host.querySelectorAll('.beat-panel')].map(panel => panel.scrollTop);
     const looked = inspectedStep();
-    host.innerHTML = `<div class="beat-maker" data-beat-maker data-tool="${tool}" ${compare || trial ? 'data-comparing' : ''}>
+    host.innerHTML = `<div class="beat-maker" data-beat-maker data-tool="${tool}" ${compare || trial || shaping ? 'data-comparing' : ''}>
       ${rhythmMarkup()}
       <div class="beat-centre" data-beat-centre>${toolsMarkup()}${rhythmCircle()}</div>
       <section class="beat-panel beat-side" data-beat-side aria-label="Audition, the selected Part and arrangement">
         <div class="beat-transport" data-beat-transport role="group" aria-label="Audition">${transportMarkup()}</div>
-        ${compare ? compareMarkup() : trial ? patternsMarkup() : looked ? stepMarkup(looked) : settingsMarkup()}
+        ${compare ? compareMarkup() : trial ? patternsMarkup() : shaping ? shapeMarkup(Math.min(cursor.ring, value.rings.length - 1)) : looked ? stepMarkup(looked) : settingsMarkup()}
         ${arrangeMarkup()}</section></div>`;
     host.querySelectorAll('.beat-panel').forEach((panel, i) => { panel.scrollTop = scroll[i] || 0; });
     painted = null;
@@ -1497,6 +1634,10 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     else if (action === 'audition') void audition(target.dataset.value, target.dataset.stroke);
     else if (action === 'compare-apply') applyCompare();
     else if (action === 'compare-cancel') closeCompare();
+    else if (action === 'shape') openShape(index);
+    else if (action === 'shape-close') closeShape();
+    else if (action === 'shape-listen') playWhole(index);
+    else if (action === 'shape-reset') { setShape(index, null); changed(`Part ${index + 1} plays its original sound.`); }
     else if (action === 'patterns') openPatterns(index);
     else if (action === 'pattern') void tryPattern(target.dataset.value);
     else if (action === 'patterns-apply') applyPattern();
@@ -1535,8 +1676,15 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     else if (action === 'solo') { setRing(index, {...value.rings[index], soloed: !value.rings[index].soloed}); changed(`Part ${index + 1} ${value.rings[index].soloed ? 'soloed: only soloed Parts play in the audition' : 'no longer soloed'}.`); }
     else if (action === 'steps') { setRing(index, resize(value.rings[index], value.rings[index].steps + Number(target.dataset.value))); changed(`Part ${index + 1} has ${value.rings[index].steps} steps.`); }
   }
+  function onInput(event) {
+    const {shapeField, ring: at} = event.target.dataset, index = Number(at);
+    if (!shapeField || !value.rings[index]) return;
+    setShape(index, withControl(value.rings[index].shape, shapeField, event.target.value));
+    paintShape();
+  }
   function onChange(event) {
     const target = event.target, index = Number(target.dataset.ring);
+    if (target.dataset.shapeField) changed(`Part ${index + 1}: ${shapeText(value.rings[index].shape)}.`);
     if (target.name === 'beat-steps') { setRing(index, resize(value.rings[index], target.value)); changed(`Part ${index + 1} has ${value.rings[index].steps} steps.`); }
     else if (target.name === 'beat-bars') { value = {...value, bars: Number(target.value)}; changed(`The loop is ${value.bars} bar${value.bars === 1 ? '' : 's'} long.`); }
     else if (target.name === 'beat-song') {
@@ -1562,6 +1710,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     }
   }
   function openSoundList(index) {
+    if (shaping) { shaping = false; paint(); }
     if (cursor.ring !== index) select(index);
     const button = host.querySelector(`[data-glyph-select=beat-sound][data-ring="${index}"] .glyph-select-button`);
     button?.scrollIntoView({block: 'nearest'});
@@ -1615,6 +1764,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       host.querySelector(`.beat-step[data-ring="${cursor.ring}"][data-step="${cursor.step}"]`)?.focus({preventScroll: true});
       return;
     }
+    if (shaping && event.key === 'Escape' && event.target.closest?.('[data-beat-shape]')) { event.preventDefault(); event.stopPropagation(); closeShape(); return; }
     if (compare && (event.key === 'Escape' || event.target.closest?.('[data-beat-compare]'))) { onCompareKey(event); return; }
     if (trial && (event.key === 'Escape' || event.target.closest?.('[data-beat-patterns]'))) { onPatternsKey(event); return; }
     if (event.target.matches?.('.beat-compare-hit') && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); event.stopPropagation(); openCompare(Number(event.target.dataset.ring), 'centre'); return; }
@@ -1661,7 +1811,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     action();
   }
 
-  const LISTENERS = [['click', onClick], ['change', onChange], ['keydown', onKey], ['pointerdown', onPointerDown], ['pointermove', onPointerMove],
+  const LISTENERS = [['click', onClick], ['input', onInput], ['change', onChange], ['keydown', onKey], ['pointerdown', onPointerDown], ['pointermove', onPointerMove],
     ['pointerup', onPointerUp], ['pointercancel', onPointerCancel]];
   function listen(node, on) { for (const [name, handler] of LISTENERS) node?.[on ? 'addEventListener' : 'removeEventListener'](name, handler); }
 
@@ -1719,8 +1869,10 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       for (const voice of played) voice.stop(pageContext().currentTime);
       played.clear();
       skipped.clear();
+      clearTimeout(shapeTimer);
       for (const entry of sounds.values()) entry.handle?.release();
       sounds.clear();
+      shapedHeard.clear();
       gesture = null;
       if (host) { listen(host, false); host.innerHTML = ''; }
       detachSelects?.();
@@ -1745,6 +1897,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
       beatTrack: () => editing?.kit?.track ?? kitTarget,
       cursor: () => ({...cursor}),
       kinds: () => value.rings.map(r => ringKind(r).id),
+      shape: index => ({open: shaping, shape: shapeOf(index), buffer: soundBuffer(index, choices.get(value.rings[index]?.id))?.buffer ?? null, heard: shapedHeard.get(value.rings[index]?.id)?.name ?? null, status: shapeStatus}),
       compare: () => compare && {ring: compareIndex(), original: compare.original, sound: compare.sound, heard: compare.heard, stroke: compare.stroke, status: compare.status, silence: compare.silence},
       heard: () => JSON.parse(JSON.stringify(heardValue())),
       demo: () => demo && {stroke: demo.stroke, sound: demo.sound, ring: demo.ring, strokes: demo.strokes, seconds: demo.ends - demo.when},

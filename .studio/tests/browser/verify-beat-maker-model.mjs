@@ -8,6 +8,7 @@
 import {readFile} from 'node:fs/promises';
 import {positionOf, timeMap} from '../../mia-ui/musical-time.js';
 import * as model from '../../mia-ui/beat-maker-model.js';
+import * as shaping from '../../mia-ui/beat-shape.js';
 import {LYNX_V4} from '../../mia-ui/lynx-v4-layout.js';
 
 const results = [];
@@ -111,7 +112,14 @@ try {
   // ---- The arrangement (issue 135).
   const line = model.ringLine(triplet.rings[1], {index: 1, bars: 2, sound: 'graph-paper-snap'});
   check('a Ring is written into its Pattern description and read back', line === 'Beat Maker rhythm · ring 2 · 2 bars · 12 steps · x-xx-xx-xx-x · key 42 · sound graph-paper-snap'
-    && same(model.readRingLine(line), {index: 1, bars: 2, steps: 12, cells: triplet.rings[1].cells, key: 42, sound: 'graph-paper-snap'}), line);
+    && same(model.readRingLine(line), {index: 1, bars: 2, steps: 12, cells: triplet.rings[1].cells, key: 42, sound: 'graph-paper-snap', shape: null}), line);
+  const shape = {length: 150, pitch: -3, attack: 0, fade: 40}, shapedLine = model.ringLine(triplet.rings[1], {index: 1, bars: 2, sound: 'graph-paper-snap', shape});
+  check('a shaped Part’s line carries its shape and reads back', shapedLine === `${line} · shape l150p-3a0f40` && same(model.readRingLine(shapedLine).shape, shape) && model.readRingLine(`${line} · shape l900p0a0f0`).shape === null, shapedLine);
+  const kitted = shapes => model.allocateKit(shapes.map((s, index) => ({index, key: [36, 38][index], sound: shaping.shapedSound('graph-low-punch', s)})));
+  check('one sound in two shapes takes two kit keys, and a kit name reads back as sound and shape', kitted([null, shape]).kit.size === 2
+    && same(shaping.readShapedSound(kitted([null, shape]).kit.get(38)), {sound: 'graph-low-punch', shape}) && same(shaping.readShapedSound('graph-low-punch'), {sound: 'graph-low-punch', shape: null}));
+  check('the Length slider doubles per octave of travel and its middle is the original', shaping.withControl(null, 'length', 12).length === 200 && shaping.withControl(null, 'length', -24).length === 25
+    && shaping.withControl({length: 200, pitch: 0, attack: 0, fade: 0}, 'length', 0) === null && shaping.sliderOf('length', 150) === 7);
   check('another description is not a Beat Maker Ring', model.readRingLine('Melody from a take') === null && model.readRingLine('Beat Maker rhythm · ring 1 · 1 bar · 4 steps · xx · key 36') === null);
   check('a read hold with nothing to hold is a rest', same(model.readRingLine('Beat Maker rhythm · ring 1 · 1 bar · 4 steps · -x-. · key 36').cells, ['rest', 'hit', 'hold', 'rest']));
   const triggers = model.ringTriggers(triplet.rings[1], 4);
@@ -359,6 +367,8 @@ try {
     const back = model.readRingLine(model.ringLine(r, {index: 0, bars: 1, sound: 'kick-a'}));
     check(`a free Part's line reads back: ${name}`, same(back.offsets, r.offsets) && same(back.cells, r.cells) && back.sound === 'kick-a', JSON.stringify(back));
   }
+  const both = {length: 150, pitch: 7, attack: 0, fade: 40}, bothLine = model.ringLine(late.ring, {index: 0, bars: 1, sound: 'kick-a', shape: both}), bothBack = model.readRingLine(bothLine);
+  check('a free Part with a shaped sound keeps its places and its shape', same(bothBack.offsets, late.ring.offsets) && same(bothBack.shape, both) && bothBack.sound === 'kick-a', bothLine);
   check('a snapped Part keeps its stored line', !/free/.test(model.ringLine(snapped, {index: 0, bars: 1})) && !('offsets' in model.readRingLine(model.ringLine(snapped, {index: 0, bars: 1}))));
   let placedFreely = free;
   for (const [step, place] of [[1, 1.333], [2, 0.5], [0, -0.05]]) placedFreely = model.slideStroke(placedFreely, step, place).ring;
