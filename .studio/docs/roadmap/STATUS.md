@@ -8,6 +8,12 @@ Mia is developed for personal use. `main` is the evolving baseline. Completed wo
 
 At the owner's request (2026-12-19, no issue), GitHub no longer runs the test suite on every push and pull request. Measured December 8–19: the `cpu` job of `validate.yml` used about 3,900 runner minutes (360 runs of about ten minutes); 124 commits ran it twice, once for the push and once for the pull request, and 84 runs tested `main` again after a squash-merge; the Goal Driver workflows added about 600 minutes, mostly one-minute minimums of the push alarm on branch pushes. The repository is public, so this cost nothing, but it was mostly repetition. Now the merge check is `mia test -ra --junitxml=.cache/ci/all.xml` in the cloud container followed by the new `tests/suite_gates.py`, which holds the same group contracts that `validate.yml` held step by step. `validate.yml` runs only when started by hand and calls the same gates; the push alarm runs only on pushes to `main`. AGENTS.md and the Goal Driver rules name the cloud check as the merge condition. No test, contract, image or operation changed. See [Cloud and CI](../architecture/container.md#cloud-and-ci).
 
+## Shaped sounds in the Beat Maker
+
+At the owner's request (2026-12-29, no issue), each Part of the Beat Maker can shape its sound: **Shape** shows the wave with Length, Pitch, Soft start and Fade out ([creative workspace](../architecture/creative-workspace.md#beat-maker-sound-shapes)). Core renders the shape, so the loop, the live song and the render use one file; the Sound Object is unchanged. `graph_sound_preview` and the members of `graph_kit_create` take an optional `shape`; unshaped sounds keep their identities, and no schema changed.
+
+@@CHECKS@@
+
 ## LYNXtone plays chords
 
 At the owner's request (2026-12-29, no issue), each LYNXtone hand plays single notes or [chords](../architecture/keyboard-controller.md#notes-or-chords): **Chords · Both / Left / Right** switches the whole keyboard or one hand, a key plays the three-note chord of the chosen scale, and the other keys with its notes light up while it sounds. A held chord is now named from its lowest note first (A C E G reads Am7, not C6/A). Not included: smooth movement between chords and a picture of the moving voices. The image and the environment digest are unchanged: `git pull`, then `mia restart`.

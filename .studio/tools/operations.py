@@ -359,7 +359,7 @@ def _declarations():
         o("graph_fork", "sound_graph_store:graph_fork", "Copy a Sound Graph into a new owned family.", C),
         o("graph_sounds", "mia_core:graph_sound_list", "List graph Sound Objects available to a project.", R),
         o("graph_sound_inspect", "sound_graph_resources:graph_sound_inspect", "Inspect a graph Sound Object with its pinned graph revision.", R),
-        o("graph_sound_preview", "sound_graph_resources:graph_sound_preview", "Render a graph Sound Object preview.", X),
+        o("graph_sound_preview", "sound_graph_resources:graph_sound_preview", "Render a graph Sound Object preview, optionally shaped: longer or shorter, higher or lower, with a softer start or an earlier fade.", X),
         o("graph_sound_save", "sound_graph_resources:graph_sound_save", "Save a graph Sound Object pinned to a graph revision.", C),
         o("graph_preset_list", "sound_graph_resources:graph_preset_list", "List Presets compatible with a graph.", R),
         o("graph_preset_save", "sound_graph_resources:graph_preset_save", "Save a Preset for a graph revision.", C),

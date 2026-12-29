@@ -337,6 +337,14 @@ A Ring's sound is chosen by ear ([issue #179](https://github.com/ApeDevil/mia/is
 
 `mia-ui/beat-maker-model.js` (`previewRing`, `strokeDemo`, `strokeFit`) and `mia-ui/beat-maker.js`. Checks: `tests/browser/verify-beat-maker-model.mjs`, `tests/browser/verify-beat-maker-compare.cjs` (a synthetic one-bar project: openers, pairs and their notes, single strokes, the running loop without restart or doubled strokes under rapid changes, Apply, Cancel, Esc, keyboard, Add waiting and the missing-sound offer) and `tests/test_beat_maker_compare.py`.
 
+## Beat Maker sound shapes
+
+**Shape** in the Part inspector (owner request 2026-12-29) opens the selected Part's sound as a wave with four controls: **Length** (a quarter to four times, at the same pitch), **Pitch** (an octave down or up, at the same length), **Soft start** and **Fade out**. A change is heard on the running loop, in that Part only and without a restart, or once when the loop is stopped; the original stays drawn behind it, and **Original** goes back to it. A stroke still ends with its step and holds, so the wave after the Part's longest stroke is dimmed.
+
+A shape belongs to the Part and never changes the Sound Object. Core renders it (`graph_sound_preview` with `shape`, [Sound construction](sound-graphs.md)), so the loop and the placed beat play the same bytes; the page does no audio processing of its own. The Part's description line carries `shape l150p7a0f40` after its sound, a Track's kit counts one sound in two shapes as two sounds, and choosing another sound drops the shape. A Part on the Click, an audition-only sound or a percussion Track of its own has no shape.
+
+`mia-ui/beat-shape.js` (pure: controls, codes, the wave picture) and `mia-ui/beat-maker.js`. Checks: `tests/test_sound_shape.py`, `tests/browser/verify-beat-maker-model.mjs`, `tests/browser/verify-beat-shape.cjs`.
+
 ## Beat Maker Ring patterns
 
 [Issue #180](https://github.com/ApeDevil/mia/issues/180), piece 3 of program [#177](https://github.com/ApeDevil/mia/issues/177). **Patterns** beside the selected Ring's steps replaces its settings with a list of starting patterns for that Ring alone, while the circle stays in view (beside the list below 760 px of dock width, as for the sound drawer). The whole-rhythm starting points under **Start from** stay as they were.

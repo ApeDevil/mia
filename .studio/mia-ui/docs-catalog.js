@@ -381,6 +381,10 @@ export const DOCS = Object.freeze({
   'beats.sound': {title: 'Sound of a Part', text: [
     'Each choice shows a glyph for what the sound is (kick, snare, tom, hi-hat, cymbal, clap, snap, drop, shaker or click) beside its name; a sound Mia cannot place gets the plain percussion glyph. The same glyph marks the Part in the circle and its percussion Track on the Timeline.',
     'Open the list with Enter, Space or the arrow keys; move with the arrow keys, Home, End or by typing the name; Enter chooses and Esc closes.'], see: ['beats.rings', 'beats.compare']},
+  'beats.shape': {title: 'Shape a sound', text: [
+    'Shape shows the wave of the selected Part’s sound: left is its start, taller is louder. Length makes it shorter or longer without changing how high it sounds; Pitch makes it higher or lower without changing its length (12 is one octave). Soft start rounds off the hit; Fade out lets the end die away earlier.',
+    'Each change is heard in the running loop, or once when it is stopped. The faint outline is the original. A stroke stops at the end of its step, so the dimmed part is not heard in the loop: use Hold or fewer steps to hear more.',
+    'The shape belongs to this Part. The sound in the library stays as it is, Original goes back to it, and Add takes the shaped sound along.'], see: ['beats.sound', 'beats.stroke', 'beats.add']},
   'beats.compare': {title: 'Compare sounds', text: [
     'Compare beside a Part’s sound, or the centre of the circle, opens a drawer: each sound against Hit, Accent, Hold and Rest. One click plays that stroke once, or, while the loop plays, on the running loop in that Part only, without restarting it.',
     'Hold is heard in context; = marks a sound too short for Hold to differ from Hit, and Rest is silence. Audition only sounds cannot become a Track.',
@@ -721,6 +725,7 @@ export const TARGETS = Object.freeze([
   ['[data-beat-settings-ring], [data-beat=solo], [data-beat=mute], [data-beat=duplicate], [data-beat=clear], [data-beat=remove]', 'beats.settings'],
   ['[data-beat=preset]', 'beats.presets'],
   ['[data-glyph-select=beat-sound]', 'beats.sound'],
+  ['[data-beat=shape], [data-beat-shape]', 'beats.shape'],
   ['[data-beat=compare], [data-beat-compare]', 'beats.compare'],
   ['[data-beat=patterns], [data-beat-patterns], [data-beat=pattern-undo]', 'beats.patterns'],
   ['[data-beat=division]', 'beats.division'],
