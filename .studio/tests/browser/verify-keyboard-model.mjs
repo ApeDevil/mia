@@ -4,7 +4,7 @@
 // Original synthetic fixtures only: scale arithmetic, octave boundaries, LYNXtone degree topology and finger
 // conflicts, note lifecycles with sustain, missed key-ups and mapping changes, diagnostics, and polyphonic capture.
 import {DEFAULT_SETTINGS, FALLBACK_SCALES, CHROMATIC, LAYOUT_FORMAT, RESERVED_CODES, validateLayout, binding, diagnose, mapLayout,
-  applyControl, createNoteState, degreeKey, noteName, chordName, usesFlats, codeIndex, survey, vialKeycode, vilBinding,
+  applyControl, chordHands, scaleChord, createNoteState, degreeKey, noteName, chordName, usesFlats, codeIndex, survey, vialKeycode, vilBinding,
   REGISTERS, COMMON_MODES, tonalChoices, rootNames, scaleNotes, scaleOf} from '../../mia-ui/keyboard-model.js';
 import {readFileSync} from 'node:fs';
 import {LYNX_V4} from '../../mia-ui/lynx-v4-layout.js';
@@ -318,6 +318,34 @@ check('descriptors are validated', throws(() => validateLayout({format: 'x'}), /
   const moved = mapLayout(LYNX_V4, {...base, root: 7, scale: 'dorian', left: 5}, catalog);
   state.release('k:KeyA', 1);
   check('a root, scale or register change keeps the held note identity', log.join(';') === 'on,48;off,48' && moved.actions.get('Li2').key === 79);
+}
+
+{
+  const minor = SCALES[1], HOME = ['Li1', 'Li2', 'Lm1', 'Lm2', 'Lr1', 'Lr2', 'Lp1', 'Lp2'];
+  const chords = (extra = {}) => mapLayout(LYNX_V4, {...DEFAULT_SETTINGS, leftChords: true, rightChords: true, ...extra}, SCALES);
+  const names = m => ['Li2', 'Li1', 'Lm2', 'Lm1', 'Lr2', 'Lr1', 'Lp2'].map(id => m.actions.get(id).chord.name).join(' ');
+  check('keys play single notes by default', chordHands(DEFAULT_SETTINGS).length === 0 && [...mapLayout(LYNX_V4, DEFAULT_SETTINGS, SCALES).actions.values()].every(a => !a.chord));
+  check('C major gives its seven triads by degree', names(chords()) === 'C Dm Em F G Am B°', names(chords()));
+  check('C minor gives its seven triads by degree', names(chords({scale: 'natural-minor'})) === 'Cm D° E♭ Fm Gm A♭ B♭', names(chords({scale: 'natural-minor'})));
+  let inScale = true;
+  for (const scale of SCALES) for (let root = 0; root < 12; root++) {
+    const m = chords({scale: scale.id, root}), classes = new Set(scale.steps.map(step => (step + root) % 12));
+    for (const id of HOME) {
+      const {key, chord} = m.actions.get(id);
+      if (chord.keys[0] !== key || chord.keys.length !== 3 || !chord.name || !chord.keys.every(tone => classes.has(tone % 12))) inScale = false;
+    }
+  }
+  check('in every root, a scale chord starts on its key and stays in the scale', inScale);
+  check('a note outside the scale plays a major chord', scaleChord(51, 0, SCALES[0]).keys.join() === '51,55,58' && scaleChord(51, 0, SCALES[0]).name === 'D♯');
+  check('Chromatic plays a major chord on every key', scaleChord(50, 0, CHROMATIC).keys.join() === '50,54,57');
+  check('an augmented chord is named from its lowest note', scaleChord(51, 0, {id: 'harmonic-minor', steps: [0, 2, 3, 5, 7, 8, 11]}).name === 'D♯+');
+  check('chord notes beyond MIDI 127 are left out', scaleChord(122, 0, SCALES[0]).keys.join() === '122,125' && scaleChord(48, 0, minor).keys.join() === '48,51,55');
+  const flip = (settings, hand) => applyControl(settings, {control: 'chords', hand});
+  const left = flip(DEFAULT_SETTINGS, 'left');
+  check('one hand switches alone', chordHands(left).join() === 'left' && chordHands(flip(left, 'left')).length === 0);
+  check('the main switch completes a mix and then clears both hands', chordHands(flip(left, 'both')).join() === 'left,right' && chordHands(flip(flip(left, 'both'), 'both')).length === 0);
+  const mixed = mapLayout(LYNX_V4, left, SCALES);
+  check('only the switched hand plays chords', mixed.actions.get('Li2').chord.keys.length === 3 && !mixed.actions.get('Ri2').chord);
 }
 
 const failed = results.filter(r => !r.ok);

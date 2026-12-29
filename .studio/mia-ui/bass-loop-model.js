@@ -17,7 +17,7 @@ export function freshLoop() {
 
 export function bassSettings(shared = {}, shift = 0) {
   const clamp = value => Math.max(BASS_LOW, Math.min(BASS_HIGH, value));
-  return {...DEFAULT_SETTINGS, ...shared, mapping: 'lynxtone', left: clamp(BASS_REGISTERS.left + shift), right: clamp(BASS_REGISTERS.right + shift)};
+  return {...DEFAULT_SETTINGS, ...shared, mapping: 'lynxtone', leftChords: false, rightChords: false, left: clamp(BASS_REGISTERS.left + shift), right: clamp(BASS_REGISTERS.right + shift)};
 }
 
 export function bassKeys(layout, settings, scales) {

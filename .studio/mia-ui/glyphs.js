@@ -83,6 +83,7 @@ export const GLYPHS = Object.freeze({
   group: line('M3 4h9v7H3z M12 13h9v7h-9z M7.5 11v5.5H12 M16.5 13V7.5H12'),
   structure: line('M4 5h6v4H4z M12 5h8v4h-8z M4 15h16'),
   keys: line('M2 7h20v10h-20z M6 11h1m3 0h1m3 0h1m3 0h1M7 14h10'),
+  chord: solid(`${dot(10, 7, 3)} ${dot(10, 13.5, 3)} ${dot(10, 20, 3)}`, 'M13 20V2'),
   instrument: line('M3 5h18v14H3z M7 5v8m5-8v8m5-8v8M9 13v6m6-6v6'),
   waves: line('M2 12h3l2-6 3 12 3-14 3 16 2-8h4'),
   graph: line(`${dot(5, 12, 2.5)} M10 4h5v5h-5z M19 15.5l2.5 2.5-2.5 2.5-2.5-2.5z M7.5 12h3l2-3M15 6.5h4v9`),
