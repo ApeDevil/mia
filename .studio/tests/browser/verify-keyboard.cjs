@@ -367,7 +367,7 @@ async function main() {
     check('Reset returns to the LYNXgram keymap', (await probe('codes')).KeyA === 'Li2' && (await probe('codes')).KeyE === 'Lm2'
       && await page.locator(`${panel} [data-kb-warning]`).count() === 0);
     check('no horizontal shell overflow', await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
-    const toolbarNames = await page.locator(`${panel} .kb-toolbar button`).evaluateAll(nodes => nodes.filter(n => !n.closest('.toolbar-popover')).map(n => [n.querySelector('svg.icon') ? 'icon' : '', n.textContent.trim()]));   // the Instrument menu's rows are choices, not actions
+    const toolbarNames = await page.locator(`${panel} .kb-toolbar button`).evaluateAll(nodes => nodes.filter(n => !n.closest('.toolbar-popover, .kb-chords')).map(n => [n.querySelector('svg.icon') ? 'icon' : '', n.textContent.trim()]));   // the Instrument menu's rows and the chord switches are choices, not actions
     check('primary actions carry an icon and a visible label', toolbarNames.length >= 3 && toolbarNames.every(([glyph, text]) => glyph && text), JSON.stringify(toolbarNames));
 
     // ---- Capture a performed idea: chord with sustain, rests, a melody, varied dynamics.

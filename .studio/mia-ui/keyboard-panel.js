@@ -10,7 +10,7 @@
 // keymaps are browser-local preferences and never reach the score or the server.
 import {escape, icon, preference, remember} from '/ui.js';
 import {DEFAULT_SETTINGS, DYNAMICS, FALLBACK_SCALES, CHROMATIC, RESERVED_CODES, REGISTERS, codeLabel,
-  diagnose, survey, vilBinding, applyControl, createNoteState, noteName, chordName,
+  diagnose, survey, vilBinding, applyControl, chordHands, createNoteState, noteName, chordName,
   tonalChoices, rootNames, scaleNotes} from '/keyboard-model.js';
 import {LYNX_V4} from '/lynx-v4-layout.js';
 import {editable, bindLayout, musicalKey, keyDiagram, handTonic, playableKeys, paintTonalAxis} from '/keyboard-surface.js';
@@ -80,6 +80,8 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
   let axisHand = 'right', lastAxis = null;
   const pressedKeys = new Map();          // source → layout key id (for highlighting)
   const controlSources = new Map();       // source → control held (sustain)
+  const struck = new Map();
+  const chordTones = new Map();
   const audition = createAudition({gain: preference('keyboard-gain', 0.5)});
   // The sound the keys play (#58, #59): the reference tone, or an actual sampled or native Graph Instrument prepared on a
   // deliberate choice (a graph sound with transient parameter values is its own identity).
@@ -189,10 +191,13 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
     say(text + (released ? ` (${released} released)` : ''));
     draw();
   }
+  function forgetPresses() {
+    for (const map of [pressedKeys, controlSources, struck, chordTones]) map.clear();
+  }
   // All notes off: every held and sustained note ends now; nothing keeps sounding.
   function release(reason = 'panic') {
     const count = notes.panic(now());
-    pressedKeys.clear(); controlSources.clear();
+    forgetPresses();
     audition.allOff();
     if (reason !== 'mode' && container) paintHeld();
     return count;
@@ -228,7 +233,7 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
     if (selected !== id) { selected = id; queueMicrotask(paintSelected); }
     if (action.type === 'note') {
       if (!notes.held.length && !notes.sustained.length) axisHand = profile.layout.keys.find(k => k.id === id)?.hand || axisHand;
-      notes.press(source, action.key, velocity(), at);
+      strike(source, action, at);
       pressedKeys.set(source, id);
     } else if (action.control === 'sustain') {
       controlSources.set(source, 'sustain');
@@ -243,12 +248,26 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
     }
     paintHeld();
   }
+  function strike(source, action, at) {
+    const keys = action.chord?.keys || [action.key];
+    const voices = keys.map((_, i) => (i ? `${source}#${i}` : source));
+    for (const stray of struck.get(source)?.voices.slice(keys.length) || []) letGo(stray, at);
+    struck.set(source, {voices, chord: action.chord?.name || ''});
+    keys.forEach((key, i) => {
+      const note = notes.press(voices[i], key, velocity(), at);
+      if (action.chord) chordTones.set(note.id, action.hand);
+    });
+  }
+  function letGo(voice, at) {
+    const note = notes.release(voice, at);
+    if (note) { tapped({type: 'release', id: note.id, at}); recorder.record({type: 'release', id: note.id, at}); }
+  }
   function lift(source, at) {
     const control = controlSources.get(source);
     if (control === 'sustain') { controlSources.delete(source); notes.setSustain(false, at); }
     else {
-      const note = notes.release(source, at);
-      if (note) { tapped({type: 'release', id: note.id, at}); recorder.record({type: 'release', id: note.id, at}); }
+      for (const voice of struck.get(source)?.voices || []) letGo(voice, at);
+      struck.delete(source);
     }
     pressedKeys.delete(source);
     paintHeld();
@@ -606,7 +625,7 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
   function useSound(sound, text) {
     const ended = audition.setSound(sound);
     notes.panic(now());
-    pressedKeys.clear(); controlSources.clear();
+    forgetPresses();
     picker.note = text + (ended ? ` ${ended} sounding note${ended === 1 ? '' : 's'} ended first.` : '');
     say(picker.note);
     pinSounds();
@@ -664,29 +683,54 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
     const code = bound.get(id);
     return code ? hostLabels.get(code) || codeLabel(code) : EMIT_SHORT[emitsOf(id)] || '—';
   }
-  const actionText = action => action?.type === 'note' ? `${noteName(action.key, mapped.flats)}${action.degree ? `, degree ${action.altered ? '♭' : ''}${action.degree}` : ''}`
+  const spelled = keys => keys.map(key => noteName(key, mapped.flats)).join(' ');
+  const actionText = action => action?.type === 'note' ? `${action.chord ? `${action.chord.name} chord (${spelled(action.chord.keys)})` : noteName(action.key, mapped.flats)}${action.degree ? `, degree ${action.altered ? '♭' : ''}${action.degree}` : ''}`
     : action ? CONTROL_NAMES[action.control] : 'Unassigned';
   const place = k => [k.hand && `${k.hand} hand`, k.finger, k.role || (k.comfort ? `thumb comfort ${k.comfort}` : '')].filter(Boolean).join(' ');
   function diagram() {
     const duplicates = new Set(diagnose(profile.layout, bound).duplicates.flatMap(d => d.keys));
     const calibratingId = calibrating?.keys[calibrating.index];
     return keyDiagram({layout: profile.layout, mapped, bound, zoom: ZOOMS[zoom],
-      labels: (k, action) => [action?.type === 'note' ? noteName(action.key, mapped.flats) : action ? CONTROL_LABELS[action.control] : '', keyLabel(k.id)],
+      labels: (k, action) => [action?.chord ? action.chord.name : action?.type === 'note' ? noteName(action.key, mapped.flats) : action ? CONTROL_LABELS[action.control] : '', keyLabel(k.id)],
       name: (k, action) => { const where = place(k); return `${actionText(action)}; ${profile.layout.kind === 'device' ? `switch ${k.label}; ` : ''}${where ? where + '; ' : ''}key ${keyLabel(k.id)}`; },
       classes: k => [duplicates.has(k.id) ? 'duplicate' : '', k.id === calibratingId ? 'calibrating' : '', k.id === selected ? 'selected' : ''],
-      handLabel: hand => profile.mapping === 'lynxtone' ? ` · ${handTonic(settings, mapped, hand)}` : ''});
+      marks: (k, {x, y, w, h}) => mapped.actions.get(k.id)?.type === 'note' ? `<text class="kb-tone" x="${x + w / 2}" y="${y + h / 2 - 1}"></text>` : '',
+      handLabel: hand => profile.mapping === 'lynxtone' ? ` · ${handTonic(settings, mapped, hand)}${chordHands(settings).includes(hand) ? ' · chords' : ''}` : ''});
   }
 
   function heldSummary() {
     const keys = [...notes.held, ...notes.sustained].map(n => n.key).sort((a, b) => a - b);
-    const names = [...new Set(keys)].map(k => noteName(k, mapped.flats));
-    const chord = chordName(keys, mapped.flats);
-    return {text: names.length ? names.join(' ') : 'No notes held', chord};
+    return {text: spelled([...new Set(keys)]) || 'No notes held', chord: soundingChord(keys)};
+  }
+  const soundingChord = keys => chordName(keys, mapped.flats) || [...new Set([...struck.values()].map(press => press.chord).filter(Boolean))].join(' + ');
+  function chordToneKeys(pressed) {
+    const sounding = [...notes.held, ...notes.sustained].filter(note => chordTones.has(note.id));
+    const ids = new Set(sounding.map(note => note.id));
+    for (const id of chordTones.keys()) if (!ids.has(id)) chordTones.delete(id);
+    const playing = [...mapped.actions].filter(([, action]) => action.type === 'note');
+    const lit = new Map();
+    for (const {id, key} of sounding) {
+      const hand = chordTones.get(id);
+      const ownHand = ([, action]) => action.hand === hand;
+      const exact = playing.filter(([, action]) => action.key === key);
+      if (exact.some(([keyId]) => pressed.has(keyId))) continue;
+      const octaveAway = playing.filter(([, action]) => (action.key - key) % 12 === 0).filter(ownHand);
+      const shown = [exact.filter(ownHand), exact, octaveAway].find(keys => keys.length) || [];
+      const unaltered = shown.filter(([, action]) => !action.altered);
+      for (const [keyId] of unaltered.length ? unaltered : shown) lit.set(keyId, noteName(key, mapped.flats));
+    }
+    return lit;
   }
   function paintHeld() {
     if (!container) return;
     const active = new Set(pressedKeys.values());
-    for (const node of container.querySelectorAll('[data-kb-key]')) node.classList.toggle('held', active.has(node.dataset.kbKey));
+    const tones = chordToneKeys(active);
+    for (const node of container.querySelectorAll('[data-kb-key]')) {
+      const id = node.dataset.kbKey, tone = !active.has(id) && tones.get(id);
+      node.classList.toggle('held', active.has(id));
+      node.classList.toggle('tone', Boolean(tone));
+      if (tone) node.querySelector('.kb-tone').textContent = tone;
+    }
     paintAxis();
     drawStatus();
   }
@@ -697,7 +741,7 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
     if (!hands.length) return;
     lastAxis = paintTonalAxis(container.querySelector('[data-kb-axis]'), {mapped, settings, hand: hands.includes(axisHand) ? axisHand : hands.at(-1),
       name: key => noteName(key, mapped.flats), states: {played: [...notes.held, ...notes.sustained].map(n => n.key)},
-      chord: keys => chordName(keys, mapped.flats), label: 'Where the notes sit in pitch', legend: false});
+      chord: soundingChord, label: 'Where the notes sit in pitch', legend: false});
   }
   function drawStatus() {
     const box = container?.querySelector('[data-kb-status]');
@@ -872,9 +916,16 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
   }
 
   const sideToggle = (side, glyph, label) => `<button type="button" class="kb-side-toggle" data-kb="side" data-value="${side}" aria-expanded="${sidesOpen.has(side)}" title="${escape(label)}">${icon(glyph)}<span class="label-text">${escape(label)}</span></button>`;
+  function chordSwitches() {
+    const on = chordHands(settings);
+    const choice = (hand, label, name, pressed) => `<button type="button" data-kb="chords" data-value="${hand}" aria-pressed="${pressed}" aria-label="${name}" title="${name}">${label}</button>`;
+    return `<div class="kb-chords" role="group" aria-label="Chords">${icon('chord')}<span class="kb-chords-name">Chords</span>
+      ${choice('both', 'Both', 'Both hands play chords', on.length === 2 ? 'true' : on.length ? 'mixed' : 'false')}${choice('left', 'Left', 'Left hand plays chords', on.includes('left'))}${choice('right', 'Right', 'Right hand plays chords', on.includes('right'))}</div>`;
+  }
   function playHead() {
     const recording = recorder.recording;
     return `${kbButton('keys', enabled ? 'Musical keys on' : 'Musical keys', 'toggle', {cls: enabled ? 'primary' : '', pressed: enabled, title: enabled ? 'Esc leaves musical keys' : 'Play notes from your keyboard'})}
+      ${chordSwitches()}
       ${kbButton('silence', 'All notes off', 'panic', {title: 'Release every held and sustained note'})}
       ${recording ? kbButton('stop', 'Stop capture', 'capture-stop', {cls: 'primary'}) : external ? `<button type="button" data-kb="capture-start" disabled title="${escape(external)}">${icon('record')}<span class="label-text">Capture</span></button>`
         : kbButton('record', capture ? 'Capture again' : 'Capture', 'capture-start', {title: embedded ? 'Free capture: record what you play without the song; nothing is written until you add it' : 'Record what you play; nothing is written until you add it'})}
@@ -1035,6 +1086,7 @@ export function createKeyboardPanel({op, notice, refresh, transport, revealInspe
     }
     if (action === 'panic') { const n = release('panic'); say(`All notes off${n ? ` (${n} released)` : ''}.`); drawStatus(); return; }
     if (action === 'register') { const [hand, step] = target.dataset.value.split(':'); settings = applyControl(settings, {control: Number(step) < 0 ? 'register-down' : 'register-up', hand}); save(); drawKeys(); return; }
+    if (action === 'chords') { settings = applyControl(settings, {control: 'chords', hand: target.dataset.value}); save(); drawKeys(); return; }
     if (action === 'sustain-latch') { notes.setSustain(!notes.latched, now(), {latch: true}); target.setAttribute('aria-pressed', String(notes.latched)); drawStatus(); return; }
     if (action === 'project-key') { const key = parseKeyLabel(detail?.project?.key); if (key) { settings = {...settings, root: key.root, scale: key.scale}; save(); say(`Controller set to ${detail.project.key}. The project is unchanged.`); drawKeys(); } return; }
     if (action === 'calibrate') { startCalibration(); return; }

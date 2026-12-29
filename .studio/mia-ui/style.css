@@ -951,6 +951,10 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .kb-key text { text-anchor:middle; pointer-events:none }
 .kb-key .kb-note { fill:var(--text); font-size:12px; font-weight:600 }
 .kb-key.control .kb-note { fill:var(--text-2); font-weight:500 }
+.kb-key.tone rect:not(.kb-finger) { fill:var(--composition-fill); stroke:var(--composition-mark); stroke-width:1.6; stroke-dasharray:3 2 }
+.kb-key .kb-tone { display:none; fill:var(--composition-ink); font-size:12px; font-weight:600 }
+.kb-key.tone .kb-tone { display:inline }
+.kb-key.tone .kb-note { display:none }
 .kb-key .kb-code { fill:var(--text-3); font-size:9px; font-family:var(--font-code) }
 .kb-key .kb-home { stroke:var(--text-2); stroke-width:2; stroke-linecap:round }
 .kb-finger { fill:transparent }
@@ -1214,6 +1218,12 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
 .kb-perform select { max-width:9.5em }
 .kb-perform input[type=range] { width:96px }
 .kb-perform button { min-height:28px; font-size:var(--text-sm) }
+.kb-chords { display:inline-flex; align-items:center; gap:2px; font-size:var(--text-sm); color:var(--text-2) }
+.kb-chords .icon { flex:none; width:var(--icon-size-compact); height:var(--icon-size-compact) }
+.kb-chords-name { margin-inline-end:4px }
+.kb-chords button { min-height:26px; padding:0 6px; font-size:var(--text-sm); color:var(--text-2) }
+.kb-chords button[aria-pressed=true] { background:var(--composition-fill); color:var(--composition-ink); border-color:var(--composition-mark); box-shadow:none; font-weight:600 }
+.kb-chords button[aria-pressed=mixed] { border-color:var(--composition-mark); border-style:dashed }
 .kb-register { display:grid; grid-template-columns:auto 1fr auto auto; grid-template-areas:"hand now down up" "steps steps steps steps"; align-items:center; gap:2px 4px;
   margin:0; padding:3px 4px; border:1px solid var(--border-subtle); border-radius:var(--radius); background:var(--surface-panel) }
 .kb-register-hand { grid-area:hand; font-size:var(--text-xs); color:var(--text-3) }
@@ -1252,6 +1262,8 @@ kbd { font:var(--text-xs) var(--font-code); border:1px solid var(--border-strong
   .kb-side-play > .kb-side-body { grid-area:play-body }
   .kb-side-sound > .kb-side-head { grid-area:sound-head; justify-content:flex-end }
   .kb-side-sound > .kb-side-body { grid-area:sound-body }
+  .kb-chords-name, .kb-side-head .kb-sound-now:not(.warning) { display:none }
+  .kb-chords button { padding-inline:4px }
   .kb-side-head button:not(.primary) .label-text { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap }
   .kb-side-head .kb-sound .label-text { max-width:12ch }
   .kb-side-toggle { display:inline-flex }

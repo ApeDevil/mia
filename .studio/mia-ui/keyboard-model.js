@@ -230,9 +230,24 @@ export const MAPPINGS = {
 };
 
 // The default musical settings. Registers are the octave of the lowest home note for each hand (C4 = 60).
-export const DEFAULT_SETTINGS = Object.freeze({mapping: 'lynxtone', root: 0, scale: 'major', left: 3, right: 4, dynamics: 3, lowerRow: 'flat'});
+export const DEFAULT_SETTINGS = Object.freeze({mapping: 'lynxtone', root: 0, scale: 'major', left: 3, right: 4, dynamics: 3, lowerRow: 'flat',
+  leftChords: false, rightChords: false});
 
-// Returns {actions: Map keyId → action, label}. A note action is {type: 'note', key, degree?, hand?}; a control is
+const playsChords = (settings, hand) => settings[`${hand}Chords`] === true;
+export const chordHands = settings => ['left', 'right'].filter(hand => playsChords(settings, hand));
+
+const CHORD_STACK = [0, 2, 4];
+const MAJOR_TRIAD = [0, 4, 7];
+
+export function scaleChord(key, root, scale) {
+  const step = scale.steps.indexOf((((key - root) % 12) + 12) % 12);
+  const diatonic = step >= 0 && scale.id !== CHROMATIC.id;
+  const tones = diatonic ? CHORD_STACK.map(up => key + degreeKey(0, scale.steps, step + 1 + up) - scale.steps[step]) : MAJOR_TRIAD.map(up => key + up);
+  return {keys: tones.filter(tone => tone <= 127), name: chordName(tones, usesFlats(root, scale.steps))};
+}
+
+// Returns {actions: Map keyId → action, label}. A note action is {type: 'note', key, degree?, hand?}, with `chord`
+// ({keys, name}) when its hand plays chords; a control is
 // {type: 'control', control, hand?}. Keys without an action are shown but do nothing.
 export function mapLayout(layout, settings, scales = FALLBACK_SCALES) {
   const scale = scaleOf(settings.scale, scales);
@@ -252,6 +267,7 @@ export function mapLayout(layout, settings, scales = FALLBACK_SCALES) {
       if (key.role === 'reach') actions.set(key.id, {type: 'note', key: clampKey(degreeKey(base, scale.steps, home + 1)), degree: home + 1, hand: key.hand});
       if (key.role === 'lower' && settings.lowerRow === 'flat') actions.set(key.id, {type: 'note', key: clampKey(homeKey - 1), degree: home, altered: -1, hand: key.hand});
     }
+    for (const action of actions.values()) if (playsChords(settings, action.hand)) action.chord = scaleChord(action.key, settings.root, scale);
     // Thumbs, by comfort rank (1 = most comfortable): left: sustain, then its register down and up; right: its
     // register down and up, then dynamics softer and louder. Further thumbs stay unassigned for later testing.
     const thumbs = hand => layout.keys.filter(k => k.hand === hand && k.finger === 'thumb' && k.comfort).sort((a, b) => a.comfort - b.comfort);
@@ -278,6 +294,11 @@ export function applyControl(settings, action) {
   if (action.control === 'register-up') next[action.hand] = clampRegister(settings[action.hand] + 1);
   // A direct choice of one hand's register (the stepped register control); the other hand is unchanged.
   if (action.control === 'register' && Number.isFinite(action.value)) next[action.hand] = clampRegister(action.value);
+  if (action.control === 'chords') {
+    const hands = action.hand === 'both' ? ['left', 'right'] : [action.hand];
+    const on = !hands.every(hand => playsChords(settings, hand));
+    for (const hand of hands) next[`${hand}Chords`] = on;
+  }
   if (action.control === 'dynamics-down') next.dynamics = bound(settings.dynamics - 1, 0, DYNAMICS.length - 1);
   if (action.control === 'dynamics-up') next.dynamics = bound(settings.dynamics + 1, 0, DYNAMICS.length - 1);
   return next;
@@ -368,14 +389,14 @@ export function createNoteState(sink) {
   };
 }
 
-// Chord names for the held keys, for display only (root position recognition of common qualities).
+// Chord names for the held keys, for display only (common qualities; the lowest note is tried as the root first).
 const QUALITIES = [['', [0, 4, 7]], ['m', [0, 3, 7]], ['°', [0, 3, 6]], ['+', [0, 4, 8]], ['maj7', [0, 4, 7, 11]], ['7', [0, 4, 7, 10]],
   ['m7', [0, 3, 7, 10]], ['ø7', [0, 3, 6, 10]], ['°7', [0, 3, 6, 9]], ['sus4', [0, 5, 7]], ['sus2', [0, 2, 7]], ['6', [0, 4, 7, 9]], ['m6', [0, 3, 7, 9]]];
 export function chordName(keys, flats = false) {
   const classes = [...new Set(keys.map(k => ((k % 12) + 12) % 12))].sort((a, b) => a - b);
   if (classes.length < 3) return '';
   const bass = ((Math.min(...keys) % 12) + 12) % 12;
-  for (const root of classes) {
+  for (const root of [bass, ...classes]) {
     const set = classes.map(c => (c - root + 12) % 12).sort((a, b) => a - b).join();
     const found = QUALITIES.find(([, steps]) => steps.join() === set);
     if (found) {
