@@ -12,7 +12,7 @@ At the owner's request (2026-12-19, no issue), GitHub no longer runs the test su
 
 At the owner's request (2026-12-29, no issue), each Part of the Beat Maker can shape its sound: **Shape** shows the wave with Length, Pitch, Soft start and Fade out ([creative workspace](../architecture/creative-workspace.md#beat-maker-sound-shapes)). Core renders the shape, so the loop, the live song and the render use one file; the Sound Object is unchanged. `graph_sound_preview` and the members of `graph_kit_create` take an optional `shape`; unshaped sounds keep their identities, and no schema changed.
 
-@@CHECKS@@
+Checks in the Claude cloud session (Linux x86-64, core image), on the version combined with the free sliding of beats: the complete suite in three parts in separate clones, 1220 passed and 18 skipped, and `suite_gates.py` passed on the merged report. In headless Chromium against the container: `verify-beat-shape.cjs` (a rendered beat matches the shaped sound better than the original one), the free, steps, rings, patterns, Parts, panels, compare, placement and arrangement checks. The compare and patterns checks met a `busy` answer while three checks shared one Mia, and passed when run alone. `verify-docs-catalog.mjs` stops at two sheets that are too long on `main` as well. The image was built with the `faust` stage's curl pin raised locally, as below. Not checked: how the shaped sounds sound to the owner. In the loop a stroke ends with its step, so a longer sound needs held steps to be heard whole. The environment digest is unchanged: `git pull`, then `mia restart`.
 
 ## Beats slide freely on the circle
 
