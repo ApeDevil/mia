@@ -2,6 +2,7 @@
 // The song played live from its current revision: every Track's Events on its own Instrument, realized in
 // this page by live-instrument.js (the qualified sampled subset, which covers graph percussion samples, and native
 // Graph Instruments), scheduled ahead on the page's one audio clock and exposed as a deck of the shared transport.
+// Audio Clips play their exact recordings on the same clock (song-recordings.js).
 // Mix, Performances, Production and mastering are heard only in a render; nothing here writes or renders.
 // Monitoring (Mute, Solo and a volume trim per Track) is temporary and page-local, as for the Stem monitor. A layer
 // (the Beat Maker's draft loop) is scheduled on the same clock and windows as the song's Events, so it stays in sync
@@ -14,12 +15,14 @@ import {audibleOf, monitorGain} from '/mixing-model.js';
 import {timeMap} from '/musical-time.js';
 import {clickPlan} from '/overdub-model.js';
 import {pageContext} from '/page-audio.js';
-import {SONG_LIMITS, dueBetween, legAt, legShift, playEnd, playRange, rangeOf, songOf, songSeconds, songState, startIn, timeline, windowsBetween} from '/song-model.js';
+import {SONG_LIMITS, dueBetween, legAt, legShift, playEnd, playRange, rangeOf, recordingPlacements, songOf, songSeconds, songState, soundingBetween, startIn, timeline, windowsBetween} from '/song-model.js';
+import {createRecordings, recordingVoice} from '/song-recordings.js';
 
 export const SONG_LEVEL = 0.5;
 const CUT = 0.003;
 const FADE = 0.012;
 const RAMP = 0.008;
+const SAME = 0.001;
 // The metronome's click: a sine at 1000 Hz (1500 Hz on the bar) starting at full level and decaying to 0.0001 in 30 ms,
 // as click-worklet.js synthesizes it, at the level of the play-along metronome.
 export const SONG_CLICK = Object.freeze({hz: 1000, accent: 1500, seconds: 0.03, floor: 0.0001, level: 0.32, quiet: 0.6});
@@ -29,6 +32,8 @@ const instrumentKey = (project, id) => `${id}|${JSON.stringify((project.instrume
 export function createSongPlayer({op, context = pageContext, timer = globalThis, onChange = () => {}}) {
   const library = createSoundLibrary({op, keep: SONG_LIMITS.instruments});
   const sounds = new Map();            // instrument key → {state, sound, reason, ms}
+  const recordings = createRecordings();
+  let placements = [], recordingVoices = [];
   let ctx = null, output = null, bus = null, layerBus = null, clickBus = null, clickSounds = null, signal = null, tracks = new Map();
   let metronome = false, clicks = [], clickVoices = [], countIn = null;
   let monitor = {}, hidden = new Set(), layers = [], layerVoices = [], readings = null;
@@ -65,6 +70,7 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     if (!tracks.has(id)) {
       const gain = graph().createGain(), pan = ctx.createStereoPanner(), trim = ctx.createGain(), meter = ctx.createAnalyser();
       meter.fftSize = 512;
+      if (song.recorded.some(track => track.id === id)) Object.assign(gain, {channelCount: 2, channelCountMode: 'explicit'});
       gain.connect(pan).connect(trim).connect(bus);
       trim.connect(meter);
       trim.gain.value = monitorGain(monitor, id);
@@ -85,7 +91,7 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     return largest;
   }
   function mixTrack(id) {
-    const node = tracks.get(id), track = detail?.project.tracks?.find(item => item.id === id);
+    const node = tracks.get(id), track = [...(detail?.project.tracks || []), ...(detail?.project.audio_tracks || [])].find(item => item.id === id);
     if (!node || !track) return;
     node.gain.gain.value = 10 ** ((track.gain_db ?? 0) / 20);
     node.pan.pan.value = track.pan ?? 0;
@@ -93,15 +99,16 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
 
   const soundOf = track => track.instrument && sounds.get(instrumentKey(detail.project, track.instrument));
   function trackSounds() {
-    return new Map(song.tracks.map(track => {
+    return new Map([...song.tracks.map(track => {
       const entry = soundOf(track);
       return [track.id, entry ? {state: entry.state, reason: entry.reason} : {state: track.instrument ? 'preparing' : 'unavailable'}];
-    }));
+    }), ...song.recorded.map(track => [track.id, recordings.stateOf(detail.project.id, track.clips)])]);
   }
   function rebuild() {
     for (const id of tracks.keys()) mixTrack(id);
     status = songState(song, trackSounds());
     events = timeline(song, beat => map.seconds(beat), status.playable).slice(0, SONG_LIMITS.events);
+    placements = recordingPlacements(song, map, detail.project.sample_rate, status.playable);
     clicks = song.beats > 0 ? clickPlan(map, 0, song.beats).map(item => ({at: item.seconds, accent: item.accent, beat: item.beat})) : [];
   }
   function clickBuffer(accent) {
@@ -128,7 +135,11 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     preparing = (async () => {
       for (;;) {
         const project = detail?.project, track = song?.tracks.find(item => item.events.length && item.instrument && !soundOf(item));
-        if (!track) break;
+        if (!track) {
+          if (!project || !await recordings.openNext(project.id, song.recorded.flatMap(item => item.clips))) break;
+          if (detail) { rebuild(); reschedule(); onChange(); }
+          continue;
+        }
         const key = instrumentKey(project, track.instrument), started = performance.now();
         sounds.set(key, {state: 'preparing'});
         try {
@@ -156,7 +167,7 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     song = songOf(next.project);
     map = timeMap(next.project);
     rebuild();
-    if (first) { stats.loads++; position = 0; monitor = {}; hidden = new Set(); applyMonitor(); } else stats.updates++;
+    if (first) { stats.loads++; position = 0; monitor = {}; hidden = new Set(); applyMonitor(); recordings.keepOnly(next.project.id); } else stats.updates++;
     if (playing && beat !== null) {
       replan(map.seconds(beat));
       stats.lastUpdate = {revision: next.revision, ms: performance.now() - started, at: ctx.currentTime, beat};
@@ -179,7 +190,36 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
   function schedule(e1, e2) {
     for (const window of windowsBetween(plan, start, e1, e2)) scheduleWindow(window);
   }
+  // A recording lasts longer than a window: it is entered once, where the window finds it, and stops at its end or
+  // where the leg ends. An edit keeps what already sounds unchanged at the same place.
+  const legEndOf = placement => Math.min(placement.end, plan.to);
+  const sameSound = (voice, placement, zero) => Math.abs(voice.zero - zero) < SAME && Math.abs(voice.stop - zero - legEndOf(placement)) < SAME
+    && JSON.stringify(voice.placement) === JSON.stringify(placement);
+  function scheduleRecordings({from, until, shift, leg}) {
+    const zero = begun + shift;
+    for (const placement of soundingBetween(placements, from, until)) {
+      if (recordingVoices.some(voice => sameSound(voice, placement, zero))) continue;
+      const enter = Math.max(placement.at, from), stop = zero + legEndOf(placement);
+      if (stop <= zero + enter) continue;
+      const voice = recordingVoice(ctx, trackNode(placement.track), placement, recordings.bufferOf(detail.project.id, placement),
+        {when: zero + enter, into: enter - placement.at, stop, fade: FADE});
+      recordingVoices.push({...voice, zero, stop, placement});
+      stats.scheduled++;
+      if (stats.log.length < 4000) stats.log.push({id: `audio:${placement.clip}`, at: enter, when: zero + enter, leg, revision: detail.revision, track: placement.track});
+    }
+  }
+  function replaceRecordings(cut) {
+    const [here] = windowsBetween(plan, start, horizon, horizon + 1e-6);
+    const wanted = here ? soundingBetween(placements, here.from, here.until) : [];
+    recordingVoices = recordingVoices.filter(voice => {
+      if (voice.when >= cut) { voice.disconnect(); stats.cancelled++; return false; }
+      if (wanted.some(placement => sameSound(voice, placement, begun + here.shift))) return true;
+      voice.cut(cut, FADE);
+      return false;
+    });
+  }
   function scheduleWindow({from, until, shift, leg}) {
+    scheduleRecordings({from, until, shift, leg});
     for (const event of dueBetween(events, from, until)) {
       if (hidden.has(event.clip)) continue;
       const track = song.tracks.find(item => item.id === event.track), entry = soundOf(track);
@@ -216,6 +256,7 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
       if (done) item.voice.disconnect();
       return !done;
     });
+    recordingVoices = recordingVoices.filter(item => item.stop > now - 0.05);
     layerVoices = layerVoices.filter(item => !item.voice.done && item.voice.ends > now - 0.05);
     clickVoices = clickVoices.filter(item => item.ends > now - 0.05);
     if (elapsed >= end) finish();
@@ -232,6 +273,7 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     for (const item of clickVoices) if (item.when >= cut && !item.counting) { stopClick(item); item.cancelled = true; }
     clickVoices = clickVoices.filter(item => !item.cancelled);
     horizon = Math.max(0, cut - begun);
+    replaceRecordings(cut);
     tick();
   }
   function silence(at) {
@@ -240,6 +282,11 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
       else item.voice.cut(at, FADE);
     }
     voices = [];
+    for (const voice of recordingVoices) {
+      if (voice.when >= at) voice.disconnect();
+      else voice.cut(at, FADE);
+    }
+    recordingVoices = [];
     for (const item of layerVoices) item.voice.stop(Math.max(at, item.when));
     layerVoices = [];
     for (const item of clickVoices) stopClick(item);
@@ -386,7 +433,7 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
   // The audio-clock time at which the song's zero lies for the leg playing now (the first leg's, before Play sounds).
   const origin = () => begun === null ? null : begun + legShift(plan, start, legAt(plan, start, Math.max(0, ctx.currentTime - begun)));
   const report = () => ({project: detail?.project.id ?? null, revision: detail?.revision ?? null, number: detail?.project.revision ?? null,
-    state: status.state, text: status.text, silent: status.silent, playable: [...status.playable], events: events.length, wanted,
+    state: status.state, text: status.text, silent: status.silent, playable: [...status.playable], events: events.length, recordings: placements.length, recordingVoices: recordingVoices.length, wanted,
     playing: playing(), origin: origin(), begun, start, plan, range, leg: begun === null ? null : legAt(plan, start, Math.max(0, ctx.currentTime - begun)),
     position, horizon, duration: duration(),
     pending: voices.filter(item => item.when > (ctx?.currentTime ?? 0)).length, voices: voices.length,
@@ -414,13 +461,13 @@ export function createSongPlayer({op, context = pageContext, timer = globalThis,
     controls, setMonitor, hide, addLayer, removeLayer, relayer: () => reschedule(),
     monitor: () => JSON.parse(JSON.stringify(monitor)),
     audible: id => audibleOf(monitor, id),
-    tracks: () => song ? song.tracks.map(track => track.id) : [],
+    tracks: () => song ? [...song.tracks, ...song.recorded].map(track => track.id) : [],
     get detail() { return detail; },
     get status() { return status; },
     get wanted() { return wanted; },
     get signal() { return graph(), signal; },
     get context() { return graph(); },
     log: () => stats.log.slice(),
-    dispose() { pause({rewind: true}); library.dispose(); sounds.clear(); },
+    dispose() { pause({rewind: true}); library.dispose(); recordings.dispose(); sounds.clear(); },
   };
 }

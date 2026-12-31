@@ -25,10 +25,12 @@ export function songOf(project) {
     events.sort((a, b) => a.beat - b.beat || a.key - b.key);
     tracks.push({id: track.id, name: track.name || track.id, instrument: track.instrument || null, events});
   }
-  const audio = v2 ? (project.audio_clips || []).length : 0;
+  const recorded = (v2 ? project.audio_tracks || [] : [])
+    .map(track => ({id: track.id, name: track.name || track.id, clips: (project.audio_clips || []).filter(clip => clip.track === track.id)}))
+    .filter(track => track.clips.length);
   const vocal = v2 ? (project.vocal_tracks || []).filter(track => (track.phrases || []).length).length : 0;
   const events = tracks.reduce((n, track) => n + track.events.length, 0);
-  return {beats: project?.beats || 0, v2, tracks, audio, vocal, events, empty: events === 0};
+  return {beats: project?.beats || 0, v2, tracks, recorded, vocal, events, empty: events === 0 && !recorded.length};
 }
 
 // The Events in seconds through the Tempo Map (`seconds(beat)`), ordered by onset, of the Tracks in `playable`.
@@ -43,6 +45,29 @@ export function timeline(song, seconds, playable = null) {
   }
   return out.sort((a, b) => a.at - b.at || a.key - b.key);
 }
+
+// Every Audio Clip of the Tracks in `playable` in song seconds, on the frames the render places it (AudioClip.placement
+// in tools/audio_tracks.py): unstretched from `at` to `end`, repeating `length` seconds of the recording from `offset`,
+// with its fades in seconds and its gain as an amplitude.
+export function recordingPlacements(song, map, sampleRate, playable = null) {
+  const out = [];
+  for (const track of song.recorded) {
+    if (playable && !playable.has(track.id)) continue;
+    for (const clip of track.clips) {
+      const region = clip.source_end - clip.source_start, repeats = clip.repeats ?? 1;
+      const starts = clip.anchor === 'time' ? clip.start_seconds : map.seconds(clip.start);
+      const at = Math.floor(starts * sampleRate + 0.5) / sampleRate;
+      out.push({clip: clip.id, track: track.id, asset: clip.asset, sha256: clip.sha256, at,
+        end: at + Math.ceil(region * repeats * sampleRate / clip.source_rate) / sampleRate,
+        offset: clip.source_start / clip.source_rate, length: region / clip.source_rate, repeats,
+        amplitude: 10 ** ((clip.gain_db ?? 0) / 20), fadeIn: (clip.fade_in ?? 0) / sampleRate, fadeOut: (clip.fade_out ?? 0) / sampleRate});
+    }
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+// The placements that sound somewhere in [from, until), also those that began before `from`.
+export const soundingBetween = (placements, from, until) => placements.filter(item => item.at < until - 1e-9 && item.end > from + 1e-9);
 
 // The first index whose onset is at or after `seconds` (events ordered by onset).
 export function indexAt(events, seconds) {
@@ -61,7 +86,7 @@ export function dueBetween(events, from, until) {
   return out;
 }
 
-// What the transport can say about playing this revision live. sounds: Map track id → {state: 'ready' | 'preparing'
+// What the transport can say about playing this revision live. sounds: Map track id (of Events or recordings) → {state: 'ready' | 'preparing'
 // | 'unavailable', reason}. Returns {state, text, playable, silent, preparing}: state is 'empty' (nothing placed),
 // 'legacy' (not a v2 composition), 'preparing', 'ready', 'partial' (some Tracks or material sound only in a render)
 // or 'unsupported' (nothing here plays live).
@@ -77,19 +102,26 @@ export function songState(song, sounds = new Map()) {
     else if (sound?.state === 'unavailable') silent.push({track: track.id, name: track.name, reason: sound.reason || 'its Instrument cannot be played live'});
     else preparing++;
   }
-  const extra = [song.audio ? `${song.audio} Audio Clip${song.audio === 1 ? '' : 's'}` : '', song.vocal ? `${song.vocal} vocal Track${song.vocal === 1 ? '' : 's'}` : '']
-    .filter(Boolean);
-  const renderOnly = extra.length ? `${extra.join(' and ')} play only in a render` : '';
-  if (!withEvents.length) {
-    if (extra.length) return {state: 'unsupported', text: `Nothing here plays live: ${renderOnly}.`, playable, silent, preparing};
+  const instruments = preparing;
+  for (const track of song.recorded) {
+    const sound = sounds.get(track.id);
+    if (sound?.state === 'ready') playable.add(track.id);
+    else if (sound?.state === 'unavailable') silent.push({track: track.id, name: track.name, reason: sound.reason || 'its recording cannot be opened'});
+    else preparing++;
+  }
+  const material = withEvents.length + song.recorded.length;
+  const renderOnly = song.vocal ? `${song.vocal} vocal Track${song.vocal === 1 ? ' plays' : 's play'} only in a render` : '';
+  if (!material) {
+    if (renderOnly) return {state: 'unsupported', text: `Nothing here plays live: ${renderOnly}.`, playable, silent, preparing};
     return {state: 'empty', text: 'The song is empty: add a Track to hear it.', playable, silent, preparing};
   }
-  if (preparing) return {state: 'preparing', text: `Preparing ${preparing} Instrument${preparing === 1 ? '' : 's'} for live playback…`, playable, silent, preparing};
+  const waiting = [instruments ? `${instruments} Instrument${instruments === 1 ? '' : 's'}` : '', preparing > instruments ? 'the recordings' : ''].filter(Boolean).join(' and ');
+  if (preparing) return {state: 'preparing', text: `Preparing ${waiting} for live playback…`, playable, silent, preparing};
   const missing = silent.map(item => `${item.name} (${item.reason})`);
   if (!playable.size) return {state: 'unsupported', text: `Nothing here plays live: ${[...missing, renderOnly].filter(Boolean).join('; ')}. Render to hear the song.`, playable, silent, preparing};
   if (missing.length || renderOnly) {
     const parts = [missing.length ? `silent live: ${missing.join('; ')}` : '', renderOnly].filter(Boolean);
-    return {state: 'partial', text: `Live, ${playable.size} of ${withEvents.length} Track${withEvents.length === 1 ? '' : 's'}; ${parts.join('; ')}. Render to hear everything.`, playable, silent, preparing};
+    return {state: 'partial', text: `Live, ${playable.size} of ${material} Track${material === 1 ? '' : 's'}; ${parts.join('; ')}. Render to hear everything.`, playable, silent, preparing};
   }
   return {state: 'ready', text: 'Live from this revision, no render needed; effects and mastering play in Monitor.', playable, silent, preparing};
 }

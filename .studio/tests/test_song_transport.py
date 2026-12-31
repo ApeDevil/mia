@@ -64,3 +64,11 @@ def test_the_song_material_is_explicit_and_defaults_to_a_melody():
     assert LiveInstrumentPrepareArguments.model_validate({"project_id": "P", "instrument": {"source": "project", "id": "i"}}).material == "melody"
     assert LiveInstrumentPrepareArguments.model_validate({"project_id": "P", "instrument": {"source": "project", "id": "i"},
                                                           "material": "song"}).material == "song"
+
+
+def test_recordings_play_from_their_verified_file():
+    assert mia_http.STATIC["/song-recordings.js"] == "song-recordings.js"
+    recordings = code("song-recordings.js")
+    assert "audio_asset: clip.asset" in recordings and "sha256: clip.sha256" in recordings
+    assert "new AudioContext" not in recordings and not re.search(r"\bop\(", recordings)
+    assert (studio.STUDIO / "tests/browser/verify-song-recordings.cjs").is_file()

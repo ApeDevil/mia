@@ -53,8 +53,8 @@ export const DOCS = Object.freeze({
   'transport.playing': {title: 'Now queued', text: ['The name of the audio on the transport, or Nothing queued. In Studio with nothing loaded it offers the song, played live from its current revision; an older composition, or one whose material plays only in a render, offers its current or newest render instead.']},
   'song.transport': {title: 'Song transport', text: [
     'In the bottom bar in every tool: Play or pause the song (Space), Stop (Esc) and Return to the start (Home), with the position as bar.beat, the elapsed time and length, and the tempo and meter at the playhead.',
-    'Play plays the open revision live in this browser, without rendering: every Track on its own Instrument, through the Tempo Map. An edit takes effect at once, from the moment it is saved, even while playing.',
-    'Mix, effects, Performances and mastering are heard only in a render: Monitor plays the rendered song from the playhead. Tracks whose Instrument cannot play live, Audio Clips and vocals are named in the state and are silent live.'],
+    'Play plays the open revision live in this browser, without rendering: every Track on its own Instrument and every recording, through the Tempo Map. An edit takes effect at once, from the moment it is saved, even while playing.',
+    'Mix, effects, Performances and mastering are heard only in a render: Monitor plays the rendered song from the playhead. Tracks whose Instrument cannot play live and vocals are named in the state and are silent live.'],
     see: ['song.places', 'song.range', 'song.source', 'transport']},
   'song.places': {title: 'Insertion point', text: [
     'Where the next part belongs. Mark (M) sets it where the song is heard, while it plays or where it is paused; Enter does the same while the song plays and the focus is on no control. It lands on the Snap grid, on the nearest beat with Snap off; Shift keeps the exact position.',

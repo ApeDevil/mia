@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // What the live song transport plays and says, without a browser. Run:
 //   node .studio/tests/browser/verify-song-model.mjs
-import {clockOf, dueBetween, indexAt, positionOf, songOf, songState, sourceOf, tempoText, timeline} from '../../mia-ui/song-model.js';
+import {clockOf, dueBetween, indexAt, positionOf, recordingPlacements, songOf, songState, soundingBetween, sourceOf, tempoText, timeline} from '../../mia-ui/song-model.js';
 import {timeMap} from '../../mia-ui/musical-time.js';
 
 const results = [];
@@ -51,10 +51,25 @@ try {
   check('nothing playable live is unsupported and points to a render', none.state === 'unsupported' && /Render to hear the song/.test(none.text));
   const empty = songOf(project({tracks: [], clips: []}));
   check('a song without Events is empty and says how to start', empty.empty && songState(empty).state === 'empty' && /add a Track/.test(songState(empty).text));
-  const audioOnly = songOf(project({tracks: [], clips: [], audio_clips: [{id: 'x'}]}));
-  check('Audio Clips alone are unsupported live and named', songState(audioOnly).state === 'unsupported' && /1 Audio Clip play only in a render/.test(songState(audioOnly).text));
-  const mixed = songState(songOf(project({audio_clips: [{id: 'x'}, {id: 'y'}]})), ready);
-  check('Audio Clips beside playable Tracks make the song partial', mixed.state === 'partial' && /2 Audio Clips play only in a render/.test(mixed.text), mixed.text);
+  const take = {id: 'a1', track: 'v1', asset: 'recording-1', sha256: 'f', source_rate: 44100, source_start: 4410, source_end: 48510, start: 4, repeats: 2, gain_db: -6, fade_in: 480, fade_out: 960};
+  const voice = {audio_tracks: [{id: 'v1', name: 'Voice'}], audio_clips: [take]};
+  const audioOnly = songOf(project({tracks: [], clips: [], ...voice}));
+  check('a song of recordings alone is not empty and prepares them', !audioOnly.empty && songState(audioOnly).state === 'preparing' && /the recordings/.test(songState(audioOnly).text));
+  check('a song of recordings alone plays live once they are open', songState(audioOnly, new Map([['v1', {state: 'ready'}]])).state === 'ready');
+  const lost = songState(audioOnly, new Map([['v1', {state: 'unavailable', reason: 'its recording is gone'}]]));
+  check('a recording that cannot be opened is named with its reason', lost.state === 'unsupported' && /Voice \(its recording is gone\)/.test(lost.text), lost.text);
+  const both = songOf(project(voice));
+  check('recordings and Instruments play live together', songState(both, new Map([...ready, ['v1', {state: 'ready'}]])).state === 'ready');
+  check('a song waits for its recordings beside ready Instruments', songState(both, ready).state === 'preparing');
+  const [placed] = recordingPlacements(both, map, 48000);
+  check('an Audio Clip starts on its beat and lasts its unstretched source frames, repeated', near(placed.at, 2.5) && near(placed.end - placed.at, 2) && near(placed.offset, .1) && near(placed.length, 1));
+  check('an Audio Clip keeps its gain and its fades in project frames', near(placed.amplitude, 10 ** (-6 / 20)) && near(placed.fadeIn, .01) && near(placed.fadeOut, .02));
+  const [timed] = recordingPlacements(songOf(project({...voice, audio_clips: [{...take, anchor: 'time', start: undefined, start_seconds: 1.5}]})), map, 48000);
+  check('a time-anchored Audio Clip starts at its seconds', near(timed.at, 1.5));
+  check('an Audio Clip sounds in every window it reaches, not only where it starts', [[0, 2.5], [2, 2.6], [3, 3.1], [4.5, 5]].map(([a, b]) => soundingBetween([placed], a, b).length).join() === '0,1,1,0');
+  check('the placements of a silent Track are left out', recordingPlacements(both, map, 48000, new Set(['r1'])).length === 0);
+  const sung = songState(songOf(project({vocal_tracks: [{id: 's', phrases: [{}]}]})), ready);
+  check('vocal Tracks beside playable Tracks make the song partial', sung.state === 'partial' && /1 vocal Track plays only in a render/.test(sung.text), sung.text);
   check('an older composition plays from its render', songState(songOf({schema_version: 1, tracks: [{id: 't', notes: []}]})).state === 'legacy');
 
   const where = positionOf(map, map.seconds(9.5));

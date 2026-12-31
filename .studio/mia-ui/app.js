@@ -174,6 +174,7 @@ function restoreMix(){
   paintLiveMix();
   return true;
 }
+const liveTracks=p=>[...(p.tracks||[]),...(p.audio_tracks||[])];
 function previewSelected(){
   const detail=state.detail, p=detail?.project, selected=composition.selection;
   if(!p)return false;
@@ -182,8 +183,12 @@ function previewSelected(){
     const clip=p.clips?.find(c=>c.id===selected.clip);
     if(clip)return previewTrack(clip.track,{range:rangeOf(clip.start,clip.start+clip.duration,p.beats),label:`the Clip at bar ${timeMap(p).label(clip.start)}`});
   }
-  if(selected.project===p.id&&selected.track&&p.tracks?.some(t=>t.id===selected.track))
-    return previewTrack(selected.track,{label:p.tracks.find(t=>t.id===selected.track).name||selected.track});
+  if(selected.project===p.id&&selected.context==='audioClip'&&selected.audioClip){
+    const clip=p.audio_clips?.find(c=>c.id===selected.audioClip);
+    if(clip){const at=audioClipPlacement(clip,p);return previewTrack(clip.track,{range:rangeOf(at.start,at.start+at.duration,p.beats),label:`the Audio Clip at bar ${timeMap(p).label(at.start)}`});}
+  }
+  const track=selected.project===p.id&&selected.track&&liveTracks(p).find(t=>t.id===selected.track);
+  if(track)return previewTrack(track.id,{label:track.name||track.id});
   notice('Select a Clip or a Track to preview it.',true);
   return false;
 }
@@ -1289,7 +1294,7 @@ function fullMixer(detail,production){
 function liveMixMarkup(detail){
   if(!songLive()||songPlayer.detail?.project.id!==detail.project.id)return '';
   const settings=songPlayer.monitor(), stems=headerMonitor(detail).source==='stems', changed=mixChanged(settings)||preview?.project===detail.project.id;
-  const rows=(detail.project.tracks||[]).map(track=>{
+  const rows=liveTracks(detail.project).map(track=>{
     const id=escape(track.id), name=escape(track.name||track.id), values=settings[track.id]||{}, db=volumeOf(values);
     return `<li class="live-mix-row" data-live-track="${id}" ${songPlayer.audible(track.id)?'':'data-silent'}><span class="name">${name}</span>
       <button type="button" class="track-toggle" data-action="live-monitor" data-value="${id}" data-control="mute" aria-pressed="${Boolean(values.mute)}" aria-label="Mute ${name} in the live song" title="Mute: temporary, on the live song">M</button>
@@ -1976,7 +1981,7 @@ document.addEventListener('change',async e=>{
   if(['compose-snap','compose-roll-snap','compose-pattern-revision'].includes(e.target.id)){await composition.change(e.target);return;}
   if(e.target.name==='song-count'){liveSong.setCountIn(Number(e.target.value));dock.refreshStrip();return;}
   if(['song-range-from','song-range-to'].includes(e.target.name)&&state.detail){
-    const p=state.detail.project, map=timeMap(p), value=name=>Number(view.querySelector(`[name=${name}]`)?.value);
+    const p=state.detail.project, map=timeMap(p), value=name=>Number(document.querySelector(`[name=${name}]`)?.value);
     const range=barSpan(map,value('song-range-from'),value('song-range-to'),p.beats);
     if(!range){notice('Those bars are not in the song.',true);paintSongBar();return;}
     places.setRange(p.id,range);setPlayMode('selection');return;
