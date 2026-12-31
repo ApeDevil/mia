@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Select and Draw on the beat circle and the Step inspector (issue 191, program 189).
 
-Select is the default: a click on a step selects its Part and step and writes neither the rhythm, the step history nor
-the loop. Draw adds or erases by click and drag along one Part; Esc cancels a drag; Undo gives back exactly the steps
+Select is the default: a click selects its Part and step, strikes a rest and rests the stroke already selected, each as
+one step edit; selecting alone writes nothing. Draw adds or erases by click and drag along one Part; Esc cancels a drag; Undo gives back exactly the steps
 of one edit. The running behaviour is checked by tests/browser/verify-beat-maker-steps.cjs and the model by
 tests/browser/verify-beat-maker-model.mjs."""
 import re
@@ -27,7 +27,14 @@ def test_select_is_the_default_and_inspecting_writes_nothing():
     for write in ("setRing(", "value =", "commitStep(", "edited()", "stop()", "stepEdits"):
         assert write not in inspecting, write
     clicking = section(editor, "function onClick(event)", "const target = event.target.closest('[data-beat]')")
-    assert "if (tool !== 'draw') inspect(i, s);" in clicking
+    assert "if (tool !== 'draw') clickStep(i, s);" in clicking
+
+
+def test_a_click_strikes_a_rest_and_rests_only_the_selected_stroke():
+    click = section(code("beat-maker.js"), "function clickStep(index, step)", "function setTool(next)")
+    assert "if (cell === 'rest') editStep(index, step, stroke === 'accent' ? 'accent' : 'hit');" in click
+    assert "else if (alreadySelected && cell !== 'hold') editStep(index, step, 'rest');" in click
+    assert click.index("trialRefusal(index)") < click.index("inspect(index, step)") < click.index("editStep(")
 
 
 def test_a_drag_stays_on_its_part_and_commits_once():

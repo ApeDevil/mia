@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Select and Draw on the beat circle and the Step inspector (issue 191, program 189), on a synthetic one-bar 4/4
-// project with three Parts, the outermost dense (24 steps). Select is the default: a click on any dot, a rest on
-// another Part included, selects that Part and step while the loop plays, and writes neither the rhythm nor the step
-// history. The Step inspector edits only its step; its ring between the dots, its Part button and Esc return to the
+// project with three Parts, the outermost dense (24 steps). Select is the default: a click on a rest,
+// on another Part too, selects that Part and step and strikes it while the loop plays; clicked again it rests; a stroke
+// not yet selected is only selected. The Step inspector edits only its step; its ring between the dots, its Part button and Esc return to the
 // Part inspector. Draw (button or D) adds or erases along one Part by click and drag, revisits change nothing, Esc
 // cancels a drag, and Undo, Ctrl+Z and Redo give back exactly the steps of one edit. The rhythm is then placed and
 // reopened unchanged. No render is needed. Run:
@@ -124,13 +124,16 @@ async function main() {
       return tools.top >= centre.top - 1 && tools.left >= centre.left - 1 && tools.right <= centre.right + 1 && Math.abs(Math.min(centre.width, centre.height) - svg.width) <= 2;
     }, B));
 
-    // ---- Select: a dot selects its Part and step and writes nothing -----------------------------------------------------
+    // ---- Select: a click strikes a rest, selects a stroke, rests the selected one -----------------------------------------------------
     await page.click(`${B} [data-beat=play]`);
     await page.waitForFunction(() => globalThis.miaDockProbe.beats.playing(), null, {timeout: 20000});
     const started = (await beats('player')).started;
     await clickStep(1, 3, 16);
-    check('a click on a rest of another Part selects that Part and step without toggling it', same(await parts(), start) && same(await beats('inspected'), {index: 1, step: 3})
-      && same(await beats('cursor'), {ring: 1, step: 3}) && await history() === 0, JSON.stringify(await parts()));
+    const struckRest = await parts();
+    check('a click on a rest of another Part selects that step and strikes only it', struckRest[1] === start[1].slice(0, 3) + 'x' + start[1].slice(4) && struckRest[0] === start[0]
+      && struckRest[2] === start[2] && same(await beats('inspected'), {index: 1, step: 3}) && same(await beats('cursor'), {ring: 1, step: 3}) && await history() === 1, JSON.stringify(struckRest));
+    await clickStep(1, 3, 16);
+    check('a click on the selected stroke rests it and keeps it selected', same(await parts(), start) && same(await beats('inspected'), {index: 1, step: 3}) && await history() === 2, JSON.stringify(await parts()));
     check('the loop keeps playing on the same clock', await beats('playing') && (await beats('player')).started === started && (await beats('player')).doubled === 0);
     check('the Step inspector replaces the Part inspector and names the Part and step', await page.isVisible(S) && !(await page.$(`${B} [data-beat-settings]`))
       && await text(`${S} [data-beat-step-name]`) === 'Part 2 · Step 4 of 16', await text(`${S} [data-beat-step-name]`));
@@ -147,7 +150,7 @@ async function main() {
     await page.click(`${S} [data-beat=step-cell][data-value=hit]`);
     await settle();
     let now = await parts();
-    check('Hit strikes only the inspected step', now[1] === start[1].slice(0, 3) + 'x' + start[1].slice(4) && now[0] === start[0] && now[2] === start[2] && await history() === 1, JSON.stringify(now));
+    check('Hit strikes only the inspected step', now[1] === start[1].slice(0, 3) + 'x' + start[1].slice(4) && now[0] === start[0] && now[2] === start[2] && await history() === 3, JSON.stringify(now));
     await openDetails();
     check('a hit shows velocity 92 and one step of length', /92 \(Hit\)/.test(await text(`${F} [data-beat-step-velocity]`)) && /1 step · 0\.25 beats/.test(await text(`${S} [data-beat-step-duration]`)));
     await page.click(`${S} [data-beat=step-accent]`);
@@ -156,7 +159,7 @@ async function main() {
     now = await parts();
     check('Accent is the emphasis of the hit and Length holds the next step only', now[1].slice(3, 6) === 'X-.' && await page.getAttribute(`${S} [data-beat=step-accent]`, 'aria-pressed') === 'true'
       && /124 \(Accent\)/.test(await text(`${F} [data-beat-step-velocity]`)) && /2 steps · 0\.5 beats/.test(await text(`${S} [data-beat-step-duration]`))
-      && now[0] === start[0] && now[2] === start[2] && await history() === 3, JSON.stringify(now));
+      && now[0] === start[0] && now[2] === start[2] && await history() === 5, JSON.stringify(now));
     await page.click(`${S} [data-beat=step-audition]`);
     await settle();
     const demo = await beats('demo');
@@ -179,7 +182,9 @@ async function main() {
     check('the arrow keys inspect the focused step and keep the focus on it', same(await beats('inspected'), {index: 0, step: 1})
       && await page.evaluate(() => document.activeElement?.matches('.beat-step[data-ring="0"][data-step="1"]')) && same(await parts(), now));
     await page.keyboard.press('Enter');
-    check('Enter in Select shows the step and changes nothing', same(await parts(), now) && await page.isVisible(S));
+    const rested = (await parts())[0];
+    await page.keyboard.press('Enter');
+    check('Enter in Select rests the selected stroke and strikes it again', rested === now[0][0] + '.' + now[0].slice(2) && same(await parts(), now) && await page.isVisible(S), rested);
     await page.keyboard.press('Escape');
     await settle();
     check('Esc returns to the Part inspector and keeps the dock and the focus', await page.isVisible(`${B} [data-beat-settings][data-ring="0"]`) && await page.isVisible(B)
@@ -243,7 +248,10 @@ async function main() {
     await page.click(`${B} [data-beat=tool][data-value=select]`);
     const drafted = await parts();
     await clickStep(0, 1, 4);
-    check('back in Select a click only selects', same(await parts(), drafted) && same(await beats('inspected'), {index: 0, step: 1}));
+    check('back in Select a click on the rest strikes it again', (await parts())[0] === drafted[0][0] + 'x' + drafted[0].slice(2) && same(await beats('inspected'), {index: 0, step: 1}), JSON.stringify(await parts()));
+    const filled = await parts();
+    await clickStep(0, 2, 4);
+    check('a click on a stroke not yet selected only selects it', same(await parts(), filled) && same(await beats('inspected'), {index: 0, step: 2}));
     await page.click(`${B} [data-beat=stop]`);
 
     // ---- Placed and reopened unchanged ------------------------------------------------------------------------------------

@@ -58,7 +58,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
   // Parts and drawn on the circle; the Part takes it only on Apply, which Undo takes back. started: the list started
   // the loop, so Cancel stops it again.
   let trial = null, patternUndo = null;
-  // tool: what a click on a step does. Select (the default) inspects the step and never edits; Draw adds or erases
+  // tool: what a click on a step does. Select (the default) strikes a rest and selects a stroke; Draw adds or erases
   // with the drawing stroke, a click or a drag along one Part. inspected: the step the Step inspector shows
   // ({ring: id, step}). gesture: the drag in progress, cancelled by Esc. stepEdits/redone: the step edits, for Undo and Redo.
   let tool = 'select', inspected = null, gesture = null, stepEdits = [], redone = [];
@@ -752,10 +752,18 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     const index = value.rings.findIndex(r => r.id === inspected.ring);
     return index === cursor.ring && inspected.step < value.rings[index].steps ? {index, step: inspected.step} : null;
   }
+  function clickStep(index, step) {
+    const cell = value.rings[index]?.cells[step], looked = inspectedStep();
+    if (onTrial(index)) { trialRefusal(index); return; }
+    const alreadySelected = looked?.index === index && looked.step === step;
+    inspect(index, step);
+    if (cell === 'rest') editStep(index, step, stroke === 'accent' ? 'accent' : 'hit');
+    else if (alreadySelected && cell !== 'hold') editStep(index, step, 'rest');
+  }
   function setTool(next) {
     if (gesture) cancelGesture();
     tool = next === 'draw' ? 'draw' : 'select';
-    message = tool === 'draw' ? `Draw: a click or a drag along a Part adds ${STROKE_LABELS[stroke]}, or erases where the first step already has it.` : 'Select: a click on a step shows it without changing it.';
+    message = tool === 'draw' ? `Draw: a click or a drag along a Part adds ${STROKE_LABELS[stroke]}, or erases where the first step already has it.` : 'Select: a click on an empty step strikes it, on a stroke selects it, and on the selected stroke removes it.';
     paint();
   }
   function auditionStep(index, step) {
@@ -1266,7 +1274,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     const last = stepEdits.at(-1), next = redone.at(-1);
     return `<div class="beat-tools" data-beat-tools role="group" aria-label="Circle tool">
       <div class="beat-tool-main"><div class="beat-tool-choice workspace-tabs" role="group" aria-label="What a click on a step does">
-        <button type="button" data-beat="tool" data-value="select" aria-pressed="${tool === 'select'}" title="Select: a click shows the step and its Part without changing them">${icon('inspect')}<span class="label-text">Select</span></button>
+        <button type="button" data-beat="tool" data-value="select" aria-pressed="${tool === 'select'}" title="Select: a click strikes an empty step or selects a stroke; a click on the selected stroke removes it, a drag moves it">${icon('inspect')}<span class="label-text">Select</span></button>
         <button type="button" class="beat-draw" data-beat="tool" data-value="draw" data-shortcut="rhythm.draw" aria-pressed="${tool === 'draw'}" title="${escape(`Draw: a click or a drag along a Part adds ${STROKE_LABELS[stroke]} or erases`)}">${icon('edit')}<span class="label-text">Draw</span>${keycap('rhythm.draw')}</button></div>
       <span class="beat-tool-stroke" data-beat-draws ${tool === 'draw' ? '' : 'hidden'}>${icon(stroke)}<span class="label-text">${escape(STROKE_LABELS[stroke])}</span></span></div>
       <span class="beat-step-history">
@@ -1622,7 +1630,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     const node = event.target.closest('.beat-step');
     if (node && host.contains(node)) {
       const i = Number(node.dataset.ring), s = Number(node.dataset.step);
-      if (tool !== 'draw') inspect(i, s);
+      if (tool !== 'draw') clickStep(i, s);
       else if (!event.detail) applyStroke(i, s, event.shiftKey ? 'hold' : event.altKey ? 'accent' : stroke);
       return;
     }
@@ -1649,7 +1657,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     else if (action === 'undo') void undo();
     else if (action === 'edit-stop') { stopEditing(); paint(); }
     else if (action === 'stop') stop();
-    else if (action === 'stroke') { stroke = target.dataset.value; message = tool === 'draw' ? `Draw adds ${STROKE_LABELS[stroke]}.` : `Draw will add ${STROKE_LABELS[stroke]}; Select shows steps without changing them.`; paint(); }
+    else if (action === 'stroke') { stroke = target.dataset.value; message = tool === 'draw' ? `Draw adds ${STROKE_LABELS[stroke]}.` : `Draw will add ${STROKE_LABELS[stroke]}; Select strikes empty steps with Hit or Accent.`; paint(); }
     else if (action === 'tool') setTool(target.dataset.value === 'draw' && tool !== 'draw' ? 'draw' : 'select');
     else if (action === 'step-undo') undoStep();
     else if (action === 'step-redo') redoStep();
@@ -1801,7 +1809,7 @@ export function createBeatMaker({op, transport, anchor = () => 0, refresh = asyn
     const keys = {
       ArrowRight: () => move(i, (s + 1) % r.steps), ArrowLeft: () => move(i, (s - 1 + r.steps) % r.steps),
       ArrowUp: () => across(1), ArrowDown: () => across(-1), Home: () => move(i, 0), End: () => move(i, r.steps - 1),
-      Enter: () => tool === 'draw' ? applyStroke(i, s) : inspect(i, s), ' ': () => tool === 'draw' ? applyStroke(i, s) : inspect(i, s),
+      Enter: () => tool === 'draw' ? applyStroke(i, s) : clickStep(i, s), ' ': () => tool === 'draw' ? applyStroke(i, s) : clickStep(i, s),
       Delete: () => editStep(i, s, 'rest'), Backspace: () => editStep(i, s, 'rest'),
     };
     const action = keys[event.key];

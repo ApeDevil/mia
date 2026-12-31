@@ -347,13 +347,13 @@ export const DOCS = Object.freeze({
     'The rhythm lives in this page until you add it: playing it writes nothing to the project. The Timeline panel says which it is: a Draft (dashed, also in the Draft lane) is only in this page; a Placed rhythm is in the song as Clips.'], see: ['beats.terms', 'beats.circle', 'beats.stroke', 'beats.rings', 'beats.play', 'beats.add']},
   'beats.circle': {title: 'Beat circle', text: [
     'The loop runs clockwise from the top. The outer scale marks the counted beats of the meter (the bar line is longer); each Part’s steps sit at equal angles. Part 1 is innermost.',
-    'A filled dot is struck, a ringed one accented, a hollow one rests; an arc holds the stroke before it. Select: a click on a dot shows its Part and step, unchanged. Draw: it adds or erases.',
-    'Keys: Left and Right along a Part, Up and Down to the Part outside or inside, Enter shows the step (Draw: strokes it), Delete rests it.',
+    'A filled dot is struck, a ringed one accented, a hollow one rests; an arc holds the stroke before it. Select: a click strikes an empty dot or selects a struck one; clicked again, it rests. Draw: it adds or erases.',
+    'Keys: Left and Right along a Part, Up and Down to the Part outside or inside, Enter does what a click does, Delete rests it.',
     'The selected Part is drawn strongest. Click its ring between the dots or its number for the Part inspector; this never changes the rhythm.'], see: ['beats.step', 'beats.draw', 'beats.settings']},
   'beats.step': {title: 'Step inspector', text: [
     'What you can do with one step of the selected Part: Audition, Hit, Hold or Rest with Accent as the emphasis of a hit, and its Length: − and + change the holds after it and no other stroke. Where it falls and its velocity are in the Part’s Details.',
     'Drag a struck dot along its Part to any of its steps, or press Alt+← →: its holds go with it, a stroke already there swaps places with it, and Esc during the drag puts it back. On a free Part it goes to any place on the ring.',
-    'Each change is a step edit that Undo gives back. Inspecting never changes the rhythm or the loop. Esc, the Part button or the ring between the dots returns to the Part inspector.'], see: ['beats.placement', 'beats.position', 'beats.circle', 'beats.draw', 'beats.settings']},
+    'Each change is a step edit that Undo gives back. Esc, the Part button or the ring between the dots returns to the Part inspector.'], see: ['beats.placement', 'beats.position', 'beats.circle', 'beats.draw', 'beats.settings']},
   'beats.placement': {title: 'Snap or free', text: [
     'Each Part has its own choice. Snap keeps every stroke exactly on a step, so the rhythm is even. Free lets you drag a stroke to any place on its ring, a little early or late for a human feel, or somewhere else entirely; the ring is then dotted and a small line marks the step the stroke left.',
     'A moved stroke sounds where you put it, in the loop and in the song. Alt+← → moves it by a twentieth of a step, and To step puts it back exactly. Two strokes of one Part keep a small distance.',
@@ -367,7 +367,7 @@ export const DOCS = Object.freeze({
     'Each step is a Hit, an Accent (a louder hit), a Hold (the stroke before it lasts through it) or a Rest (silence).',
     'Add turns the sounding Parts into one Pattern of trigger Events on one Beat Track, whose kit Instrument sounds each Part on its own key, and places that Pattern in the song as Clips. Song, Track, Clip and Pattern belong to the project; Part and step are how the Beat Maker draws a rhythm, and they come back when it reopens a placed one.'], see: ['beats.position', 'beats.add', 'beats.rings']},
   'beats.draw': {title: 'Select and Draw', text: [
-    'Select is the default: clicking a step only shows it. Draw (D) makes a click or a drag along one Part add the chosen stroke, or erase where the first step already has it; passing a step again in the same drag changes nothing, and the Parts beside it are never touched.',
+    'Select is the default: a click on an empty step strikes it, on a stroke selects it, and on the selected stroke removes it. Draw (D) makes a click or a drag along one Part add the chosen stroke, or erase where the first step already has it; passing a step again in the same drag changes nothing, and the Parts beside it are never touched.',
     'Esc during a drag puts the Part back as it was. Undo (Ctrl+Z) and Redo above the circle give back exactly the steps one edit changed, a whole drag at once.'], see: ['beats.stroke', 'beats.step']},
   'beats.stroke': {title: 'Stroke', text: [
     'What Draw puts on a step: Hit, Accent (louder), Hold (the stroke before it lasts through this step) or Rest (silence).',

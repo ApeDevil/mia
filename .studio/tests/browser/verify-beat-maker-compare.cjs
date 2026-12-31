@@ -123,13 +123,15 @@ async function main() {
     await page.click(`${B} .beat-step[data-ring="0"][data-step="1"]`);
     await settle();
     check('a click on a step while comparing draws with the circle’s own stroke', (await beats('rhythm')).rings[0].cells[1] === 'rest' && (await beats('compare')).stroke === 'accent');
-    await page.click(`${B} .beat-step[data-ring="0"][data-step="1"]`);
     await page.click(`${B} [data-beat=tool][data-value=select]`);
+    await page.click(`${B} .beat-step[data-ring="0"][data-step="1"]`);
     await settle();
+    check('in Select a click on a rest strikes it while the drawer stays open', (await beats('rhythm')).rings[0].cells[1] === 'hit' && (await beats('compare')).stroke === 'accent' && await page.isVisible(D));
     await page.click(`${D} [data-beat=compare-cancel]:not(.beat-compare-close)`);
     await settle();
-    check('Cancel keeps the Ring’s sound, closes the drawer and returns the focus to Compare', !(await beats('compare')) && (await beats('choices')).r1 === 'graph-low-punch'
-      && await page.isVisible(`${B} [data-beat-settings]`) && await page.evaluate(() => document.activeElement?.matches('[data-beat=compare][data-ring="0"]')));
+    check('Cancel keeps the Ring’s sound, closes the drawer on the struck step and returns the focus to Compare', !(await beats('compare')) && (await beats('choices')).r1 === 'graph-low-punch'
+      && await page.isVisible(`${B} [data-beat-step-inspector][data-step="1"]`) && await page.evaluate(() => document.activeElement?.matches('[data-beat=compare][data-ring="0"]')));
+    await page.click(`${B} [data-beat-step-inspector] [data-beat=ring]`);
 
     // ---- Open from the centre; Esc and the keyboard ---------------------------------------------------------------------
     await page.click(`${B} .beat-compare-hit`);
